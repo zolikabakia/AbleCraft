@@ -1722,6 +1722,27 @@ craft-libs'.
     rest of craftlibs").
 - [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
+  - 2026-12-22: still blocked: at `0f80623` upstream's `fft` is `pub(crate)` and its
+    `Fft::size` test-only, and AbleCraft needs the FFT itself (`src/fft.rs`: spectrum, convolution
+    reverb, spectral effects, stems, audio-to-MIDI). AbleCraft takes only `biquad` and `fft` from
+    the crate. The copy is now upstream's `0f80623` source with exactly those two lines changed
+    (`VENDORED.md` says how to redo it at the next pin; before, it was `6c74844`'s). What would
+    unblock it: craft-libs making `fft` public (a pull request to storytold/craft-libs - outward,
+    so only with the person's OK), then depend on `vendor/craft-libs/crates/audio-dsp` and delete
+    the copy.
 - [ ] The filter designs and DSP in `vendor/soundcraft-dsp` onto `craft-audio-dsp`.
+  - 2026-12-22: the filters' running state too: `soundcraft_dsp::biquad::Biquad` now runs on
+    `craft_audio_dsp::biquad::Biquad` (TDF-II, f64 state), its f32 coefficients widened once when
+    they change (the designs were already craft-libs', 2026-11-29). Golden test: largest
+    difference 1.2e-4 of the peak (Pedal), 0.00 dB level change, inside the limit; details and
+    numbers in `docs/AUDIO-MATHS.md`. Test
+    `fx3::craft_biquad_tests::coefficients_written_directly_take_effect_and_nan_resets` (checked
+    to fail when the widened coefficients go stale). What cannot move without changing the sound
+    (also in `docs/AUDIO-MATHS.md`, "What did not move"): the first-order sections (craft-libs has
+    none), the oscillators (craft-libs' triangle is band-limited and its noise another source;
+    the synth also reaches into the phase, which craft-libs keeps private), the plug-ins'
+    dynamics, reverbs, delays and modulation (craft-libs' effects are other designs), and
+    soundcraft-dsp's crate-internal helpers (smoothing, delay lines, noise). So this item stays
+    open: what is left would change how Sets sound, which needs the person's decision.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).

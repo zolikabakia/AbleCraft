@@ -1077,3 +1077,27 @@ mod long_delay_tests {
         assert!(farthest > room * 0.5 && farthest <= room, "a slow grain's end stays in the line: {farthest} of {room}");
     }
 }
+
+/// soundcraft-dsp's filter section runs on craft-libs' (`craft_audio_dsp::biquad`, f64 state):
+/// coefficients written straight into it take effect on the next sample (the widened copy it
+/// keeps for craft-libs never goes stale), and a non-finite sample still resets it to silence.
+#[cfg(test)]
+mod craft_biquad_tests {
+    use soundcraft_dsp::biquad::{Biquad, Coeffs, FilterType};
+
+    #[test]
+    fn coefficients_written_directly_take_effect_and_nan_resets() {
+        let mut b = Biquad::design(FilterType::LowPass, 1000.0, 0.707, 0.0, 48_000.0);
+        let _ = b.process_sample(1.0);
+        // a pass-through written by hand: the very next sample comes out as it went in
+        b.reset();
+        b.coeffs = Coeffs::IDENTITY;
+        assert_eq!(b.process_sample(0.25), 0.25, "the hand-written coefficients were used");
+        // and back to a low-pass by hand: the output is no longer the input
+        b.coeffs = Coeffs::design(FilterType::LowPass, 100.0, 0.707, 0.0, 48_000.0);
+        b.reset();
+        assert!(b.process_sample(1.0) < 0.1, "the new coefficients were used");
+        assert_eq!(b.process_sample(f32::NAN), 0.0, "a non-finite sample gives silence");
+        assert!(b.process_sample(0.5).is_finite(), "and the state was reset, not left broken");
+    }
+}

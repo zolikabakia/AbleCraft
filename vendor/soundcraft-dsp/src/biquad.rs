@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use crate::util::{flush, sane_sr};
+use crate::util::sane_sr;
 
 /// Filter response shapes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -101,19 +101,31 @@ impl Coeffs {
 }
 
 /// A biquad section with its own state (transposed direct form II).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+///
+/// AbleCraft: the section runs on craft-libs' (`craft_audio_dsp::biquad::Biquad`, the same
+/// transposed direct form II with its state in f64), fed `coeffs` widened to f64 once whenever
+/// they change; a non-finite output still resets the state and gives silence, as before.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Biquad {
     pub coeffs: Coeffs,
-    z1: f32,
-    z2: f32,
+    /// the filter state: craft-libs' section
+    state: craft_audio_dsp::biquad::Biquad,
+    /// `coeffs` widened to f64 for craft-libs' section, and the `coeffs` they were widened from
+    /// (`coeffs` is public: whoever writes it directly gets it widened on the next sample)
+    wide: Option<(Coeffs, craft_audio_dsp::biquad::Coeffs)>,
     /// the settings the coefficients were last designed for (and what they came out as), so
     /// `set` with unchanged settings costs nothing - devices call it every block
     last: Option<((FilterType, [f32; 4]), Coeffs)>,
 }
 
+/// `c` widened to f64, as craft-libs' section takes it.
+fn widen(c: &Coeffs) -> craft_audio_dsp::biquad::Coeffs {
+    craft_audio_dsp::biquad::Coeffs { b0: f64::from(c.b0), b1: f64::from(c.b1), b2: f64::from(c.b2), a1: f64::from(c.a1), a2: f64::from(c.a2) }
+}
+
 impl Biquad {
     pub fn new(coeffs: Coeffs) -> Self {
-        Self { coeffs, z1: 0.0, z2: 0.0, last: None }
+        Self { coeffs, state: craft_audio_dsp::biquad::Biquad::new(), wide: Some((coeffs, widen(&coeffs))), last: None }
     }
 
     /// Designs a new filter (see [`Coeffs::design`]).
@@ -135,16 +147,20 @@ impl Biquad {
     }
 
     pub fn reset(&mut self) {
-        self.z1 = 0.0;
-        self.z2 = 0.0;
+        self.state.reset();
     }
 
     #[inline]
     pub fn process_sample(&mut self, x: f32) -> f32 {
-        let c = &self.coeffs;
-        let y = c.b0 * x + self.z1;
-        self.z1 = flush(c.b1 * x - c.a1 * y + self.z2);
-        self.z2 = flush(c.b2 * x - c.a2 * y);
+        let wide = match self.wide {
+            Some((from, wide)) if from == self.coeffs => wide,
+            _ => {
+                let wide = widen(&self.coeffs);
+                self.wide = Some((self.coeffs, wide));
+                wide
+            }
+        };
+        let y = self.state.tick(&wide, f64::from(x)) as f32;
         if y.is_finite() {
             y
         } else {

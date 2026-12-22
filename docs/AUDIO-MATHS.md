@@ -49,13 +49,23 @@ rustfft stays as a test-only dependency, to keep that comparison.
 |---|---|---|
 | Second-order filters (low/high/band-pass, notch, all-pass, peak, low and high shelf) | SoundCraft's own RBJ "Audio EQ Cookbook" formulas | `craft_audio_dsp::biquad::Coeffs::design` (craft-libs) |
 | First-order 6 dB/oct low and high-pass | SoundCraft's own | unchanged (craft-libs has no first-order design) |
+| Running the filter (its state, sample by sample) | SoundCraft's own transposed direct form II, state in 32-bit floats | `craft_audio_dsp::biquad::Biquad` (craft-libs, 2026-12-22): the same transposed direct form II, state in 64-bit floats |
 
-**Difference: none.** Both are the same published cookbook formulas computed in 64-bit floats,
+**Difference (designs): none.** Both are the same published cookbook formulas computed in 64-bit floats,
 then rounded to 32 bits the same way, so every EQ, filter, shelf and crossover in AbleCraft gives
 bit-identical output (the golden test shows 0 difference for all of them). AbleCraft keeps its
 own input checks (frequency 1 Hz to 0.49 × the sample rate, Q 0.025 to 100, gain ±48 dB), which
 are tighter than craft-libs' own (it allows ±240 dB), so no setting reaches a range where the two
 would disagree.
+
+**Difference (running the filter): rounding only, far below hearing.** The coefficients are the
+same 32-bit values, widened to 64 bits once when they change; only the filter's running state is
+kept more precisely. The golden test (every device, both before and after being moved) shows
+the largest difference at 1.2e-4 of a recording's peak (about -78 dB, in Pedal, where the
+distortion magnifies it; Amp 9.8e-5, Cabinet 7.2e-5, Plate Reverb 3.2e-5, the rest smaller) and a
+level change of 0.00 dB everywhere: within the test's limit (2e-4 of the peak; 5e-4 on ARM), so
+the recordings were kept, not re-recorded. A non-finite sample still resets the filter and gives
+silence, as before. Test `fx3::craft_biquad_tests::coefficients_written_directly_take_effect_and_nan_resets`.
 
 ### Audio files (`model::load_audio`, the exports in `engine.rs`, the library's sounds)
 
