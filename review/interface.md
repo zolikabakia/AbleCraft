@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(65).md`](../ISSUES(65).md).
+progress and the Work list of every finding are in [`ISSUES(67).md`](../ISSUES(67).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -36,9 +36,9 @@ progress and the Work list of every finding are in [`ISSUES(65).md`](../ISSUES(6
 
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
-### - [x] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
+### - [ ] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part: the cycle 5 review (2026-12-22) found the GLX lookup cached as missing when AbleCraft runs on EGL (Wayland), so a plug-in's GLX context is never released there; see #837.
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
 - **Fixed:** 2026-12-20 15:35 UTC, on top of commit `b0c4cf3e`. `GlKeep` saves and restores the current OpenGL context on every shipped system: WGL on Windows as before, EGL or GLX on Linux (looked up with `dlopen`/RTLD_NOLOAD only in libraries the program already loaded, so nothing is loaded and a system without one is fine), CGL on macOS; the save/restore logic is shared, behind a per-system `sys` module.
 - **To verify:** `glkeep::tests::the_context_comes_back_after_a_switch` (a stand-in context switched to a plug-in's, or to none, is current again when the keep ends; seen failing with the restore off) and `glkeep::tests::every_shipped_system_keeps_the_context` (fails on any system whose `sys` module keeps nothing: before the fix, Linux and both Macs - checked by CI there). The real case is try-out 727 in docs/TRY-OUTS.md.
@@ -123,3 +123,21 @@ progress and the Work list of every finding are in [`ISSUES(65).md`](../ISSUES(6
 `src/mcp_live.rs:1068`: `live_snapshot` leaves out only the assistants' edit steps (`own_edits`); its `playing`, `clips` and `sel` fields also change for `launch`, `transport`, `select` and `run_command`, and a quantized launch starts after the wait began. An assistant that launches scene 2 (queued) and then waits gets "Drums plays scene 2." as if the person did it; one that selects a track and waits gets "The selection moved." at once.
 
 **Fix:** Record the play state, playing clips and selection after each assistant call (including queued launches when they land) and compare with those, or keep a generation counter for what assistants changed. Test: launch + wait and select + wait do not return on the assistant's own change.
+
+### - [ ] 837. On Linux with AbleCraft on EGL (Wayland), the GLX side of the black-window fix never runs: a failed first lookup is kept for good (#727's fix in part) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:30 UTC, commit `3871d089` (Cycle 5 medium review, part 6)
+
+`src/glkeep.rs:276`: `glx()` and `egl()` keep their first symbol lookup in a `OnceLock<Option<...>>`, made with `RTLD_NOLOAD`. The first `GlKeep::new()` runs before any plug-in has loaded libGL/libGLX, so `glx()` stores `None` for the rest of the run, and a GLX context a plug-in (a JUCE editor such as Surge XT) leaves current is never seen or released; libglvnd then sends AbleCraft's drawing to the plug-in's context and the window turns black.
+
+**Fix:** Cache only a found library (retry the RTLD_NOLOAD lookup while it is None). Test: with the lookup stubbed to fail first and succeed later, the second GlKeep sees the GLX context.
+
+### - [ ] 838. Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 14:30 UTC, commit `3871d089` (Cycle 5 medium review, part 6)
+
+`src/app.rs:2362`: `capture_midi` (around line 2362) and `session_record` (around 2390) check only that the track is MIDI and never call `no_clips_here`, which the drop paths call (lines 3204, 3257, 3542). The clip goes into the frozen track's slots; Unfreeze sets `tt.slots = orig.slots` (line 5772) and it disappears without a message. Recording also arms a track that plays only its rendered audio.
+
+**Fix:** Call `self.no_clips_here(ti)` in both before taking a slot (notify and return on a reason); in `capture_midi`'s fallback skip frozen MIDI tracks. Test: Capture MIDI and Session Record on a frozen track add no clip.

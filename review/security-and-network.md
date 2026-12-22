@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(65).md`](../ISSUES(65).md).
+progress and the Work list of every finding are in [`ISSUES(67).md`](../ISSUES(67).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 

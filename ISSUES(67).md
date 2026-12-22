@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(65).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(67).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -18,10 +18,10 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 771 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 28 | Nothing to verify yet |
-| Numbered findings | 836 | 771 fully verified (92 %) |
+| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 30 | Nothing to verify yet |
+| Numbered findings | 838 | 771 fully verified (92 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 37 Medium and 22 Low findings
-and 1 Info: 28 open, 2 fixed in part and 35 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 39 Medium and 22 Low findings
+and 1 Info: 30 open, 3 fixed in part and 34 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -286,19 +286,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 824 | Audio engine | Medium | Changing a Chord or Scale effect while a key is held leaves notes hanging | Open | 2026-12-22 13:25 |  |  |
 | 803 | Security and network | Medium | A Network Sync packet from any internet address still changes the tempo and starts or stops the transport (#26 again; #766's fix covers only learn) | Open (held back: #26 again) | 2026-12-22 10:10 |  |  |
 | 825 | Security and network | Medium | A second AbleCraft copy marks the plug-in another copy is scanning as hung and skips it until Rescan (came in with #652's scan marker) | Open (held back: came in with #652's fix) | 2026-12-22 13:40 |  |  |
-| 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
+| 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32; Cycle 5 medium review, 2026-12-22 14:30 UTC (`3871d089`, 6a and 6b, with console, desktop, missing, plugkeys added to 6b): #837–838, #838 is #669/#672 again (held back); #727 back to fixed in part (#837) | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 827 | MIDI | Medium | A control surface or pad grid whose output port opens late never gets its first lights and fader positions | Open | 2026-12-22 13:40 |  |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-21 21:49 |  |
+| 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed in part (EGL side: #837) | 2026-12-20 11:02 | 2026-12-21 21:49 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 813 | Interface | Medium | Moving a picked block of Session clips while one plays hands the play state along the block to the wrong clip (came in with #794's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
 | 814 | Interface | Medium | An old Shift block of Session slots comes back when its last slot is clicked again, and Delete removes the whole old block (came in with #795's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
 | 815 | Interface | Medium | Session block moves and deletes change clips on frozen tracks, which the Arrangement refuses (#620's rule; came in with #794/#795's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
 | 816 | Interface | Medium | Delete in the Arrangement deletes a Session block that is no longer shown (came in with #795's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
 | 817 | Interface | Medium | A time selection over a folded group shows its members' clips selected, but Delete and moves leave them and still swallow the key (came in with #797/#798's fix) | Open (held back: came in with a fix) | 2026-12-22 11:00 |  |  |
+| 837 | Interface | Medium | On Linux with AbleCraft on EGL (Wayland), the GLX side of the black-window fix never runs: a failed first lookup is kept for good (#727's fix in part) | Open | 2026-12-22 14:30 |  |  |
+| 838 | Interface | Medium | Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) | Open (held back: #669/#672 again) | 2026-12-22 14:30 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -350,7 +352,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Audio engine](review/audio-engine.md) (5)
 - [Security and network](review/security-and-network.md) (3)
 - [MIDI](review/midi.md) (5)
-- [Interface](review/interface.md) (11)
+- [Interface](review/interface.md) (13)
 - [Files](review/files.md) (6)
 - [Instruments and effects](review/instruments-and-effects.md) (10)
 - [Song model and editing](review/song-model-and-editing.md) (4)
