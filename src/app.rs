@@ -3166,8 +3166,11 @@ impl App {
         if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes() {
             return;
         }
+        // (Session clips only while the Session View shows them: a pick made there outlives a
+        // switch to the Arrangement, where Delete emptied a block no longer shown - #816)
+        let session = self.view == View::Session;
         // a Shift block of slots: every clip in it, none on a frozen track (as in the Arrangement)
-        if let Some((ts, a, b)) = self.slot_block() {
+        if session && let Some((ts, a, b)) = self.slot_block() {
             let (ts, frozen): (Vec<usize>, Vec<usize>) = ts.into_iter().partition(|&t| self.clips_locked(t).is_none());
             if frozen.iter().any(|&t| self.song.tracks[t].slots.get(a..=b).is_some_and(|r| r.iter().any(Option::is_some))) {
                 self.notify("Frozen clips can't be deleted: unfreeze the track first");
@@ -3193,7 +3196,9 @@ impl App {
             }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
-                self.delete_slot_clip(t, s);
+                if session {
+                    self.delete_slot_clip(t, s);
+                }
             }
             Some(ClipSel::Arr(t, i)) => {
                 // every Ctrl+clicked clip with the focused one (#622), highest first on each
@@ -5011,7 +5016,8 @@ impl App {
                     self.clipboard = Some(Clipboard::Clip(c));
                     self.copies += 1;
                     self.notify("Copied clip");
-                    if cut {
+                    // (a Session clip is cut only where it is shown - #816)
+                    if cut && self.view == View::Session {
                         // (with a block of slots picked, Cut takes the one clip it copied - not
                         // the whole block, which the clipboard doesn't hold)
                         if self.slot_block().is_some() {
@@ -9832,6 +9838,41 @@ mod app_tests {
             assert!(s.devices.is_empty(), "{} has {} devices", s.name, s.devices.len());
             assert_eq!((s.volume_db, s.pan), (0.0, 0.0), "{} at unity, centred", s.name);
         }
+    }
+
+    /// A block of Session slots picked, then Tab to the Arrangement: Delete (with no time
+    /// selection) and Cut leave every Session clip alone - the block was emptied though it was
+    /// no longer shown (#816).
+    #[test]
+    fn arrangement_delete_leaves_a_hidden_session_block() {
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let (t1, t2) = (midi_with_clip(&mut app), midi_with_clip(&mut app));
+        for t in [t1, t2] {
+            for s in 1..4 {
+                app.song.tracks[t].slots[s] = app.song.tracks[t].slots[0].clone();
+            }
+        }
+        app.finish_edit();
+        let full = |app: &App| [t1, t2].iter().map(|&t| app.song.tracks[t].slots[..4].iter().filter(|c| c.is_some()).count()).sum::<usize>();
+        app.sel.set_slot_block((t1, 0), (t2, 3));
+        app.toggle_view();
+        assert!(app.view == View::Arrange);
+        app.arr_sel = None;
+        app.delete_selection();
+        assert_eq!(full(&app), 8, "Delete in the Arrangement left the Session block: {}", app.status);
+        app.copy(true);
+        assert_eq!(full(&app), 8, "Cut in the Arrangement left the Session block: {}", app.status);
+        // one picked slot too
+        app.sel.set_clip(Some(ClipSel::Slot(t1, 0)));
+        app.delete_selection();
+        app.copy(true);
+        assert_eq!(full(&app), 8, "a single Session clip stays too: {}", app.status);
+        // back in the Session View, Delete takes the block
+        app.toggle_view();
+        app.sel.set_slot_block((t1, 0), (t2, 3));
+        app.delete_selection();
+        assert_eq!(full(&app), 0, "{}", app.status);
     }
 
     /// No command removes, moves, edits or adds a clip on a frozen track: its render was made

@@ -105,10 +105,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Skip or refuse frozen source tracks in `move_slot_block`, the block delete and the single-slot delete, with the Arrangement's notice.
 
-### - [ ] 816. Delete in the Arrangement deletes a Session block that is no longer shown (came in with #795's fix) (Medium)
+### - [x] 816. Delete in the Arrangement deletes a Session block that is no longer shown (came in with #795's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+- **Fixed:** 2026-12-22 19:01 UTC. As review/solutions.md: `delete_selected` takes the slot-block branch and the single `ClipSel::Slot` branch only in the Session View, and Cut of a Session clip removes it only there (from the Arrangement it is a copy) (src/app.rs).
+- **To verify:** `app::app_tests::arrangement_delete_leaves_a_hidden_session_block` (A1..B4 picked in Session, Tab to the Arrangement: Delete and Cut leave all eight clips, a single picked slot too; back in Session, Delete takes the block; fails with the view check off in either place).
 
 `src/app.rs:3097`: `delete_selected` takes the slot block (and a single `ClipSel::Slot`) without checking the view, and a Session pick survives the switch to the Arrangement. Shift-pick A1..B4, Tab to the Arrangement, Delete with no time selection: the hidden Session block is emptied. Came in with #795's fix: held back from the next fix run.
 
