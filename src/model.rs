@@ -3893,10 +3893,24 @@ fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
         if pts.is_empty() {
             continue;
         }
+        let new_lane = t.auto_lane(*target).is_none();
+        let held = target.current_norm(t).unwrap_or(0.5);
         let l = t.ensure_auto(*target, end);
         // (the pasted piece replaces the held gap `insert_time` left)
         l.points.retain(|p| !(p.beat >= at && p.beat < end));
         l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, ..*p }));
+        // (a lane made for the paste had no held gap: it holds the control's own value up to the
+        // piece and goes back to it right after, as the gap of an existing lane does - its two
+        // flat end points made a ramp from the piece's end to beat 16, and from beat 0 to its
+        // start - #811)
+        if new_lane {
+            if at > 1e-6 {
+                l.points.push(AutoPoint { beat: at - 1e-6, value: held, curve: 0.0 });
+            }
+            if !l.points.iter().any(|p| (p.beat - end).abs() < 1e-9) {
+                l.points.push(AutoPoint { beat: end, value: held, curve: 0.0 });
+            }
+        }
         l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
     }
     t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
@@ -4054,6 +4068,28 @@ impl Song {
 #[cfg(test)]
 mod time_tests {
     use super::*;
+
+    /// Paste Time into a track that has no lane for a pasted target: the new lane holds the
+    /// control's own value up to the piece and goes back to it right after (#811: it ramped from
+    /// the piece's last value to the control's value at beat 16).
+    #[test]
+    fn a_pasted_piece_in_a_new_lane_returns_to_the_controls_value() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        s.tracks[a].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 4.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 }];
+        let chunk = s.copy_time(0.0, 4.0);
+        // the lane gone, the fader at its own place
+        s.tracks[a].auto.clear();
+        s.tracks[a].volume_db = -32.0;
+        let held = AutoTarget::Volume.current_norm(&s.tracks[a]).unwrap();
+        s.paste_time(4.0, &chunk);
+        let l = s.tracks[a].auto_lane(AutoTarget::Volume).expect("a lane for the pasted piece");
+        assert!((l.value_at(2.0) - held).abs() < 1e-3, "before the piece, the fader's value: {} vs {held} {:?}", l.value_at(2.0), l.points);
+        assert!((l.value_at(6.0) - 0.5).abs() < 1e-3, "in the piece, its own ramp: {}", l.value_at(6.0));
+        for b in [8.5, 10.0, 15.0] {
+            assert!((l.value_at(b) - held).abs() < 1e-3, "after the piece, back at the fader's value at {b}: {} vs {held} {:?}", l.value_at(b), l.points);
+        }
+    }
 
     /// Time edits hold automation at their edges (#264), keep the signature in force after a
     /// cut (#267), bring a cut range's signatures and locators back on paste (#268), and a Set's

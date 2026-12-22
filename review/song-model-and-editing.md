@@ -27,10 +27,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Use `insert_plain_track(TrackKind::Midi)`, as stems do (#779), if the person agrees.
 
-### - [ ] 811. Paste Time into a track with no lane for a pasted target ramps after the piece instead of returning to the control's value (Medium)
+### - [x] 811. Paste Time into a track with no lane for a pasted target ramps after the piece instead of returning to the control's value (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:45 UTC, commit `42162f48` (Cycle 4 medium review, part 5)
+- **Fixed:** 2026-12-22 11:51 UTC. `paste_piece`: a lane made for the paste holds the control's own value right up to the piece and returns to it right after (points at the piece's start and end), as an existing lane's held gap does; before, its two flat end points made ramps from beat 0 into the piece and from the piece's end to beat 16 (`src/model.rs`).
+- **To verify:** `model::time_tests::a_pasted_piece_in_a_new_lane_returns_to_the_controls_value` (fails without the fix: the lane ramps before and after the piece).
 
 `src/model.rs:3896`: `ensure_auto` makes the new lane flat with its end point at `max(end, 16)`, and since the lane didn't exist `insert_time` left no held point at `end`. With `end < 16` the line runs from the piece's last value to the static value at beat 16: beats 0-4 of a Volume lane rising to 1.0 pasted at beat 4 into a track with the fader at 0.5 slide from 1.0 to 0.5 over beats 8-16.
 
