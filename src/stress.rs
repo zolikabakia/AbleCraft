@@ -7,6 +7,9 @@
 //!   scenes, time edits, undo and redo - each followed by checks: the Set is consistent, the
 //!   engine renders it without a single bad number, and a save opens again unchanged.
 //! - **Files:** a giant Set (128 tracks x 64 scenes of clips) saved, opened and copied for undo.
+//! - **Torture:** everything at once - a huge Set under a pile of effects reordered round after
+//!   round (tracks, devices, scenes, clips), undone and redone, the transport hammered, blocks of
+//!   every size checked, and exports in every format running on threads beside it.
 
 use crate::engine::{Rt, flush_denormals};
 use crate::model::*;
@@ -399,6 +402,395 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
     Ok(out)
 }
 
+/// How hard `torture` pushes.
+#[derive(Clone, Copy, Debug)]
+pub struct TortureCfg {
+    /// Copies of the demo song's seven tracks (`stacked_song`).
+    pub copies: usize,
+    /// Effects added to every track, return and the Main track before the rounds start.
+    pub fx_per_track: usize,
+    /// Rounds of edits and transport changes.
+    pub rounds: usize,
+    /// Exports made while editing, on threads of their own.
+    pub exports: usize,
+    /// At most this many exports running at once.
+    pub parallel: usize,
+    pub seed: u64,
+}
+
+/// What `torture` did.
+#[derive(Debug, Default)]
+pub struct TortureResult {
+    pub tracks: usize,
+    pub devices: usize,
+    pub max_devices: usize,
+    pub kinds: std::collections::BTreeMap<&'static str, usize>,
+    pub undos: usize,
+    pub redos: usize,
+    pub blocks: usize,
+    pub frames: u64,
+    pub plays: usize,
+    pub stops: usize,
+    pub locates: usize,
+    pub launches: usize,
+    pub exports: usize,
+    pub export_bytes: u64,
+    pub saves: usize,
+    pub notes: u64,
+    /// The slowest render block of 256 frames or more, in ms per 1,000 frames.
+    pub worst_block_ms: f64,
+}
+
+/// Every device in the Set, racks' and kits' insides too.
+fn device_count(s: &Song) -> usize {
+    s.tracks.iter().chain(&s.returns).chain(std::iter::once(&s.master)).flat_map(|t| &t.devices).map(|d| crate::model::device_uids_deep(d).len()).sum()
+}
+
+/// A device of `kind` with every control set to a random value in its range.
+fn random_device(s: &mut Song, d: &mut Dice, kind: &str) -> Option<Device> {
+    let mut dev = s.device(kind)?;
+    if let Some(info) = dev.info() {
+        for (k, p) in info.params.iter().enumerate() {
+            if let Some(v) = dev.params.get_mut(k) {
+                *v = if p.choices.is_empty() { p.min + (p.max - p.min) * d.unit() as f32 } else { d.below(p.choices.len()) as f32 };
+            }
+        }
+    }
+    Some(dev)
+}
+
+/// Swaps scenes `a` and `b`, every track's slots (and frozen copies') with them.
+fn swap_scenes(s: &mut Song, a: usize, b: usize) {
+    s.scenes.swap(a, b);
+    for t in &mut s.tracks {
+        if a.max(b) < t.slots.len() {
+            t.slots.swap(a, b);
+        }
+        if let Some(fz) = t.frozen.as_deref_mut()
+            && a.max(b) < fz.slots.len()
+        {
+            fz.slots.swap(a, b);
+        }
+    }
+}
+
+/// Mostly reordering: tracks, devices (in a chain and between tracks), scenes and clips; with
+/// effects added and taken out, controls moved, tempo and loop changed. Returns the edit's name.
+fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'static str {
+    let nt = s.tracks.len();
+    match d.below(14) {
+        0 | 1 if nt > 1 => {
+            let (from, onto) = (d.below(nt), d.below(nt));
+            s.move_track_block(from, onto);
+            "move a track"
+        }
+        2 | 3 if nt > 0 => {
+            let t = &mut s.tracks[d.below(nt)];
+            let n = t.devices.len();
+            if n > 1 {
+                let dev = t.devices.remove(d.below(n));
+                let at = d.below(n);
+                t.devices.insert(at, dev);
+            }
+            "move a device in its chain"
+        }
+        4 if nt > 1 => {
+            // (an effect only: an instrument moved onto an audio track, or a second one, is
+            // not a move the app allows)
+            let (a, b) = (d.below(nt), d.below(nt));
+            let k = d.below(s.tracks[a].devices.len().max(1));
+            if a != b && s.tracks[a].devices.get(k).is_some_and(|x| !x.is_instrument() && !crate::fx::is_midi_fx(&x.kind)) {
+                let dev = s.tracks[a].devices.remove(k);
+                // (its automation stays behind: the lanes would point at a device that left)
+                s.tracks[a].auto.retain(|l| !matches!(l.target, AutoTarget::Device { dev: u, .. } if u == dev.uid));
+                let at = d.below(s.tracks[b].devices.len() + 1);
+                s.tracks[b].devices.insert(at, dev);
+            }
+            "move a device to another track"
+        }
+        5 if s.scenes.len() > 1 => {
+            let n = s.scenes.len();
+            swap_scenes(s, d.below(n), d.below(n));
+            "move a scene"
+        }
+        6 if nt > 1 && !s.scenes.is_empty() => {
+            let (a, b) = (d.below(nt), d.below(nt));
+            let (sa, sb) = (d.below(s.scenes.len()), d.below(s.scenes.len()));
+            // (between tracks of a kind: MIDI clips stay on MIDI tracks, audio on audio)
+            if s.tracks[a].kind == s.tracks[b].kind && !s.tracks[a].is_group && !s.tracks[b].is_group {
+                let c = s.tracks[a].slots.get_mut(sa).and_then(Option::take);
+                if let Some(slot) = s.tracks[b].slots.get_mut(sb) {
+                    *slot = c;
+                }
+            }
+            "move a clip to another slot"
+        }
+        7 | 8 => {
+            let all = s.tracks.len() + s.returns.len() + 1;
+            let k = d.below(all);
+            let kind = effects[d.below(effects.len())];
+            if let Some(dev) = random_device(s, d, kind) {
+                let t = if k < s.tracks.len() { &mut s.tracks[k] } else if k < all - 1 { &mut s.returns[k - s.tracks.len()] } else { &mut s.master };
+                let at = d.below(t.devices.len() + 1);
+                t.devices.insert(at, dev);
+            }
+            "add an effect"
+        }
+        9 if nt > 0 => {
+            let t = &mut s.tracks[d.below(nt)];
+            if let Some(k) = t.devices.iter().position(|x| !x.is_instrument()) {
+                let gone = t.devices.remove(k);
+                t.auto.retain(|l| !matches!(l.target, AutoTarget::Device { dev: u, .. } if u == gone.uid));
+            }
+            "take an effect out"
+        }
+        10 | 11 if nt > 0 => {
+            let t = &mut s.tracks[d.below(nt)];
+            let n = t.devices.len();
+            if n > 0 {
+                let dev = &mut t.devices[d.below(n)];
+                if let Some(info) = dev.info() {
+                    let np = info.params.len().min(dev.params.len());
+                    if np > 0 {
+                        let k = d.below(np);
+                        let p = &info.params[k];
+                        dev.params[k] = if p.choices.is_empty() { p.min + (p.max - p.min) * d.unit() as f32 } else { d.below(p.choices.len()) as f32 };
+                    }
+                }
+                if d.below(8) == 0 {
+                    dev.on = !dev.on;
+                }
+            }
+            "move a control"
+        }
+        12 => {
+            s.tempo = 40.0 + d.unit() * 260.0;
+            "change the tempo"
+        }
+        _ => {
+            s.loop_on = d.below(2) == 0;
+            s.loop_start = (d.below(64) as f64) * 4.0;
+            s.loop_len = [0.25, 1.0, 4.0, 16.0][d.below(4)];
+            "change the loop"
+        }
+    }
+}
+
+/// The transport pushed around, then `blocks` render blocks of odd sizes, each checked.
+fn torture_play(rt: &mut Rt, s: &Song, d: &mut Dice, out: &mut TortureResult, blocks: usize) -> Result<(), String> {
+    match d.below(8) {
+        0 => {
+            rt.play();
+            out.plays += 1;
+        }
+        1 => {
+            rt.stop();
+            out.stops += 1;
+        }
+        2 => {
+            // stop and start again at once, as a hammered space bar does
+            for _ in 0..1 + d.below(6) {
+                rt.stop();
+                rt.play();
+            }
+            out.stops += 1;
+            out.plays += 1;
+        }
+        3 | 4 => {
+            rt.locate(d.unit() * s.arrangement_end().max(4.0));
+            out.locates += 1;
+        }
+        5 if !s.scenes.is_empty() => {
+            rt.launch_scene(d.below(s.scenes.len()));
+            out.launches += 1;
+        }
+        6 => rt.stop_all_clips(),
+        _ => rt.back_to_arrangement(),
+    }
+    for _ in 0..blocks {
+        let n = [1, 7, 64, 128, 256, 333, 512, 1024, 2048, 4096][d.below(10)];
+        let t0 = Instant::now();
+        rt.render(n);
+        let ms = t0.elapsed().as_secs_f64() * 1000.0 * 1000.0 / n as f64;
+        // (blocks of 256 frames and up: a block of one frame is mostly its own overhead)
+        if n >= 256 {
+            out.worst_block_ms = out.worst_block_ms.max(ms);
+        }
+        out.blocks += 1;
+        out.frames += n as u64;
+        if let Some(bad) = rt.out.iter().find(|x| !x.is_finite()) {
+            return Err(format!("the engine gave {bad} in a block of {n}"));
+        }
+        let (faulted, panics) = crate::engine::faults(rt);
+        if !faulted.is_empty() || panics > 0 {
+            return Err(format!("a device crashed during the render ({}{panics} panic(s))", if faulted.is_empty() { String::new() } else { format!("{}; ", faulted.join(", ")) }));
+        }
+    }
+    out.notes = rt.notes_sent;
+    Ok(())
+}
+
+/// One export of `s` on a thread of its own: a random format, the loop or a short whole Set,
+/// sometimes a stem. The file must be there and hold more than its header.
+fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64) -> std::thread::JoinHandle<Result<u64, String>> {
+    std::thread::spawn(move || {
+        use crate::engine::{ExportFormat, ExportOpts, ExportRange};
+        let formats = [ExportFormat::Wav, ExportFormat::Flac, ExportFormat::Aiff, ExportFormat::Ogg, ExportFormat::Mp3, ExportFormat::Alac, ExportFormat::Aac];
+        let format = formats[(pick % formats.len() as u64) as usize];
+        let mut s = s;
+        // (a short piece: the loop, at most two bars of it, so the many exports finish)
+        s.loop_len = s.loop_len.clamp(0.25, 8.0);
+        let o = ExportOpts {
+            sr: [44_100, 48_000, 96_000][(pick / 7 % 3) as usize],
+            bits: if format == ExportFormat::Flac || format == ExportFormat::Alac { 24 } else { [16, 24, 32][(pick / 21 % 3) as usize] },
+            range: ExportRange::Loop,
+            format,
+            normalize: pick.is_multiple_of(2),
+            tail_secs: 0.5,
+            stems: false,
+            kbps: 192,
+        };
+        // now and then one track alone, as Export's stems do
+        if pick.is_multiple_of(5) && !s.tracks.is_empty() {
+            s = crate::engine::stem_song(&s, (pick / 5) as usize % s.tracks.len());
+        }
+        let path = dir.join(format!("export-{k}.{}", format.ext()));
+        let p = path.to_string_lossy().to_string();
+        let (secs, peak) = crate::engine::export_with(&s, &p, &o).map_err(|e| format!("export {k} ({format:?}): {e}"))?;
+        if !secs.is_finite() || secs <= 0.0 || peak.is_nan() {
+            return Err(format!("export {k} ({format:?}): {secs} s, peak {peak} dB"));
+        }
+        let bytes = std::fs::metadata(&path).map(|m| m.len()).map_err(|e| format!("export {k} ({format:?}): no file: {e}"))?;
+        if bytes < 128 {
+            return Err(format!("export {k} ({format:?}): only {bytes} bytes"));
+        }
+        let _ = std::fs::remove_file(&path);
+        Ok(bytes)
+    })
+}
+
+/// Pushes the engine, the Set and the exports all at once, as hard as `cfg` says: a huge Set
+/// buried in effects, then round after round of reordering (tracks, devices, scenes, clips),
+/// effects added and taken out, controls moved, undo and redo, with the transport hammered
+/// (play, stop, locate, scene launches) and render blocks of every size checked for bad numbers
+/// and crashed devices, while exports in every format run on threads beside it and save round
+/// trips check the Set comes back the same.
+pub fn torture(cfg: TortureCfg) -> Result<TortureResult, String> {
+    flush_denormals();
+    let mut d = Dice(cfg.seed | 1);
+    let effects: Vec<&'static str> = crate::fx::all_devices()
+        .iter()
+        .filter(|i| !i.is_instrument && !i.id.starts_with("ext_") && !crate::plugins::is_hosted(i.id) && !crate::fx::is_midi_fx(i.id))
+        .map(|i| i.id)
+        .filter(|k| Device::new(0, k).is_some_and(|x| !x.is_instrument()))
+        .collect();
+    if effects.is_empty() {
+        return Err("no effects to add".into());
+    }
+    let mut s = stacked_song(cfg.copies);
+    // buried in effects: every track, return and the Main track
+    for ti in 0..s.tracks.len() + s.returns.len() + 1 {
+        for _ in 0..cfg.fx_per_track {
+            let kind = effects[d.below(effects.len())];
+            if let Some(dev) = random_device(&mut s, &mut d, kind) {
+                let t = if ti < s.tracks.len() { &mut s.tracks[ti] } else if ti < s.tracks.len() + s.returns.len() { &mut s.returns[ti - s.tracks.len()] } else { &mut s.master };
+                t.devices.push(dev);
+            }
+        }
+    }
+    s.sanitize();
+    check(&s).map_err(|e| format!("the Set before the rounds: {e}"))?;
+    let mut out = TortureResult { tracks: s.tracks.len(), devices: device_count(&s), ..Default::default() };
+    // (a folder of its own for the exports, gone with all it holds when the run ends, failed or not)
+    struct Folder(std::path::PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let dir = Folder(std::env::temp_dir().join(format!("ablecraft-torture-{}-{stamp}", std::process::id())));
+    std::fs::create_dir_all(&dir.0).map_err(|e| format!("a folder for the exports: {e}"))?;
+    let mut rt = Rt::new_offline(&s, 48_000.0);
+    rt.chase = true;
+    rt.back_to_arrangement();
+    rt.play();
+    let (mut undo, mut redo): (Vec<Song>, Vec<Song>) = (vec![], vec![]);
+    let mut running: Vec<std::thread::JoinHandle<Result<u64, String>>> = vec![];
+    let every = (cfg.rounds / cfg.exports.max(1)).max(1);
+    let mut started = 0;
+    let finish = |h: std::thread::JoinHandle<Result<u64, String>>, out: &mut TortureResult| -> Result<(), String> {
+        let bytes = h.join().map_err(|_| "an export thread panicked".to_string())??;
+        out.exports += 1;
+        out.export_bytes += bytes;
+        Ok(())
+    };
+    for round in 0..cfg.rounds {
+        match d.below(12) {
+            0 if !undo.is_empty() => {
+                if let Some(prev) = undo.pop() {
+                    redo.push(std::mem::replace(&mut s, prev));
+                    out.undos += 1;
+                }
+            }
+            1 if !redo.is_empty() => {
+                if let Some(next) = redo.pop() {
+                    undo.push(std::mem::replace(&mut s, next));
+                    out.redos += 1;
+                }
+            }
+            _ => {
+                undo.push(s.clone());
+                if undo.len() > 64 {
+                    undo.remove(0);
+                }
+                redo.clear();
+                // a burst of edits at once, as a drag over many frames makes
+                for _ in 0..1 + d.below(4) {
+                    let what = torture_edit(&mut s, &mut d, &effects);
+                    *out.kinds.entry(what).or_default() += 1;
+                }
+                s.sanitize();
+            }
+        }
+        check(&s).map_err(|e| format!("round {round}: {e}"))?;
+        out.max_devices = out.max_devices.max(device_count(&s));
+        rt.sync(&s);
+        let blocks = 1 + d.below(3);
+        torture_play(&mut rt, &s, &mut d, &mut out, blocks).map_err(|e| format!("round {round}: {e}"))?;
+        if round % every == 0 && started < cfg.exports {
+            while running.len() >= cfg.parallel.max(1) {
+                finish(running.remove(0), &mut out).map_err(|e| format!("round {round}: {e}"))?;
+            }
+            running.push(torture_export(s.clone(), dir.0.clone(), started, d.next()));
+            started += 1;
+        }
+        if round % 97 == 0 {
+            let text = serde_json::to_string(&s).map_err(|e| format!("round {round}: save: {e}"))?;
+            let mut back: Song = serde_json::from_str(&text).map_err(|e| format!("round {round}: open: {e}"))?;
+            back.sanitize();
+            if serde_json::to_string(&back).unwrap_or_default() != text {
+                return Err(format!("round {round}: a saved Set opened differently"));
+            }
+            out.saves += 1;
+        }
+    }
+    for h in running {
+        finish(h, &mut out)?;
+    }
+    // the end: everything stopped, and the engine still gives real numbers
+    rt.stop();
+    rt.stop_all_clips();
+    for _ in 0..8 {
+        rt.render(1024);
+        if let Some(bad) = rt.out.iter().find(|x| !x.is_finite()) {
+            return Err(format!("after the last stop the engine gave {bad}"));
+        }
+    }
+    out.notes = rt.notes_sent;
+    Ok(out)
+}
+
 /// How long the engine is held for one edit of `s` (a fader moved), the old way (copying and
 /// freeing the Set inside) and now (both outside): (before, now) in seconds, best of 20.
 pub fn sync_wait(s: &Song) -> (f64, f64) {
@@ -509,6 +901,41 @@ pub fn run() -> String {
         Err(e) => r += &format!("**Problem:** {e}\n"),
     }
 
+    r += "\n## Torture: everything at once\n\n";
+    let cfg = TortureCfg { copies: 8, fx_per_track: 24, rounds: 3000, exports: 48, parallel: cores.clamp(2, 8), seed: 0x70_27_0E };
+    let t0 = Instant::now();
+    match torture(cfg) {
+        Ok(f) => {
+            r += &format!(
+                "The 3-minute song x {} ({} tracks) buried under {} effects on every track, return and the Main track ({} devices at the start, up to {}), then {} rounds of reordering tracks, devices, scenes and clips, effects added and taken out, controls moved, {} undos and {} redos, with the transport hammered ({} plays, {} stops, {} locates, {} scene launches) and {} render blocks of 1 to 4,096 frames ({:.0} s of sound, the slowest {:.2} ms per 1,000 frames) checked for bad numbers and crashed devices, while {} exports in seven formats ({:.1} MB) ran {} at a time beside it and {} save round trips gave the same Set back. Took {:.0} s. **No problems.**\n\n| Edit | Times |\n|---|---|\n",
+                cfg.copies,
+                f.tracks,
+                cfg.fx_per_track,
+                f.devices,
+                f.max_devices,
+                cfg.rounds,
+                f.undos,
+                f.redos,
+                f.plays,
+                f.stops,
+                f.locates,
+                f.launches,
+                f.blocks,
+                f.frames as f64 / 48_000.0,
+                f.worst_block_ms,
+                f.exports,
+                f.export_bytes as f64 / 1e6,
+                cfg.parallel,
+                f.saves,
+                t0.elapsed().as_secs_f64()
+            );
+            for (k, n) in &f.kinds {
+                r += &format!("| {k} | {n} |\n");
+            }
+        }
+        Err(e) => r += &format!("**Problem:** {e}\n"),
+    }
+
     r += "\n## Files: a giant Set\n\n";
     let g = giant_song();
     let notes: usize = g.tracks.iter().map(|t| t.slots.iter().flatten().map(|c| c.notes.len()).sum::<usize>()).sum();
@@ -553,6 +980,36 @@ pub fn run() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Everything at once, small enough for every test run: a Set under a pile of effects,
+    /// reordered, undone and redone round after round while the transport is hammered, blocks
+    /// of every size render real numbers, and exports in every format run beside it.
+    #[test]
+    fn torture_holds_up() {
+        let f = torture(TortureCfg { copies: 1, fx_per_track: 6, rounds: 300, exports: 7, parallel: 3, seed: 0xBAD_5EED }).unwrap();
+        assert!(f.kinds.get("move a track").copied().unwrap_or(0) > 10, "{:?}", f.kinds);
+        assert!(f.kinds.get("move a device in its chain").copied().unwrap_or(0) > 10, "{:?}", f.kinds);
+        assert!(f.kinds.get("move a scene").copied().unwrap_or(0) > 5, "{:?}", f.kinds);
+        assert!(f.devices >= 7 * 6 && f.max_devices >= f.devices, "{} devices, up to {}", f.devices, f.max_devices);
+        assert!(f.plays > 0 && f.stops > 0 && f.locates > 0 && f.launches > 0, "{f:?}");
+        assert!(f.undos > 0 && f.redos > 0, "{f:?}");
+        assert_eq!(f.exports, 7, "every export finished");
+        assert!(f.export_bytes > 7 * 128 && f.saves > 0 && f.notes > 0, "{f:?}");
+    }
+
+    /// The same at a size nobody would make: 16 copies of the song (112 tracks) under 48
+    /// effects each - about 5,700 devices - for 5,000 rounds and 64 exports, 4 at a time. (Each
+    /// export builds an engine of its own, about 0.3 MB a device: 32 copies, 8 at a time, asked
+    /// for more than 43 GB.)
+    /// Run on purpose: `cargo test --release -- --ignored torture_at_an_ungodly_size --nocapture`.
+    #[test]
+    #[ignore = "takes many minutes: run it on purpose"]
+    fn torture_at_an_ungodly_size() {
+        let t0 = Instant::now();
+        let f = torture(TortureCfg { copies: 16, fx_per_track: 48, rounds: 5000, exports: 64, parallel: 4, seed: 0x0DD_5EED }).unwrap();
+        println!("{f:#?}\ntook {:.0} s", t0.elapsed().as_secs_f64());
+        assert_eq!(f.exports, 64);
+    }
 
     /// The stacked Set turns every copy down alike, the first too, and keeps no volume lane
     /// to put a fader back to full (#302).
