@@ -635,7 +635,7 @@ impl App {
             let mut t = pi.to_normalized(v);
             let col = if !mapped.is_empty() { Color32::from_rgb(110, 200, 120) } else if dv.on { ACCENT() } else { DIM() };
             let map_mac = self.macro_map.filter(|(u, _)| *u == d.uid).and_then(|(_, m)| m);
-            let kresp = knob_at(ui, Id::new(("rk_k", d.uid, ci, di, k)), kr, &mut t, pi.to_normalized(pi.default), col, pi.min < 0.0 && pi.max > 0.0);
+            let kresp = knob_at(ui, Id::new(("rk_k", d.uid, ci, di, k)), pi.name, kr, &mut t, pi.to_normalized(pi.default), col, pi.min < 0.0 && pi.max > 0.0);
             if let Some(mac) = map_mac {
                 // Macro Map mode: every control is outlined, a click maps or unmaps it
                 let mapped_here = mapped.contains(&mac);

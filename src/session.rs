@@ -748,7 +748,7 @@ impl App {
         let kr = Rect::from_center_size(pos2(mr.center().x, mr.top() + 24.0), vec2(28.0, 28.0));
         if kr.intersects(clip) {
             let mut norm = (pan * 0.5 + 0.5).clamp(0.0, 1.0);
-            let kresp = knob_at(ui, Id::new(("chainpan", uid, k)), kr, &mut norm, 0.5, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), true);
+            let kresp = knob_at(ui, Id::new(("chainpan", uid, k)), "Chain Pan", kr, &mut norm, 0.5, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), true);
             if kresp.changed() {
                 pan = (norm * 2.0 - 1.0).clamp(-1.0, 1.0);
                 changed = true;
@@ -1497,7 +1497,7 @@ impl App {
                 let letter = (b'A' + ri as u8 % 26) as char;
                 if kr.intersects(clip) {
                     let mut v = nt.sends.get(ri).copied().unwrap_or(0.0);
-                    let resp = knob_at(ui, Id::new(("send", t.uid, ri)), kr.intersect(clip), &mut v, 0.0, MIX_ARC(), false);
+                    let resp = knob_at(ui, Id::new(("send", t.uid, ri)), &format!("Send {letter}"), kr.intersect(clip), &mut v, 0.0, MIX_ARC(), false);
                     self.map_spot(kr.intersect(clip), MapTarget::Send(t.uid, ri as u8));
                     if resp.hovered() || resp.dragged() {
                         focus_brackets(p, kr.expand(2.0));
@@ -1669,7 +1669,7 @@ impl App {
             }
         } else if kr.intersects(clip) {
             let mut v = (nt.pan + 1.0) * 0.5;
-            let resp = knob_at(ui, Id::new(("pan", t.uid)), kr.intersect(clip), &mut v, 0.5, MIX_ARC(), true);
+            let resp = knob_at(ui, Id::new(("pan", t.uid)), "Track Pan", kr.intersect(clip), &mut v, 0.5, MIX_ARC(), true);
             self.map_spot(kr.intersect(clip), MapTarget::Pan(t.uid));
             // a small triangle over the knob marks the centre, like the original
             let tc = pos2(kr.center().x, kr.top() - 2.0);
@@ -2509,7 +2509,7 @@ impl App {
             let kr = Rect::from_center_size(pos2(sr.center().x, sr.bottom() + 19.0), vec2(30.0, 30.0));
             if kr.bottom() < r.bottom() && kr.intersects(clip) {
                 let mut norm = ((self.song.cue_db + 70.0) / 76.0).clamp(0.0, 1.0);
-                let kresp = knob_at(ui, Id::new("cue_vol"), kr, &mut norm, 70.0 / 76.0, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), false);
+                let kresp = knob_at(ui, Id::new("cue_vol"), "Preview Volume", kr, &mut norm, 70.0 / 76.0, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), false);
                 if kresp.changed() {
                     self.song.cue_db = (norm * 76.0 - 70.0).clamp(-70.0, 6.0);
                     *changed = true;

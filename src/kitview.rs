@@ -661,7 +661,7 @@ impl App {
                 let kr = Rect::from_center_size(pos2(cell.center().x, cell.top() + 30.0), vec2(30.0, 30.0));
                 let def = if *bip { 0.5 } else { (0.0 - lo) / (hi - lo) };
                 let mut t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
-                let resp = knob_at(ui, Id::new(("kitknob", d.uid, i, k)), kr, &mut t, def, ACCENT(), *bip);
+                let resp = knob_at(ui, Id::new(("kitknob", d.uid, i, k)), lab, kr, &mut t, def, ACCENT(), *bip);
                 if resp.changed() {
                     let nv = lo + t * (hi - lo);
                     let m = mix_mut(nd, i);

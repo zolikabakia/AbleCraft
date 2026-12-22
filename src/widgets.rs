@@ -368,19 +368,15 @@ pub fn focus_brackets(p: &egui::Painter, r: Rect) {
 /// A rotary knob on a 0..1 travel. Drag up/down; double-click resets to `default`.
 pub fn knob(ui: &mut Ui, id: egui::Id, norm: &mut f32, default: f32, size: f32, color: Color32, bipolar: bool) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    knob_at(ui, id, rect, norm, default, color, bipolar)
+    knob_at(ui, id, "Knob", rect, norm, default, color, bipolar)
 }
 
-pub fn knob_at(ui: &mut Ui, id: egui::Id, rect: Rect, norm: &mut f32, default: f32, color: Color32, bipolar: bool) -> Response {
-    let mut resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
-    if resp.dragged() {
-        let fine = ui.input(|i| i.modifiers.shift);
-        let d = -resp.drag_delta().y / if fine { 600.0 } else { 150.0 };
-        if d != 0.0 {
-            *norm = (*norm + d).clamp(0.0, 1.0);
-            resp.mark_changed();
-        }
-    }
+/// `knob` at `rect`, named `name` (the slider's name a screen reader speaks).
+#[allow(clippy::too_many_arguments)]
+pub fn knob_at(ui: &mut Ui, id: egui::Id, name: &str, rect: Rect, norm: &mut f32, default: f32, color: Color32, bipolar: bool) -> Response {
+    // (the drag is CraftLibs': craft-ui's press and gesture, craft-behavior's ValueDrag - 150 points
+    // up for the whole travel, Shift a quarter as far - and a slider's AccessKit node)
+    let mut resp = crate::craftdrag::drag_value(ui, id, rect, name, norm, 150.0, 0.25);
     if resp.double_clicked() {
         *norm = default;
         resp.mark_changed();
@@ -634,22 +630,25 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
 /// the RMS (the average loudness, `rms`) as the solid bar under it, with peak-hold lines and clip
 /// lights (`stereo_meter`).
 pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
-    let mut resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
     let to_t = meter_t;
     let from_t = meter_db;
     let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
+    // the drag is CraftLibs' (craft-ui's press and gesture, craft-behavior's ValueDrag, a slider's
+    // AccessKit node), on the fader's place along its track: the track's height for the whole
+    // travel, Shift a fifth as far
     // (a fader squeezed to nothing has no travel: pressing it moves nothing - it divided by zero
     // and jumped to +6 dB)
-    if resp.dragged() && track.height() > 1.0 {
+    let mut resp = if track.height() > 1.0 {
         let mut t = to_t(*db);
-        let fine = ui.input(|i| i.modifiers.shift);
-        t = (t - resp.drag_delta().y / track.height() * if fine { 0.2 } else { 1.0 }).clamp(0.0, 1.0);
+        let resp = crate::craftdrag::drag_value(ui, id, rect, "Volume", &mut t, track.height(), 0.2);
         let nv = from_t(t).min(6.0);
-        if nv.is_finite() {
+        if resp.changed() && nv.is_finite() {
             *db = nv;
-            resp.mark_changed();
         }
-    }
+        resp
+    } else {
+        ui.interact(rect, id, Sense::CLICK)
+    };
     if resp.double_clicked() {
         *db = 0.0;
         resp.mark_changed();

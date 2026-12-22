@@ -20,6 +20,9 @@ impl Harness {
     pub fn new(w: f32, h: f32) -> Self {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
+        // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
+        // components - src/craftdrag.rs - which take no press without it)
+        crate::craftui::install(&ctx);
         Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
@@ -29,6 +32,7 @@ impl Harness {
         let input = egui::RawInput { events, time: Some(self.k as f64 * 0.05), screen_rect: Some(self.area), focused: true, ..Default::default() };
         let mut input = input;
         input.events.insert(0, Event::ModifiersChanged(self.mods));
+        crate::craftui::root_input(&self.ctx);
         let mut out = self.ctx.run_ui(input, |ui| view(ui));
         out.textures_delta.clear();
         self.nodes.clear();

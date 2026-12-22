@@ -1616,6 +1616,30 @@ craft-libs'.
   on 2026-12-13 and undone because they changed the mixer too much ("please revise that"). To
   finish: bring them back only in a form that keeps the mixer's look (AbleCraft's cap, knob and
   layout), and show it to the person before going further.
+  - 2026-12-22 (craft-libs `0f80623`), **waiting for the person to look**
+    (`docs/images/mixer-on-craftlibs.png`): the mixer's volume faders and every rotary knob (pan,
+    sends, Preview Volume, the rack chains' pan, and the device, rack, kit and granular panels'
+    knobs) are CraftLibs components now: `src/craftdrag.rs` (`DragValue`, on craft-ui's component
+    contract) - craft-ui runs the press and the edit gesture, craft-behavior's `ValueDrag` the drag
+    maths (Shift pressed partway slows only the travel after it), and each control is a slider in
+    the accessibility tree with its name ("Track Pan", "Send A", "Volume", the parameter's name).
+    The look is AbleCraft's, unchanged: the triangle cap, the arc-and-needle knob and the strip
+    layout are still painted by `widgets::fader_levels` and `knob_at` (CraftLibs' `Fader` and
+    `PanKnob` paint a slider cap and a dial of their own, and their style hook changes colours
+    and sizes, not shapes - so they would change the mixer again). Same feel: 150 points for a
+    knob's whole travel, the fader's track height for its own, Shift a quarter (knob) or a fifth
+    (fader) as far, double-click resets. Two small differences, CraftLibs': the drag is measured
+    from where the press began, so a drag past the end has to come back that far before the
+    value moves again; and the drag starts after a few points of movement. The controls take
+    no key focus, so AbleCraft's own keys stay where they were. Tried in the running app (the
+    pan knob and the fader of track 1 dragged with the mouse: the knob turned, the triangle
+    followed the pointer one to one). Tests `craftdrag::tests::a_craft_knob_drags_as_before_is_named_and_takes_no_key_focus`
+    (checked to fail with Shift not slowing the drag) and
+    `craftdrag::tests::shift_pressed_mid_drag_does_not_jump` (checked to fail with
+    `ValueDrag::value` in place of `value_segmented`); the test harness (`src/testui.rs`) now
+    installs the craft-ui runtime as the app does. The channel strip (its layout, buttons and
+    fields) stays AbleCraft's drawing: CraftLibs' `ChannelStrip` lays a strip out its own way.
+    Not ticked until the person has looked.
 - [ ] Window frame, side panels, browser, control bar.
   - 2026-12-13: the browser's search field is craft-ui's `TextField::search` (a search glyph, a
     clear button while there is text, Escape clears it), same place and size, in AbleCraft's
@@ -1627,6 +1651,11 @@ craft-libs'.
     found changed too much. Next: the browser's tag chips and list rows.
 - [ ] Session grid, Arrangement lanes, device panels, knobs, piano roll: craft-ui widgets where
   craft-libs has them; list what it lacks.
+  - 2026-12-22: the knobs are done with the mixer item above (every `knob_at` is a CraftLibs
+    `DragValue` in AbleCraft's look). For the rest, at `0f80623`: `craft-timeline`'s `ui` has
+    clips, a ruler, markers, waveforms, keyframes, slip and trim, a transport and an overview -
+    the next thing to read for the Arrangement lanes; craft-libs has no clip-launch grid, piano
+    roll or device rack.
 - [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
 - [ ] The filter designs and DSP in `vendor/soundcraft-dsp` onto `craft-audio-dsp`.

@@ -111,7 +111,7 @@ impl App {
                 let mut t = pi.to_normalized(v);
                 let bip = pi.min < 0.0 && pi.max > 0.0;
                 let kcol = if !d.on || idle.is_some() { DIM() } else { ACCENT() };
-                let kresp = knob_at(ui, Id::new(("dk", d.uid, i)), kr, &mut t, pi.to_normalized(pi.default), kcol, bip);
+                let kresp = knob_at(ui, Id::new(("dk", d.uid, i)), pi.name, kr, &mut t, pi.to_normalized(pi.default), kcol, bip);
                 if kresp.changed() {
                     nd.set(pi.id, pi.from_normalized(t));
                     *changed = true;
