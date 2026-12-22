@@ -166,6 +166,26 @@ pub fn check(s: &Song) -> Result<(), String> {
 }
 
 /// One random edit; returns its name.
+/// Where on track `t` device `dev` may go, as the app lets one be put: an instrument only on a
+/// MIDI track without one, after its MIDI effects; a MIDI effect only on a MIDI track, among the
+/// MIDI effects before the instrument; an audio effect after the instrument (a group track takes
+/// audio effects only). None when it can't go there - the fuzz put any device anywhere and
+/// built Sets the app can never make (#867).
+fn place_for(t: &Track, dev: &Device, d: &mut Dice) -> Option<usize> {
+    let midi = t.kind == TrackKind::Midi && !t.is_group;
+    let n = t.devices.len();
+    let midi_fx = t.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
+    let inst = t.devices.iter().position(Device::is_instrument);
+    if dev.is_instrument() {
+        (midi && inst.is_none()).then_some(midi_fx)
+    } else if crate::fx::is_midi_fx(&dev.kind) {
+        midi.then(|| d.below(midi_fx + 1))
+    } else {
+        let from = inst.map_or(midi_fx, |k| k + 1);
+        Some(from + d.below(n - from + 1))
+    }
+}
+
 fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
     let nt = s.tracks.len();
     match d.below(16) {
@@ -213,10 +233,10 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
         4 if nt > 0 => {
             let i = d.below(nt);
             let kind = kinds[d.below(kinds.len())];
-            if let Some(dev) = s.device(kind) {
-                let at = d.below(s.tracks[i].devices.len() + 1);
-                s.tracks[i].devices.insert(at, dev);
-            }
+            if let Some(dev) = s.device(kind)
+                && let Some(at) = place_for(&s.tracks[i], &dev, d) {
+                    s.tracks[i].devices.insert(at, dev);
+                }
             "add a device"
         }
         5 if nt > 0 => {
@@ -1211,6 +1231,31 @@ mod tests {
         FREED_IN_TIMING.with(|n| n.set(0));
         let _ = sync_wait_seen(&crate::model::demo_song(), |_, _| {});
         assert_eq!(FREED_IN_TIMING.with(|n| n.get()), 20, "freed inside all 20 timed syncs");
+    }
+
+    /// 400 seeds of the fuzz's edits leave Sets the app could make: no instrument or MIDI
+    /// effect on an audio or group track, at most one instrument on a MIDI track, its MIDI
+    /// effects before it - any device went anywhere (#867).
+    #[test]
+    fn the_fuzz_puts_devices_only_where_the_app_lets_them_go() {
+        let kinds: Vec<&'static str> = crate::fx::all_devices().iter().map(|i| i.id).filter(|k| !k.starts_with("ext_") && !crate::plugins::is_hosted(k)).collect();
+        for seed in 0..400u64 {
+            let mut d = Dice(seed * 2 + 1);
+            let mut s = crate::demo_song3::song();
+            for _ in 0..30 {
+                edit(&mut s, &mut d, &kinds);
+            }
+            for t in &s.tracks {
+                let inst: Vec<usize> = t.devices.iter().enumerate().filter(|(_, x)| x.is_instrument()).map(|(k, _)| k).collect();
+                let mfx: Vec<usize> = t.devices.iter().enumerate().filter(|(_, x)| crate::fx::is_midi_fx(&x.kind)).map(|(k, _)| k).collect();
+                if t.kind != TrackKind::Midi || t.is_group {
+                    assert!(inst.is_empty() && mfx.is_empty(), "seed {seed}: {} ({:?}) holds an instrument or MIDI effect", t.name, t.kind);
+                } else {
+                    assert!(inst.len() <= 1, "seed {seed}: {} holds {} instruments", t.name, inst.len());
+                    assert!(inst.first().is_none_or(|&i| mfx.iter().all(|&m| m < i)), "seed {seed}: {} has a MIDI effect after its instrument", t.name);
+                }
+            }
+        }
     }
 
     /// The fuzz cleans a Set as the app does after an edit and on opening (`sanitize`): an

@@ -36,10 +36,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Remember `self.pages.len()` before `flow` and draw the bar only when the page is the same; otherwise draw one bar per page, or `need()` the whole quote first. Test: a quote crossing a page break draws bars only over its own lines.
 
-### - [ ] 867. The random-edit fuzz builds Sets the app can never make (instruments on audio and group tracks) (Low)
+### - [x] 867. The random-edit fuzz builds Sets the app can never make (instruments on audio and group tracks) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:37 UTC. The fuzz's 'add a device' asks `place_for` where the device may go, as the app lets one be put: an instrument only on a MIDI track without one, after its MIDI effects; a MIDI effect only on a MIDI track, among the MIDI effects before the instrument; an audio effect after the instrument (group tracks take audio effects only); otherwise nothing is added (src/stress.rs).
+- **To verify:** `stress::tests::the_fuzz_puts_devices_only_where_the_app_lets_them_go` (400 seeds of 30 fuzz edits from the demo Set: no instrument or MIDI effect on an audio or group track, at most one instrument per MIDI track with its MIDI effects before it; seed 0 gave 'Bass holds 2 instruments' on the old code).
 
 `src/stress.rs:214`: `edit` case 4 inserts any kind from `kinds`, including instruments and MIDI effects, at any position on any track; `torture_edit` refuses this move and `sanitize` doesn't repair it, so the fuzz renders and round-trips impossible Sets (the reason #820 was fixed).
 
