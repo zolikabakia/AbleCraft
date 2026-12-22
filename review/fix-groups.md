@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(43).md`](../ISSUES(43).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(46).md`](../ISSUES(46).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(43).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(46).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -119,9 +119,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
 
-## 60. Transport and nested MIDI racks (2 Medium)
+## 60. Transport and nested MIDI racks (4 Medium)
 
 **Shared fix:** the engine keeps what the user queued: a Stop or launch pending when the transport stops, and a MIDI Effect Rack's notes inside a chain
 
 - #801 (Medium - open): A clip already stopped (its Stop queued) starts again on the next Play
 - #802 (Medium - open): A MIDI Effect Rack inside another rack's chain doesn't change the notes
+- #804 (Medium - open): MCP transport stop with a bar, sent while stopped, puts the playhead at bar 0
+- #805 (Medium - open): Play From Insert Marker plays from the Set's start when pressed while stopped
+
+## 61. Network Sync from outside the local network (1 Medium, held back)
+
+**Shared fix:** a packet from outside the local network changes nothing: no tempo, transport or peer change
+
+- #803 (Medium - open, held back: #26 again): A Network Sync packet from any internet address still changes the tempo and starts or stops the transport
