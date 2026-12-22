@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(58).md`](../ISSUES(58).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(60).md`](../ISSUES(60).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(58).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(60).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -160,3 +160,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #815 (Medium - open, held back): Session block moves and deletes change clips on frozen tracks
 - #816 (Medium - open, held back): Delete in the Arrangement deletes a Session block that is no longer shown
 - #817 (Medium - open, held back): A time selection over a folded group shows its members' clips selected, but Delete and moves leave them
+
+## 65. CraftLibs press targets (1 Medium, 1 Low)
+
+**Shared fix:** a press target keeps what the old `ui.interact` call said: disabled stays disabled, and each target has its own name and state
+
+- #818 (Medium - open): A greyed-out button still takes clicks and reads as enabled
+- #819 (Low - open): Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers

@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(58).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -132,3 +132,21 @@ progress and the Work list of every finding are in [`ISSUES(58).md`](../ISSUES(5
 `src/arrange.rs:1990`: `delete_arr_range` and `move_arr_range` walk only `visible_tracks()`; a folded group's members aren't visible and the group holds no clips, so nothing is removed, yet `delete_arr_range` returns true and Delete does nothing at all. Dragging a clip by its title in that range moves nothing of the group either. Came in with #797/#798's fix: held back from the next fix run.
 
 **Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.
+
+### - [ ] 818. A greyed-out button still takes clicks and reads as enabled: `press_sense` turns a hover-only sense into a click (came with the CraftLibs press targets) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:25 UTC, commit `1d3f8ead` (Cycle 4 medium review, part 6b)
+
+`src/craftpress.rs:130`: `press_sense` passes only `sense.senses_drag()` on to `press`, so every sense that doesn't drag becomes a click target; `Sense::hover()` callers that disable a button (`clippanel::flat_btn`, `set_btn`: Set Start/End while the clip isn't playing, Warp x2 and :2 with Warp off) now report `clicked()`, swallow the click, and are named as enabled buttons in the accessibility tree. Only the callers' own guards stop a wrong edit today.
+
+**Fix:** Give a hover-only sense no click in `press`/`press_sense`, and mark the node disabled.
+
+### - [ ] 819. Every Chorus mode button is named "High-pass on what goes into the chorus" for screen readers (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-22 11:25 UTC, commit `1d3f8ead` (Cycle 4 medium review, part 6b)
+
+`src/devview.rs:586`: When the mode buttons became press targets, the high-pass switch's name was copied onto them, so the three mode buttons and the real switch share one name and a screen-reader user can't tell which picks Chorus, Ensemble or Vibrato; the picked mode isn't exposed either.
+
+**Fix:** Name each by its mode (`*name`) and pass its on state.
