@@ -51,10 +51,12 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
 
-### - [ ] 828. Opening more than 64 Sets at once while AbleCraft runs drops the rest without a word (Medium)
+### - [x] 828. Opening more than 64 Sets at once while AbleCraft runs drops the rest without a word (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:50 UTC, commit `414794dd` (Cycle 5 medium review, part 3)
+- **Fixed:** 2026-12-22 14:10 UTC. `read_handover` sends the ACK only for a hand-over the listener takes whole: more than 64 Sets (`HANDOVER_LINES`) or a line of 4096 bytes or more (`HANDOVER_LINE_MAX`, the listener's own limits, now shared) gets none, so the launch opens its Sets itself (`src/single.rs`).
+- **To verify:** `single::tests::a_hand_over_of_too_many_sets_is_not_taken` (through `claim_at` and the listener; fails without the check: 100 Sets are acknowledged).
 
 `src/single.rs:479`: `read_handover` reads up to `HANDOVER_MAX` (256 KB) and sends the ACK once it sees the END line, but the parser keeps only `.lines().take(64)` and skips any line of 4096 bytes or more. The launch gets the ACK, returns `Start::Handed` and exits. Select 100 Sets in Explorer and choose Open: only the first 64 open and nothing reports the other 36.
 

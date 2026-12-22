@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 771 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 30 | Nothing to verify yet |
+| Open, not fixed (here) | 29 | Nothing to verify yet |
 | Numbered findings | 840 | 771 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 40 Medium and 23 Low findings
-and 1 Info: 30 open, 3 fixed in part and 36 fixed and not yet verified
+and 1 Info: 29 open, 3 fixed in part and 37 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 826 | Interface | Low | wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) | Open (held back: #497 again) | 2026-12-22 13:40 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
-| 828 | Files | Medium | Opening more than 64 Sets at once while AbleCraft runs drops the rest without a word | Open | 2026-12-22 13:50 |  |  |
+| 828 | Files | Medium | Opening more than 64 Sets at once while AbleCraft runs drops the rest without a word | Fixed, not yet verified | 2026-12-22 13:50 | 2026-12-22 14:10 |  |
 | 829 | Files | Medium | Convert to MIDI on a looping arrangement clip that plays several passes gives a clip one pass long, looping the wrong region | Open | 2026-12-22 13:50 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed in part, not yet verified (held back) | 2026-12-21 04:05 | 2026-12-21 22:20 |  |

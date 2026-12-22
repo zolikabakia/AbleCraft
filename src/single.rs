@@ -340,6 +340,9 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
 
 /// A hand-over is read up to this many bytes (64 paths of up to 4 KB each).
 const HANDOVER_MAX: u64 = 64 * 4096;
+/// At most this many lines (Sets) in one hand-over, each shorter than `HANDOVER_LINE_MAX`.
+const HANDOVER_LINES: usize = 64;
+const HANDOVER_LINE_MAX: usize = 4096;
 /// A hand-over reader still waiting after this long no longer holds a place (and where the
 /// system has read time limits - not Windows pipes - it stops reading then).
 const HANDOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -400,6 +403,13 @@ fn read_handover(conn: Stream) -> Option<Vec<u8>> {
         }
     }
     if ended {
+        // (more Sets than are opened from one hand-over, or a line too long to be a path: no
+        // ACK, so the launch opens them all itself - acknowledged, the ones past the 64th were
+        // dropped without a word - #828)
+        let lines: Vec<&[u8]> = out.split(|b| *b == b'\n').filter(|l| !l.trim_ascii().is_empty()).collect();
+        if lines.len() > HANDOVER_LINES || lines.iter().any(|l| l.len() >= HANDOVER_LINE_MAX) {
+            return None;
+        }
         let c = r.get_mut();
         let _ = c.write_all(format!("{ACK}\n").as_bytes()).and_then(|_| c.flush());
     }
@@ -476,11 +486,11 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
             // (a few lines from a short-lived launch; anything longer is cut off)
             if let Some(text) = read_handover(conn) {
                 let mut probe = false;
-                for line in BufReader::new(text.as_slice()).lines().take(64).map_while(Result::ok) {
+                for line in BufReader::new(text.as_slice()).lines().take(HANDOVER_LINES).map_while(Result::ok) {
                     let line = line.trim();
                     if line == PROBE {
                         probe = true;
-                    } else if !line.is_empty() && line.len() < 4096 {
+                    } else if !line.is_empty() && line.len() < HANDOVER_LINE_MAX {
                         paths.push(PathBuf::from(line));
                     }
                 }
@@ -675,6 +685,40 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![old.clone()])), "an older launch's hand-over opens: {got:?}");
+    }
+
+    /// A launch with more Sets than one hand-over opens (100 chosen in Explorer) gets no ACK and
+    /// opens them all itself; one with 64 is handed over whole (#828: 100 were acknowledged and
+    /// the 36 past the 64th dropped without a word).
+    #[test]
+    fn a_hand_over_of_too_many_sets_is_not_taken() {
+        let tag = format!("many-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let sets = |n: usize| -> Vec<PathBuf> { (0..n).map(|k| std::env::temp_dir().join(format!("Set {k}.ablecraft"))).collect() };
+        let many = sets(100);
+        assert!(matches!(claim_at(name(), &many, true), Start::Beside), "100 Sets: the launch opens them itself");
+        let ok = sets(64);
+        assert!(matches!(claim_at(name(), &ok, true), Start::Handed), "64 Sets are handed over");
+        let mut got = vec![];
+        for _ in 0..300 {
+            got.extend(intake.take());
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &ok)), "the 64 arrive whole: {} intakes", got.len());
+        assert!(!got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p.len() > 64 || p.contains(&many[99]))), "nothing of the 100");
     }
 
     /// More silent connections over time than there may be readers (HANDOVER_THREADS), all
