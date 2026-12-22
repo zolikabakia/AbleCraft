@@ -37,10 +37,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Set `self.remote_out_at = self.ui_now` unconditionally and move the shared outputs-changed check into one helper. Check: the #827 test and the surface/grid feedback tests.
 
-### - [ ] 869. run_block_id is a 25-line copy of run_block (Low)
+### - [x] 869. run_block_id is a 25-line copy of run_block (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:50 UTC. As the Fix line: `run_block` is now a one-line forwarder to `run_block_id`, its closures leaving out the note id; the copied loop is gone (src/inst.rs). Pure cleanup.
+- **To verify:** the golden sound test (every instrument at default and with every control moved) and the inst and duo tests pass unchanged, with clippy and the full suite.
 
 `src/inst.rs:396`: src/inst.rs:365 `run_block` and src/inst.rs:396 `run_block_id` are the same loop (sort events, apply at offsets, render a stereo sample, write io, apply late events, clear); `run_block_id` only also passes the note id. `run_block_id` has one caller (src/inst/duo.rs:374); `run_block` is used at src/inst.rs:494, 694, 807, 951, 1091.
 

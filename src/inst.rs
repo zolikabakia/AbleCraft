@@ -361,33 +361,9 @@ macro_rules! basics {
 }
 
 /// Runs a block for a voice-based instrument: applies the note events at their offsets and asks
-/// `render` for one stereo sample at a time.
-fn run_block<S>(state: &mut S, ev: &mut Events, io: &mut [Vec<f32>], frames: usize, mut on: impl FnMut(&mut S, u8, u8), mut off: impl FnMut(&mut S, u8), mut render: impl FnMut(&mut S) -> (f32, f32)) {
-    let nc = io.len().min(2);
-    let n = frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0));
-    sort_by_offset(&mut ev.0);
-    let mut k = 0;
-    for i in 0..n {
-        while k < ev.0.len() && ev.0[k].0 <= i {
-            let (_, note, vel, _) = ev.0[k];
-            if vel == 0 { off(state, note) } else { on(state, note, vel) }
-            k += 1;
-        }
-        let (l, r) = render(state);
-        if nc > 0 {
-            io[0][i] = l;
-        }
-        if nc > 1 {
-            io[1][i] = r;
-        }
-    }
-    // anything past the block end comes first next time
-    while k < ev.0.len() {
-        let (_, note, vel, _) = ev.0[k];
-        if vel == 0 { off(state, note) } else { on(state, note, vel) }
-        k += 1;
-    }
-    ev.0.clear();
+/// `render` for one stereo sample at a time (`run_block_id`, the notes' ids left out).
+fn run_block<S>(state: &mut S, ev: &mut Events, io: &mut [Vec<f32>], frames: usize, mut on: impl FnMut(&mut S, u8, u8), mut off: impl FnMut(&mut S, u8), render: impl FnMut(&mut S) -> (f32, f32)) {
+    run_block_id(state, ev, io, frames, |s, note, vel, _| on(s, note, vel), |s, note, _| off(s, note), render);
 }
 
 /// `run_block` for an instrument that tells notes apart by id (the Duo Synth): `on` and `off`
@@ -412,6 +388,7 @@ fn run_block_id<S>(state: &mut S, ev: &mut Events, io: &mut [Vec<f32>], frames: 
             io[1][i] = r;
         }
     }
+    // anything past the block end comes first next time
     while k < ev.0.len() {
         let (_, note, vel, id) = ev.0[k];
         if vel == 0 { off(state, note, id) } else { on(state, note, vel, id) }
