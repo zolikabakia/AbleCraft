@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 771 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 23 | Nothing to verify yet |
+| Open, not fixed (here) | 22 | Nothing to verify yet |
 | Numbered findings | 840 | 771 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 40 Medium and 23 Low findings
-and 1 Info: 23 open, 3 fixed in part and 43 fixed and not yet verified
+and 1 Info: 22 open, 3 fixed in part and 44 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -282,7 +282,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 822 | Audio engine | Medium | A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) | Open (held back: #18 again) | 2026-12-22 13:25 |  |  |
-| 823 | Audio engine | Medium | A sidechained effect in a drum pad's chain or a kit return never gets its key | Open | 2026-12-22 13:25 |  |  |
+| 823 | Audio engine | Medium | A sidechained effect in a drum pad's chain or a kit return never gets its key | Fixed, not yet verified | 2026-12-22 13:25 | 2026-12-22 14:54 |  |
 | 824 | Audio engine | Medium | Changing a Chord or Scale effect while a key is held leaves notes hanging | Fixed, not yet verified | 2026-12-22 13:25 | 2026-12-22 14:47 |  |
 | 803 | Security and network | Medium | A Network Sync packet from any internet address still changes the tempo and starts or stops the transport (#26 again; #766's fix covers only learn) | Open (held back: #26 again) | 2026-12-22 10:10 |  |  |
 | 825 | Security and network | Medium | A second AbleCraft copy marks the plug-in another copy is scanning as hung and skips it until Rescan (came in with #652's scan marker) | Open (held back: came in with #652's fix) | 2026-12-22 13:40 |  |  |

@@ -1851,7 +1851,8 @@ fn sidechains_deep(devs: &[crate::model::Device]) -> Vec<u64> {
     let mut out = vec![];
     for d in devs {
         out.extend(d.sidechain);
-        for c in &d.chains {
+        // (a kit's returns too: their keys were never kept or put first - #823)
+        for c in d.chains.iter().chain(d.kit_returns.iter()) {
             out.extend(sidechains_deep(&c.devices));
         }
     }
@@ -5666,7 +5667,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
 /// A drum kit whose pads may have their own effects: the pads without play together, then each
 /// pad with effects plays on its own through them (at its chain's level and pan, muted with
 /// it) and joins the rest.
-fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Transport, sr: f32) {
+fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Transport, sr: f32, sc_bus: &HashMap<u64, Vec<Vec<f32>>>) {
     d.plugin.set_param("render_only", -2.0);
     d.plugin.process(buf, n);
     // Delay Compensation inside the kit: every pad waits for the slowest pad's effects, the
@@ -5699,8 +5700,10 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
                 if dv.on && !dv.instrument {
                     transport_to(dv, transport);
                     // (as any effect: a panic or a not-a-number output is caught here, on the
-                    // pad's effect - not passed on to reset the whole kit every block)
-                    run_effect(dv, &mut pad, n, None);
+                    // pad's effect - not passed on to reset the whole kit every block; a keyed one
+                    // gets its key, as on a track or in a rack's chain - it got none - #823)
+                    let sc = dv.sc_src.and_then(|s| sc_bus.get(&s));
+                    run_keyed(dv, &mut pad, n, sc);
                     probe_update(dv, &pad, n);
                 }
             }
@@ -5744,7 +5747,9 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
         for dv in rc.devs.iter_mut() {
             if dv.on && !dv.instrument {
                 transport_to(dv, transport);
-                run_effect(dv, &mut rc.buf, n, None);
+                // (a keyed effect in a return gets its key - #823)
+                let sc = dv.sc_src.and_then(|s| sc_bus.get(&s));
+                run_keyed(dv, &mut rc.buf, n, sc);
                 probe_update(dv, &rc.buf, n);
             }
         }
@@ -5860,7 +5865,7 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
                 // instruments replace the buffer contents with their output (a drum kit with
                 // pads that have their own effects plays those through them)
                 if d.kind == "drum_kit" && !d.kit_sep.is_empty() {
-                    kit_with_pad_fx(d, &mut tr.buf, n, transport, sr);
+                    kit_with_pad_fx(d, &mut tr.buf, n, transport, sr, sc_bus);
                 } else {
                     d.plugin.process(&mut tr.buf, n);
                 }
@@ -9119,6 +9124,50 @@ mod routing_engine_tests {
         rt.render(480);
         let lag = rt.tracks[&ub].devs[1].returns[0].devs[0].sc_lag;
         assert!(lag > 0, "the kit return's keyed compressor waits for the limiter: {lag}");
+    }
+
+    /// A keyed compressor in a drum kit's return, and one in a pad's own chain, duck under their
+    /// key track: they get its sound (#823: kit effects ran with no key, and a return's key
+    /// track wasn't kept or put first).
+    #[test]
+    fn keyed_compressors_in_a_kits_return_and_pad_chain_duck() {
+        for in_return in [true, false] {
+            let (mut s, ua, ub, _) = set();
+            let bi = s.tracks.iter().position(|t| t.uid == ub).unwrap();
+            let mut comp = s.device("compressor").unwrap();
+            comp.set("threshold", -40.0);
+            comp.set("attack", 0.0);
+            comp.sidechain = Some(ua);
+            let mut kit = s.device("drum_kit").unwrap();
+            let pad = crate::fx::KIT_FIRST_SHOWN as usize;
+            while kit.pad_mix.len() <= pad {
+                kit.pad_mix.push(Default::default());
+            }
+            if in_return {
+                kit.kit_returns = vec![crate::model::Chain { name: "A".into(), devices: vec![comp], ..Default::default() }];
+                kit.pad_mix[pad].sends = [1.0, 0.0];
+            } else {
+                kit.chains = vec![crate::model::Chain { name: "Pad".into(), key_lo: pad as u8, key_hi: pad as u8, devices: vec![comp], ..Default::default() }];
+            }
+            s.tracks[bi].devices = vec![kit];
+            s.fix();
+            let mut rt = Rt::new(&s, 48_000.0);
+            rt.playing = true;
+            rt.render(480);
+            assert!(rt.sc_bus.contains_key(&ua), "the key track's sound is kept (in a return: {in_return})");
+            rt.live.push(LiveEv { track: ua, on: true, pitch: 60, vel: 110, id: 0 });
+            let mut ducked = false;
+            for _ in 0..200 {
+                rt.render(64);
+                let d = &rt.tracks[&ub].devs[0];
+                let c = if in_return { &d.returns[0].devs[0] } else { &d.chains[0].devs[0] };
+                if c.plugin.gain_reduction_db().abs() > 0.5 {
+                    ducked = true;
+                    break;
+                }
+            }
+            assert!(ducked, "the compressor ducked under its key (in a return: {in_return})");
+        }
     }
 
     /// The key itself, not only the lag worked out for it: a compressor in a rack chain after a

@@ -40,10 +40,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Reserve the take's chunk list and its map entry on the screen's side (for example in `keep_take_room`, next to the spare chunks), or keep the chunks in a fixed, preallocated structure; test with the allocation counter over a take of more than 256 chunks.
 
-### - [ ] 823. A sidechained effect in a drum pad's chain or a kit return never gets its key (Medium)
+### - [x] 823. A sidechained effect in a drum pad's chain or a kit return never gets its key (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)
+- **Fixed:** 2026-12-22 14:54 UTC. `kit_with_pad_fx` is given the block's sidechain buffers and runs the effects of a pad's own chain and of a kit return through `run_keyed` with their key, as on a track or in a rack's chain; `sidechains_deep` walks the kit returns too, so the key track is kept and put first (`src/engine.rs`).
+- **To verify:** `engine::routing_engine_tests::keyed_compressors_in_a_kits_return_and_pad_chain_duck` (fails with the kit's effects given no key: no ducking; and with the returns not walked: the key track isn't kept).
 
 `src/engine.rs:5699`: `kit_with_pad_fx` runs those effects with `run_effect(dv, .., None)` (lines 5655 and 5699), so no key is passed. `sidechains_deep` (line 1802) walks `d.chains` but not `d.kit_returns`, so the key track is not added to `sc_wanted`/`sc_bus` and `track_waves` does not order it before the kit's track. `pdc_for` still works out an `sc_lag` for these devices; the test at line 9034 checks only that lag. A compressor in a kit return keyed from the kick never ducks.
 
