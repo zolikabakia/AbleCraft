@@ -1037,6 +1037,41 @@ impl App {
 mod tests {
     use super::*;
 
+    /// An App with its Set in `dir`, at 120 BPM, and an audio track holding `samples` (mono,
+    /// 48 kHz) as a clip `name` warped at 120 BPM, `beats` long, at beat 0. Gives it and the track.
+    fn warped_audio_app(dir: &crate::test_dir::TestDir, name: &str, samples: Vec<f32>, beats: f64) -> (crate::app::App, usize) {
+        let mut app = crate::app::App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![samples]));
+        let mut c = Clip::midi(name, [0, 0, 0], beats);
+        c.audio = Some(AudioRef { path: format!("{}.wav", name.to_lowercase()), data: Some(data) });
+        c.warp = true;
+        c.warp_bpm = 120.0;
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, beats, c));
+        (app, t)
+    }
+
+    /// The Main track's tempo lane through `points` (beat, BPM, curve).
+    fn tempo_lane(points: &[(f64, f64, f32)]) -> AutoLane {
+        AutoLane { target: AutoTarget::Tempo, points: points.iter().map(|&(beat, bpm, curve)| AutoPoint { beat, value: crate::model::tempo_to_norm(bpm), curve }).collect(), unlinked: 0.0 }
+    }
+
+    /// Two seconds of 48 kHz audio with three hits a little off beats 1, 2 and 3 at 120 BPM
+    /// (40 and 30 ms late, 20 ms early).
+    fn three_late_hits() -> Vec<f32> {
+        let sr = 48000.0;
+        let mut l = vec![0.0f32; 96000];
+        for (k, late) in [(1usize, 0.04f32), (2, 0.03), (3, -0.02)] {
+            let at = ((k as f32 * 0.5 + late) * sr) as usize;
+            for i in 0..1500 {
+                l[at + i] = (i as f32 * 0.3).sin() * 0.8 * (1.0 - i as f32 / 1500.0);
+            }
+        }
+        l
+    }
+
     fn n(pitch: u8, start: f64) -> Note {
         Note { pitch, start, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
     }
@@ -1106,14 +1141,7 @@ mod tests {
     #[test]
     fn audio_quantize_pins_hits_to_the_grid() {
         // hits a little late of each beat (120 BPM: a beat is half a second)
-        let sr = 48000.0;
-        let mut l = vec![0.0f32; 96000];
-        for (k, late) in [(1usize, 0.04f32), (2, 0.03), (3, -0.02)] {
-            let at = ((k as f32 * 0.5 + late) * sr) as usize;
-            for i in 0..1500 {
-                l[at + i] = (i as f32 * 0.3).sin() * 0.8 * (1.0 - i as f32 / 1500.0);
-            }
-        }
+        let (sr, l) = (48000.0, three_late_hits());
         let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
         c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![l.clone(), l]))) });
         let n = quantize_audio(&mut c, 1.0, 1.0, 120.0);
@@ -1271,19 +1299,9 @@ mod tests {
     #[test]
     fn consolidate_follows_the_tempo_lane() {
         let dir = crate::test_dir::TestDir::new("consolidate-lane");
-        let mut app = crate::app::App::for_tests();
-        app.path = Some(dir.join("Set.ablecraft"));
-        app.song.tempo = 120.0;
-        let t = app.song.add_track(TrackKind::Audio, 0);
-        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 48_000 * 40]]));
-        let mut c = Clip::midi("Loop", [0, 0, 0], 80.0);
-        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
-        c.warp = true;
-        c.warp_bpm = 120.0;
-        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 80.0, c));
+        let (mut app, t) = warped_audio_app(&dir, "Loop", vec![0.2f32; 48_000 * 40], 80.0);
         // 120 BPM until beat 64, then 60 BPM
-        let n = |b: f64| crate::model::tempo_to_norm(b);
-        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.001, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        app.song.master.auto.push(tempo_lane(&[(0.0, 120.0, 0.0), (64.0, 120.0, 0.0), (64.001, 60.0, 0.0)]));
         let out = app.render_audio_range(t, 64.0, 8.0).expect("renders");
         let frames = out.audio.as_ref().and_then(|a| a.data.as_ref()).map(|d| d.frames()).unwrap_or(0);
         // 8 beats at 60 BPM: 8 s
@@ -1298,18 +1316,8 @@ mod tests {
     #[test]
     fn consolidate_on_a_tempo_step_renders_at_the_tempo_after_it() {
         let td = crate::test_dir::TestDir::new("consolidate-step");
-        let mut app = crate::app::App::for_tests();
-        app.path = Some(td.join("Set.ablecraft"));
-        app.song.tempo = 120.0;
-        let t = app.song.add_track(TrackKind::Audio, 0);
-        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 48_000 * 40]]));
-        let mut c = Clip::midi("Loop", [0, 0, 0], 80.0);
-        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
-        c.warp = true;
-        c.warp_bpm = 120.0;
-        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 80.0, c));
-        let n = |b: f64| crate::model::tempo_to_norm(b);
-        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 64.0, value: n(60.0), curve: 0.0 }, AutoPoint { beat: 100.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        let (mut app, t) = warped_audio_app(&td, "Loop", vec![0.2f32; 48_000 * 40], 80.0);
+        app.song.master.auto.push(tempo_lane(&[(0.0, 120.0, 0.0), (64.0, 120.0, 0.0), (64.0, 60.0, 0.0), (100.0, 60.0, 0.0)]));
         let out = app.render_audio_range(t, 64.0, 8.0).expect("renders");
         let d = out.audio.as_ref().and_then(|a| a.data.clone()).expect("audio");
         let ch = &d.ch()[0];
@@ -1363,19 +1371,9 @@ mod tests {
     #[test]
     fn consolidated_audio_keeps_time_across_a_tempo_change() {
         let dir = crate::test_dir::TestDir::new("consolidate-change");
-        let mut app = crate::app::App::for_tests();
-        app.path = Some(dir.join("Set.ablecraft"));
-        app.song.tempo = 120.0;
-        let t = app.song.add_track(TrackKind::Audio, 0);
-        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 48_000 * 10]]));
-        let mut c = Clip::midi("Loop", [0, 0, 0], 8.0);
-        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
-        c.warp = true;
-        c.warp_bpm = 120.0;
-        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, c));
+        let (mut app, t) = warped_audio_app(&dir, "Loop", vec![0.2f32; 48_000 * 10], 8.0);
         // 120 BPM over beats 0-4, 60 BPM over 4-8
-        let n = |b: f64| crate::model::tempo_to_norm(b);
-        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        app.song.master.auto.push(tempo_lane(&[(0.0, 120.0, 0.0), (4.0, 120.0, 0.0), (4.0, 60.0, 0.0)]));
         let out = app.render_audio_range(t, 0.0, 8.0).expect("renders");
         // 2 s then 4 s: each beat of the clip reads the audio where the render put that beat
         for (beat, want) in [(2.0, 1.0), (4.0, 2.0), (6.0, 4.0), (8.0, 6.0)] {
@@ -1391,20 +1389,10 @@ mod tests {
     #[test]
     fn consolidating_under_a_bent_tempo_segment_keeps_its_bend() {
         let dir = crate::test_dir::TestDir::new("consolidate-bent");
-        let mut app = crate::app::App::for_tests();
-        app.path = Some(dir.join("Set.ablecraft"));
-        app.song.tempo = 120.0;
-        let t = app.song.add_track(TrackKind::Audio, 0);
         // a ramp: each sample's value says which moment of the recording it is
-        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![(0..48_000 * 12).map(|i| i as f32 / 1.0e6).collect()]));
-        let mut c = Clip::midi("Ramp", [0, 0, 0], 16.0);
-        c.audio = Some(AudioRef { path: "ramp.wav".into(), data: Some(data) });
-        c.warp = true;
-        c.warp_bpm = 120.0;
-        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 16.0, c));
+        let (mut app, t) = warped_audio_app(&dir, "Ramp", (0..48_000 * 12).map(|i| i as f32 / 1.0e6).collect(), 16.0);
         // 120 down to 60 BPM over beats 0-16, bent
-        let n = |b: f64| crate::model::tempo_to_norm(b);
-        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.8 }, AutoPoint { beat: 16.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        app.song.master.auto.push(tempo_lane(&[(0.0, 120.0, 0.8), (16.0, 60.0, 0.0)]));
         let out = app.render_audio_range(t, 4.0, 8.0).expect("renders");
         let audio = out.audio.as_ref().and_then(|a| a.data.clone()).expect("audio");
         let at = |x: f64| {
@@ -1423,15 +1411,8 @@ mod tests {
     #[test]
     fn consolidated_warped_audio_stays_warped() {
         let dir = crate::test_dir::TestDir::new("consolidate");
-        let mut app = crate::app::App::for_tests();
-        app.path = Some(dir.join("Set.ablecraft"));
-        let t = app.song.add_track(TrackKind::Audio, 0);
-        let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.2f32; 96_000]]));
-        let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
-        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(data) });
-        c.warp = true;
-        c.warp_bpm = 120.0;
-        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c.clone()));
+        let (mut app, t) = warped_audio_app(&dir, "Loop", vec![0.2f32; 96_000], 4.0);
+        let mut c = app.song.tracks[t].arrangement[0].clip.clone();
         let warped = app.render_audio_range(t, 0.0, 4.0).expect("renders");
         c.warp = false;
         app.song.tracks[t].arrangement[0].clip = c;
@@ -1443,14 +1424,7 @@ mod tests {
     /// Audio Quantize keeps hand-placed warp markers and pins the hits between them (#266).
     #[test]
     fn audio_quantize_keeps_hand_placed_markers() {
-        let sr = 48000.0;
-        let mut l = vec![0.0f32; 96000];
-        for (k, late) in [(1usize, 0.04f32), (2, 0.03), (3, -0.02)] {
-            let at = ((k as f32 * 0.5 + late) * sr) as usize;
-            for i in 0..1500 {
-                l[at + i] = (i as f32 * 0.3).sin() * 0.8 * (1.0 - i as f32 / 1500.0);
-            }
-        }
+        let (sr, l) = (48000.0, three_late_hits());
         let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
         c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![l.clone(), l]))) });
         c.warp = true;

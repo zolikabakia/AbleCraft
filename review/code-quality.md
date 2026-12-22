@@ -92,10 +92,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Use `crate::test_dir::TestDir::new(..)` and `td.join(..)` in each; delete the manual removals; codec_tests' `temp` returns a TestDir and `done` goes. Leave stress.rs's `Folder` (non-test code). Check: the same tests pass and no ablecraft-* folders are left in the temp folder.
 
-### - [ ] 874. Five Consolidate tests repeat the same warped-audio setup (Low)
+### - [x] 874. Five Consolidate tests repeat the same warped-audio setup (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 23:04 UTC. As the Fix line: test helpers `warped_audio_app`, `tempo_lane` and `three_late_hits` in the editops test module; the five Consolidate tests and the two Audio Quantize tests use them, keeping their own values and asserts (src/editops.rs). Tests only.
+- **To verify:** the seven tests pass (`consolidate_follows_the_tempo_lane`, `consolidate_on_a_tempo_step_renders_at_the_tempo_after_it`, `consolidated_audio_keeps_time_across_a_tempo_change`, `consolidating_under_a_bent_tempo_segment_keeps_its_bend`, `consolidated_warped_audio_stays_warped`, `audio_quantize_pins_hits_to_the_grid`, `audio_quantize_keeps_hand_placed_markers`), with clippy and the full suite.
 
 `src/editops.rs:1264`: src/editops.rs:1170, 1199, 1264, 1294, 1328 repeat the same 10 setup lines (App, tempo 120, audio track, warped AudioRef clip as an ArrClip), four of them also a hand-built tempo lane; the Audio Quantize tests at 1051 and 1351 build the same three-hit clip line for line (1053-1062, 1352-1361).
 

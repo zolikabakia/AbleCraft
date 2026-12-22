@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 74 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 75 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 45 | Nothing to verify yet |
+| Open, not fixed (here) | 44 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 45 open, 3 fixed in part and 74 fixed and not yet verified
+and 1 Info: 44 open, 3 fixed in part and 75 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -370,7 +370,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 871 | Code quality | Low | gain_or_off, coef, to_db and bq are copied between the fx files | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:55 |  |
 | 872 | Code quality | Low | Granular repeats its 'no playable sample' early-return block | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 22:57 |  |
 | 873 | Code quality | Low | Tests hand-roll temp folders instead of test_dir::TestDir | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:01 |  |
-| 874 | Code quality | Low | Five Consolidate tests repeat the same warped-audio setup | Open | 2026-12-22 18:00 |  |  |
+| 874 | Code quality | Low | Five Consolidate tests repeat the same warped-audio setup | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:04 |  |
 | 875 | Code quality | Low | Hand-written xorshift loops off the audio thread duplicate dsp_common::Rng | Open | 2026-12-22 18:00 |  |  |
 | 876 | Code quality | Low | Effect test helpers copied between test modules | Open | 2026-12-22 18:00 |  |  |
 | 877 | Code quality | Low | Instruments' basics! macro re-types plugin_basics | Open | 2026-12-22 18:00 |  |  |
