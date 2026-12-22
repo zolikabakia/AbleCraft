@@ -1885,6 +1885,9 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
 
     /// A new empty MIDI clip in the arrangement, selected and opened in the Clip View.
     pub fn arr_new_midi_clip(&mut self, ti: usize, start: f64, len: f64) {
+        if self.refuse_new_clip(ti) {
+            return;
+        }
         let Some(t) = self.song.tracks.get_mut(ti) else { return };
         if t.kind != TrackKind::Midi {
             return;

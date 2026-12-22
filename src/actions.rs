@@ -177,8 +177,8 @@ impl App {
 
     pub fn insert_empty_midi_clip(&mut self) {
         // (a frozen track plays its render: a clip put on it cut a hole in the render and was
-        // lost at Unfreeze - #780)
-        let frozen = |t: usize| self.song.tracks.get(t).is_some_and(|x| x.frozen.is_some());
+        // lost at Unfreeze - #780. `new_midi_clip` and `arr_new_midi_clip` refuse it too; this
+        // says so for a frozen MIDI track, which has become an audio track they never reach)
         let target = match (self.view == crate::app::View::Arrange, self.sel.clip()) {
             (false, Some(ClipSel::Slot(t, s))) if self.song.tracks.get(t).is_some_and(|x| x.slots.get(s).is_some_and(|c| c.is_none())) => Some(t),
             _ => match self.sel.track() {
@@ -186,7 +186,7 @@ impl App {
                 _ => None,
             },
         };
-        if target.is_some_and(frozen) {
+        if target.is_some_and(|t| self.clips_locked(t).is_some()) {
             self.notify("That track is frozen: unfreeze it first to add a MIDI clip");
             return;
         }

@@ -123,7 +123,7 @@ impl App {
     /// Session record into an empty slot of an armed MIDI track: a new clip (default length
     /// from Preferences) that records what is played.
     pub fn record_into_slot(&mut self, ti: usize, s: usize) {
-        if self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).is_none_or(|c| c.is_some()) {
+        if self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).is_none_or(|c| c.is_some()) || self.refuse_new_clip(ti) {
             return;
         }
         let bar = self.song.bar_len();
@@ -1229,9 +1229,9 @@ impl App {
                 self.delete_selected();
             } else {
                 pick(self);
-                self.song.tracks[ti].slots[s] = None;
-                self.sel.set_clip(None);
-                self.changed();
+                if self.delete_slot_clip(ti, s) {
+                    self.sel.set_clip(None);
+                }
             }
         }
         ui.separator();
@@ -1310,6 +1310,9 @@ impl App {
     /// Crop Clip: a MIDI clip keeps only what lies inside its length; notes running past the
     /// end are cut there.
     pub fn crop_session_clip(&mut self, ti: usize, s: usize) {
+        if self.refuse_locked(ti) {
+            return;
+        }
         let Some(Some(c)) = self.song.tracks.get_mut(ti).and_then(|t| t.slots.get_mut(s)) else { return };
         crop_notes(c);
         self.changed();

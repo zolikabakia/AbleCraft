@@ -2365,11 +2365,16 @@ impl App {
         let len = (((end - t0) / bar).ceil().max(1.0)) * bar;
         let ti = match self.sel.track() {
             TrackRef::Track(i) if self.song.tracks[i].kind == TrackKind::Midi => i,
-            _ => match self.song.tracks.iter().position(|t| t.kind == TrackKind::Midi) {
+            _ => match (0..self.song.tracks.len()).find(|&i| self.song.tracks[i].kind == TrackKind::Midi && self.no_clips_here(i).is_none()) {
                 Some(i) => i,
                 None => self.insert_track(TrackKind::Midi),
             },
         };
+        if self.refuse_new_clip(ti) {
+            // (the notes stay, to be captured again after Unfreeze)
+            self.capture_buf = buf;
+            return;
+        }
         let color = self.song.tracks[ti].color;
         let mut clip = Clip::midi("Captured", color, len);
         clip.notes = notes.into_iter().map(|n| Note { start: n.start - t0, ..n }).collect();
@@ -2398,6 +2403,9 @@ impl App {
                 return;
             }
         };
+        if self.refuse_new_clip(ti) {
+            return;
+        }
         let slot = match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) if t == ti && self.song.tracks[ti].slots[s].is_none() => s,
             _ => match self.song.tracks[ti].slots.iter().position(|s| s.is_none()) {
@@ -2823,9 +2831,41 @@ impl App {
     /// Can `item` be dropped on track `ti`? (The column lights up while a valid drag hovers it.)
     /// Why track `ti` takes no new clip: frozen (Unfreeze puts its clips back as they were), or a
     /// group (it holds none). None when it takes one.
+    /// Why track `ti`'s clips can't be removed, moved away or edited: a frozen track plays its
+    /// render, made from them, and Unfreeze puts its slots and arrangement back as they were.
+    /// Every primitive that takes, changes or adds a clip asks here (or `no_clips_here`) first -
+    /// one rule, not a check in each caller that was reported (#815/#838).
+    pub fn clips_locked(&self, ti: usize) -> Option<String> {
+        let t = self.song.tracks.get(ti)?;
+        t.frozen.is_some().then(|| format!("{} is frozen: unfreeze it first to change its clips", t.name))
+    }
+
+    /// `clips_locked` for a primitive: says why and gives true when track `ti`'s clips are locked.
+    pub(crate) fn refuse_locked(&mut self, ti: usize) -> bool {
+        match self.clips_locked(ti) {
+            Some(why) => {
+                self.notify(&why);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `no_clips_here` for a primitive: says why and gives true when track `ti` can't take a new clip.
+    pub(crate) fn refuse_new_clip(&mut self, ti: usize) -> bool {
+        match self.no_clips_here(ti) {
+            Some(why) => {
+                self.notify(&why);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Why track `ti` can't take a new clip: its clips are locked (`clips_locked`), or it is a group.
     pub fn no_clips_here(&self, ti: usize) -> Option<String> {
         let t = self.song.tracks.get(ti)?;
-        if t.frozen.is_some() {
+        if self.clips_locked(ti).is_some() {
             Some(format!("{} is frozen: unfreeze it first, or its new clip would be lost", t.name))
         } else if t.is_group {
             Some(format!("{} is a group track: it holds no clips", t.name))
@@ -2876,6 +2916,9 @@ impl App {
     /// still has its default name.
     pub fn move_session_clip(&mut self, from: ClipDrag, target: DropTarget, copy: bool) {
         let Some(clip) = self.song.tracks.get(from.ti).and_then(|t| t.slots.get(from.s)).cloned().flatten() else { return };
+        if !copy && self.refuse_locked(from.ti) {
+            return;
+        }
         let kind = if clip.is_audio() { TrackKind::Audio } else { TrackKind::Midi };
         let (tj, sj) = match target {
             DropTarget::Slot(tj, sj) => {
@@ -3006,7 +3049,9 @@ impl App {
                 let kind = if c.is_audio() { TrackKind::Audio } else { TrackKind::Midi };
                 let (nv, ns) = (vi as i64 + dt, s as i64 + ds);
                 let dest = (nv >= 0 && ns >= 0).then(|| vis.get(nv as usize).copied()).flatten();
+                let locked = if copy { None } else { self.clips_locked(t) };
                 let why = match dest.and_then(|d| self.song.tracks.get(d)) {
+                    _ if locked.is_some() => locked,
                     None => Some("past the edge of the grid".to_string()),
                     Some(d) if ns as usize >= d.slots.len() => Some("past the last scene".to_string()),
                     Some(d) if d.is_group || d.frozen.is_some() => Some(format!("{} can't take clips while it is {}", d.name, if d.is_group { "a group" } else { "frozen" })),
@@ -3048,6 +3093,9 @@ impl App {
     }
 
     pub fn new_midi_clip(&mut self, t: usize, s: usize) {
+        if self.refuse_new_clip(t) {
+            return;
+        }
         let color = match self.song.tracks.get(t) {
             Some(tr) if tr.kind == TrackKind::Midi && tr.slots.get(s).map(|x| x.is_none()).unwrap_or(false) => tr.color,
             _ => return,
@@ -3118,8 +3166,12 @@ impl App {
         if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes() {
             return;
         }
-        // a Shift block of slots: every clip in it
+        // a Shift block of slots: every clip in it, none on a frozen track (as in the Arrangement)
         if let Some((ts, a, b)) = self.slot_block() {
+            let (ts, frozen): (Vec<usize>, Vec<usize>) = ts.into_iter().partition(|&t| self.clips_locked(t).is_none());
+            if frozen.iter().any(|&t| self.song.tracks[t].slots.get(a..=b).is_some_and(|r| r.iter().any(Option::is_some))) {
+                self.notify("Frozen clips can't be deleted: unfreeze the track first");
+            }
             for t in ts {
                 for s in a..=b {
                     if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
@@ -3141,10 +3193,7 @@ impl App {
             }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
-                if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
-                    *slot = None;
-                    self.changed();
-                }
+                self.delete_slot_clip(t, s);
             }
             Some(ClipSel::Arr(t, i)) => {
                 // every Ctrl+clicked clip with the focused one (#622), highest first on each
@@ -3209,6 +3258,16 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Deletes the clip in slot `s` of track `t` (not on a frozen track); true when one went.
+    pub(crate) fn delete_slot_clip(&mut self, t: usize, s: usize) -> bool {
+        if self.song.tracks.get(t).and_then(|tr| tr.slots.get(s)).is_none_or(Option::is_none) || self.refuse_locked(t) {
+            return false;
+        }
+        self.song.tracks[t].slots[s] = None;
+        self.changed();
+        true
     }
 
     pub fn duplicate_selected(&mut self) {
@@ -4101,6 +4160,9 @@ impl App {
         }
         for uid in targets {
             let Some(ti) = self.song.tracks.iter().position(|t| t.uid == *uid) else { continue };
+            if self.clips_locked(ti).is_some() {
+                continue;
+            }
             let tv = self.rv.tracks.get(uid).cloned().unwrap_or_default();
             if let Some(ps) = tv.playing {
                 if let Some(Some(clip)) = self.song.tracks[ti].slots.get_mut(ps.slot) {
@@ -4953,10 +5015,7 @@ impl App {
                         // (with a block of slots picked, Cut takes the one clip it copied - not
                         // the whole block, which the clipboard doesn't hold)
                         if self.slot_block().is_some() {
-                            if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
-                                *slot = None;
-                            }
-                            self.changed();
+                            self.delete_slot_clip(t, s);
                         } else {
                             self.delete_selected();
                         }
@@ -6818,6 +6877,9 @@ impl App {
     /// frames late) made a looping clip in its slot, playing on if the transport runs.
     fn place_slot_take(&mut self, uid: u64, slot: usize, data: Vec<f32>, sr: f32, rec_latency: f32) {
         let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { return };
+        if self.refuse_new_clip(ti) {
+            return;
+        }
         // drop the frames the input arrived late by
         let lat = (rec_latency as f64 + self.prefs.driver_comp_ms as f64 * sr as f64 / 1000.0).max(0.0) as usize;
         let (_, data) = crate::model::trim_take(0.0, &data, 1.0, lat, None, None);
@@ -9770,6 +9832,111 @@ mod app_tests {
             assert!(s.devices.is_empty(), "{} has {} devices", s.name, s.devices.len());
             assert_eq!((s.volume_db, s.pan), (0.0, 0.0), "{} at unity, centred", s.name);
         }
+    }
+
+    /// No command removes, moves, edits or adds a clip on a frozen track: its render was made
+    /// from its clips and Unfreeze puts them back, so a change was lost or disagreed with the Set.
+    /// Each command goes through its App method; the track's slots and arrangement stay as they
+    /// were and it isn't armed (#815: block moves and deletes; #838: Capture MIDI and Session
+    /// Record; and the other primitives that write clips).
+    #[test]
+    fn nothing_changes_a_frozen_tracks_clips() {
+        let td = crate::test_dir::TestDir::new("frozen-clips");
+        let mut app = App::for_tests();
+        app.path = Some(td.join("Set.ablecraft"));
+        app.view = View::Session;
+        let t = midi_with_clip(&mut app);
+        let u = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        let col = app.song.tracks[t].color;
+        app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, crate::model::Clip::midi("a", col, 4.0)));
+        // (a note past the clip's end: something for Crop to cut)
+        if let Some(c) = app.song.tracks[t].slots[0].as_mut() {
+            c.notes.push(crate::model::Note { pitch: 62, start: 5.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        }
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.finish_edit();
+        let uid = app.song.tracks[t].uid;
+        let look = |app: &App| {
+            let tr = &app.song.tracks[t];
+            (serde_json::to_string(&tr.slots).unwrap(), serde_json::to_string(&tr.arrangement).unwrap(), tr.arm)
+        };
+        let before = look(&app);
+        let pick = |app: &mut App| {
+            app.view = View::Session;
+            app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+            app.sel.set_track(TrackRef::Track(t));
+        };
+        let block = |app: &mut App| {
+            app.view = View::Session;
+            app.sel.set_slot_block((t, 1), (t, 0));
+            app.sel.set_track(TrackRef::Track(t));
+        };
+        let empty = |app: &mut App| {
+            app.view = View::Session;
+            app.sel.set_clip(Some(ClipSel::Slot(t, 1)));
+            app.sel.set_track(TrackRef::Track(t));
+        };
+        // (each from the same start: one command's change isn't another's)
+        let orig = app.song.tracks[t].clone();
+        let run = |name: &str, app: &mut App, f: &dyn Fn(&mut App)| {
+            app.song.tracks[t] = orig.clone();
+            f(app);
+            assert_eq!(look(app), before, "{name} changed the frozen track's clips: {}", app.status);
+        };
+        run("Delete", &mut app, &|a| {
+            pick(a);
+            a.delete_selected();
+        });
+        run("Delete of a block", &mut app, &|a| {
+            block(a);
+            a.delete_selected();
+        });
+        run("Cut", &mut app, &|a| {
+            pick(a);
+            a.copy(true);
+        });
+        run("Cut of one clip of a block", &mut app, &|a| {
+            block(a);
+            a.copy(true);
+        });
+        run("Crop", &mut app, &|a| a.crop_session_clip(t, 0));
+        run("a dragged clip", &mut app, &|a| a.move_session_clip(ClipDrag { ti: t, s: 0 }, DropTarget::Slot(u, 2), false));
+        run("a dragged block", &mut app, &|a| {
+            block(a);
+            a.move_slot_block(ClipDrag { ti: t, s: 0 }, DropTarget::Slot(u, 2), false);
+        });
+        run("Capture MIDI", &mut app, &|a| {
+            pick(a);
+            a.capture_buf = vec![(0.0, 60, true, 100, 0.0), (1.0, 60, false, 0, 1.0)];
+            a.capture_midi();
+        });
+        run("Session Record", &mut app, &|a| {
+            empty(a);
+            a.session_record();
+        });
+        run("record into a slot", &mut app, &|a| a.record_into_slot(t, 1));
+        run("a new MIDI clip", &mut app, &|a| a.new_midi_clip(t, 1));
+        run("Insert MIDI Clip in Session", &mut app, &|a| {
+            empty(a);
+            a.insert_empty_midi_clip();
+        });
+        run("a new Arrangement MIDI clip", &mut app, &|a| a.arr_new_midi_clip(t, 8.0, 4.0));
+        run("Insert MIDI Clip in the Arrangement", &mut app, &|a| {
+            a.view = View::Arrange;
+            a.sel.set_clip(None);
+            a.sel.set_track(TrackRef::Track(t));
+            a.insert_empty_midi_clip();
+        });
+        run("a recorded note", &mut app, &|a| a.record_note(&[uid], 60, 0.0, 8.0, 1.0, 100));
+        run("a recorded audio take", &mut app, &|a| a.place_slot_take(uid, 1, vec![0.1; 4096], 48_000.0, 0.0));
+        assert!(app.status.contains("frozen"), "it says why: {}", app.status);
+        // the notes played for Capture MIDI wait for the next try
+        assert_eq!(app.capture_buf.len(), 2);
+        // a copy out of a frozen track leaves it as it is, and still lands
+        pick(&mut app);
+        app.move_session_clip(ClipDrag { ti: t, s: 0 }, DropTarget::Slot(u, 3), true);
+        assert_eq!(look(&app), before);
+        assert!(app.song.tracks[u].slots[3].is_some(), "the copy landed: {}", app.status);
     }
 
     /// Separate Stems and Slice to New MIDI Track on a frozen track's clip change nothing:

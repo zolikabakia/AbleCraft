@@ -94,10 +94,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Set `slot_range = None` wherever a plain click or right-click picks a single slot.
 
-### - [ ] 815. Session block moves and deletes change clips on frozen tracks, which the Arrangement refuses (#620's rule; came in with #794/#795's fix) (Medium)
+### - [x] 815. Session block moves and deletes change clips on frozen tracks, which the Arrangement refuses (#620's rule; came in with #794/#795's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+- **Fixed:** 2026-12-22 18:54 UTC. As review/solutions.md: one rule, `App::clips_locked` (a frozen track's clips can't be removed, moved away or edited), with `no_clips_here` built on it for adding and `refuse_locked`/`refuse_new_clip` to say why; asked at the top of each primitive that writes clips: `move_slot_block` (a frozen source refuses the move; a copy is fine), the block delete (skips frozen tracks with the Arrangement's notice), the single-slot delete and the clip menu's Delete (both through the new `delete_slot_clip`), Cut, `crop_session_clip`, `move_session_clip`'s source, `new_midi_clip`, `arr_new_midi_clip`, `record_into_slot`, `place_slot_take` and `record_note` (src/app.rs, src/session.rs, src/arrange.rs). `insert_empty_midi_clip` keeps its own check (now on `clips_locked`): a frozen MIDI track has become an audio track the primitives never reach, and its message says it is frozen.
+- **To verify:** `app::app_tests::nothing_changes_a_frozen_tracks_clips` (each command run from the same start on a frozen track; on the old code Delete, block Delete, Cut, a block's Cut, Crop, a dragged clip and a dragged block, Capture MIDI, Session Record, record into a slot, a new MIDI clip, a new Arrangement MIDI clip, a recorded note and an audio take all changed its clips).
 
 `src/app.rs:3098`: `move_slot_block` only checks that the destination isn't frozen; the slot-block Delete and the single-slot delete never check `frozen`. A block over a frozen track deleted or dragged away removes or moves its clips although its render was made from them; Unfreeze then restores a state that disagrees with the Set. Came in with #794/#795's fix: held back from the next fix run.
 
@@ -132,10 +134,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Record the play state, playing clips and selection after each assistant call (including queued launches when they land) and compare with those, or keep a generation counter for what assistants changed. Test: launch + wait and select + wait do not return on the assistant's own change.
 
-### - [ ] 838. Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) (Medium)
+### - [x] 838. Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:30 UTC, commit `3871d089` (Cycle 5 medium review, part 6)
+- **Fixed:** 2026-12-22 18:54 UTC, with #815: `capture_midi` and `session_record` ask `no_clips_here` (the shared rule, `App::clips_locked`) before taking a slot or arming; Capture MIDI's fallback skips frozen MIDI tracks, and a refused capture keeps the played notes for the next try (src/app.rs).
+- **To verify:** `app::app_tests::nothing_changes_a_frozen_tracks_clips` (Capture MIDI and Session Record on a frozen track add no clip and arm nothing; both changed it on the old code).
 
 `src/app.rs:2362`: `capture_midi` (around line 2362) and `session_record` (around 2390) check only that the track is MIDI and never call `no_clips_here`, which the drop paths call (lines 3204, 3257, 3542). The clip goes into the frozen track's slots; Unfreeze sets `tt.slots = orig.slots` (line 5772) and it disappears without a message. Recording also arms a track that plays only its rendered audio.
 

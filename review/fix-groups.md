@@ -144,7 +144,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #813 (Medium - fixed, not yet verified): Moving a picked block of Session clips while one plays hands the play state along the block
 - #814 (Medium - fixed, not yet verified): An old Shift block of Session slots comes back when its last slot is clicked again
-- #815 (Medium - open, held back): Session block moves and deletes change clips on frozen tracks
+- #815 (Medium - fixed, not yet verified): Session block moves and deletes change clips on frozen tracks
 - #816 (Medium - open, held back): Delete in the Arrangement deletes a Session block that is no longer shown
 - #817 (Medium - open, held back): A time selection over a folded group shows its members' clips selected, but Delete and moves leave them
 
