@@ -370,16 +370,18 @@ impl App {
             return;
         }
         let (todo, absent) = tracks_to_freeze_in(&self.song, &known_plugin_ids());
-        let mut frozen = vec![];
+        let (mut frozen, mut failed) = (vec![], vec![]);
         for ti in todo {
             let name = self.song.tracks[ti].name.clone();
             self.freeze_track(ti, true);
             if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
                 frozen.push(name);
+            } else {
+                failed.push(name);
             }
         }
         self.collect_all_and_save();
-        let what = if frozen.is_empty() && !absent.is_empty() {
+        let what = if frozen.is_empty() && (!absent.is_empty() || !failed.is_empty()) {
             "froze no track".to_string()
         } else if frozen.is_empty() {
             "no track uses a plug-in".to_string()
@@ -394,6 +396,11 @@ impl App {
         // or miss the effect - #744)
         if !absent.is_empty() {
             still.push_str(&format!(" Not frozen, as a plug-in on them isn't installed here: {} - freeze them where it is.", absent.join(", ")));
+        }
+        // (a freeze that failed: the track still needs its plug-ins - the export called the Set
+        // portable, saying no track used one, and it was silent elsewhere - #865)
+        if !failed.is_empty() {
+            still.push_str(&format!(" Couldn't be frozen, so they still need their plug-ins: {}.", failed.join(", ")));
         }
         self.notify(&format!("Exported a portable Set to {}: {what}; every sample is in its folder.{still}", p.display()));
     }
@@ -513,6 +520,34 @@ mod portable_tests {
         KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = None);
         assert!(app.song.tracks[t].frozen.is_none(), "not frozen into silence");
         assert!(app.status.contains("Not frozen") && app.status.contains("Surge Lead") && !app.status.contains("froze Surge Lead"), "{}", app.status);
+    }
+
+    /// A track with a plug-in whose freeze fails is named as still needing its plug-ins - the
+    /// export said no track used a plug-in (#865).
+    #[test]
+    fn a_portable_export_names_a_track_that_failed_to_freeze() {
+        let mut app = App::for_tests();
+        let tdir = crate::test_dir::TestDir::new("portable-865");
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut surge = app.song.device("auto_filter").unwrap();
+        surge.kind = "vst3:01EFCDAB8291EBFA566D624153675854".into();
+        surge.params = vec![];
+        surge.plugin = Some(PluginTag { name: "Surge XT".into(), vendor: "Surge Synth Team".into(), format: "VST3".into() });
+        app.song.tracks[t].devices = vec![app.song.device("subtractive_synth").unwrap(), surge];
+        app.song.tracks[t].name = "Surge Lead".into();
+        let mut c = Clip::midi("c", [1, 2, 3], 4.0);
+        c.notes.push(Note { pitch: 60, start: 0.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c));
+        app.finish_edit();
+        KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = Some(vec!["vst3:01EFCDAB8291EBFA566D624153675854".into()]));
+        // (its render can't be written)
+        crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = vec![".wav".into()]);
+        app.export_portable_to(tdir.join("Song (portable).ablecraft"));
+        crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow_mut().clear());
+        KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = None);
+        assert!(app.song.tracks[t].frozen.is_none(), "the freeze failed");
+        assert!(!app.status.contains("no track uses a plug-in"), "{}", app.status);
+        assert!(app.status.contains("Couldn't be frozen") && app.status.contains("Surge Lead"), "{}", app.status);
     }
 
     /// A plug-in on a return track or on Main can't be frozen: the export names them in what it

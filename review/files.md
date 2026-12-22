@@ -73,10 +73,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Make names unique on disk: skip an existing path (add a counter), or stamp with something Undo doesn't rewind (`new_clip_id()`). Test: slice, Undo, slice again: the first files are unchanged.
 
-### - [ ] 865. Export Portable Set says no track uses a plug-in when the plug-in tracks failed to freeze (Medium)
+### - [x] 865. Export Portable Set says no track uses a plug-in when the plug-in tracks failed to freeze (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:26 UTC. `export_portable_to` keeps the tracks whose freeze failed; with none frozen it says 'froze no track' (not 'no track uses a plug-in'), and it names them: 'Couldn't be frozen, so they still need their plug-ins: ...' (src/missing.rs).
+- **To verify:** `missing::portable_tests::a_portable_export_names_a_track_that_failed_to_freeze` (a plug-in track whose render can't be written, by the test hook `FAIL_RENDER_WRITE`: the export names it as still needing its plug-ins; the old code said 'no track uses a plug-in').
 
 `src/missing.rs:385`: When `todo` was not empty but every `freeze_track` failed (`frozen` empty) and `absent` is empty, the export reports 'no track uses a plug-in' and calls the Set portable; on another computer that track is silent.
 
