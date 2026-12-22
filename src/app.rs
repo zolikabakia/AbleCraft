@@ -604,6 +604,11 @@ pub struct App {
     pub surface_bank: usize,
     surface_fb: crate::surface::Feedback,
     surface_ports: Vec<String>,
+    /// The output ports the surfaces' and the grids' feedback last went to (by name): when they
+    /// change - an output opened late, a rescan, one coming back - everything is sent again
+    /// (#827)
+    surface_outs: Vec<String>,
+    grid_outs: Vec<String>,
     /// Pad grids: the grid's first track and scene, what was last sent, and its ports
     pub grid_track: usize,
     pub grid_scene: usize,
@@ -1021,6 +1026,8 @@ impl App {
             surface_bank: 0,
             surface_fb: Default::default(),
             surface_ports: vec![],
+            surface_outs: vec![],
+            grid_outs: vec![],
             grid_track: 0,
             grid_scene: 0,
             grid_fb: Default::default(),
@@ -6396,6 +6403,18 @@ impl App {
         if self.grid_ports.is_empty() {
             return;
         }
+        // (no output yet: nothing is built, so nothing counts as sent; a new set of outputs
+        // gets everything - the first lights were marked sent with no port to send them, and
+        // stayed off until each changed - #827)
+        let outs: Vec<usize> = self.grid_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
+        let out_names: Vec<String> = outs.iter().filter_map(|&i| self.midi_out_ports.get(i).cloned()).collect();
+        if out_names != self.grid_outs {
+            self.grid_outs = out_names;
+            self.grid_fb.reset();
+        }
+        if outs.is_empty() {
+            return;
+        }
         let rec: std::collections::HashMap<u64, usize> = self.engine.lock().slot_rec.clone();
         let mut v = View::default();
         for row in 0..8 {
@@ -6424,7 +6443,6 @@ impl App {
         if msgs.is_empty() {
             return;
         }
-        let outs: Vec<usize> = self.grid_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
         self.send_lights(&outs, &msgs);
         if !outs.is_empty() && !msgs.is_empty() {
             self.remote_out_at = self.ui_now;
@@ -6487,6 +6505,17 @@ impl App {
         if self.surface_ports.is_empty() {
             return;
         }
+        // (no output yet: nothing is built, so nothing counts as sent; a new set of outputs
+        // gets everything - the motor faders stayed at 0 and the lights off - #827)
+        let outs: Vec<usize> = self.surface_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
+        let out_names: Vec<String> = outs.iter().filter_map(|&i| self.midi_out_ports.get(i).cloned()).collect();
+        if out_names != self.surface_outs {
+            self.surface_outs = out_names;
+            self.surface_fb.reset();
+        }
+        if outs.is_empty() {
+            return;
+        }
         let n = self.song.tracks.len();
         if self.surface_bank >= n {
             self.surface_bank = n.saturating_sub(1) / 8 * 8;
@@ -6501,7 +6530,6 @@ impl App {
         if msgs.is_empty() {
             return;
         }
-        let outs: Vec<usize> = self.surface_ports.iter().filter_map(|name| crate::surface::matching_output(name, &self.midi_out_ports)).collect();
         self.send_lights(&outs, &msgs);
         if !outs.is_empty() && !msgs.is_empty() {
             self.remote_out_at = self.ui_now;
@@ -11777,5 +11805,39 @@ mod splitter_tests {
         h.frame(vec![b(at + vec2(40.0, 0.0), false)], &mut view);
         drop(view);
         assert!(moved > 20.0, "the drag's movement reached the panel: {moved}");
+    }
+}
+
+/// A control surface or pad grid whose output port opens after the app started gets its whole
+/// state once the port is there - the motor faders' places and every light - not only what
+/// changes later (#827: the first feedback was counted as sent with no port to send it on).
+#[cfg(test)]
+mod late_output_feedback_tests {
+    use super::App;
+
+    #[test]
+    fn feedback_built_before_an_output_is_sent_in_full_once_it_arrives() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        for k in 0..3 {
+            app.song.add_track(crate::model::TrackKind::Midi, k);
+        }
+        app.prefs.surface_in = vec!["Fader Box".into()];
+        app.prefs.grid_in = vec!["Pad Grid".into()];
+        let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(4096);
+        app.lights_tx = Some(tx);
+        // no output ports yet (the outputs open later)
+        app.midi_out_ports = vec![];
+        app.surface_feedback();
+        app.grid_feedback();
+        assert!(rx.try_iter().next().is_none(), "nothing can go out yet");
+        // the outputs arrive
+        app.midi_out_ports = vec!["Fader Box".into(), "Pad Grid".into()];
+        app.surface_feedback();
+        app.grid_feedback();
+        let sent: Vec<crate::midi_out::OutMsg> = rx.try_iter().collect();
+        let faders = sent.iter().filter(|(p, m)| *p == 0 && m[0] & 0xF0 == 0xE0).count();
+        assert!(faders >= 4, "the three tracks' faders and the master's go out: {faders} of {sent:?}");
+        assert!(sent.iter().any(|(p, _)| *p == 1), "the pad grid's lights go out too");
     }
 }

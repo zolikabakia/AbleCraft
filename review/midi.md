@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(69).md`](../ISSUES(6
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 827. A control surface or pad grid whose output port opens late never gets its first lights and fader positions (Medium)
+### - [x] 827. A control surface or pad grid whose output port opens late never gets its first lights and fader positions (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
+- **Fixed:** 2026-12-22 14:16 UTC. `surface_feedback` and `grid_feedback` work out their output ports first: with none, no feedback is built (so nothing counts as sent), and when the matched outputs change - opened late by `midi_out_later`, found by a rescan, or back after going - the feedback is reset and the whole state goes out (`surface_outs`/`grid_outs`, `src/app.rs`).
+- **To verify:** `app::late_output_feedback_tests::feedback_built_before_an_output_is_sent_in_full_once_it_arrives` (fails without the fix: nothing is sent when the outputs arrive).
 
 `src/surface.rs:158`: `Feedback::update` (and `grid::Feedback::update`, line 303) writes each light and fader into `sent` when it builds the message, before anything can send it. `surface_feedback`/`grid_feedback` in app.rs then call `send_lights` with an empty `outs` and the messages are dropped. The feedback is reset only when the Settings port list changes, not when `midi_out_later` delivers the ports or a rescan finds them, so motor faders stay at 0 and lights stay off until each value changes.
 
