@@ -31,10 +31,12 @@ count a busy lock as an input underrun.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [ ] 801. A clip already stopped (its Stop queued) starts again on the next Play (Medium)
+### - [x] 801. A clip already stopped (its Stop queued) starts again on the next Play (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:00 UTC, commit `289e3b8e` (Cycle 4 medium review, part 1)
+- **Fixed:** 2026-12-22 10:49 UTC. `Rt::stop` keeps ready what was queued for the track rather than the clip playing: a queued Stop keeps nothing, a queued launch keeps its slot (`src/engine.rs`).
+- **To verify:** `engine::routing_engine_tests::a_queued_stop_or_launch_wins_over_the_playing_clip_at_the_next_play` (fails with the old rule: the stopped clip plays again).
 
 `src/engine.rs:3386`: In `Rt::stop`, `resume` is taken from `tr.playing` without looking at `tr.queued`, so a pending `Pending::Stop` (a track's Stop button, a scene launch or a Stop follow action) is ignored, and a launch queued for another slot is replaced by the clip that was playing. Clip in slot 2 playing with 1-bar quantization: the track's Stop button pressed, then the transport stopped before the bar line: the next Play starts slot 2 again.
 

@@ -3382,11 +3382,15 @@ impl Rt {
             // go too, so no stale entry holds a later note-off back)
             tr.live_held.clear();
             tr.live_expr.clear();
-            // a playing (or about to start) session clip stays ready for the next Play
-            tr.resume = tr.playing.map(|p| p.slot).or(match tr.queued {
+            // a playing (or about to start) session clip stays ready for the next Play - but what
+            // was already queued for it wins: a queued Stop (the track's Stop button, a scene
+            // launch, a Stop follow action) keeps nothing ready, and a launch queued for another
+            // slot is the one kept, not the clip it was about to replace (#801)
+            tr.resume = match tr.queued {
+                Some((Pending::Stop, _)) => None,
                 Some((Pending::Launch(s), _)) => Some(s),
-                _ => None,
-            }).or(tr.resume);
+                None => tr.playing.map(|p| p.slot).or(tr.resume),
+            };
             tr.queued = None;
             tr.playing = None;
             tr.repeat_held = false;
@@ -8338,6 +8342,46 @@ mod routing_engine_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.tracks[&ua].playing.is_none(), "the deactivated clip stays stopped");
+    }
+
+    /// A clip whose track Stop was pressed (queued for the bar line) stays stopped when the
+    /// transport stops before the bar and plays again; a launch queued for another slot is the
+    /// clip that comes back, not the one it was replacing (#801).
+    #[test]
+    fn a_queued_stop_or_launch_wins_over_the_playing_clip_at_the_next_play() {
+        let (mut s, ua, _, _) = set();
+        let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
+        for k in 0..2 {
+            let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+            c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+            s.tracks[ai].slots[k] = Some(c);
+        }
+        s.quant = 4.0;
+        s.fix();
+        let start = |s: &Song| {
+            let mut rt = Rt::new(s, 48_000.0);
+            rt.play();
+            rt.launch(ua, 1);
+            rt.render(48_000);
+            assert_eq!(rt.tracks[&ua].playing.map(|p| p.slot), Some(1), "slot 1 plays");
+            rt
+        };
+        // the track's Stop, queued for the bar line; the transport stops before it
+        let mut rt = start(&s);
+        rt.stop_track(ua);
+        assert!(matches!(rt.tracks[&ua].queued, Some((Pending::Stop, _))), "the Stop waits for the bar");
+        rt.stop();
+        rt.play();
+        rt.render(4_800);
+        assert!(rt.tracks[&ua].playing.is_none(), "the stopped clip stays stopped");
+        // a launch of slot 0, queued; the transport stops before it
+        let mut rt = start(&s);
+        rt.launch(ua, 0);
+        assert!(matches!(rt.tracks[&ua].queued, Some((Pending::Launch(0), _))), "the launch waits for the bar");
+        rt.stop();
+        rt.play();
+        rt.render(4_800);
+        assert_eq!(rt.tracks[&ua].playing.map(|p| p.slot), Some(0), "the queued clip is the one that comes back");
     }
 
     /// A track whose Audio To goes to another (not a group) track: its stem holds its sound,

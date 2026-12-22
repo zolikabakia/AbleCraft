@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 759 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 25 | Nothing to verify yet |
+| Open, not fixed (here) | 24 | Nothing to verify yet |
 | Numbered findings | 821 | 759 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 35 Medium and 21 Low findings
-and 1 Info: 25 open, 2 fixed in part and 35 fixed and not yet verified
+and 1 Info: 24 open, 2 fixed in part and 36 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -281,7 +281,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 |---|---|---|---|---|---|---|---|
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 801 | Audio engine | Medium | A clip already stopped (its Stop queued) starts again on the next Play | Open | 2026-12-22 10:00 |  |  |
+| 801 | Audio engine | Medium | A clip already stopped (its Stop queued) starts again on the next Play | Fixed, not yet verified | 2026-12-22 10:00 | 2026-12-22 10:49 |  |
 | 802 | Audio engine | Medium | A MIDI Effect Rack inside another rack's chain doesn't change the notes | Open | 2026-12-22 10:00 |  |  |
 | 803 | Security and network | Medium | A Network Sync packet from any internet address still changes the tempo and starts or stops the transport (#26 again; #766's fix covers only learn) | Open (held back: #26 again) | 2026-12-22 10:10 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
