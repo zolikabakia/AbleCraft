@@ -4,6 +4,7 @@
 //! comb filters and envelopes.
 
 use crate::dsp_common::{DcBlock, plugin_basics};
+use crate::dsp_common::gain_or_off;
 use crate::dsp_common::io_size;
 use crate::fx::{Params, choice, lin, log, toggle};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
@@ -22,11 +23,6 @@ fn set2(b: &mut [Biquad; 2], kind: FilterType, f: f32, q: f32, g: f32, sr: f32) 
     for x in b.iter_mut() {
         x.set(kind, f, q, g, sr);
     }
-}
-
-/// A gain from dB where the bottom of the range means silence.
-fn gain_or_off(db: f32, floor: f32) -> f32 {
-    if db <= floor + 0.05 { 0.0 } else { db_to_gain(db) }
 }
 
 /// Tiny noise source for the effects that need one.

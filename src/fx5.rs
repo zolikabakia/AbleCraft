@@ -5,19 +5,11 @@
 //! and Latch. The designs and the sound are AbleCraft's own.
 
 use crate::dsp_common::plugin_basics;
+use crate::dsp_common::{coef, to_db};
 use crate::dsp_common::io_size;
 use crate::fx::{Params, choice, lin, log, toggle};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Transport, Unit, db_to_gain};
-
-/// A one-pole smoothing coefficient for a time in ms.
-fn coef(ms: f32, sr: f32) -> f32 {
-    (-1.0 / (ms.max(0.01) * 0.001 * sr)).exp()
-}
-
-fn to_db(x: f32) -> f32 {
-    20.0 * x.max(1e-6).log10()
-}
 
 // ---------------------------------------------------------------- Transient Shaper
 static TS_PARAMS: [ParamInfo; 4] = [

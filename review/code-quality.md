@@ -59,10 +59,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Add `pub(crate) fn io_size(io, frames) -> (usize, usize)` (the fx3/fx4 body) to src/dsp_common.rs, switch all 35 callers, delete the four local copies. Equal-length channels (what the engine passes) give identical output. Check: golden tests and fx_sweep every_new_effect_stays_finite_and_bounded.
 
-### - [ ] 871. gain_or_off, coef, to_db and bq are copied between the fx files (Low)
+### - [x] 871. gain_or_off, coef, to_db and bq are copied between the fx files (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 22:55 UTC. As the Fix line: `gain_or_off`, `coef` (0.01 ms floor; every fx3 caller passes at least 0.01) and `to_db` are in src/dsp_common.rs; the copies in fx2, fx3, fx4 and fx5 are deleted and fx3's two inline dB expressions use `to_db` (same float operations). fx4's and fx2's `bq` left as they are (the optional part).
+- **To verify:** the golden sound test (Bus Compressor, Multiband, Transient/Envelope Shaper, Auto Wah among every device) and the fx3/fx5 tests pass unchanged, with clippy and the full suite.
 
 `src/fx3.rs:27`: `gain_or_off` is identical at src/fx2.rs:31 and src/fx3.rs:27. One-pole `coef(ms, sr)` at src/fx3.rs:515 (floor 0.005 ms), src/fx4.rs:23 and src/fx5.rs:17 (floor 0.01 ms); every fx3 caller passes at least 0.01, so all give the same result. `to_db` (src/fx5.rs:21) is written inline at src/fx3.rs:558 and 663. fx4's `bq` (src/fx4.rs:14) is fx3's `bq` (src/fx3.rs:18) with g = 0.
 

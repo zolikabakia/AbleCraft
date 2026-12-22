@@ -2,6 +2,21 @@
 //! file before): a fast random number source, a fractional delay line, and the three plain
 //! `Plugin` methods every effect with a `Params` field `p` writes the same way.
 
+/// A gain from dB where the bottom of the range (`floor`) means silence.
+pub(crate) fn gain_or_off(db: f32, floor: f32) -> f32 {
+    if db <= floor + 0.05 { 0.0 } else { soundcraft_dsp::db_to_gain(db) }
+}
+
+/// A one-pole smoothing coefficient for a time constant in ms (at least 0.01 ms).
+pub(crate) fn coef(ms: f32, sr: f32) -> f32 {
+    (-1.0 / (ms.max(0.01) * 0.001 * sr)).exp()
+}
+
+/// A level in dB (at least -120).
+pub(crate) fn to_db(x: f32) -> f32 {
+    20.0 * x.max(1e-6).log10()
+}
+
 /// How many channels (at most two) and frames an effect's block works on: `frames`, and no more
 /// than the shortest channel holds (one copy for every effect file; two of the four copies went
 /// by the first channel only - #870).

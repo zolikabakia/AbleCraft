@@ -5,6 +5,7 @@
 //! (filters from the borrowed SoundCraft biquad, FFTs from craft-libs through `crate::fft`).
 
 use crate::fx::{Params, choice, lin, log, toggle};
+use crate::dsp_common::coef;
 use crate::dsp_common::io_size;
 use crate::fft::{Complex32, Fft, Scratch};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
@@ -14,11 +15,6 @@ use std::sync::Arc;
 
 fn bq(kind: FilterType, f: f32, q: f32, sr: f32) -> Biquad {
     Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, 0.0, sr)
-}
-
-/// A one-pole smoothing coefficient for a time constant in ms.
-fn coef(ms: f32, sr: f32) -> f32 {
-    (-1.0 / (ms.max(0.01) * 0.001 * sr)).exp()
 }
 
 use crate::dsp_common::{DcBlock, Ring, Rng, plugin_basics as basics};

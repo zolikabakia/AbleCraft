@@ -5,6 +5,7 @@
 //! the borrowed SoundCraft biquad, ring buffers, envelope followers).
 
 use crate::fx::{Params, SYNC_BEATS, SYNC_NAMES, choice, lin, log, toggle};
+use crate::dsp_common::{coef, gain_or_off, to_db};
 use crate::dsp_common::io_size;
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Transport, Unit, db_to_gain};
@@ -18,11 +19,6 @@ const HS: FilterType = FilterType::HighShelf;
 
 fn bq(kind: FilterType, f: f32, q: f32, g: f32, sr: f32) -> Biquad {
     Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, g, sr)
-}
-
-/// A gain from dB where the bottom of the range means silence.
-fn gain_or_off(db: f32, floor: f32) -> f32 {
-    if db <= floor + 0.05 { 0.0 } else { db_to_gain(db) }
 }
 
 /// Equal-power pan, -1 (left) .. 1 (right).
@@ -509,9 +505,6 @@ impl BusComp {
         Self { p: Params::new(&BC_INFO), sr: 48000.0, gr_fast: 0.0, gr_slow: 0.0, reduction: 0.0 }
     }
 }
-fn coef(ms: f32, sr: f32) -> f32 {
-    (-1.0 / (ms.max(0.005) * 0.001 * sr)).exp()
-}
 /// Gain reduction in dB for a level, with a 6 dB soft knee.
 fn reduction_db(level_db: f32, thr: f32, ratio: f32) -> f32 {
     let knee = 6.0;
@@ -552,7 +545,7 @@ impl Plugin for BusComp {
             for c in 0..nc {
                 lvl = lvl.max(io[c][i].abs());
             }
-            let target = reduction_db(20.0 * lvl.max(1e-6).log10(), thr, ratio);
+            let target = reduction_db(to_db(lvl), thr, ratio);
             let gr = if auto {
                 // a quick and a slow follower: short peaks recover fast, sustained ones slowly
                 let up = |g: &mut f32, r: f32| *g = if target > *g { att * *g + (1.0 - att) * target } else { r * *g + (1.0 - r) * target };
@@ -657,7 +650,7 @@ impl Plugin for MultibandDyn {
             for k in 0..3 {
                 let lvl = (0..nc).map(|c| split[c][k].abs()).fold(0.0f32, f32::max);
                 let (thr, ratio, gain) = bands[k];
-                let target = reduction_db(20.0 * lvl.max(1e-6).log10(), thr, ratio.max(1.0)) * amt;
+                let target = reduction_db(to_db(lvl), thr, ratio.max(1.0)) * amt;
                 let e = &mut self.env[k];
                 *e = if target > *e { att * *e + (1.0 - att) * target } else { rel * *e + (1.0 - rel) * target };
                 let g = db_to_gain(-*e) * gain;
