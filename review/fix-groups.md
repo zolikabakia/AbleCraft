@@ -142,7 +142,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** one pick state per view: cleared by a single click or a view switch, moved as a whole, refused on frozen tracks, and covering folded groups' members
 
-- #813 (Medium - open, held back): Moving a picked block of Session clips while one plays hands the play state along the block
+- #813 (Medium - fixed, not yet verified): Moving a picked block of Session clips while one plays hands the play state along the block
 - #814 (Medium - open, held back): An old Shift block of Session slots comes back when its last slot is clicked again
 - #815 (Medium - open, held back): Session block moves and deletes change clips on frozen tracks
 - #816 (Medium - open, held back): Delete in the Arrangement deletes a Session block that is no longer shown

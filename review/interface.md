@@ -72,10 +72,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 813. Moving a picked block of Session clips while one plays hands the play state along the block to the wrong clip (came in with #794's fix) (Medium)
+### - [x] 813. Moving a picked block of Session clips while one plays hands the play state along the block to the wrong clip (came in with #794's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
+- **Fixed:** 2026-12-22 18:30 UTC. As review/solutions.md: one helper, `carry_play_states(moves)`, in three passes - every source's play state read first (the engine synced first only when a destination track is missing), then every source let go, then every destination set (`PlayState { slot: to, .. }`, `arr_off`); called before any slot is written by both `move_slot_block` and `move_session_clip`; `carry_play_state` deleted (`src/app.rs`).
+- **To verify:** `session::slot_block_tests::a_moved_block_keeps_each_clip_playing_where_it_lands` (through `move_slot_block`: a playing block moved down one scene plays slot 1 with the clip's own id; two playing tracks moved right each land on their own clip; fails on the old code: the clip was carried on to slot 3).
 
 `src/app.rs:3005`: `move_slot_block` calls `carry_play_state` move by move, so a clip moved onto a slot a later move reads from is carried again. Clips in scenes 0-2 picked, scene 0 playing, the block dragged down one: playing.slot goes 1, then 2, then 3, and the engine plays the clip that was in scene 2. Sideways moves through the block's tracks cascade the same way. Came in with #794's fix: held back from the next fix run.
 

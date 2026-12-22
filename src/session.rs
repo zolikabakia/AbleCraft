@@ -2958,6 +2958,56 @@ mod slot_block_tests {
     use crate::testui::Harness;
     use egui::{Event, PointerButton};
 
+    /// A picked block of playing clips moved keeps each clip playing where it lands, with its
+    /// own place in the engine: down one scene over itself, and sideways one track over another
+    /// playing track (#813: moved one at a time, a clip carried onto a slot a later move read
+    /// from was carried again, and one track's state overwrote another's).
+    #[test]
+    fn a_moved_block_keeps_each_clip_playing_where_it_lands() {
+        let make = |tracks: usize, clips: &[(usize, usize)]| {
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            for k in 0..tracks {
+                app.song.add_track(TrackKind::Midi, k);
+            }
+            app.song.fix();
+            let mut ids = vec![];
+            for &(t, s) in clips {
+                let mut c = crate::model::Clip::midi("c", [200, 120, 40], 4.0);
+                c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+                ids.push(c.id);
+                app.song.tracks[t].slots[s] = Some(c);
+            }
+            app.view = crate::app::View::Session;
+            app.song.quant = 0.0;
+            app.finish_edit();
+            app.sync_engine_now();
+            app.play();
+            (app, ids)
+        };
+        let playing = |app: &App, t: usize| app.engine.lock().tracks.get(&app.song.tracks[t].uid).and_then(|x| x.playing).map(|p| (p.slot, p.clip));
+        // one track, scenes 0-2, scene 0 playing: the block dragged down one scene
+        let (mut app, ids) = make(1, &[(0, 0), (0, 1), (0, 2)]);
+        app.launch_clip(0, 0);
+        app.engine.lock().render(4_800);
+        assert_eq!(playing(&app, 0).map(|p| p.0), Some(0), "scene 0 plays");
+        app.slot_range = Some(((0, 0), (0, 2)));
+        app.sel.set_clip(Some(ClipSel::Slot(0, 2)));
+        app.move_slot_block(crate::app::ClipDrag { ti: 0, s: 0 }, crate::app::DropTarget::Slot(0, 1), false);
+        assert_eq!(playing(&app, 0), Some((1, ids[0])), "the clip that played now plays in slot 1");
+        // two playing tracks moved one track right
+        let (mut app, ids) = make(3, &[(0, 0), (1, 0)]);
+        app.launch_clip(0, 0);
+        app.launch_clip(1, 0);
+        app.engine.lock().render(4_800);
+        app.slot_range = Some(((0, 0), (1, 0)));
+        app.sel.set_clip(Some(ClipSel::Slot(1, 0)));
+        app.move_slot_block(crate::app::ClipDrag { ti: 0, s: 0 }, crate::app::DropTarget::Slot(1, 0), false);
+        assert_eq!(playing(&app, 1), Some((0, ids[0])), "the first track's clip plays on the second");
+        assert_eq!(playing(&app, 2), Some((0, ids[1])), "the second's on the third");
+        assert_eq!(playing(&app, 0), None, "the first track has nothing playing");
+    }
+
     /// Two MIDI tracks with clips in slots (0,0), (0,1) and (1,0), six scenes; the app in the
     /// Session View, drawn twice.
     fn set_up() -> (App, Harness, eframe::Frame, [u64; 3]) {

@@ -2907,10 +2907,10 @@ impl App {
             _ => return,
         };
         if !copy {
+            self.carry_play_states(&[(from.ti, from.s, tj, sj)]);
             if let Some(slot) = self.song.tracks.get_mut(from.ti).and_then(|t| t.slots.get_mut(from.s)) {
                 *slot = None;
             }
-            self.carry_play_state((from.ti, from.s), (tj, sj));
         }
         let name = clip.name.clone();
         // (a copy is a clip of its own; a moved clip stays the same clip)
@@ -2927,27 +2927,38 @@ impl App {
         self.changed();
     }
 
-    /// A playing clip moved from slot `from` (track, scene) to `to` keeps playing where it lands,
-    /// from the same place (as in the original): its play state moves along with it (a new
-    /// track gets its place in the engine first, or there would be none to move it to).
-    fn carry_play_state(&mut self, from: (usize, usize), to: (usize, usize)) {
-        let (Some(su), Some(du)) = (self.song.tracks.get(from.0).map(|t| t.uid), self.song.tracks.get(to.0).map(|t| t.uid)) else { return };
-        // (its play state read first: the sync lets go of a clip no longer in its slot)
-        let moving = self.engine.lock().tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == from.1);
-        if moving.is_some() && !self.engine.lock().tracks.contains_key(&du) {
+    /// Clips moved from slot (track, scene) to slot, each `(from track, from scene, to track, to
+    /// scene)`, keep playing where they land, from the same place (as in the original): every
+    /// source's play state is read first, then every source let go, then every destination set -
+    /// one move never reads what another wrote (#813: one move at a time, a clip carried onto a
+    /// slot a later move read from was carried again, and a sideways move overwrote another
+    /// track's state). Called before any slot is written; a new track gets its place in the engine
+    /// first, or there would be none to move to.
+    fn carry_play_states(&mut self, moves: &[(usize, usize, usize, usize)]) {
+        let uid = |t: usize| self.song.tracks.get(t).map(|t| t.uid);
+        let ids: Vec<(u64, u64, usize, usize)> = moves.iter().filter_map(|&(ft, fs, tt, ts)| Some((uid(ft)?, uid(tt)?, fs, ts))).collect();
+        let read = |rt: &crate::engine::Rt| -> Vec<Option<crate::engine::PlayState>> {
+            ids.iter().map(|&(su, _, fs, _)| rt.tracks.get(&su).and_then(|t| t.playing).filter(|ps| ps.slot == fs)).collect()
+        };
+        let mut states = read(&self.engine.lock());
+        if states.iter().any(Option::is_some) && ids.iter().any(|&(_, du, _, _)| !self.engine.lock().tracks.contains_key(&du)) {
             self.sync_engine_now();
+            states = read(&self.engine.lock());
         }
         let mut rt = self.engine.lock();
-        if let Some(ps) = moving
-            && rt.tracks.contains_key(&du) {
-                if let Some(t) = rt.tracks.get_mut(&su) {
+        for (&(su, _, _, _), st) in ids.iter().zip(&states) {
+            if st.is_some()
+                && let Some(t) = rt.tracks.get_mut(&su) {
                     t.playing = None;
                 }
-                if let Some(t) = rt.tracks.get_mut(&du) {
-                    t.playing = Some(crate::engine::PlayState { slot: to.1, ..ps });
+        }
+        for (&(_, du, _, ts), st) in ids.iter().zip(&states) {
+            if let Some(ps) = st
+                && let Some(t) = rt.tracks.get_mut(&du) {
+                    t.playing = Some(crate::engine::PlayState { slot: ts, ..*ps });
                     t.arr_off = true;
                 }
-            }
+        }
     }
 
     /// A box drag over the Session View's slots (begun on an empty slot, `slot_box`): the
@@ -3017,9 +3028,9 @@ impl App {
         }
         let clips: Vec<Clip> = moves.iter().filter_map(|&(t, s, _, _)| self.song.tracks[t].slots[s].clone()).collect();
         if !copy {
-            for &(t, s, nt, ns) in &moves {
+            self.carry_play_states(&moves);
+            for &(t, s, _, _) in &moves {
                 self.song.tracks[t].slots[s] = None;
-                self.carry_play_state((t, s), (nt, ns));
             }
         }
         for (&(_, _, nt, ns), mut c) in moves.iter().zip(clips) {
