@@ -110,6 +110,16 @@ struct Voice {
     looped: bool,
 }
 
+/// A place `p` past the end of a looped part `len` frames long, back in its loop: the loop's
+/// start `loop_start` (frames from the part's start; 0, the part's start) plus what it went past
+/// by - more than once round for a step longer than the loop (a short single-cycle loop played
+/// high held the part's last value, #771). Warped and unwarped voices both loop by it (#847).
+fn loop_back(p: f64, len: f64, loop_start: usize) -> f64 {
+    let ls = (loop_start as f64).min(len - 1.0).max(0.0);
+    let p = p - (len - ls);
+    if p >= len { ls + (p - ls).rem_euclid(len - ls) } else { p }
+}
+
 /// A sample's address, as a voice keeps it.
 fn addr(s: &Arc<dyn SampleSource>) -> usize {
     Arc::as_ptr(s) as *const () as usize
@@ -434,7 +444,9 @@ impl Plugin for MultiSampler {
                         if v.t >= len {
                             // (a looped part loops through its release too: the envelope ends it)
                             if z.looped && (v.held || v.stage == 3) {
-                                v.t -= len;
+                                // (to the loop's start, as unwarped: it went back to the part's
+                                // start and replayed the attack each pass - #847)
+                                v.t = loop_back(v.t, len, z.loop_start);
                             } else {
                                 v.on = false;
                                 break;
@@ -458,14 +470,7 @@ impl Plugin for MultiSampler {
                     } else {
                         if v.pos >= len {
                             if z.looped && (v.held || v.stage == 3) {
-                                // back to the loop's start (the part's start unless it has one)
-                                let ls = (z.loop_start as f64).min(len - 1.0).max(0.0);
-                                v.pos -= len - ls;
-                                // (a step longer than the loop - a short single-cycle loop played
-                                // high - went past it again: it held the part's last value, #771)
-                                if v.pos >= len {
-                                    v.pos = ls + (v.pos - ls).rem_euclid(len - ls);
-                                }
+                                v.pos = loop_back(v.pos, len, z.loop_start);
                             } else {
                                 v.on = false;
                                 break;
@@ -809,6 +814,41 @@ mod tests {
         assert!((up - 0.5).abs() < 0.02, "a higher note keeps the length: {up} s");
         let slow = lasting(55, 60.0);
         assert!((slow - 1.0).abs() < 0.03, "half the tempo, twice as long: {slow} s");
+    }
+
+    /// A warped zone that loops, its loop starting halfway: after the first pass it plays the
+    /// second half only - it went back to the part's start and replayed the attack (#847).
+    #[test]
+    fn a_warped_looped_zone_loops_from_its_loop_start() {
+        let mut m = MultiSampler::new();
+        m.prepare(48_000.0, 512, 2);
+        let tone: Arc<dyn SampleSource> = Arc::new(Buf((0..48_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()));
+        m.set_param("zone_clear", 1.0);
+        m.set_param("target_zone", 0.0);
+        m.set_sample(Some(tone));
+        for (id, v) in [("z_root", 60.0), ("z_warp", 1.0), ("z_beats", 1.0), ("z_loop", 1.0), ("z_ls_k", 5.0), ("z_ls_r", 24_000.0 - 20_480.0)] {
+            m.set_param(id, v);
+        }
+        m.set_transport(&soundcraft_dsp::Transport { tempo: 120.0, ..Default::default() });
+        m.note_on(0, 60, 100);
+        // (the whole part in half a second: 2 frames a sample; 0.6 s held is one pass and a fifth)
+        let mut lowest_after_wrap = f64::MAX;
+        let mut wrapped = false;
+        let mut last = 0.0;
+        for _ in 0..56 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+            let v = m.v.iter().find(|v| v.on).expect("the note plays on");
+            if v.t < last {
+                wrapped = true;
+            }
+            if wrapped {
+                lowest_after_wrap = lowest_after_wrap.min(v.t);
+            }
+            last = v.t;
+        }
+        assert!(wrapped, "it went round");
+        assert!(lowest_after_wrap >= 24_000.0, "from the loop's start on: {lowest_after_wrap}");
     }
 
     #[test]

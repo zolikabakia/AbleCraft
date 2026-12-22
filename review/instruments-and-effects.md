@@ -95,10 +95,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Restart the hold for any over-ceiling peak seen while holding, or hold the minimum `want` over the lookahead window. Test: two close peaks both come out at or below the ceiling without a flat-clipped sample.
 
-### - [ ] 847. A warped Multi Sampler zone that loops ignores its loop start and loops the whole part (Medium)
+### - [x] 847. A warped Multi Sampler zone that loops ignores its loop start and loops the whole part (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-22 21:15 UTC. One rule, `loop_back`: a place past the end of a looped part goes back to the loop's start plus what it went past by (more than once round for a step longer than the loop, #771). The warped branch of `process` now loops by it instead of `v.t -= len`, and the unwarped branch uses the same function instead of its own copy (src/multisamp.rs). The golden sound test is unchanged.
+- **To verify:** `multisamp::tests::a_warped_looped_zone_loops_from_its_loop_start` (a warped looping zone with its loop start halfway, held for one pass and a fifth: after the wrap it reads from frame 24,000 on; on the old code from about frame 128).
 
 `src/multisamp.rs:393`: The warp branch of `process` wraps with `v.t -= len`; the unwarped branch wraps to `z.loop_start` (`v.pos -= len - ls`). A SoundFont/SFZ zone with a sustain loop halfway in, with Warp on, replays its attack every pass.
 
