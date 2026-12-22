@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(41).md`](../ISSUES(41).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(43).md`](../ISSUES(43).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(41).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(43).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -118,3 +118,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
+
+## 60. Transport and nested MIDI racks (2 Medium)
+
+**Shared fix:** the engine keeps what the user queued: a Stop or launch pending when the transport stops, and a MIDI Effect Rack's notes inside a chain
+
+- #801 (Medium - open): A clip already stopped (its Stop queued) starts again on the next Play
+- #802 (Medium - open): A MIDI Effect Rack inside another rack's chain doesn't change the notes

@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
+progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -30,3 +30,21 @@ count a busy lock as an input underrun.
 `src/engine.rs:4845`: `start_input` reads the output rate once and builds the input format and the `Resample` step from it (the fix for #204). `open()` rebuilds `Rt` at a new rate but keeps the running input stream and its queue. Input at 48 kHz, output switched from 48 to 44.1 kHz: takes play about 8.8 % slow and low, and the input queue overflows.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
+
+### - [ ] 801. A clip already stopped (its Stop queued) starts again on the next Play (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 10:00 UTC, commit `289e3b8e` (Cycle 4 medium review, part 1)
+
+`src/engine.rs:3386`: In `Rt::stop`, `resume` is taken from `tr.playing` without looking at `tr.queued`, so a pending `Pending::Stop` (a track's Stop button, a scene launch or a Stop follow action) is ignored, and a launch queued for another slot is replaced by the clip that was playing. Clip in slot 2 playing with 1-bar quantization: the track's Stop button pressed, then the transport stopped before the bar line: the next Play starts slot 2 again.
+
+**Fix:** In `stop()`, when `tr.queued` is `Some((Pending::Stop, _))` set `resume` to None; when it is `Some((Pending::Launch(s), _))` resume `s` rather than `tr.playing`.
+
+### - [ ] 802. A MIDI Effect Rack inside another rack's chain doesn't change the notes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-22 10:00 UTC, commit `289e3b8e` (Cycle 4 medium review, part 1)
+
+`src/engine.rs:6299`: MIDI racks are handled only at track level (`midi_only_rack` -> `apply_midi_rack`). Inside a chain, `process_rack` treats every nested `rack` as an audio rack: its chains' MIDI effects change only their own copy of the events, never handed back to the outer chain, and the inner rack's sum overwrites the chain's buffer. An instrument rack's chain of [MIDI Effect Rack (Chord or Pitch +12), Sampler] plays the notes unchanged; an Arpeggiator in the inner rack runs on a copy nobody hears.
+
+**Fix:** In the chain loop of `process_rack` (and in `chain_note_offs`), when `midi_only_rack(dv)` call `apply_midi_rack` on the chain's events and continue, before the audio path.
