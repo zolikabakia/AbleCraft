@@ -84,10 +84,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
 
-### - [ ] 832. The Saturating Limiter hard-clips a slightly smaller peak arriving within the lookahead after a bigger one (#128 again) (Medium)
+### - [x] 832. The Saturating Limiter hard-clips a slightly smaller peak arriving within the lookahead after a bigger one (#128 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
+- **Fixed:** 2026-12-22 19:26 UTC. As review/solutions.md: the single `hold` counter is gone; the gain's target is the lowest any sample still in the lookahead wants (`SatLimiter::window_min`, a running minimum over the last lookahead + 1 samples in a fixed ring sized in `prepare`, emptied in `reset`; no memory asked for on the audio thread). The gain drops to it at once and releases toward it. A lone peak gives the same curve as before (the golden sound test is unchanged); Lookahead off is a window of one sample, as before (src/fx4.rs).
+- **To verify:** `fx4::lookahead_tests::a_second_peak_in_the_lookahead_is_held_down_too` (48 kHz, Release 5 ms, Ceiling 0 dB: a 2.0 click, then 1.98 100 samples later: both under the ceiling, the second at about 0.993, not clipped onto 1.0 as on the old code); `a_peak_seen_ahead_is_held_down` and the golden sound test pass unchanged.
 
 `src/fx4.rs:1619`: A new hold starts only when `want <= self.env`. A peak just above env only counts the old hold down; release starts once the big peak has left the line while the smaller one still needs more reduction, and `.clamp(-ceil, ceil)` clips it flat. Peaks of 2.0 and 1.98 100 samples apart (48 kHz, Release 5 ms): the second comes out at about 1.33 and is clipped to 1.0. #128's fix covers one peak.
 

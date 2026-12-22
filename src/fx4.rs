@@ -1545,9 +1545,15 @@ pub struct SatLimiter {
     sr: f32,
     la: [Ring; 2],
     env: f32,
-    /// Samples the gain is held at its lowest before it releases: the lookahead, so a peak
-    /// seen early is still held down when it comes out (#128).
-    hold: usize,
+    /// The lowest gain wanted by any sample still in the lookahead, so every peak seen early is
+    /// still held down when it comes out (#128) - a smaller peak behind a bigger one too, which
+    /// a single hold forgot and the release clipped (#832): a running minimum over the window,
+    /// `(gain, sample number)` from oldest to newest in a fixed ring (`win_at`, `win_len`).
+    win: Vec<(f32, u64)>,
+    win_at: usize,
+    win_len: usize,
+    /// the sample number, for what has left the window
+    t: u64,
     gr: f32,
     tilt: [[Biquad; 2]; 2],
     key: f32,
@@ -1555,7 +1561,29 @@ pub struct SatLimiter {
 impl SatLimiter {
     pub fn new() -> Self {
         let b = || bq(FilterType::LowShelf, 300.0, 0.7, 48000.0);
-        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, hold: 0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
+        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, win: vec![(1.0, 0); 8], win_at: 0, win_len: 0, t: 0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
+    }
+    /// The gain sample `t` wants (`want`) taken into the window of the last `la + 1` samples;
+    /// gives the lowest wanted in it. (A gain no lower than a newer one can't be the lowest
+    /// again, so it goes: the ring holds at most `la + 1`, fewer than its room.)
+    fn window_min(&mut self, want: f32, la: u64) -> f32 {
+        let cap = self.win.len();
+        while self.win_len > 0 && self.win[(self.win_at + self.win_len - 1) % cap].0 >= want {
+            self.win_len -= 1;
+        }
+        if self.win_len == cap {
+            // (never with the room `prepare` gives; the oldest makes way rather than the ring grow)
+            self.win_at = (self.win_at + 1) % cap;
+            self.win_len -= 1;
+        }
+        self.win[(self.win_at + self.win_len) % cap] = (want, self.t);
+        self.win_len += 1;
+        while self.win[self.win_at].1 + la < self.t {
+            self.win_at = (self.win_at + 1) % cap;
+            self.win_len -= 1;
+        }
+        self.t += 1;
+        self.win[self.win_at].0
     }
     /// The Lookahead's delay in whole samples (3 ms rounded), so the latency reported for
     /// compensation is the delay it adds.
@@ -1569,12 +1597,14 @@ impl Plugin for SatLimiter {
         self.sr = sr;
         let n = (sr * 0.004) as usize + 8;
         self.la = [Ring::new(n), Ring::new(n)];
+        self.win = vec![(1.0, 0); n];
+        (self.win_at, self.win_len) = (0, 0);
         self.key = -999.0;
     }
     fn reset(&mut self) {
         self.la.iter_mut().for_each(Ring::clear);
         self.env = 1.0;
-        self.hold = 0;
+        (self.win_at, self.win_len) = (0, 0);
     }
     fn latency(&self) -> usize {
         if self.p.g(5) >= 0.5 { self.lookahead() } else { 0 }
@@ -1615,14 +1645,13 @@ impl Plugin for SatLimiter {
                 x[c] = if la > 0.0 { self.la[c].read(la + 1.0) } else { v };
             }
             let want = if peak > ceil { ceil / peak } else { 1.0 };
-            // instant attack, held through the lookahead, then a smooth release
-            if want <= self.env {
-                self.env = want;
-                self.hold = la.ceil() as usize;
-            } else if self.hold > 0 {
-                self.hold -= 1;
+            // instant attack, held while any peak needing it is in the lookahead, then a smooth
+            // release (Lookahead off: a window of this sample alone)
+            let target = self.window_min(want, la as u64);
+            if target <= self.env {
+                self.env = target;
             } else {
-                self.env = want + (self.env - want) * rel;
+                self.env = target + (self.env - target) * rel;
             }
             max_gr = max_gr.max(-20.0 * self.env.max(1e-6).log10());
             for c in 0..nc {
@@ -2237,6 +2266,30 @@ mod lookahead_tests {
         assert!((io[0][at] - 1.0).abs() < 1e-3, "the peak at the ceiling: {}", io[0][at]);
         // (about 1.9 x 0.5; a recovering gain had it clipped at the ceiling)
         assert!((io[0][at + 1] - 0.95).abs() < 0.01, "the next sample by the same gain: {}", io[0][at + 1]);
+    }
+
+    /// A slightly smaller peak 100 samples behind a bigger one, still in the lookahead when the
+    /// first has gone: both come out held down, under the ceiling - the hold ended with
+    /// the first, the release let the second through at about 1.33 and it was clipped (#832).
+    #[test]
+    fn a_second_peak_in_the_lookahead_is_held_down_too() {
+        let mut p = SatLimiter::new();
+        p.prepare(48_000.0, 512, 2);
+        p.set_param("saturation", 0.0);
+        p.set_param("release", 5.0);
+        p.set_param("ceiling", 0.0);
+        let mut x = vec![0.0f32; 1024];
+        x[100] = 2.0;
+        x[200] = 1.98;
+        let mut io = vec![x.clone(), x];
+        p.process(&mut io, 1024);
+        let y = &io[0];
+        assert!(y.iter().all(|v| v.abs() <= 1.0 + 1e-6), "under the ceiling");
+        let lat = p.latency();
+        assert!((y[100 + lat] - 1.0).abs() < 1e-3, "the first at the ceiling: {}", y[100 + lat]);
+        // (1.98 by a gain between the first's 0.5 and its own 0.505: under the ceiling, not
+        // clipped onto it)
+        assert!(y[200 + lat] > 0.98 && y[200 + lat] < 1.0 - 1e-4, "the second by its gain: {}", y[200 + lat]);
     }
 
     /// At 44.1 kHz 3 ms is 132.3 samples: the delay is a whole 132, the latency reported (#517).

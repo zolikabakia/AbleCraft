@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 73 | Nothing to verify yet |
+| Open, not fixed (here) | 72 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 73 open, 3 fixed in part and 46 fixed and not yet verified
+and 1 Info: 72 open, 3 fixed in part and 47 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -328,7 +328,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 807 | Instruments and effects | Medium | A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered (#510 again: the sample-address check doesn't catch it) | Fixed, not yet verified | 2026-12-22 10:25 | 2026-12-22 19:18 |  |
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
-| 832 | Instruments and effects | Medium | The Saturating Limiter hard-clips a slightly smaller peak arriving within the lookahead after a bigger one (#128 again) | Open (held back: #128 again) | 2026-12-22 14:05 |  |  |
+| 832 | Instruments and effects | Medium | The Saturating Limiter hard-clips a slightly smaller peak arriving within the lookahead after a bigger one (#128 again) | Fixed, not yet verified | 2026-12-22 14:05 | 2026-12-22 19:26 |  |
 | 847 | Instruments and effects | Medium | A warped Multi Sampler zone that loops ignores its loop start and loops the whole part | Open | 2026-12-22 18:00 |  |  |
 | 848 | Instruments and effects | Medium | Stacks writes the wrong chords: its ladder starts at Lowest, not the key's root | Open | 2026-12-22 18:00 |  |  |
 | 849 | Instruments and effects | Medium | Granular: later notes of a chord can go silent once the shared grain pool is full | Open | 2026-12-22 18:00 |  |  |
