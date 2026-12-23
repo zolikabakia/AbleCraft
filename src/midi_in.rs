@@ -21,6 +21,17 @@ pub struct MidiIn {
     pub ports: Vec<String>,
 }
 
+/// Every port of a MIDI client (input or output; none when it couldn't be made), each with its
+/// name - or `label` and its number when the system gives none. Listed once, so each port is
+/// connected from the same list (a port plugged in or out meanwhile can't shift the numbers).
+pub(crate) fn list_ports<T: midir::MidiIO>(io: Option<T>, label: &str) -> Vec<(T::Port, String)> {
+    let Some(m) = io else { return vec![] };
+    m.ports().into_iter().enumerate().map(|(k, p)| {
+        let name = m.port_name(&p).unwrap_or_else(|_| format!("{label} {}", k + 1));
+        (p, name)
+    }).collect()
+}
+
 impl MidiIn {
     /// Opens every MIDI input port there is (none is fine: the list is just empty).
     pub fn open() -> Self {
@@ -29,13 +40,7 @@ impl MidiIn {
         let mut ports = vec![];
         // (the ports listed once, each connected from that list: a port plugged in or out
         // meanwhile can't shift the numbers, so none is opened twice or skipped)
-        let list: Vec<(midir::MidiInputPort, String)> = match midir::MidiInput::new("AbleCraft") {
-            Ok(m) => m.ports().into_iter().enumerate().map(|(k, p)| {
-                let name = m.port_name(&p).unwrap_or_else(|_| format!("MIDI In {}", k + 1));
-                (p, name)
-            }).collect(),
-            Err(_) => vec![],
-        };
+        let list = list_ports(midir::MidiInput::new("AbleCraft").ok(), "MIDI In");
         for (port, name) in list {
             let Ok(mut inp) = midir::MidiInput::new("AbleCraft") else { continue };
             // clock, start, stop and song position come through (for Sync); sysex and

@@ -268,10 +268,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Call `self.request(..)` at the three sites and delete the methods. Check: every_ctrl_or_alt_command_runs, keys_reach_their_commands.
 
-### - [ ] 890. MIDI in and out list their ports with the same code (Low)
+### - [x] 890. MIDI in and out list their ports with the same code (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:00 UTC. As the Fix line: one generic `midi_in::list_ports<T: midir::MidiIO>(io, label)` lists a client's ports with their names (or the label and number); the MIDI input and output both use it (src/midi_in.rs, src/midi_out.rs). Pure cleanup.
+- **To verify:** the Windows build and the midi_in/midi_out tests pass with clippy and the full suite; the other three platforms build in CI.
 
 `src/midi_in.rs:31`: src/midi_in.rs:31-37 and src/midi_out.rs:39-45 create the midir client and list ports with names and the same fallback; midir's MidiIO trait covers both.
 
