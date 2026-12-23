@@ -1,0 +1,7 @@
+#!/bin/sh
+# CI: the Linux system libraries AbleCraft builds against (the build and the test jobs alike).
+set -e
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
+  libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
+  libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev

@@ -48,9 +48,7 @@ jobs:
         # (only when the build itself failed: a failure before it read a build.log that wasn't
         # there and hid the real error - #15)
         if: failure() && steps.build.outcome == 'failure'
-        run: |
-          echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|ld: |Undefined symbols|clang: error|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+        run: sh tools/show-build-errors.sh 'ld: |Undefined symbols|clang: error'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ablecraft-macos-${{ matrix.arch }}
@@ -61,7 +59,7 @@ jobs:
     # (a newer push to the same branch cancels this job; another branch's run never does - #105;
     # a re-run or a run by hand has a group of its own, so it never cancels a newer push's - #693)
     concurrency:
-      group: build-${{ github.ref }}-linux${{ matrix.arch && format('-{0}', matrix.arch) || '' }}${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
+      group: build-${{ github.ref }}-linux${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     # (built on Ubuntu 22.04: the AppImage doesn't carry glibc, so it runs on systems with
     # glibc 2.35 or newer - Ubuntu 22.04, Debian 12 - not only 2.38 and newer - #306)
@@ -76,11 +74,7 @@ jobs:
         with:
           toolchain: "1.99.1"
       - name: Install Linux system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
-            libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
+        run: sh tools/install-linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build and package AppImage
         id: build
@@ -97,9 +91,7 @@ jobs:
         # (only when the build itself failed: a failure before it read a build.log that wasn't
         # there and hid the real error - #15)
         if: failure() && steps.build.outcome == 'failure'
-        run: |
-          echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|ld: |clang: error|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+        run: sh tools/show-build-errors.sh 'ld: |clang: error'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ablecraft-linux-x86_64
@@ -113,7 +105,7 @@ jobs:
     # (a newer push to the same branch cancels this job; another branch's run never does - #105;
     # a re-run or a run by hand has a group of its own, so it never cancels a newer push's - #693)
     concurrency:
-      group: build-${{ github.ref }}-windows${{ matrix.arch && format('-{0}', matrix.arch) || '' }}${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
+      group: build-${{ github.ref }}-windows${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     runs-on: windows-latest
     steps:
@@ -144,9 +136,7 @@ jobs:
         # there and hid the real error - #15)
         if: failure() && steps.build.outcome == 'failure'
         shell: bash
-        run: |
-          echo "::error title=Errors::$(grep -E '^error|^ *--> |could not|panicked|LNK|No such file' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          echo "::error title=End of the log::$(tail -30 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+        run: sh tools/show-build-errors.sh 'LNK'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ablecraft-windows-x86_64
@@ -177,11 +167,7 @@ jobs:
           components: clippy
       - name: Install Linux system libraries
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \
-            libx11-dev libxcb1-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev \
-            libwayland-dev libgl1-mesa-dev libfontconfig1-dev libudev-dev
+        run: sh tools/install-linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Clippy
         # (this system's own code - cfg(windows), cfg(target_os = "macos") - is linted here too)
