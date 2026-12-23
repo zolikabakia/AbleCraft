@@ -73,10 +73,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** Decide Beside before connecting (check the paths first, then claim), or have the launch say `BESIDE` before closing so the running copy leaves its window alone; only a launch that hands over (or has no Sets) brings it forward. Test: a launch with a line-break path leaves `FRONT` unset; a plain second launch still sets it.
 
-### - [ ] 973. Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine (Medium)
+### - [x] 973. Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:53 UTC. A side-effect-free `prefs::saved_places()` reads the Places folders (no folders set, nothing handed to the engine); `load_als`, `load_preset_device`, opening a Set's audio and `load_rack_preset` use it, and `rack_pads` takes the places from its caller (the .als reader passes its own) (src/prefs.rs, src/als.rs, src/library.rs, src/app.rs).
+- **To verify:** `library::places_tests::loading_a_rack_preset_leaves_the_settings_alone` (a drum rack preset loaded as a kit and as a preset device: the Performance settings aren't applied again; checked to fail when the places are read through `Prefs::load`).
 
 `src/library.rs:368`: `rack_pads`, `load_als` and `load_preset_device` call `Prefs::load()` only to read `places`; it also runs `set_locations` and `apply_performance`, overwriting the library/autosave folders and THREADS/REST/FLUSH_DENORMALS with stored values. `rack_pads` ignores the `places` its caller has (als.rs:899).
 

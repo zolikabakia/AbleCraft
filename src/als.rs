@@ -349,7 +349,7 @@ const NOT_DEVICES: &[&str] = &["LomId", "LomIdView", "Pointee"];
 pub fn load_als(path: &Path) -> Result<(Song, AlsNotes), String> {
     let text = crate::library::read_maybe_gz(path).map_err(|e| format!("Could not open {e}"))?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
+    let places = crate::prefs::saved_places();
     parse_als(&text, dir, &places)
 }
 
@@ -359,7 +359,7 @@ pub fn load_als(path: &Path) -> Result<(Song, AlsNotes), String> {
 pub fn load_preset_device(path: &Path, song: &mut Song) -> Result<(Option<Device>, AlsNotes), String> {
     let text = crate::library::read_maybe_gz(path)?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
+    let places = crate::prefs::saved_places();
     parse_preset_device(&text, dir, &places, true, song)
 }
 
@@ -896,7 +896,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         }
         "drum_kit" => {
             if cx.load {
-                let (pads, missing) = crate::library::rack_pads(dn, cx.dir);
+                let (pads, missing) = crate::library::rack_pads(dn, cx.dir, cx.places);
                 d.pads = pads;
                 notes.missing_samples.extend(missing);
             }

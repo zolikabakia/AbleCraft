@@ -7951,7 +7951,7 @@ pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, Str
         return Err("This Set is damaged: an id in it is out of range.".into());
     }
     // (network paths only inside the Set's own folder or a Places folder)
-    let places: Vec<std::path::PathBuf> = crate::prefs::Prefs::load().places.iter().map(std::path::PathBuf::from).collect();
+    let places = crate::prefs::saved_places();
     let roots: Vec<&std::path::Path> = p.parent().into_iter().chain(places.iter().map(|x| x.as_path())).collect();
     let errs = s.reload_audio(&roots);
     if let Some(e) = errs.first() {

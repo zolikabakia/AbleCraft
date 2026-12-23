@@ -448,6 +448,13 @@ pub fn read_saved() -> Prefs {
     open_store(app_dir()).get().clone()
 }
 
+/// The browser's Places folders as saved, read with nothing else happening: no folders set, no
+/// settings handed to the engine (`Prefs::load` does both - loading a kit, rack or Live Set read
+/// the places through it and put stored Performance settings and folders back in force - #973).
+pub fn saved_places() -> Vec<std::path::PathBuf> {
+    with_store(|s| s.get().places.iter().map(std::path::PathBuf::from).collect())
+}
+
 impl Prefs {
     pub fn load() -> Self {
         let mut p = with_store(|s| s.get().clone());

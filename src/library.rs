@@ -121,7 +121,7 @@ pub fn load_rack_preset(path: &Path) -> Result<RackPreset, String> {
     let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let (pads, missing) = rack_pads(doc.root(), dir);
+    let (pads, missing) = rack_pads(doc.root(), dir, &crate::prefs::saved_places());
     Ok((name, pads, missing))
 }
 
@@ -363,10 +363,9 @@ pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Pa
 /// A drum rack's 16 pads (by the note each pad listens to), or any other rack's samples in
 /// order, read from the part of an XML document under `root`; with the names of the samples
 /// that couldn't be found.
-pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path) -> (Vec<Option<AudioRef>>, Vec<String>) {
+pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path, places: &[PathBuf]) -> (Vec<Option<AudioRef>>, Vec<String>) {
     let sample_of = sample_paths;
-    let places: Vec<PathBuf> = crate::prefs::Prefs::load().places.iter().map(PathBuf::from).collect();
-    let find = |abs: &Option<String>, rel: &Option<String>| locate_sample(abs, rel, dir, &places);
+    let find = |abs: &Option<String>, rel: &Option<String>| locate_sample(abs, rel, dir, places);
     let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
     let mut later: Vec<AudioRef> = vec![];
     let mut missing: Vec<String> = vec![];
@@ -735,7 +734,7 @@ mod rack_pad_tests {
         }
         xml.push_str("</Preset>");
         let doc = roxmltree::Document::parse(&xml).unwrap();
-        let (pads, missing) = rack_pads(doc.root(), &dir);
+        let (pads, missing) = rack_pads(doc.root(), &dir, &[]);
         for k in 0..3 {
             let _ = std::fs::remove_file(dir.join(format!("s{k}.wav")));
         }
@@ -763,7 +762,7 @@ mod rack_pad_tests {
         let xml = format!("<DrumGroupDevice><Branches>{}{}</Branches></DrumGroupDevice>", branch(nested, v(0)), branch(sample("snare.wav"), v(2)));
         let doc = roxmltree::Document::parse(&xml).unwrap();
         let rack = doc.root().first_element_child().unwrap();
-        let (pads, _) = rack_pads(rack, &dir);
+        let (pads, _) = rack_pads(rack, &dir, &[]);
         let name = |k: usize| pads[first + k].as_ref().map(|a| a.path.rsplit(['/', '\\']).next().unwrap_or("").to_string());
         assert_eq!(name(0).as_deref(), Some("kick_a.wav"), "the pad holding the inner rack");
         assert_eq!(name(1), None, "the inner rack's second note claims no pad");
@@ -795,7 +794,7 @@ mod rack_pad_tests {
         }
         xml.push_str("</DrumGroupDevice>");
         let doc = roxmltree::Document::parse(&xml).unwrap();
-        let (pads, missing) = rack_pads(doc.root(), &dir);
+        let (pads, missing) = rack_pads(doc.root(), &dir, &[]);
         let _ = std::fs::remove_dir_all(&dir);
         let pad = |k: usize| pads[first + k].as_ref().unwrap_or_else(|| panic!("pad {k} came in empty"));
         assert!(pad(0).data.is_some(), "the sample that is there plays");
@@ -2093,5 +2092,22 @@ mod free_path_tests {
         assert_eq!(nb, "Bass 2");
         let (_, nc) = super::free_path(&dir, " ?* ", "Preset", "adv").unwrap();
         assert_eq!(nc, "Preset");
+    }
+}
+
+/// Loading a drum rack preset reads the Places folders without putting the stored settings back
+/// in force: it ran the whole settings load, which handed the stored Performance settings (threads,
+/// silent effects rest, tiny numbers) to the engine and set the folders again (#973).
+#[cfg(test)]
+mod places_tests {
+    #[test]
+    fn loading_a_rack_preset_leaves_the_settings_alone() {
+        let td = crate::test_dir::TestDir::new("rack-places");
+        let path = td.join("Kit.adg");
+        std::fs::write(&path, "<Ableton><DrumGroupDevice><Branches></Branches></DrumGroupDevice></Ableton>").unwrap();
+        let before = crate::prefs::PERF_APPLIED.with(|n| n.get());
+        let _ = super::load_rack_preset(&path);
+        let _ = crate::als::load_preset_device(&path, &mut crate::model::Song::empty());
+        assert_eq!(crate::prefs::PERF_APPLIED.with(|n| n.get()), before, "no settings handed to the engine");
     }
 }
