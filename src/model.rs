@@ -6856,4 +6856,71 @@ mod nan_audio_tests {
         assert!(d.sample.channels.iter().flatten().all(|v| v.is_finite()), "every sample a number");
         assert!((d.sample.channels[0][0] - 0.5).abs() < 1e-6, "the numbers kept");
     }
+
+    /// #244: an Ogg Vorbis file whose codebook minimum is a huge (finite in the header, infinite
+    /// as f32) number decodes to non-finite samples in craft-audio's Vorbis decoder, which does
+    /// not clean its output; `load_audio` turns them into silence, so no reverb response, Cycle
+    /// Blend or granular voice gets a NaN from it.
+    #[test]
+    fn an_ogg_vorbis_file_decoding_to_infinity_loads_as_numbers() {
+        // a valid file from craft-audio's encoder (a sine, so residue vectors are used)
+        let sine: Vec<f32> = (0..9600).map(|i| 0.5 * (i as f32 * 0.05).sin()).collect();
+        let buf = craft_audio::AudioBuffer { sample_rate: 48_000, channels: vec![sine] };
+        let mut ogg = craft_audio::encode_ogg_vorbis(&buf, &craft_audio::OggVorbisOptions::default()).unwrap();
+        // Vorbis I §9.2.2
+        let unpack = |x: u32| {
+            let m = f64::from(x & 0x001F_FFFF);
+            let m = if x & 0x8000_0000 != 0 { -m } else { m };
+            m * 2f64.powi(((x & 0x7FE0_0000) >> 21) as i32 - 788)
+        };
+        // walk the pages; in the setup header's page, every lattice book's (minimum, delta) pair
+        // gets a minimum of -2^255 (finite as f64, -inf once the decoder stores it as f32)
+        let mut patched = 0;
+        let mut at = 0;
+        while at + 27 <= ogg.len() && &ogg[at..at + 4] == b"OggS" {
+            let segs = ogg[at + 26] as usize;
+            let body = at + 27 + segs;
+            let len: usize = ogg[at + 27..body].iter().map(|&b| b as usize).sum();
+            if ogg.get(body..body + 7) == Some(&b"\x05vorbis"[..]) {
+                let bit = |p: &[u8], i: usize| (p[i / 8] >> (i % 8)) & 1;
+                let read = |p: &[u8], i: usize| (0..32).fold(0u32, |v, k| v | (u32::from(bit(p, i + k)) << k));
+                let pairs = [(-1.0, 1.0), (-2.0, 1.0), (-4.0, 1.0), (-7.0, 1.0), (-105.0, 15.0), (-1575.0, 225.0)];
+                let huge: u32 = 0x8000_0000 | (1023 << 21) | 0x10_0000;
+                let mut i = 0;
+                while i + 64 <= len * 8 {
+                    let p = &ogg[body..body + len];
+                    if pairs.contains(&(unpack(read(p, i)), unpack(read(p, i + 32)))) {
+                        for k in 0..32 {
+                            let (byte, mask) = (body + (i + k) / 8, 1u8 << ((i + k) % 8));
+                            if (huge >> k) & 1 != 0 { ogg[byte] |= mask } else { ogg[byte] &= !mask }
+                        }
+                        patched += 1;
+                        i += 64;
+                    } else {
+                        i += 1;
+                    }
+                }
+                // the page's CRC (RFC 3533: poly 0x04C11DB7, unreflected, from 0, field zeroed)
+                ogg[at + 22..at + 26].fill(0);
+                let crc = ogg[at..body + len].iter().fold(0u32, |mut c, &b| {
+                    c ^= u32::from(b) << 24;
+                    for _ in 0..8 {
+                        c = if c & 0x8000_0000 != 0 { (c << 1) ^ 0x04C1_1DB7 } else { c << 1 };
+                    }
+                    c
+                });
+                ogg[at + 22..at + 26].copy_from_slice(&crc.to_le_bytes());
+            }
+            at = body + len;
+        }
+        assert!(patched >= 6, "the encoder's lattice books found ({patched})");
+        // the decoder itself lets the infinities through (else this test would prove nothing)
+        let raw = craft_audio::vorbis::decoder::decode_ogg(&ogg).expect("the patched file still decodes");
+        assert!(raw.channels.iter().flatten().any(|v| !v.is_finite()), "the decoder gives non-finite samples");
+        let td = crate::test_dir::TestDir::new("nan-ogg");
+        let path = td.join("inf.ogg");
+        std::fs::write(&path, &ogg).unwrap();
+        let d = super::load_audio(&path.to_string_lossy()).unwrap();
+        assert!(d.sample.channels.iter().flatten().all(|v| v.is_finite()), "every sample a number");
+    }
 }

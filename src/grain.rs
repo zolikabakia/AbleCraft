@@ -539,6 +539,10 @@ impl Granular {
     }
     /// A control's value by id (its default's 0 when the device has no such control).
     fn g(&self, id: &str) -> f32 {
+        #[cfg(test)]
+        if id == "flt_type" {
+            FLT_TYPE_READS.with(|c| c.set(c.get() + 1));
+        }
         self.ix.get(id).map_or(0.0, |&i| self.p.g(i))
     }
     fn has(&self, id: &str) -> bool {
@@ -1851,5 +1855,61 @@ mod voice_steal_tests {
         g.process(&mut io, 512);
         let notes: Vec<u8> = g.voices[..max].iter().filter(|v| v.on).map(|v| v.note).collect();
         assert!(notes.contains(&70) && notes.contains(&74), "both chord notes sound: {notes:?}");
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For a test: how many times Grain Studio's filter type was read on this thread (#394).
+    static FLT_TYPE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Grain Studio reads its filter type once per stretch of up to 64 frames, not every sample, and
+/// a control is found by id in the same time wherever it sits among the 122 (#394).
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+
+    #[test]
+    fn the_filter_type_is_read_per_stretch_not_per_sample() {
+        let mut g = Granular::studio();
+        g.prepare(48_000.0, 4096, 2);
+        let s: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
+        g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![s] })));
+        g.set_param("hold", 1.0);
+        g.note_on(0, 60, 100);
+        let mut io = vec![vec![0.0f32; 4096]; 2];
+        g.process(&mut io, 4096);
+        FLT_TYPE_READS.with(|c| c.set(0));
+        g.process(&mut io, 4096);
+        let reads = FLT_TYPE_READS.with(|c| c.get());
+        assert!(io[0].iter().any(|v| v.abs() > 1e-4), "it plays");
+        assert!(reads <= 4096 / 64 * 2, "the filter type was read {reads} times for 4096 frames");
+    }
+
+    #[test]
+    // (a timing proof, run by hand with --ignored: on a loaded CI machine it could fail at random - #994)
+    #[ignore]
+    fn a_control_is_found_in_the_same_time_wherever_it_sits() {
+        let g = Granular::studio();
+        let ids: Vec<&'static str> = g.info().params.iter().map(|p| p.id).collect();
+        assert!(ids.len() >= 100);
+        let time = |id: &str| {
+            let mut best = std::time::Duration::MAX;
+            for _ in 0..5 {
+                let t = std::time::Instant::now();
+                let mut acc = 0.0f32;
+                for _ in 0..20_000 {
+                    acc += g.g(std::hint::black_box(id));
+                }
+                std::hint::black_box(acc);
+                best = best.min(t.elapsed());
+            }
+            best
+        };
+        let times: Vec<std::time::Duration> = ids.iter().map(|id| time(id)).collect();
+        let (lo, hi) = (times.iter().min().unwrap(), times.iter().max().unwrap());
+        let worst = ids[times.iter().position(|t| t == hi).unwrap()];
+        assert!(hi.as_secs_f64() < lo.as_secs_f64() * 8.0, "the slowest look-up ({worst}, {hi:?}) took over 8x the fastest ({lo:?}): a scan, not a hash");
     }
 }

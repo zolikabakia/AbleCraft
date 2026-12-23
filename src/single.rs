@@ -1004,3 +1004,34 @@ mod no_link_tests {
         assert_eq!(first, second, "the same key on the next launch");
     }
 }
+
+/// A running copy that answers the connect but breaks off the hand-over leaves its socket in
+/// place: the launch opens its Sets itself beside it and never takes the socket over (#506).
+#[cfg(test)]
+mod broken_handover_tests {
+    use super::*;
+
+    #[test]
+    fn a_hand_over_broken_off_leaves_the_running_copys_socket() {
+        let name = test_name("broken");
+        // a copy that takes the connection and closes it unread, then waits for the next one
+        let listener = ListenerOptions::new().name(name()).create_sync().expect("a listener");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let running = std::thread::spawn(move || {
+            let mut incoming = listener.incoming();
+            drop(incoming.next());
+            // (still the one answering: a later connect reaches this listener)
+            if let Some(Ok(_c)) = incoming.next() {
+                let _ = tx.send(());
+            }
+        });
+        // more than any pipe buffer holds, so the write fails once the copy closes
+        let sets: Vec<PathBuf> = (0..4000).map(|i| std::env::temp_dir().join(format!("{}-{i}.ablecraft", "x".repeat(200)))).collect();
+        let got = claim_at(name(), &sets, true);
+        assert!(matches!(got, Start::Beside), "the launch runs beside the copy, not as the first ({})", match got { Start::First(Some(_)) => "First(Some)", Start::First(None) => "First(None)", Start::Handed => "Handed", Start::Beside => "Beside" });
+        // the running copy still answers on its socket
+        let _ = Stream::connect(name());
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(), "the running copy's socket still answers");
+        let _ = running.join();
+    }
+}

@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(57).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(49).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 939 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 9 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed and verified (in `FIXED.md`) | 947 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 25 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 10 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 14 | Nothing to verify yet |
-| Numbered findings | 996 | 939 fully verified (94 %) |
+| Numbered findings | 996 | 947 fully verified (95 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 21 Medium and 30 Low findings
-and 1 Info: 14 open, 9 fixed in part and 34 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 4 High, 17 Medium and 27 Low findings
+and 1 Info: 14 open, 10 fixed in part and 25 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -292,21 +292,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 982 | Interface | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | Open (held back: #541 again) | 2026-12-23 13:20 |  |  |
-| 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
-| 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed in part, not yet verified (held back) | 2026-12-21 04:05 | 2026-12-21 22:20 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
-| 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
 | 915 | Instruments and effects | Medium | The Looper stops in Play when its input and output are silent for three blocks | Open | 2026-12-23 02:10 |  |  |
 | 996 | Instruments and effects | Medium | Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) | Open | 2026-12-23 22:05 |  |  |
-| 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Fixed in part | 2026-12-23 13:50 | 2026-12-23 18:51 |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open (waits for the person) | 2026-12-22 10:45 |  |  |
 | 981 | Song model and editing | Medium | Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) | Open (held back: #665 again) | 2026-12-23 13:20 |  |  |
-| 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
+| 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 993 | Tests and startup | Low | The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) | Open | 2026-12-23 21:50 |  |  |
 | 994 | Tests and startup | Low | Two tests fail now and then under load: the shared theme-cache test and the MCP restart test | Open | 2026-12-23 21:50 |  |  |
@@ -323,10 +318,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
-| 732 | CI | High | The tests run only on Linux, so a release can go out broken on Windows or either Mac | Fixed, not yet verified | 2026-12-20 11:10 | 2026-12-20 13:32 |  |
-| 634 | CI | Medium | Re-running an older main run can publish an older commit as the Latest release | Fixed, not yet verified | 2026-12-12 13:46 | 2026-12-13 01:30 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
-| 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
 | 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed in part | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
@@ -343,11 +335,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Security and network](review/security-and-network.md) (1)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (6)
-- [Files](review/files.md) (4)
-- [Instruments and effects](review/instruments-and-effects.md) (8)
+- [Files](review/files.md) (2)
+- [Instruments and effects](review/instruments-and-effects.md) (5)
 - [Song model and editing](review/song-model-and-editing.md) (2)
 - [Tests and startup](review/tests-and-startup.md) (4)
 - [Build and release](review/build-and-release.md) (13)
-- [CI](review/ci.md) (5)
+- [CI](review/ci.md) (2)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
 - [Code quality](review/code-quality.md) (8)

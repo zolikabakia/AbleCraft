@@ -1092,6 +1092,27 @@ mod tests {
         assert!(info("clap:com.vendor.thing").is_none());
         assert!(crate::fx::create("clap:com.vendor.thing").is_none());
     }
+
+    /// #183 (the plug-in side): the quick exit after a plug-in was loaded keeps the code it is
+    /// given and flushes printed output first. Runs itself as a child process, which prints a
+    /// line without a newline (left in stdout's buffer) and ends through
+    /// `finish_without_teardown(1)`.
+    #[test]
+    fn the_quick_exit_keeps_its_code_and_flushes_output() {
+        const CHILD: &str = "ABLECRAFT_TEST_QUICK_EXIT_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            print!("window error noted");
+            finish_without_teardown(1);
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "the exit code given (stdout: {stdout})");
+        assert!(stdout.contains("window error noted"), "the unfinished line was flushed: {stdout}");
+    }
 }
 
 #[cfg(test)]

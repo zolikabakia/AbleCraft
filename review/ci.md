@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -18,18 +18,6 @@ the Rust install or the cache step fails, the annotation reads
 **Fix:** give the build steps an `id: build` and run the error step only with
 `if: failure() && steps.build.outcome == 'failure'`, or start it with `[ -f build.log ] || exit 0`.
 
-### - [x] 308. The review workflow can miss its fix-list issue and open a duplicate (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-04 06:42 UTC, commit `53c9200` (part 8, third pass)
-- **Fixed:** 2026-12-08 18:18 UTC, on top of commit `d57bb02`. Every lookup lists up to 1000 issues and matches the whole title; the legacy and close-branch-list lookups too.
-- **Note:** 2026-12-12 UTC. Half verified by a try-out: the workflow's `find_issue`, run against the repository, finds `review-fixes` as #3 alone where the old phrase search gives #3 and #9 (`review-fixes-pass`), and every other branch's list by its whole title. The other half, a list found past the 30th issue, can't be shown yet: the repository has 22 fix-list issues.
-- **Note:** 2026-12-15 UTC. Since then, about 40 Review runs on main updated the same issue #1 and opened no duplicate; still 22 fix-list issues, so the past-30 half still can't be shown.
-
-`.github/workflows/review.yml:61`: `gh issue list --search` returns 30 results by default, and the phrase search for one branch also matches branches whose names start with it; the legacy lookup (`:67`) and close-branch-list (`:106`) are the same. Past 30 such issues, a second "fix list (main)" is created.
-
-**Fix:** pass `--limit 1000` (or page), or keep the issue number per branch in a label or hidden marker.
-
 ### - [x] 430. A push to main can cancel main's own release halfway through its upload (Low)
 
 - **Status:** Fixed, not yet verified
@@ -39,25 +27,3 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:8`: the single `build` concurrency group with cancel-in-progress also cancels the release job while `gh release create` or `gh release upload --clobber` runs, leaving a draft release or a tag with only some files that nothing cleans up. #105 is about other branches cancelling main; this is main against main.
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or cancel only the build jobs.
-
-### - [x] 634. Re-running an older main run can publish an older commit as the Latest release (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-12 13:46 UTC, commit `715c493` (medium review of part 8)
-- **Fixed:** 2026-12-13 01:30 UTC, on top of commit `ea2e252`. The release is marked Latest only while its commit is still the branch's newest (gh api commits/<branch>); otherwise --latest=false. Needs a CI run to verify.
-- **Note:** 2026-12-15 UTC. Every release since the fix was published while its commit was main's newest, and is (or was) Latest in turn: the case the fix is for - an older run re-run - hasn't happened. Verifying it means re-running an old main run, which publishes a release for an old commit: to do only with the person's go-ahead.
-
-`.github/workflows/build.yml:199`: when the tag doesn't exist yet, `gh release create ... --latest` runs unconditionally. A push of commit B cancels A's build (cancel-in-progress), so A has no release; a later 'Re-run jobs' on A creates v<V>-A marked Latest over B's. Example: push A, then B quickly; B is released as Latest; re-running A's workflow marks the older A as Latest and the download page offers outdated builds.
-
-**Fix:** drop `--latest` (GitHub then picks by date and version), or mark it Latest only when `GITHUB_SHA` is still the head of main.
-
-### - [x] 732. The tests run only on Linux, so a release can go out broken on Windows or either Mac (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-20 11:10 UTC, commit `156ab2cb` (medium review of part 8, files as they stand, asked for one part at a time)
-- **Fixed:** 2026-12-20 13:32 UTC, on top of commit `f0647afa` (`402d4055`, `da7b3806`, `e7a78bf0`). The Build workflow's `tests` job is a matrix over ubuntu-24.04, ubuntu-22.04 (the image the Linux binary is built on), windows-latest, macos-15 and macos-15-intel; each runs clippy with warnings as errors, then the whole suite, and `release` waits for all of them. The first runs found three test problems on macOS, fixed in the tests: the Delete entry's key written as on macOS (from `commands::keys`), one piece of memory on a thread's first reverb swap on macOS, a golden device 2.06e-4 off on arm64 (5e-4 allowed there only), and a Cycle Blend timing on the slow Intel runner (now checked by the thread it ran on).
-- **To verify:** CI run 50625192458 (commit `18554c61`): tests passed on all five runners, every build passed and the release was made. A check of the proof: a later run whose tests fail on one system makes no release.
-
-`.github/workflows/build.yml:150`: The `tests` job (and Review's tests and clippy) run only on ubuntu-24.04, so the `cfg(windows)` / `cfg(target_os = "macos")` code (src/single.rs, files.rs, plugins.rs, glkeep.rs, app.rs, main.rs) is never compiled under test, and the Linux tests don't use the Ubuntu 22.04 setup that builds the shipped binary. High because the person asked (2026-12-20) that every platform be truly supported. Example: a change breaks the Windows named-pipe hand-over in src/single.rs with a failing test: the Linux tests pass and `release` publishes Windows and macOS builds marked Latest, though the workflow says a commit whose tests fail is never released (#98).
-
-**Fix:** Make `tests` a matrix over windows-latest, macos-15 and macos-15-intel (plus the 22.04 build image), keep `release` waiting on all of them, and run clippy per target.

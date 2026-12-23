@@ -226,6 +226,36 @@ mod tests {
     }
 }
 
+/// The shared mimeinfo.cache is replaced whole (written beside it, then put in its place), not
+/// rewritten in place: a crash mid-write leaves the old file, never a cut one (#609). A hard link
+/// to the old file shows which: replaced, the link keeps the old contents.
+#[cfg(test)]
+mod atomic_tests {
+    use super::*;
+
+    #[test]
+    fn the_shared_mime_cache_is_replaced_not_rewritten_in_place() {
+        let td = crate::test_dir::TestDir::new("desktop-atomic");
+        let dir = td.path().to_path_buf();
+        let exe = dir.join("AbleCraft.AppImage");
+        std::fs::write(&exe, b"x").unwrap();
+        let apps = dir.join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        let cache = apps.join("mimeinfo.cache");
+        let old = "[MIME Cache]\ntext/plain=gedit.desktop;\n";
+        std::fs::write(&cache, old).unwrap();
+        let link = dir.join("old-cache-link");
+        if std::fs::hard_link(&cache, &link).is_err() {
+            eprintln!("no hard links on this file system: skipped");
+            return;
+        }
+        assert!(register(&dir, &exe).unwrap().cache);
+        let new = std::fs::read_to_string(&cache).unwrap();
+        assert!(new.contains("application/x-ablecraft=ablecraft.desktop;") && new.contains("text/plain=gedit.desktop;"), "{new}");
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), old, "the old file was rewritten in place, not replaced");
+    }
+}
+
 /// `install.sh` run as the download runs it, in a home of its own.
 #[cfg(all(test, target_os = "linux"))]
 mod install_script_tests {

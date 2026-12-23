@@ -2339,3 +2339,47 @@ mod line_length_tests {
         }
     }
 }
+
+/// The spectral effects' input window is a ring, unrolled only when a frame is due: between
+/// frames a sample in costs under half of moving the whole window once, which the old `tick`
+/// did every sample (#253).
+#[cfg(test)]
+mod stft_cost_tests {
+    use super::*;
+
+    #[test]
+    // (a timing proof, run by hand with --ignored: on a loaded CI machine it could fail at random - #994)
+    #[ignore]
+    fn between_frames_a_sample_in_costs_less_than_moving_the_window() {
+        let n = HOP * 2000;
+        let input: Vec<f32> = (0..n).map(|i| (i as f32 * 0.01).sin()).collect();
+        let mut tick_best = f64::MAX;
+        let mut move_best = f64::MAX;
+        for _ in 0..5 {
+            let mut s = Stft::new();
+            let mut keep = |b: &mut [Complex32]| {
+                std::hint::black_box(b);
+            };
+            let t = std::time::Instant::now();
+            let mut acc = 0.0f32;
+            for &x in &input {
+                // (no frame falls due: what a sample costs between frames)
+                s.count = 0;
+                acc += s.tick(std::hint::black_box(x), &mut keep);
+            }
+            std::hint::black_box(acc);
+            tick_best = tick_best.min(t.elapsed().as_secs_f64() / n as f64);
+            // the old way: the whole window moved along one place for each sample
+            let mut win = vec![0.0f32; FFT_N];
+            let t = std::time::Instant::now();
+            for &x in &input {
+                let w = std::hint::black_box(&mut win);
+                w.copy_within(1.., 0);
+                w[FFT_N - 1] = x;
+            }
+            std::hint::black_box(&win);
+            move_best = move_best.min(t.elapsed().as_secs_f64() / n as f64);
+        }
+        assert!(tick_best * 2.0 < move_best, "between frames a sample in took {:.1} ns, moving the window once {:.1} ns", tick_best * 1e9, move_best * 1e9);
+    }
+}
