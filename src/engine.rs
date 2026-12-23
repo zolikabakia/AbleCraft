@@ -8096,6 +8096,25 @@ mod midi_fx_tests {
     }
 }
 
+
+/// For the tests' stand-in devices: the Plugin methods they leave as they are - their info, an
+/// empty prepare, no parameters (`reset` and the method under test stay each stub's own).
+#[cfg(test)]
+macro_rules! stub_basics {
+    ($info:expr) => {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            $info
+        }
+        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+    };
+}
+
 #[cfg(test)]
 mod routing_engine_tests {
     use super::*;
@@ -8298,17 +8317,8 @@ mod routing_engine_tests {
             offs: Vec<(u8, u32)>,
         }
         impl Plugin for Count {
-            fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-                &crate::inst::DUO_INFO
-            }
-            fn prepare(&mut self, _sr: f32, _m: usize, _c: usize) {}
+            stub_basics!(&crate::inst::DUO_INFO);
             fn reset(&mut self) {}
-            fn set_param(&mut self, _id: &str, _v: f32) -> bool {
-                false
-            }
-            fn param(&self, _id: &str) -> Option<f32> {
-                None
-            }
             fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
             fn note_ids(&self) -> bool {
                 self.ids
@@ -12052,17 +12062,8 @@ mod panic_tests {
     /// An effect whose code panics in `process`.
     struct Breaks;
     impl Plugin for Breaks {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {}
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
-        }
         fn process(&mut self, _: &mut [Vec<f32>], _: usize) {
             panic!("a device broke (on purpose, in a test)");
         }
@@ -12074,19 +12075,10 @@ mod panic_tests {
     /// An effect that sends NaN until it is reset (as a delay line holding one would).
     struct NanUntilReset(Arc<std::sync::atomic::AtomicUsize>, bool);
     impl Plugin for NanUntilReset {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {
             self.1 = false;
             self.0.fetch_add(1, Relaxed);
-        }
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
         }
         fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
             if self.1 {
@@ -12150,17 +12142,8 @@ mod panic_tests {
     /// An effect that holds the sound back by 480 samples (it reports so; its sound is untouched).
     struct Holds;
     impl Plugin for Holds {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {}
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
-        }
         fn latency(&self) -> usize {
             480
         }
@@ -12209,17 +12192,8 @@ mod panic_tests {
     /// An instrument whose code panics on a note.
     struct BreaksOnNote;
     impl Plugin for BreaksOnNote {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("subtractive_synth").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("subtractive_synth").unwrap());
         fn reset(&mut self) {}
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
-        }
         fn note_on(&mut self, _: usize, _: u8, _: u8) {
             panic!("a synth broke on a note (on purpose, in a test)");
         }
@@ -12233,18 +12207,9 @@ mod panic_tests {
     /// A device that also fails when it is reset.
     struct BreaksOnReset;
     impl Plugin for BreaksOnReset {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {
             panic!("a device broke on reset (on purpose, in a test)");
-        }
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
         }
         fn process(&mut self, _: &mut [Vec<f32>], _: usize) {
             panic!("a device broke (on purpose, in a test)");
@@ -12254,17 +12219,8 @@ mod panic_tests {
     /// An instrument that panics when it lets go of its notes.
     struct BreaksOnNotesOff;
     impl Plugin for BreaksOnNotesOff {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {}
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
-        }
         fn all_notes_off(&mut self) {
             panic!("a synth broke letting go of its notes (on purpose, in a test)");
         }
@@ -13482,17 +13438,8 @@ mod lag_room_tests {
     /// A device that starts holding the sound back while playing, with no sync.
     struct Rises(usize);
     impl Plugin for Rises {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {}
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
-        }
         fn latency(&self) -> usize {
             self.0
         }
@@ -13614,17 +13561,8 @@ mod solo_after_panic_tests {
     /// A steady level on both channels.
     struct Level(f32);
     impl Plugin for Level {
-        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
-            crate::fx::info("gain").unwrap()
-        }
-        fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+        stub_basics!(crate::fx::info("gain").unwrap());
         fn reset(&mut self) {}
-        fn set_param(&mut self, _: &str, _: f32) -> bool {
-            false
-        }
-        fn param(&self, _: &str) -> Option<f32> {
-            None
-        }
         fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
             for ch in io.iter_mut() {
                 for v in ch.iter_mut().take(frames) {

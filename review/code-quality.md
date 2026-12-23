@@ -239,10 +239,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `fn fold_pitches(clip: &Clip, mode: u8, ks: &KeyScale) -> Vec<u8>` (modes 1 and 2) used in fold_rows' 1/2 arms and at 1027-1039. Covered by folding_to_the_scale_copies_no_set and a_horizontal_zoom_only_changes_the_time_scale.
 
-### - [ ] 951. Nine test-only Plugin stubs repeat the same no-op methods (Low)
+### - [x] 951. Nine test-only Plugin stubs repeat the same no-op methods (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 11:03 UTC. A `cfg(test)` `stub_basics!(info)` macro in src/engine.rs writes the stubs' info, empty prepare, `set_param -> false` and `param -> None`; the nine stubs (Count, Breaks, NanUntilReset, Holds, BreaksOnNote, BreaksOnReset, BreaksOnNotesOff, Rises, Level) use it and keep their own `reset` and the method under test. Test code only.
+- **To verify:** Build, clippy and the full suite pass, the same 1,077 tests (the panic, NaN, reset-retry, latency and note-off tests included).
 
 `src/engine.rs:11724, 11746, 11822, 11881, 11905, 11926, 13133, 13265, 8191`: Every stub in panic_tests, lag_room_tests and the note-off test writes out `info`, empty `prepare`, empty `reset`, `set_param -> false`, `param -> None`, then the method under test. Test code only.
 
