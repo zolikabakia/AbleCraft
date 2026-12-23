@@ -1,13 +1,14 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
 ### - [ ] 810. Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) (Medium)
+- **Decision:** The person's decision (2026-12-24): slices go plain - Slice to New MIDI Track makes its track with `insert_plain_track` (the kit only), as stems do; Convert to MIDI and MIDI import keep the default MIDI track. #265's test is rewritten to match (review/solutions.md #810).
 
 - **Status:** Open
 - **Found:** 2026-12-22 10:45 UTC, commit `42162f48` (Cycle 4 medium review, part 5)

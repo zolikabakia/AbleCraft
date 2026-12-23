@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(49).md`](ISSUES(49).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(48).md`](ISSUES(48).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 947 findings: 39 High, 464 Medium, 443 Low and 1 Info.
+On 2026-12-22 this list holds 948 findings: 39 High, 465 Medium, 443 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -560,7 +560,7 @@ of the commit that took the finding off the open list (named after it).
 | 964 | Low | A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) | 2026-12-23 13:14 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_launch_that_opens_its_sets_beside_leaves_the_window_alone` fails with the fix's non-test code (`3ba1d248`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 506 | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | 2026-12-09 14:20 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `single::broken_handover_tests::a_hand_over_broken_off_leaves_the_running_copys_socket` (a fake running copy drops the connection unread while about 1 MB of paths is handed over) passes at `f7375684` and fails with the `return Start::Beside` after the failed write taken out (First(None)); the copy's socket still answers afterwards. |
 
-## Instruments and effects (105)
+## Instruments and effects (106)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -661,6 +661,7 @@ of the commit that took the finding off the open list (named after it).
 | 976 | Medium | During a count-in Auto Filter's synced LFO goes far outside its range | 2026-12-23 16:25 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_count_in_keeps_the_synced_lfo_in_range` fails with the fix's non-test code (`aa887afd`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 244 | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | 2026-12-05 15:30 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `model::nan_audio_tests::an_ogg_vorbis_file_decoding_to_infinity_loads_as_numbers` (an Ogg file whose codebook minimum is finite as f64 but infinite as f32, so craft-audio's decoder gives non-finite samples, asserted) passes at `f7375684` and fails without `load_audio`'s non-finite-to-0 loop; `response_of`'s line is a backstop the vendored Biquad already covers. |
 | 394 | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | 2026-12-08 00:13 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `grain::lookup_tests::the_filter_type_is_read_per_stretch_not_per_sample` (an exact count, 4160 reads for 4096 frames without the fix, limit 128) passes at `f7375684` and fails with the read moved back into the sample loop; `a_control_is_found_in_the_same_time_wherever_it_sits` (timing, run by hand with --ignored) fails with `g()` back to a scan (21x spread against 1.65x). |
+| 915 | Medium | The Looper stops in Play when its input and output are silent for three blocks |  | 2026-12-24 00:50 | Not a bug, closed at the person's request (2026-12-24): the engine has never put the Looper to rest (`may_rest` has excluded "looper" since 0.3.0, `0d02913e`; rack, kit-pad, pool, return, Main and offline paths all run `process`, and the Looper has no silence logic of its own). Validation (separate reviewer) at `323549a3`: `a_looper_plays_on_through_a_rest_in_its_loop` passes, and fails with "looper" taken out of `may_rest`. |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 | 659 | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | 2026-12-20 18:29 | 2026-12-20 21:05 | Test `fx3::tests::a_stutter_starts_on_the_line_playback_starts_on`, checked by a separate validation to fail with the fix's code taken out (commit `d6baa799` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 658 | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | 2026-12-20 18:22 | 2026-12-20 22:45 | Test `inst::tests::a_string_note_on_writes_only_its_pluck` (rewritten in `61699b1c` to count every write), checked by a separate validation to fail with the full buffer clear put back after the note-on and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |

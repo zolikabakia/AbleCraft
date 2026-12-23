@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -33,16 +33,6 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
-
-### - [ ] 915. The Looper stops in Play when its input and output are silent for three blocks (Medium)
-
-- **Status:** Open
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Note:** 2026-12-23 04:58 UTC (Fix run 8). Not reproduced on the current code: the engine never rests the Looper (`may_rest` in src/engine.rs leaves out "looper", with the signal generator, Vinyl, external effects, modulators, MIDI effects and hosted plug-ins), so `tail_samples` doesn't come into it. `engine::routing_engine_tests::a_looper_plays_on_through_a_rest_in_its_loop` (a loop with a 4,000-sample rest, no input: each round plays its burst) passes on the unchanged code and is kept as a guard. Nothing changed; for the next review to close or re-check.
-
-`src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
-
-**Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
 ### - [ ] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `53102911`): the moves themselves check out (controls map into craft-libs' ranges, ids unchanged, moved golden runs re-recorded and not silent, docs updated), but docs/CRAFT-LIBS-REFACTOR.md:1795-1797 still lists Pitch Shifter and Trim among the effects kept for lack of an equivalent; and the move dropped Pitch Shifter's Mix smoothing (#996).

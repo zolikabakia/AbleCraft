@@ -1800,6 +1800,6 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     synth's oscillators (craft-libs keeps the phase private, needed for the second oscillator's
     0.37 start), smoothing, delay lines and noise (`pub(crate)` in craft-libs), Filter Delay's
     per-sample pan, oversampling (private). The FFT is the item above. No open finding in
-    `ISSUES(49).md` concerned the moved code.
+    `ISSUES(48).md` concerned the moved code.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).
