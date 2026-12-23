@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 911 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 50 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 28 | Nothing to verify yet |
+| Open, not fixed (here) | 27 | Nothing to verify yet |
 | Numbered findings | 992 | 911 fully verified (92 %) |
 
 Separately:
@@ -330,7 +330,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 893 | Code quality | Low | Crate-wide allow(dead_code) hides 12 functions nothing calls | Fixed in part | 2026-12-22 18:00 | 2026-12-23 00:09 |  |
 | 895 | Code quality | Low | The same drag-to-change, double-click-to-reset field logic is written 10 times | Open | 2026-12-22 18:00 |  |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
-| 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Open | 2026-12-22 18:00 |  |  |
+| 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
 | 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Open | 2026-12-22 18:00 |  |  |
 | 902 | Code quality | Low | Two MCP check scripts repeat the same start-AbleCraft code | Open | 2026-12-22 18:00 |  |  |
 | 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Open | 2026-12-22 18:00 |  |  |

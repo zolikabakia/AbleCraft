@@ -100,7 +100,7 @@ fn sb_toggle_colors(on: bool, hovered: bool) -> (Color32, Color32) {
 }
 
 fn chooser_arrow(p: &egui::Painter, c: egui::Pos2, col: Color32) {
-    p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));
+    crate::widgets::chevron(p, c, col, 1.4);
 }
 
 /// Like the original: a click selects a number field (it turns grey); typing a digit then starts

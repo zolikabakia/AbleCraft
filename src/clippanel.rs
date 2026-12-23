@@ -97,7 +97,7 @@ fn chooser(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, enabled: bool) -> egu
     p.with_clip_rect(text_r).text(pos2(r.left() + 4.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.0), col);
     // the Craft apps' chevron
     let c = pos2(r.right() - 7.0, r.center().y);
-    p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));
+    crate::widgets::chevron(p, c, col, 1.4);
     resp
 }
 
@@ -1260,7 +1260,7 @@ impl App {
         let gresp = crate::craftpress::press_sense(ui, Id::new("ct_grid"), gr, "Grid", Sense::CLICK);
         p.text(pos2(gr.right() - 14.0, cy), Align2::RIGHT_CENTER, grid_name(self.pr_grid), FontId::proportional(12.0), TXT());
         let c = pos2(gr.right() - 6.0, cy);
-        p.add(Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, TXT())));
+        crate::widgets::chevron(p, c, TXT(), 1.4);
         egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
             for (lab, g) in GRIDS {
                 if ui.selectable_label((self.pr_grid - g).abs() < 1e-9, lab).clicked() {

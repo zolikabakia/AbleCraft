@@ -2019,7 +2019,7 @@ fn io_chooser(p: &egui::Painter, r: Rect, text: &str, dim: bool) {
     let col = if dim { crate::theme::g(100) } else { IO_LABEL() };
     p.with_clip_rect(r).text(pos2(r.left() + 3.0, r.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.0), col);
     let c = pos2(r.right() - 7.0, r.center().y);
-    p.add(egui::Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.4, col)));
+    crate::widgets::chevron(p, c, col, 1.4);
 }
 
 impl App {

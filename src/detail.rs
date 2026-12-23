@@ -1135,7 +1135,7 @@ impl App {
             p.rect_filled(cr, crate::theme::rr(2.0), crate::theme::g(28));
             p.with_clip_rect(cr.shrink(1.0)).text(pos2(cr.left() + 6.0, cr.center().y), Align2::LEFT_CENTER, text, egui::FontId::proportional(12.0), TEXT());
             let c = pos2(cr.right() - 8.0, cr.center().y);
-            p.add(egui::Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8), pos2(c.x, c.y + 1.8), pos2(c.x + 3.5, c.y - 1.8)], Stroke::new(1.3, TEXT())));
+            crate::widgets::chevron(&p, c, TEXT(), 1.3);
         }
         let r1 = crate::craftpress::press_sense(ui, Id::new("cenv_dev"), c1, "Device Chooser", Sense::CLICK);
         egui::Popup::menu(&r1).style(crate::menus::themed_popup).show(|ui| {

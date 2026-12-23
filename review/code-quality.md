@@ -74,10 +74,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** One `widgets::drag_step_count(ui, resp, key, dy, px) -> i32` that clears on drag stop, used by all four (the two that never cleared now match the control bar's documented behaviour). Test: drag 2.5 steps, let go, drag 0.6: 2 then 0. Check: the control bar target test.
 
-### - [ ] 897. The chooser chevron is drawn by the same polyline in 5 places (Low)
+### - [x] 897. The chooser chevron is drawn by the same polyline in 5 places (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 19:37 UTC. One `widgets::chevron(painter, c, col, width)` draws the chooser chevron; the control bar's `chooser_arrow`, the two in the clip panel, the session one and the detail one (keeping its 1.3 width) call it - the same polyline, so the look is unchanged.
+- **To verify:** Build, clippy and the full suite pass; the shape is the same points and widths as before (--screenshot captures unchanged).
 
 `src/controlbar.rs:102`: src/controlbar.rs:103 (chooser_arrow, used 6 times), src/clippanel.rs:100 and 1262, src/session.rs:2014, src/detail.rs:1138 (width 1.3; others 1.4).
 
