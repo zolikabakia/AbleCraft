@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 91 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 92 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 28 | Nothing to verify yet |
+| Open, not fixed (here) | 27 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 28 open, 3 fixed in part and 91 fixed and not yet verified
+and 1 Info: 27 open, 3 fixed in part and 92 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -387,7 +387,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 888 | Code quality | Low | 'Let go of a switched-off MIDI device' dispatch written three times | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:54 |  |
 | 889 | Code quality | Low | request_new/request_open/request_quit only forward one call | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-22 23:57 |  |
 | 890 | Code quality | Low | MIDI in and out list their ports with the same code | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:00 |  |
-| 891 | Code quality | Low | Ordering::Relaxed spelled out in full about 35 times in engine.rs | Open | 2026-12-22 18:00 |  |  |
+| 891 | Code quality | Low | Ordering::Relaxed spelled out in full about 35 times in engine.rs | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:03 |  |
 | 892 | Code quality | Low | 'track then not_frozen' pair repeated in six MCP tools | Open | 2026-12-22 18:00 |  |  |
 | 893 | Code quality | Low | Crate-wide allow(dead_code) hides 12 functions nothing calls | Open | 2026-12-22 18:00 |  |  |
 | 894 | Code quality | Low | Two hand-written 20-field Clip literals repeat Clip::midi | Open | 2026-12-22 18:00 |  |  |

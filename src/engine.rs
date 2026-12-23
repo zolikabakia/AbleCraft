@@ -6,6 +6,7 @@ use crate::model::*;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use soundcraft_dsp::{Plugin, SampleSource, Transport, db_to_gain};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -169,7 +170,7 @@ pub fn flush_denormals() {
     // denormals-are-zero bits of this thread's SSE control register; no memory is touched
     unsafe {
         use std::arch::x86_64::{_mm_getcsr, _mm_setcsr};
-        if perf::FLUSH_DENORMALS.load(std::sync::atomic::Ordering::Relaxed) {
+        if perf::FLUSH_DENORMALS.load(Relaxed) {
             _mm_setcsr(_mm_getcsr() | 0x8040);
         } else {
             _mm_setcsr(_mm_getcsr() & !0x8040);
@@ -330,7 +331,7 @@ thread_local! {
 
 /// A device's panic caught: counted for the process and for this thread.
 fn count_panic() {
-    DSP_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    DSP_PANICS.fetch_add(1, Relaxed);
     let _ = PANICS_HERE.try_with(|c| c.set(c.get() + 1));
 }
 
@@ -379,7 +380,7 @@ impl DevJob {
         // (a test makes this job panic outside the devices' own guard: the backstop that
         // `run_guarded` is for - #574)
         #[cfg(test)]
-        if PANIC_JOB_TR.load(std::sync::atomic::Ordering::Relaxed) == self.tr as usize {
+        if PANIC_JOB_TR.load(Relaxed) == self.tr as usize {
             panic!("a test's panic outside the devices' guard");
         }
         unsafe {
@@ -665,7 +666,6 @@ pub struct TrackCell {
 
 impl TrackCell {
     fn publish(&self, tr: &TrackRt) {
-        use std::sync::atomic::Ordering::Relaxed;
         for c in 0..2 {
             self.peak[c].fetch_max(tr.peak[c].max(0.0).to_bits(), Relaxed);
             if tr.sq_n > 0 {
@@ -700,19 +700,16 @@ impl TrackCell {
 
     /// The loudest block's RMS level since the last call (left, right), and starts again.
     pub fn take_rms(&self) -> [f32; 2] {
-        use std::sync::atomic::Ordering::Relaxed;
         [f32::from_bits(self.rms[0].swap(0, Relaxed)), f32::from_bits(self.rms[1].swap(0, Relaxed))]
     }
 
     /// The loudest sample since the last call (left, right), and starts again.
     pub fn take_peak(&self) -> [f32; 2] {
-        use std::sync::atomic::Ordering::Relaxed;
         [f32::from_bits(self.peak[0].swap(0, Relaxed)), f32::from_bits(self.peak[1].swap(0, Relaxed))]
     }
 
     /// (the playing clip, the waiting launch, the arrangement taken over, the clip kept ready)
     pub fn state(&self) -> CellState {
-        use std::sync::atomic::Ordering::Relaxed;
         let slot = self.slot.load(Relaxed);
         let playing = (slot > 0).then(|| PlayState {
             slot: slot as usize - 1,
@@ -823,18 +820,18 @@ impl Readout {
     /// Tempo Nudge's factor while a nudge button is held (1.0 = none): set without the lock
     /// (`Engine::set_nudge`), the control bar waited on it every frame a button was held (#758).
     pub(crate) fn nudge(&self) -> f64 {
-        1.0 + 0.04 * self.nudge_dir.load(std::sync::atomic::Ordering::Relaxed) as f64
+        1.0 + 0.04 * self.nudge_dir.load(Relaxed) as f64
     }
 
     /// Network Sync: play this much faster (a fraction; below zero slower).
     pub fn set_trim(&self, t: f64) {
         // (a value that isn't a number would stop the playhead for good: none)
         let t = if t.is_finite() { t } else { 0.0 };
-        self.rate_trim.store(t.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        self.rate_trim.store(t.to_bits(), Relaxed);
     }
 
     pub(crate) fn trim(&self) -> f64 {
-        f64::from_bits(self.rate_trim.load(std::sync::atomic::Ordering::Relaxed))
+        f64::from_bits(self.rate_trim.load(Relaxed))
     }
 
     /// Network Sync: the other copies' place in the bar (phase at `t` in `now_ns`, beats a
@@ -999,7 +996,7 @@ impl BlockPlan {
         // (inside racks too: an effect in a rack chain keyed by another track - #573)
         let sc_wanted = song.all_tracks().flat_map(|t| sidechains_deep(&t.devices)).collect();
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = NEXT.fetch_add(1, Relaxed);
         Self { id, threads, tracks: song.tracks.len(), plan, plain, order, waves, sc_wanted }
     }
 
@@ -1296,30 +1293,30 @@ impl InputRing {
 
     /// How many frames the reader keeps waiting at most.
     pub fn set_keep(&self, keep: usize) {
-        self.keep.store(keep.clamp(1, self.buf.len()), std::sync::atomic::Ordering::Relaxed);
+        self.keep.store(keep.clamp(1, self.buf.len()), Relaxed);
     }
 
     /// The writer: one frame on the end, or false when the ring is full.
     pub fn push(&self, [l, r]: [f32; 2]) -> bool {
-        let t = self.tail.load(std::sync::atomic::Ordering::Relaxed);
+        let t = self.tail.load(Relaxed);
         let h = self.head.load(std::sync::atomic::Ordering::Acquire);
         if t.wrapping_sub(h) >= self.buf.len() {
             self.overflowed.store(true, std::sync::atomic::Ordering::Release);
             return false;
         }
-        self.buf[t % self.buf.len()].store((l.to_bits() as u64) | ((r.to_bits() as u64) << 32), std::sync::atomic::Ordering::Relaxed);
+        self.buf[t % self.buf.len()].store((l.to_bits() as u64) | ((r.to_bits() as u64) << 32), Relaxed);
         self.tail.store(t.wrapping_add(1), std::sync::atomic::Ordering::Release);
         true
     }
 
     /// The reader: the oldest frame.
     pub fn pop(&self) -> Option<[f32; 2]> {
-        let h = self.head.load(std::sync::atomic::Ordering::Relaxed);
+        let h = self.head.load(Relaxed);
         let t = self.tail.load(std::sync::atomic::Ordering::Acquire);
         if h == t {
             return None;
         }
-        let v = self.buf[h % self.buf.len()].load(std::sync::atomic::Ordering::Relaxed);
+        let v = self.buf[h % self.buf.len()].load(Relaxed);
         self.head.store(h.wrapping_add(1), std::sync::atomic::Ordering::Release);
         Some([f32::from_bits(v as u32), f32::from_bits((v >> 32) as u32)])
     }
@@ -1339,9 +1336,9 @@ impl InputRing {
             self.clear();
             return;
         }
-        let keep = self.keep.load(std::sync::atomic::Ordering::Relaxed);
+        let keep = self.keep.load(Relaxed);
         let t = self.tail.load(std::sync::atomic::Ordering::Acquire);
-        let h = self.head.load(std::sync::atomic::Ordering::Relaxed);
+        let h = self.head.load(Relaxed);
         if t.wrapping_sub(h) > keep {
             self.head.store(t.wrapping_sub(keep), std::sync::atomic::Ordering::Release);
         }
@@ -3134,10 +3131,10 @@ impl Rt {
     /// and wrapped ready for the audio thread to take, and the waits it replaced let go of here
     /// (#706).
     pub(crate) fn serve_pdc(&mut self) {
-        if self.readout.pdc_retired.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        if self.readout.pdc_retired.swap(false, Relaxed) {
             self.pdc_retired.clear();
         }
-        if !self.readout.pdc_want.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        if !self.readout.pdc_want.swap(false, Relaxed) {
             return;
         }
         let Some(bp) = self.block_plan.clone() else { return };
@@ -3759,7 +3756,7 @@ impl Rt {
                 }
                 other => {
                     self.pdc_pending = other;
-                    self.readout.pdc_want.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.readout.pdc_want.store(true, Relaxed);
                     self.pdc_key = key;
                     return self.pdc.clone();
                 }
@@ -3770,7 +3767,7 @@ impl Rt {
             let need = self.delay_room + p.total.max(p.wait.iter().chain(p.pre.iter()).chain(p.tap.iter()).copied().max().unwrap_or(0)) + CHUNK;
             if need > self.lag_room {
                 if !self.offline {
-                    self.readout.lag_want.store(need, std::sync::atomic::Ordering::Relaxed);
+                    self.readout.lag_want.store(need, Relaxed);
                     self.pdc_pending = Some(p);
                     self.pdc_key = key;
                     return self.pdc.clone();
@@ -3823,7 +3820,7 @@ impl Rt {
                 drop(old);
             } else {
                 self.pdc_retired.push(old);
-                self.readout.pdc_retired.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.readout.pdc_retired.store(true, Relaxed);
             }
         }
         self.pdc_key = key;
@@ -4000,7 +3997,7 @@ impl Rt {
             // screen is asked for one made for the new count; made here, with its Delay
             // Compensation, it held up the callback - #735)
             Some(b) if !self.offline && b.tracks == song.tracks.len() => {
-                self.readout.plan_want.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.readout.plan_want.store(true, Relaxed);
                 b.clone()
             }
             _ => {
@@ -4047,7 +4044,7 @@ impl Rt {
             } else {
                 // (asked of the screen, which starts the threads outside the lock; until they
                 // come, the block is worked through on this thread - the same sound)
-                self.readout.pool_want.store(threads - 1, std::sync::atomic::Ordering::Relaxed);
+                self.readout.pool_want.store(threads - 1, Relaxed);
                 parallel = false;
             }
         }
@@ -4548,7 +4545,7 @@ impl Rt {
                 }
             }
             if jobs.len() >= 2 {
-                perf::PARALLEL_BLOCKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                perf::PARALLEL_BLOCKS.fetch_add(1, Relaxed);
                 self.blocks_shared += 1;
             }
             // (the lists go back, emptied, for the next wave: no pointer is kept past it)
@@ -6095,7 +6092,7 @@ fn run_effect(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, sc: Option<&Vec<Vec
     }
     // (an old instance still ringing out keeps the effect awake)
     let ringing = d.retiring.as_ref().is_some_and(|r| r.left > 0);
-    let rest_ok = perf::REST.load(std::sync::atomic::Ordering::Relaxed) && may_rest(&d.kind) && sc.is_none() && !ringing;
+    let rest_ok = perf::REST.load(Relaxed) && may_rest(&d.kind) && sc.is_none() && !ringing;
     let in_quiet = rest_ok && is_quiet(buf, n);
     // (`quiet` counts silent samples in and out; it rests only once they outlast its tail - a
     // delay's first repeat or a reverb's predelay can be silent a long while - and never with
@@ -6710,13 +6707,13 @@ impl Engine {
 
     /// Takes the UI's latest Set, new devices made outside the lock (see `sync_song`).
     pub fn sync_song(&self, song: &Song) {
-        let n = self.syncs.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let n = self.syncs.fetch_add(1, Relaxed) + 1;
         sync_song_counted(&self.rt, song, Some(n));
     }
 
     /// How many Sets have been handed over so far.
     pub fn syncs(&self) -> u64 {
-        self.syncs.load(std::sync::atomic::Ordering::Relaxed)
+        self.syncs.load(Relaxed)
     }
 
     /// The engine's latest meters, position and state, read without its lock. Main's meter
@@ -6837,7 +6834,7 @@ impl Engine {
 
     /// Tempo Nudge held down (-1), up (1) or let go (0), without the engine's lock (#758).
     pub fn set_nudge(&self, dir: i32) {
-        self.readout.nudge_dir.store(dir, std::sync::atomic::Ordering::Relaxed);
+        self.readout.nudge_dir.store(dir, Relaxed);
     }
 
     /// Tempo Nudge's factor now (1.0 = none).
@@ -6851,11 +6848,11 @@ impl Engine {
     pub fn keep_lag_room(&self) {
         // (and Delay Compensation's new waits, and the ones they replaced, when the audio
         // thread asked: worked out and let go of here - #706)
-        let pdc = self.readout.pdc_want.load(std::sync::atomic::Ordering::Relaxed) || self.readout.pdc_retired.load(std::sync::atomic::Ordering::Relaxed);
+        let pdc = self.readout.pdc_want.load(Relaxed) || self.readout.pdc_retired.load(Relaxed);
         if pdc {
             self.lock().serve_pdc();
         }
-        let want = self.readout.lag_want.swap(0, std::sync::atomic::Ordering::Relaxed);
+        let want = self.readout.lag_want.swap(0, Relaxed);
         if want == 0 {
             return;
         }
@@ -6871,7 +6868,7 @@ impl Engine {
     pub fn keep_pool(&self) {
         // (a routing plan for a new thread count, asked by the audio callback: made here, as a
         // sync makes it - #735)
-        let replanned = if self.readout.plan_want.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        let replanned = if self.readout.plan_want.swap(false, Relaxed) {
             let mut rt = self.lock();
             let song = rt.song.clone();
             rt.plan_for(&song);
@@ -6879,7 +6876,7 @@ impl Engine {
         } else {
             None
         };
-        let mut want = self.readout.pool_want.swap(0, std::sync::atomic::Ordering::Relaxed);
+        let mut want = self.readout.pool_want.swap(0, Relaxed);
         // (workers asked for meanwhile were for the old plan's count: the new plan's instead)
         if let Some(t) = replanned
             && want != 0 {
@@ -6899,7 +6896,7 @@ impl Engine {
             if rt.pool.as_ref().is_some_and(|p| p.workers() == want) {
                 None
             } else {
-                rt.readout.pool_want.store(0, std::sync::atomic::Ordering::Relaxed);
+                rt.readout.pool_want.store(0, Relaxed);
                 rt.pool.replace(pool)
             }
         };
@@ -10954,11 +10951,11 @@ mod track_delay_tests {
         rt.stop();
         let t0 = now_ns();
         rt.readout.set_session(Some((0.1, t0, 2.0, 4.0)));
-        rt.readout.test_now.store(t0, std::sync::atomic::Ordering::Relaxed);
+        rt.readout.test_now.store(t0, Relaxed);
         rt.beat = 0.0;
         std::thread::sleep(pause);
         rt.play();
-        rt.readout.test_now.store(0, std::sync::atomic::Ordering::Relaxed);
+        rt.readout.test_now.store(0, Relaxed);
         assert!(rt.beat > 0.0 && rt.beat < 0.25 + 0.02, "{}", rt.beat);
         // the trim makes the beat move faster
         rt.readout.set_session(None);
@@ -11753,7 +11750,7 @@ mod panic_tests {
         fn prepare(&mut self, _: f32, _: usize, _: usize) {}
         fn reset(&mut self) {
             self.1 = false;
-            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.fetch_add(1, Relaxed);
         }
         fn set_param(&mut self, _: &str, _: f32) -> bool {
             false
@@ -11785,7 +11782,7 @@ mod panic_tests {
         rt.play();
         rt.render(4_800);
         assert!(rt.out.iter().all(|v| v.is_finite()), "no NaN reaches the output");
-        assert_eq!(resets.load(std::sync::atomic::Ordering::Relaxed), 1, "reset once, then clean");
+        assert_eq!(resets.load(Relaxed), 1, "reset once, then clean");
         assert!(!rt.tracks[&u].devs[0].faulted);
     }
 
@@ -11816,7 +11813,7 @@ mod panic_tests {
         rt.tracks.get_mut(&u).unwrap().peak = [0.0; 2];
         rt.render(4_800);
         assert!(rt.out.iter().all(|v| v.is_finite()));
-        assert_eq!(resets.load(std::sync::atomic::Ordering::Relaxed), 1, "the pad's effect is reset, once");
+        assert_eq!(resets.load(Relaxed), 1, "the pad's effect is reset, once");
         assert!(rt.tracks[&u].peak[0] > 0.05, "the kit still sounds: {}", rt.tracks[&u].peak[0]);
     }
 
@@ -12194,9 +12191,9 @@ mod parallel_tests {
         let panics0 = rt.tracks[&uid].panics;
         let target = rt.tracks.get_mut(&uid).unwrap() as *mut TrackRt as usize;
         let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx }).collect();
-        PANIC_JOB_TR.store(target, std::sync::atomic::Ordering::Relaxed);
+        PANIC_JOB_TR.store(target, Relaxed);
         pool.run(&jobs);
-        PANIC_JOB_TR.store(0, std::sync::atomic::Ordering::Relaxed);
+        PANIC_JOB_TR.store(0, Relaxed);
         assert!(rt.tracks[&uid].panics > panics0, "the job panicked");
         assert!(rt.tracks[&uid].ctl.capacity() >= room, "the list kept its room: {} of {room}", rt.tracks[&uid].ctl.capacity());
     }
@@ -12930,11 +12927,11 @@ mod pool_twice_tests {
     #[test]
     fn a_pool_asked_for_twice_is_made_once() {
         let e = Engine::new(&Song::empty());
-        e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
+        e.readout.pool_want.store(2, Relaxed);
         e.keep_pool();
         // (a pool is told apart by its workers' channels: the slot holding it stays put)
         let first = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
-        e.readout.pool_want.store(2, std::sync::atomic::Ordering::Relaxed);
+        e.readout.pool_want.store(2, Relaxed);
         e.keep_pool();
         let again = e.lock().pool.as_ref().map(|p| p.senders.as_ptr() as usize);
         assert!(first.is_some() && first == again, "the same pool kept");
@@ -12957,13 +12954,13 @@ mod pool_twice_tests {
             rt.threads_here = before + 2;
             rt.render(128);
             assert_eq!(rt.block_plan.as_ref().unwrap().threads, before, "the callback kept the plan in use");
-            assert!(rt.readout.plan_want.load(std::sync::atomic::Ordering::Relaxed), "and asked for a new one");
+            assert!(rt.readout.plan_want.load(Relaxed), "and asked for a new one");
             before
         };
         e.keep_pool();
         let rt = e.lock();
         assert_eq!(rt.block_plan.as_ref().unwrap().threads, before + 2, "the screen made the plan for the new count");
-        assert!(!rt.readout.plan_want.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(!rt.readout.plan_want.load(Relaxed));
     }
 }
 
@@ -13176,7 +13173,7 @@ mod lag_room_tests {
         rt.tracks.get_mut(&s.tracks[a].uid).unwrap().devs[0].plugin = Box::new(Rises(2_000));
         let (allocs, frees, ()) = crate::alloc_count::count(|| rt.render(1_024));
         assert_eq!((allocs, frees), (steady.0, steady.1), "the block that saw the change asks for and frees no more than a steady one");
-        assert!(rt.readout.pdc_want.load(std::sync::atomic::Ordering::Relaxed), "the screen is asked");
+        assert!(rt.readout.pdc_want.load(Relaxed), "the screen is asked");
         assert_eq!(rt.pdc_total, 0, "the old waits go on meanwhile");
         // the screen's frame
         rt.serve_pdc();
@@ -13204,7 +13201,7 @@ mod lag_room_tests {
         rt.serve_pdc();
         rt.render(1_024);
         // the screen is asked; meanwhile the old waits go on and no line grew
-        let want = rt.readout.lag_want.load(std::sync::atomic::Ordering::Relaxed);
+        let want = rt.readout.lag_want.load(Relaxed);
         assert!(want >= 30_000, "the screen is asked for room: {want}");
         assert!(rt.tracks.values().all(|tr| tr.dline.iter().all(|l| l.len() < 30_000)), "no line grew on the audio thread");
         assert_eq!(rt.pdc_total, 0, "the old waits go on");
@@ -13234,7 +13231,7 @@ mod lag_room_tests {
         // (the screen works the new waits out when asked - #706)
         rt.serve_pdc();
         rt.render(1_024);
-        let want = rt.readout.lag_want.load(std::sync::atomic::Ordering::Relaxed);
+        let want = rt.readout.lag_want.load(Relaxed);
         rt.reserve_lag_room(want);
         let ptrs = |rt: &Rt| -> Vec<usize> {
             let mut v = vec![rt.cline.as_ptr() as usize];

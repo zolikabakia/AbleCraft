@@ -279,10 +279,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** One generic `list_ports<T: midir::MidiIO>(io, label)` used by both. Check: build on all four platforms (CI) and the midi_in/midi_out tests.
 
-### - [ ] 891. Ordering::Relaxed spelled out in full about 35 times in engine.rs (Low)
+### - [x] 891. Ordering::Relaxed spelled out in full about 35 times in engine.rs (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:03 UTC. As the Fix line: `Ordering::Relaxed` is imported at the top of src/engine.rs; the 46 spelled-out `std::sync::atomic::Ordering::Relaxed` are `Relaxed` and the four local imports of it are gone; the other orderings left as they are. Pure cleanup.
+- **To verify:** the build, clippy and the full suite pass.
 
 `src/engine.rs:9`: Line 9 imports the atomics but not Ordering; non-test code writes `std::sync::atomic::Ordering::Relaxed` about 35 times and adds local imports at 668, 703, 709, 715.
 
