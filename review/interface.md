@@ -109,17 +109,19 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:53 UTC. The Session track name plate's click area (`thead`) is registered before the group and Chain Mixer fold buttons drawn on it, as the Arrangement does, so the buttons are on top and take their clicks (`App::session_track_header` area, src/session.rs).
+- **Fixed:** 2026-12-23 09:53 UTC. The Session track name plate's click area (`thead`) is registered before the group and Chain Mixer fold buttons drawn on it, as the Arrangement does, so the buttons are on top and take their clicks (`App::track_header`, src/session.rs).
 - **To verify:** `session::menu_delete_tests::the_fold_buttons_on_the_name_plates_take_their_clicks` (harness clicks on a group's fold button and on a drum track's Chain Mixer fold button: the group folds, the chains open; checked to fail, the group not folding, on the code before the fix).
 
 `src/session.rs:893`: The `thead` interact covers the whole header and is registered after the buttons; egui gives the click to the last widget, so `groupfold`/`chainfold` may never fire (the Arrangement registers its header first).
 
 **Fix:** Register `thead` before the fold buttons or leave their rects out; check with a harness click on each.
 
-### - [ ] 927. Settings check boxes have no screen-reader name, and clicking their text does nothing (Low)
+### - [x] 927. Settings check boxes have no screen-reader name, and clicking their text does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 10:00 UTC. `toggle` and `toggle_hint` give the craft check box its text as its own label (`Checkbox::label`), drawn after the box as part of its click target, instead of a separate text beside an unnamed box: screen readers name it, and clicking the text toggles it (src/craftdlg.rs; used by Settings and the MCP page).
+- **To verify:** `dialogs::settings_check_tests::a_click_on_a_settings_check_boxs_text_ticks_it` (Settings open in the harness: the check box is found by its text in the accessibility tree, and a click on the text flips Follow; checked to fail with the old helpers).
 
 `src/craftdlg.rs:202`: `toggle`/`toggle_hint` draw an unlabelled `Checkbox::new(Bind)` with a separate Text; Settings uses them 16 times.
 

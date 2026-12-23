@@ -1235,6 +1235,30 @@ impl App {
 /// the recording latency and the clock ports, and the browser the preview's place, without the
 /// engine's lock: drawn while another
 /// thread holds the lock, a frame doesn't wait for it (#82, #290).
+/// A Settings check box is named by its text for screen readers, and a click on the text ticks
+/// it: the box was drawn without a name, its text beside it on its own (#927).
+#[cfg(test)]
+mod settings_check_tests {
+    use crate::app::App;
+
+    #[test]
+    fn a_click_on_a_settings_check_boxs_text_ticks_it() {
+        let mut app = App::for_tests();
+        app.show_prefs = true;
+        let before = app.prefs.follow;
+        let mut h = crate::testui::Harness::new(1200.0, 900.0);
+        let mut view = |ui: &mut egui::Ui| app.prefs_window(&ui.ctx().clone());
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let text = "Follow the playhead in the arrangement";
+        let r = h.find(text).unwrap_or_else(|| panic!("named in the tree: {:?}", h.labels()));
+        // on the text itself, well right of the box
+        h.click(egui::pos2(r.right() - 20.0, r.center().y), false, &mut view);
+        drop(view);
+        assert_ne!(app.prefs.follow, before, "the click on its text ticked it");
+    }
+}
+
 #[cfg(test)]
 mod lock_free_tests {
     use crate::app::App;

@@ -198,13 +198,12 @@ pub fn tool_window(ctx: &egui::Context, id: impl std::hash::Hash + std::fmt::Deb
     shown.map(|s| s.response.rect)
 }
 
-/// A craft check box with `text` beside it; true when it was clicked (the value changed).
+/// A craft check box with `text` beside it; true when it was clicked (the value changed). The
+/// text is the check box's own label: screen readers name it by it, and a click on the text
+/// toggles it (a separate text beside an unnamed box did neither - #927).
 pub fn toggle(ui: &mut egui::Ui, value: &mut bool, text: &str) -> bool {
     let before = *value;
-    ui.horizontal(|ui| {
-        let _ = craft_ui::choice::Checkbox::new(Bind::bound(&mut *value)).show(ui);
-        craft_ui::display::Text::new(text.to_owned()).show(ui);
-    });
+    let _ = craft_ui::choice::Checkbox::new(Bind::bound(&mut *value)).label(text.to_owned()).show(ui);
     *value != before
 }
 
@@ -219,8 +218,7 @@ pub fn pick<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut egui::Ui, lab
 pub fn toggle_hint(ui: &mut egui::Ui, value: &mut bool, text: &str, hint: &str) -> bool {
     let before = *value;
     ui.horizontal(|ui| {
-        let _ = craft_ui::choice::Checkbox::new(Bind::bound(&mut *value)).show(ui);
-        craft_ui::display::Text::new(text.to_owned()).show(ui);
+        let _ = craft_ui::choice::Checkbox::new(Bind::bound(&mut *value)).label(text.to_owned()).show(ui);
     })
     .response
     .on_hover_text(hint);
