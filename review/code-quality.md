@@ -165,10 +165,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `pub fn return_letter(i: usize) -> char` in model.rs used at every listed site (not session.rs:1529); `fn track_number(tr: TrackRef) -> String` for the two activator labels. Screen-reader labels unchanged: covered by the_strips_solo_and_arm_are_named_and_answer_clicks, the automation chooser tests, the screenshots.
 
-### - [ ] 945. Mixing a stereo pair into the Ext. Out sends is written three times in the engine (Low)
+### - [x] 945. Mixing a stereo pair into the Ext. Out sends is written three times in the engine (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 19:53 UTC. One `add_to_ext_pair(ext_send, pair, src, n)` beside `mix_out` (the pair held to those there are) adds the same samples in the same order for a track's Ext. Out, a return's and the External Audio Effect's send (src/engine.rs); no allocation, bit-identical.
+- **To verify:** `the_external_effect_sends_out_and_returns_from_the_card`, the Ext. Out checks in return_and_main_tests, the golden tests and `a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread` pass, with the full suite.
 
 `src/engine.rs:4098, 4624, 5889`: Track Ext. Out, return Ext. Out and the External Effect device each compute `pair = (x as usize).min(EXT_CH / 2 - 1)` and add `src[c][i]` into `ext_send[pair*2+c][i]`; only the source and where the pair comes from differ. A free function adds the same samples in the same order with no allocation: bit-identical.
 

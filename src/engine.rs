@@ -4205,12 +4205,7 @@ impl Rt {
                                 c[..n].fill(0.0);
                             }
                             mix_out(t, tr, n, SoloOut::of(&solo_state, ti, false), self.xfader, &mut self.ret_bus, &mut self.ext_tmp, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), None, self.sr);
-                            let pair = (t.out_ch as usize).min(EXT_CH / 2 - 1);
-                            for c in 0..2 {
-                                for i in 0..n {
-                                    self.ext_send[pair * 2 + c][i] += self.ext_tmp[c][i];
-                                }
-                            }
+                            add_to_ext_pair(&mut self.ext_send, t.out_ch as usize, &self.ext_tmp, n);
                         }
                         None => mix_out(t, tr, n, SoloOut::of(&solo_state, ti, false), self.xfader, &mut self.ret_bus, &mut self.master_buf, auto_beat, clip_env, send_pre, pdc.send.get(ti).copied().unwrap_or(0), song.surround.then_some(&mut self.sur_buf[..]), self.sr),
                     }
@@ -4732,12 +4727,7 @@ impl Rt {
                     c[..n].fill(0.0);
                 }
                 mix_out(t, tr, n, SoloOut::of(&solo_state, ri, true), self.xfader, &mut self.ret_bus, &mut self.ext_tmp, r_auto, None, &[], 0, None, self.sr);
-                let pair = (t.out_ch as usize).min(EXT_CH / 2 - 1);
-                for c in 0..2 {
-                    for i in 0..n {
-                        self.ext_send[pair * 2 + c][i] += self.ext_tmp[c][i];
-                    }
-                }
+                add_to_ext_pair(&mut self.ext_send, t.out_ch as usize, &self.ext_tmp, n);
             } else {
                 mix_out(t, tr, n, SoloOut::of(&solo_state, ri, true), self.xfader, &mut self.ret_bus, &mut self.master_buf, r_auto, None, &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
             }
@@ -4992,6 +4982,18 @@ impl<'a> SoloOut<'a> {
     /// then only to a soloed return.
     fn send_on(&self, si: usize) -> bool {
         !self.off || self.rets.get(si).copied().unwrap_or(false)
+    }
+}
+
+/// The stereo `src` (its first `n` samples) added into output pair `pair` of the Ext. Out
+/// sends (the pair held to those there are): a track's or return's Ext. Out, or the External
+/// Audio Effect's send.
+fn add_to_ext_pair(ext_send: &mut [Vec<f32>], pair: usize, src: &[Vec<f32>], n: usize) {
+    let pair = pair.min(EXT_CH / 2 - 1);
+    for c in 0..2 {
+        for i in 0..n {
+            ext_send[pair * 2 + c][i] += src[c][i];
+        }
     }
 }
 
@@ -6027,12 +6029,7 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
             // thread's own pass: a Set with this device doesn't share its work out)
             let Some((ext_send, in_buf)) = ext.as_mut() else { continue };
             let g = |id: &str| d.plugin.param(id).unwrap_or(0.0);
-            let pair = (g("to").round() as usize).min(EXT_CH / 2 - 1);
-            for c in 0..2 {
-                for i in 0..n {
-                    ext_send[pair * 2 + c][i] += tr.buf[c][i];
-                }
-            }
+            add_to_ext_pair(&mut ext_send[..], g("to").round() as usize, &tr.buf, n);
             let back = input_channels(in_buf, g("from").round() as u8, n);
             let (gain, wet) = (db_to_gain(g("gain")), (g("mix") / 100.0).clamp(0.0, 1.0));
             for c in 0..2 {
