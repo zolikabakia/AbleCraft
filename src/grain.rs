@@ -432,7 +432,7 @@ pub struct Granular {
     sample: Option<Arc<dyn SampleSource>>,
     voices: [Voice; MAX_VOICES],
     grains: Vec<Grain>,
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     filt: [Biquad; 2],
     fkey: (f32, f32),
     events: Vec<crate::inst::NoteEv>,
@@ -513,7 +513,7 @@ impl Granular {
             sample: None,
             voices: [Voice::default(); MAX_VOICES],
             grains: vec![Grain::default(); MAX_GRAINS],
-            rng: 0x1234_5678,
+            rng: crate::dsp_common::Rng(0x1234_5678),
             filt: [bq(), bq()],
             fkey: (-1.0, -1.0),
             // (room for all the queue takes: 1,024 notes and note-offs up to 2,048)
@@ -548,10 +548,7 @@ impl Granular {
         self.g(id) >= 0.5
     }
     fn rand(&mut self) -> f32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 17;
-        self.rng ^= self.rng << 5;
-        self.rng as f32 / u32::MAX as f32
+        self.rng.next()
     }
     fn max_voices(&self) -> usize {
         match self.kind {

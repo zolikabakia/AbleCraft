@@ -105,7 +105,7 @@ struct MidiFxState {
     step: usize,
     sounding: Option<u8>,
     map: Vec<u8>,
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     /// MIDI Monitor: the latest events (pitch, velocity, on) and the notes held now
     log: Vec<(u8, u8, bool)>,
     down: Vec<u8>,
@@ -2022,15 +2022,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
     let g = |id: &str| p.param(id).unwrap_or(0.0);
     let beats_to_frames = |b: f64| (b * 60.0 / tempo.max(1.0) * sr as f64).max(1.0) as u64;
     let sync = |idx: f32| crate::fx::SYNC_BEATS[(idx as usize).min(crate::fx::SYNC_BEATS.len() - 1)];
-    let rnd = |st: &mut MidiFxState| {
-        if st.rng == 0 {
-            st.rng = 0x9E37_79B9;
-        }
-        st.rng ^= st.rng << 13;
-        st.rng ^= st.rng >> 17;
-        st.rng ^= st.rng << 5;
-        st.rng as f32 / u32::MAX as f32
-    };
+    let rnd = |st: &mut MidiFxState| st.rng.next();
     // (two buffers passed back and forth block after block, so the audio thread doesn't ask
     // for new memory each time)
     // (a next step behind this block - blocks it wasn't run for - plays now, once: not every

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 910 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 39 | Nothing to verify yet |
+| Open, not fixed (here) | 38 | Nothing to verify yet |
 | Numbered findings | 992 | 910 fully verified (92 %) |
 
 Separately:
@@ -349,7 +349,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:00 |  |
 | 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Open | 2026-12-23 02:55 |  |  |
 | 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Open | 2026-12-23 02:55 |  |  |
-| 965 | Code quality | Low | Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` | Open | 2026-12-23 12:30 |  |  |
+| 965 | Code quality | Low | Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` | Fixed, not yet verified | 2026-12-23 12:30 | 2026-12-23 19:06 |  |
 | 966 | Code quality | Low | prefs.rs has a fourth serde default returning true (`def_true`) beside model.rs's `yes` | Open | 2026-12-23 12:30 |  |  |
 | 983 | Code quality | Low | The ten devices now on craft-libs still have their old implementations in soundcraft-dsp, which the app can never reach (about 900 lines) | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 18:55 |  |
 | 984 | Code quality | Low | Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it | Open | 2026-12-23 13:50 |  |  |

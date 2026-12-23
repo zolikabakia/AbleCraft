@@ -236,10 +236,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** `fn spawn_scan(st, what: &str, scan, done: fn(usize)) -> bool` naming the thread 'plug-in {what}', logging 'couldn't start the plug-in {what}: {e}', calling done(v.len()) before setting the list. Same order and texts. Covered by the_first_scan_never_holds_up_the_window and a_rescan_never_holds_up_the_window. (Touches the code #912 changes: do #912 first.)
 
-### - [ ] 965. Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` (Low)
+### - [x] 965. Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 12:30 UTC, commit `364cf673` (Read-only check of fix run 8's cleanups)
+- **Fixed:** 2026-12-23 19:06 UTC. The seven written-out xorshift32 loops in sound code use `crate::dsp_common::Rng` (now Clone, Copy, Default) with the same nonzero seeds and draw order: the MIDI effects' random (engine.rs), Erode's and Vinyl's noise (fx2.rs, `Rng` imported as `Noise`, -1..1 from `bi`), Granular's `rand`, the Mallet's click noise, the String Synth's pluck and the drum synths' noise (inst.rs), the Duo Synth's `rnd` (inst/duo.rs).
+- **To verify:** `golden::every_device_sounds_as_recorded` passes unchanged (bit-identical sound), the full suite passes; no 13/17/5 loop left in those files.
 
 `src/engine.rs:2029, src/fx2.rs:32, src/grain.rs:551, src/inst.rs:955, 1088, 1311, src/inst/duo.rs:165`: Same 13/17/5 shifts as `dsp_common::Rng` (engine.rs:2029 even has its zero guard); found by the read-only check of #906/#957. The 64-bit 13/7/17 xorshifts in clippanel, rackview, stress and transform are another generator and stay.
 

@@ -139,9 +139,9 @@ pub struct DuoSynth {
     lfo_hold: f32,
     /// each note's own expression this block (bend, slide, pressure), if it has any
     nexpr: Vec<(u32, u8, [f32; 3])>,
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     /// the plucks' own random numbers (their noise bursts)
-    prng: u32,
+    prng: crate::dsp_common::Rng,
     /// which voice a new note takes (#833)
     ages: Ages,
 }
@@ -149,7 +149,7 @@ pub struct DuoSynth {
 impl DuoSynth {
     pub fn new() -> Self {
         let voice = DuoVoice { note: 0, id: 0, ex: None, vel: 0.0, env: Adsr::default(), m_up: false, m_lvl: 0.0, a: Eng::new(), b: Eng::new(), s1: 0.0, s2: 0.0, g: 0.1, d: 1.0, tick: 0 };
-        Self { ages: Ages::default(), p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: 0x1357_9bdf, prng: 0x2468_ace1 }
+        Self { ages: Ages::default(), p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: crate::dsp_common::Rng(0x1357_9bdf), prng: crate::dsp_common::Rng(0x2468_ace1) }
     }
 }
 
@@ -159,19 +159,16 @@ impl Default for DuoSynth {
     }
 }
 
-/// A random number -1..1 (xorshift).
+/// A random number -1..1 (`Rng::bi`).
 #[inline]
-fn rnd(r: &mut u32) -> f32 {
-    *r ^= *r << 13;
-    *r ^= *r >> 17;
-    *r ^= *r << 5;
-    *r as f32 / u32::MAX as f32 * 2.0 - 1.0
+fn rnd(r: &mut crate::dsp_common::Rng) -> f32 {
+    r.bi()
 }
 
 /// One engine's next sample at frequency `f`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut u32) -> f32 {
+fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut crate::dsp_common::Rng) -> f32 {
     let dt = (f / sr).min(0.5);
     match kind {
         // Noise: white, coloured from dark to bright by Shape
@@ -277,7 +274,7 @@ fn pitch_mod(amount: f32) -> f32 {
 
 /// A string plucked: the whole of it filled with a burst of noise, so whatever length the pitch
 /// reads it at - now or later in the note - there is a pluck there.
-fn pluck(e: &mut Eng, rng: &mut u32) {
+fn pluck(e: &mut Eng, rng: &mut crate::dsp_common::Rng) {
     // (the noise goes in as it is first read - see `ks_lo`; a new seed for this note's string)
     let _ = rnd(rng);
     e.ks_lo = KS_MAX;
@@ -525,7 +522,7 @@ mod tests {
     #[test]
     fn a_pluck_fills_the_string_as_it_is_read() {
         let mut e = Eng::new();
-        let mut rng = 1u32;
+        let mut rng = crate::dsp_common::Rng(1);
         pluck(&mut e, &mut rng);
         assert!(e.ks.iter().all(|&v| v == 0.0), "nothing written at the pluck");
         assert_eq!(e.ks_lo, KS_MAX, "all of it still to fill");
@@ -813,7 +810,7 @@ mod pluck_tests {
     fn a_pluck_fills_only_the_string_it_plays() {
         let mut e = Eng::new();
         e.ks.iter_mut().for_each(|s| *s = 7.0);
-        let mut rng = 0x1234_5678u32;
+        let mut rng = crate::dsp_common::Rng(0x1234_5678);
         pluck(&mut e, &mut rng);
         assert!(e.ks.iter().all(|s| *s == 7.0), "nothing written at the pluck");
         // 440 Hz at 48 kHz: about 109 samples of string

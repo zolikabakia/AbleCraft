@@ -25,6 +25,7 @@ pub(crate) fn io_size(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
 }
 
 /// A small, fast random number source (xorshift32), the same sequence for the same seed.
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Rng(pub(crate) u32);
 
 impl Rng {

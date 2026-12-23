@@ -853,7 +853,7 @@ struct MalVoice {
     ph: [f32; 4],
     amp: [f32; 4],
     click: f32,
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     /// each partial as a turning pair (cos, sin) and the turn it takes each sample - worked
     /// out once a block (or at the strike), instead of a power and four sines every sample
     osc: [(f32, f32); 4],
@@ -936,7 +936,7 @@ impl Plugin for MalletSynth {
                 let i = self.ages.pick(v.iter().map(|x| x.on));
                 let vf = vel as f32 / 127.0;
                 let amps: [f32; 4] = std::array::from_fn(|k| vf * (bright * (0.4 + vf * 0.6)).powf(k as f32 * 0.5) * if k == 0 { 1.0 } else { 0.6 });
-                v[i] = MalVoice { note, on: true, held: true, ph: [0.0; 4], amp: amps, click: vf * hard, rng: 0x9E37_79B9 ^ note as u32, osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
+                v[i] = MalVoice { note, on: true, held: true, ph: [0.0; 4], amp: amps, click: vf * hard, rng: crate::dsp_common::Rng(0x9E37_79B9 ^ note as u32), osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
                 mal_tune(&mut v[i], mtof(note as f32 + bend), &ratios, sr);
             },
             |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.held = false),
@@ -952,10 +952,7 @@ impl Plugin for MalletSynth {
                         x.osc[k] = (re * c - im * sn, re * sn + im * c);
                         x.amp[k] *= if x.held { decays[k] } else { decays[k].min(rk) };
                     }
-                    x.rng ^= x.rng << 13;
-                    x.rng ^= x.rng >> 17;
-                    x.rng ^= x.rng << 5;
-                    out += (x.rng as f32 / u32::MAX as f32 * 2.0 - 1.0) * x.click * 0.5;
+                    out += x.rng.bi() * x.click * 0.5;
                     x.click *= ck;
                     if x.amp[0] < 1e-4 && x.click < 1e-4 {
                         x.on = false;
@@ -1017,7 +1014,7 @@ pub struct StringSynth {
     v: Vec<StrVoice>,
     ev: Events,
     body: [Biquad; 2],
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     /// The pluck's noise, made here (not on the audio thread's stack)
     pluck: Vec<f32>,
     /// which voice a new note takes (#833)
@@ -1027,7 +1024,7 @@ impl StringSynth {
     pub fn new() -> Self {
         let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0, clean_from: 0, wrapped: true };
         let b = Biquad::design(FilterType::Peak, 220.0, 1.2, 6.0, 48000.0);
-        Self { ages: Ages::default(), p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: 0x1357_9BDF, pluck: vec![0.0; STR_MAX] }
+        Self { ages: Ages::default(), p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: crate::dsp_common::Rng(0x1357_9BDF), pluck: vec![0.0; STR_MAX] }
     }
 }
 impl Plugin for StringSynth {
@@ -1085,10 +1082,7 @@ impl Plugin for StringSynth {
                 let off = ((len * pos) as usize).max(1);
                 let noise = &mut pluck[..n.min(STR_MAX)];
                 for s in noise.iter_mut() {
-                    rng ^= rng << 13;
-                    rng ^= rng >> 17;
-                    rng ^= rng << 5;
-                    *s = (rng as f32 / u32::MAX as f32 * 2.0 - 1.0) * amp;
+                    *s = rng.bi() * amp;
                 }
                 // written just behind the write head, so the loop plays it straight away
                 for j in 0..n {
@@ -1205,7 +1199,7 @@ pub struct DrumSynth {
     sr: f32,
     v: [DrumVoice; 8],
     ev: Events,
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     hp: Biquad,
     bp: Biquad,
     /// which voice a new note takes (#833)
@@ -1214,7 +1208,7 @@ pub struct DrumSynth {
 impl DrumSynth {
     fn make(kind: DrumKind, info: &'static PluginInfo) -> Self {
         let b = Biquad::design(FilterType::HighPass, 5000.0, 0.7, 0.0, 48000.0);
-        Self { ages: Ages::default(), kind, info, p: Params::new(info), sr: 48000.0, v: [DrumVoice::default(); 8], ev: Events::new(), rng: 0x2468_ACE1, hp: b, bp: b }
+        Self { ages: Ages::default(), kind, info, p: Params::new(info), sr: 48000.0, v: [DrumVoice::default(); 8], ev: Events::new(), rng: crate::dsp_common::Rng(0x2468_ACE1), hp: b, bp: b }
     }
     pub fn kick() -> Self {
         Self::make(DrumKind::Kick, &KICK_INFO)
@@ -1308,10 +1302,7 @@ impl Plugin for DrumSynth {
                 let mut noise_sum = 0.0;
                 for x in s.0.iter_mut().filter(|x| x.on) {
                     let t = x.t;
-                    s.1 ^= s.1 << 13;
-                    s.1 ^= s.1 >> 17;
-                    s.1 ^= s.1 << 5;
-                    let noise = s.1 as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                    let noise = s.1.bi();
                     // (past e^-20 a decay is silent: zero, before the numbers get tiny and slow)
                     let e0 = x.env;
                     let amp = e0[0];

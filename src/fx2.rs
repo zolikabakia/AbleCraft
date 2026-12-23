@@ -25,16 +25,8 @@ fn set2(b: &mut [Biquad; 2], kind: FilterType, f: f32, q: f32, g: f32, sr: f32) 
     }
 }
 
-/// Tiny noise source for the effects that need one.
-struct Noise(u32);
-impl Noise {
-    fn next(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        (self.0 as f32 / u32::MAX as f32) * 2.0 - 1.0
-    }
-}
+// (the noise source for the effects that need one: -1..1 from `Rng::bi`)
+use crate::dsp_common::Rng as Noise;
 
 // ------------------------------------------------------------------ Three-Band EQ
 
@@ -646,8 +638,8 @@ impl Plugin for Erode {
         for i in 0..n {
             self.phase = crate::inst::fr(self.phase + f / self.sr);
             let sine = (self.phase * std::f32::consts::TAU).sin();
-            let n0 = self.noise[0].next();
-            let n1 = self.noise[1].next();
+            let n0 = self.noise[0].bi();
+            let n1 = self.noise[1].bi();
             for c in 0..nc {
                 let m = match mode {
                     2 => sine,
@@ -735,10 +727,10 @@ impl Plugin for Vinyl {
             } else {
                 self.turning *= fall;
             }
-            if (self.noise.next() * 0.5 + 0.5) < chance && self.turning > 1e-3 {
-                let a = self.noise.next();
+            if (self.noise.bi() * 0.5 + 0.5) < chance && self.turning > 1e-3 {
+                let a = self.noise.bi();
                 self.click[0] = a;
-                self.click[1] = a * (0.6 + 0.4 * self.noise.next().abs());
+                self.click[1] = a * (0.6 + 0.4 * self.noise.bi().abs());
             }
             for c in 0..nc {
                 let x = io[c][i];
