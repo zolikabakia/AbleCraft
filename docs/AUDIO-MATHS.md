@@ -111,6 +111,21 @@ an independent check). Tests: `src/codec_tests.rs`.
 WAV files of every depth read **exactly** as before (a test writes 16, 24, 32-bit integer and
 float files with hound and checks every sample).
 
+### Devices on craft-libs' effects (`src/craftfx.rs`, from 2026-12-23)
+
+The person's decision (2026-12-23): the effects craft-audio-dsp covers run on it, and a moved
+effect may sound different where craft-libs' design differs. Each device keeps its own
+parameters (ids, names, ranges, defaults, the keys Sets save them under, the screen-reader names);
+`src/craftfx.rs` turns them into the craft effect's settings whenever one changes. One device per
+commit. The numbers come from the golden input (`golden::move_report`, at the defaults and with
+every control moved): level change over the whole run, the largest difference (of the old
+device's peak), the peaks, the largest step between two samples (a click shows there). The golden
+sound of each moved device is recorded again (approved); no NaN in any.
+
+| Device | craft-libs effect | Mapping | Defaults | Controls moved | Character |
+|---|---|---|---|---|---|
+| Phaser (`phaser`) | `phaser` | Rate, Depth, Feedback, Mix as they are; Stages 2/4/6/8/12 as the count; Center is the middle of the sweep (craft-libs sweeps down from an upper frequency by up to 6 octaves x Depth, so upper = Center x 2^(3 x Depth), at most 20 kHz); Intensity 100 %, Phase Difference 90 degrees, Output 0 dB | **+3.07 dB** (more than 1 dB: noted), largest difference 0.82 of the old peak, peak 0.69 -> 0.86, largest step 1.02 -> 1.03 | -0.36 dB, largest difference 0.60, peak 0.69 -> 0.71, largest step 1.00 -> 0.95 | A wider sweep (craft-libs' spans up to six octaves, the old one moved around its centre) with first-order all-pass stages and a 90-degree offset between the sides: the notches sit lower at the defaults and fewer cancel the dry sound, hence the louder result; no new clicks |
+
 ## What did not move, and why
 
 | AbleCraft maths | Why it stays |

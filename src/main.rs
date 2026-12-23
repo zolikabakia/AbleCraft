@@ -30,6 +30,8 @@ mod grain;
 mod help;
 mod fx2;
 mod dsp_common;
+// AbleCraft's devices on craft-libs' effects (craft-audio-dsp)
+mod craftfx;
 mod fx3;
 mod fx4;
 mod fx5;

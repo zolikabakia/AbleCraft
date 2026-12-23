@@ -1777,5 +1777,12 @@ craft-libs'.
     dynamics, reverbs, delays and modulation (craft-libs' effects are other designs), and
     soundcraft-dsp's crate-internal helpers (smoothing, delay lines, noise). So this item stays
     open: what is left would change how Sets sound, which needs the person's decision.
+  - 2026-12-23: **the person's decision:** move the effects, the FFT and everything else
+    craft-libs covers; a moved effect may sound different where craft-libs' design differs; where
+    craft-libs has no equivalent, keep AbleCraft's own and say why here. Done so far (one device
+    per commit; numbers and character in `docs/AUDIO-MATHS.md`, "Devices on craft-libs'
+    effects"): the shared adapter `src/craftfx.rs` (a device keeps its own parameters and saved
+    keys, a mapping sets the craft effect) and the golden test's `move_report` and
+    `ABLECRAFT_WRITE_GOLDEN_ONLY`; **Phaser** on craft-libs' `phaser`.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).

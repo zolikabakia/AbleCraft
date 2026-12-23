@@ -5,8 +5,11 @@
 //! sound changed. `docs/AUDIO-MATHS.md` lists what changed and why.
 //!
 //! Record again (only on purpose, after checking the differences):
-//! `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden`. Print every device's difference:
-//! `ABLECRAFT_GOLDEN_REPORT=1 cargo test golden -- --nocapture`.
+//! `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden`; only some devices (a device moved onto craft-libs,
+//! the rest kept as recorded): `ABLECRAFT_WRITE_GOLDEN_ONLY=phaser,chorus cargo test golden`. Print
+//! every device's difference: `ABLECRAFT_GOLDEN_REPORT=1 cargo test golden -- --nocapture`. Compare
+//! a device moved onto craft-libs with the one it replaced (level, largest difference, peaks, steps,
+//! NaN): `cargo test move_report -- --ignored --nocapture` (`move_report` names the pairs).
 
 use soundcraft_dsp::Transport;
 use std::collections::BTreeMap;
@@ -78,7 +81,11 @@ fn acting(kind: &str) -> &'static [(&'static str, f32)] {
 /// `note_for`) that is let go halfway, the sample instruments with `test_sample` loaded.
 /// Returns the two output channels.
 fn render(kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
-    let mut p = crate::fx::create(kind)?;
+    render_with(crate::fx::create(kind)?, kind, moved)
+}
+
+/// `render` with the device `p` (of kind `kind`) given.
+fn render_with(mut p: Box<dyn soundcraft_dsp::Plugin>, kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
     let info = p.info();
     p.prepare(SR, BLOCK, 2);
     if info.is_instrument {
@@ -256,7 +263,23 @@ fn every_device_sounds_as_recorded() {
         return;
     }
     let Ok(text) = std::fs::read_to_string(golden_path()) else { panic!("{} is missing", golden_path().display()) };
-    let old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
+    let mut old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
+    // (only the devices named recorded again: a device moved onto craft-libs, the rest as they were)
+    if let Some(only) = std::env::var_os("ABLECRAFT_WRITE_GOLDEN_ONLY") {
+        let only = only.to_string_lossy().to_string();
+        for kind in only.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+            for k in [kind.to_string(), format!("{kind}@moved")] {
+                match now.get(&k) {
+                    Some(v) => {
+                        old.insert(k, v.clone());
+                    }
+                    None => panic!("{k} doesn't play: nothing to record"),
+                }
+            }
+        }
+        std::fs::write(golden_path(), serde_json::to_string(&old).unwrap()).unwrap();
+        return;
+    }
     // (counting only the devices with sound of their own - #181)
     let sounding = old.keys().filter(|k| !passes_sound_along(k.trim_end_matches("@moved"))).count();
     assert!(sounding > 150, "only {sounding} recorded runs of devices with sound of their own");
@@ -292,6 +315,40 @@ fn every_device_sounds_as_recorded() {
         }
     }
     assert!(bad.is_empty(), "devices that sound different:\n{}", bad.join("\n"));
+}
+
+/// The devices moved onto craft-libs (src/craftfx.rs), each with the device it replaced: for the
+/// move report and the notes in docs/AUDIO-MATHS.md.
+fn moved_devices() -> Vec<(&'static str, Box<dyn soundcraft_dsp::Plugin>)> {
+    let old = |k: &str| soundcraft_dsp::create(k).expect("the old device");
+    vec![("phaser", old("phaser"))]
+}
+
+/// For each device moved onto craft-libs: the old and new sound of the golden input, at the
+/// defaults and with every control moved - the level change (dB, whole run), the largest
+/// difference (of the old peak), both peaks, the largest step between two samples (a click shows
+/// there), and whether a sample isn't a number. Run by hand: `cargo test move_report -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore]
+fn move_report() {
+    let rms = |x: &[Vec<f32>; 2]| (x.iter().flatten().map(|v| (*v as f64).powi(2)).sum::<f64>() / (2 * FRAMES) as f64).sqrt();
+    let peak = |x: &[Vec<f32>; 2]| x.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+    let step = |x: &[Vec<f32>; 2]| x.iter().map(|c| c.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()))).fold(0.0f32, f32::max);
+    for (kind, _) in moved_devices() {
+        for moved in [false, true] {
+            let old = moved_devices().into_iter().find(|(k, _)| *k == kind).map(|(_, p)| p).unwrap();
+            let (Some(a), Some(b)) = (render_with(old, kind, moved), render(kind, moved)) else { continue };
+            let nan = b.iter().flatten().any(|v| !v.is_finite());
+            let diff = a.iter().zip(&b).flat_map(|(x, y)| x.iter().zip(y).map(|(p, q)| (p - q).abs())).fold(0.0f32, f32::max) / peak(&a).max(1e-9);
+            let db = 20.0 * (rms(&b).max(1e-12) / rms(&a).max(1e-12)).log10();
+            println!(
+                "{kind}{}: level {db:+.2} dB, largest difference {diff:.3} of the old peak, peak {:.3} -> {:.3}, largest step {:.3} -> {:.3}, NaN: {nan}",
+                if moved { "@moved" } else { "" },
+                peak(&a), peak(&b), step(&a), step(&b)
+            );
+        }
+    }
 }
 
 /// A whole Set rendered the way File > Export Audio does it (the demo Set, 48 kHz, 32-bit float
