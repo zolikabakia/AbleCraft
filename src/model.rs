@@ -4176,6 +4176,24 @@ mod time_tests {
         }
     }
 
+    /// Paste Time on a lane with points after the paste point leaves the automation before it as
+    /// it was: the held point `insert_time` put at the paste point fell inside the range the piece
+    /// replaces, and the ramp before it ran on to the piece's first value (#920; the framing rule
+    /// of #850 covers it).
+    #[test]
+    fn paste_time_keeps_the_automation_before_the_paste_point() {
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Audio, 0);
+        s.tracks[0].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![pt(0.0, 0.0), pt(32.0, 1.0)], unlinked: 0.0 }];
+        let chunk = s.copy_time(24.0, 4.0);
+        s.paste_time(16.0, &chunk);
+        let l = s.tracks[0].auto_lane(AutoTarget::Volume).unwrap();
+        for b in [4.0, 8.0, 12.0, 15.5] {
+            assert!((l.value_at(b) - b as f32 / 32.0).abs() < 1e-3, "beat {b} as before: {} {:?}", l.value_at(b), l.points);
+        }
+    }
+
     /// Time edits hold automation at their edges (#264), keep the signature in force after a
     /// cut (#267), bring a cut range's signatures and locators back on paste (#268), and a Set's
     /// signature changes are put in order (#269).

@@ -27,11 +27,13 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Move the selection to each new track after inserting it (as `separate_stems` does), or insert at an index that goes up by one. Test: a 3-part import with track 2 selected gives Drums, Bass, Lead in order with Drums selected.
 
-### - [ ] 920. Paste Time changes automation before the paste point on a lane with points after it (Medium)
+### - [x] 920. Paste Time changes automation before the paste point on a lane with points after it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
 - **Note:** 2026-12-23 02:55 UTC (Fix run 8). Held back this run, but the shared framing rule that fixed #850 (`frame_piece` in `paste_piece`) covers it too: `model::time_tests::a_pasted_piece_leaves_an_existing_lane_alone_outside_it` checks its case (part 2). Left open for the next review to check and close.
+- **Fixed:** 2026-12-23 13:07 UTC. Already fixed by run 8's shared framing rule for #850 (`frame_piece` in `paste_piece`, src/model.rs): a point at the paste point minus 1e-6 holds the lane's old value, so the automation before it is unchanged; this run adds the finding's own test.
+- **To verify:** `model::time_tests::paste_time_keeps_the_automation_before_the_paste_point` (Volume 0->1 over 32 beats, [24, 28) pasted at 16: beats 4, 8, 12, 15.5 as before; checked to fail, 0.1875 at beat 4, with the framing point left out).
 
 `src/model.rs:3924`: `insert_time_in` puts a held point at `at`, but `paste_piece` then deletes every point in [at, end), that one too, so the segment from the previous point runs to the piece's first value. Volume (0,0)->(32,1), Copy [24,28), Paste at 16: beat 8 goes from 0.25 to 0.375; on Main's tempo lane timing before the paste changes. (#811's area; held back with #850.)
 
