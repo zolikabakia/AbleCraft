@@ -787,6 +787,20 @@ mod packaging_tests {
         assert!(manual.contains("REQUIRE_MANUAL") && manual.contains("exit 1"), "no PDF fails the build when it's asked for");
     }
 
+    /// The AppImage is packed with a pinned runtime, fetched as appimagetool is - checked against
+    /// its SHA-256 for each architecture - and handed to the tool, which fetched the moving
+    /// "continuous" runtime itself, unchecked (#939); CI's log shows the tool fetched none.
+    #[test]
+    fn the_appimage_runtime_is_pinned_and_checked() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (Ok(sh), Ok(yml)) = (std::fs::read_to_string(root.join("tools/package-appimage.sh")), std::fs::read_to_string(root.join(".github/workflows/build.yml"))) else { return };
+        let pack = sh.lines().find(|l| l.contains("\"$TOOL\" --appimage-extract-and-run")).expect("the packing line");
+        assert!(pack.contains("--runtime-file \"$RUNTIME\""), "the runtime is handed to the tool: {pack}");
+        assert!(sh.contains("fetch_checked \"the AppImage runtime") && sh.contains("RUNTIME_SHA=") && !sh.contains("releases/download/continuous"), "fetched pinned and checked");
+        assert_eq!(sh.matches("RUNTIME_SHA=").count(), 2, "a hash for each architecture");
+        assert!(yml.contains("downloading runtime"), "CI checks the tool fetched no runtime");
+    }
+
     /// The build script watches the branch refs where git keeps them in a linked worktree too
     /// (the shared git folder), so a new commit there updates the version shown (#731).
     #[test]

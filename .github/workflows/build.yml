@@ -91,6 +91,8 @@ jobs:
           set -o pipefail
           sh build-linux.sh 2>&1 | tee build.log
           sh tools/package-appimage.sh 2>&1 | tee -a build.log
+          # (the AppImage's runtime is the pinned, checked file: appimagetool fetched none - #939)
+          ! grep -qiE "downloading runtime|type2-runtime/releases/download/continuous" build.log
       - name: Show the build errors
         # (only when the build itself failed: a failure before it read a build.log that wasn't
         # there and hid the real error - #15)
