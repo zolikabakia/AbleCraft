@@ -3264,14 +3264,10 @@ pub(crate) fn can_group_to_kit(d: &Device) -> bool {
 pub(crate) fn can_move(devs: &[Device], di: usize, dir: i32) -> Result<usize, &'static str> {
     let to = if dir < 0 { di.checked_sub(1) } else { Some(di + 1).filter(|&k| k < devs.len()) };
     let Some(to) = to else { return Err("The device can't move: it is at the end of the chain already.") };
-    let rank = |d: &Device| match d.role() {
-        crate::model::DeviceRole::MidiEffect => 0,
-        crate::model::DeviceRole::Instrument => 1,
-        crate::model::DeviceRole::Other => 2,
-    };
     let (a, b) = (di.min(to), di.max(to));
     // after the swap the earlier place holds devs[b]: it mustn't come later in the order
-    if rank(&devs[b]) > rank(&devs[a]) {
+    // (`Device::chain_rank`, the rule `Track::move_device` keeps)
+    if devs[b].chain_rank() > devs[a].chain_rank() {
         return Err("The device can't move there: MIDI effects come before the instrument, audio effects after it.");
     }
     Ok(to)

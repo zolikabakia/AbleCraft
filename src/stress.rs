@@ -165,27 +165,9 @@ pub fn check(s: &Song) -> Result<(), String> {
     Ok(())
 }
 
-/// One random edit; returns its name.
-/// Where on track `t` device `dev` may go, as the app lets one be put: an instrument only on a
-/// MIDI track without one, after its MIDI effects; a MIDI effect only on a MIDI track, among the
-/// MIDI effects before the instrument; an audio effect after the instrument (a group track takes
-/// audio effects only). None when it can't go there - the fuzz put any device anywhere and
-/// built Sets the app can never make (#867).
-fn place_for(t: &Track, dev: &Device, d: &mut Dice) -> Option<usize> {
-    let midi = t.kind == TrackKind::Midi && !t.is_group;
-    let n = t.devices.len();
-    let midi_fx = t.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
-    let inst = t.devices.iter().position(Device::is_instrument);
-    if dev.is_instrument() {
-        (midi && inst.is_none()).then_some(midi_fx)
-    } else if crate::fx::is_midi_fx(&dev.kind) {
-        midi.then(|| d.below(midi_fx + 1))
-    } else {
-        let from = inst.map_or(midi_fx, |k| k + 1);
-        Some(from + d.below(n - from + 1))
-    }
-}
-
+/// One random edit; returns its name. (Devices are put and moved only by the app's own rules -
+/// `Track::put_device`, `Track::move_device` - so the fuzz never builds a chain the app can't
+/// make: its own copy of the rules missed cases - #867, #938.)
 fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
     let nt = s.tracks.len();
     match d.below(16) {
@@ -233,10 +215,11 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
         4 if nt > 0 => {
             let i = d.below(nt);
             let kind = kinds[d.below(kinds.len())];
-            if let Some(dev) = s.device(kind)
-                && let Some(at) = place_for(&s.tracks[i], &dev, d) {
-                    s.tracks[i].devices.insert(at, dev);
-                }
+            if let Some(dev) = s.device(kind) {
+                // (where the app puts it, or not at all when the app refuses)
+                let at = d.below(s.tracks[i].devices.len() + 1);
+                let _ = s.tracks[i].put_device(dev, Some(at), &[]);
+            }
             "add a device"
         }
         5 if nt > 0 => {
@@ -525,9 +508,7 @@ fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'stati
             let t = &mut s.tracks[d.below(nt)];
             let n = t.devices.len();
             if n > 1 {
-                let dev = t.devices.remove(d.below(n));
-                let at = d.below(n);
-                t.devices.insert(at, dev);
+                let _ = t.move_device(d.below(n), d.below(n));
             }
             "move a device in its chain"
         }
@@ -536,7 +517,7 @@ fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'stati
             // not a move the app allows)
             let (a, b) = (d.below(nt), d.below(nt));
             let k = d.below(s.tracks[a].devices.len().max(1));
-            if a != b && s.tracks[a].devices.get(k).is_some_and(|x| !x.is_instrument() && !crate::fx::is_midi_fx(&x.kind)) {
+            if a != b && s.tracks[a].frozen.is_none() && s.tracks[b].frozen.is_none() && s.tracks[a].devices.get(k).is_some_and(|x| !x.is_instrument() && !crate::fx::is_midi_fx(&x.kind)) {
                 let dev = s.tracks[a].devices.remove(k);
                 // (what was aimed at it on the track it left goes - its lanes, clip envelopes and
                 // modulator targets - as the app's own move does; clearing only the lanes left the
@@ -549,7 +530,7 @@ fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'stati
                 here.extend(crate::model::device_uids_deep(&dev));
                 aim_only_at(&mut dev, &here);
                 let at = d.below(s.tracks[b].devices.len() + 1);
-                s.tracks[b].devices.insert(at, dev);
+                let _ = s.tracks[b].put_device(dev, Some(at), &[]);
             }
             "move a device to another track"
         }
@@ -577,7 +558,7 @@ fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'stati
             if let Some(dev) = random_device(s, d, kind) {
                 let t = if k < s.tracks.len() { &mut s.tracks[k] } else if k < all - 1 { &mut s.returns[k - s.tracks.len()] } else { &mut s.master };
                 let at = d.below(t.devices.len() + 1);
-                t.devices.insert(at, dev);
+                let _ = t.put_device(dev, Some(at), &[]);
             }
             "add an effect"
         }
@@ -1239,22 +1220,33 @@ mod tests {
     #[test]
     fn the_fuzz_puts_devices_only_where_the_app_lets_them_go() {
         let kinds: Vec<&'static str> = crate::fx::all_devices().iter().map(|i| i.id).filter(|k| !k.starts_with("ext_") && !crate::plugins::is_hosted(k)).collect();
-        for seed in 0..400u64 {
-            let mut d = Dice(seed * 2 + 1);
-            let mut s = crate::demo_song3::song();
-            for _ in 0..30 {
-                edit(&mut s, &mut d, &kinds);
-            }
-            for t in &s.tracks {
-                let inst: Vec<usize> = t.devices.iter().enumerate().filter(|(_, x)| x.is_instrument()).map(|(k, _)| k).collect();
-                let mfx: Vec<usize> = t.devices.iter().enumerate().filter(|(_, x)| crate::fx::is_midi_fx(&x.kind)).map(|(k, _)| k).collect();
-                if t.kind != TrackKind::Midi || t.is_group {
-                    assert!(inst.is_empty() && mfx.is_empty(), "seed {seed}: {} ({:?}) holds an instrument or MIDI effect", t.name, t.kind);
-                } else {
-                    assert!(inst.len() <= 1, "seed {seed}: {} holds {} instruments", t.name, inst.len());
-                    assert!(inst.first().is_none_or(|&i| mfx.iter().all(|&m| m < i)), "seed {seed}: {} has a MIDI effect after its instrument", t.name);
+        let effects: Vec<&'static str> = kinds.iter().copied().filter(|k| crate::fx::info(k).is_some_and(|i| !i.is_instrument) && !crate::fx::is_midi_fx(k)).collect();
+        // (the edit fuzz and the torture run alike, checked after every step - #938)
+        for (torture, seeds) in [(false, 0..400u64), (true, 0..400u64)] {
+            for seed in seeds {
+                let mut d = Dice(seed * 2 + 1);
+                let mut s = crate::demo_song3::song();
+                for step in 0..30 {
+                    let what = if torture { torture_edit(&mut s, &mut d, &effects) } else { edit(&mut s, &mut d, &kinds) };
+                    assert_chains_the_app_could_make(&s, &format!("{} seed {seed} step {step} ({what})", if torture { "torture" } else { "edit" }));
                 }
             }
+        }
+    }
+
+    /// Every chain in `s` (tracks, returns, Main) is one the app can make: an instrument or MIDI
+    /// effect only on a MIDI track that isn't a group, one instrument at most, and the order
+    /// MIDI effects - instrument - audio effects.
+    fn assert_chains_the_app_could_make(s: &Song, at: &str) {
+        for t in s.tracks.iter().chain(s.returns.iter()).chain(std::iter::once(&s.master)) {
+            let inst = t.devices.iter().filter(|x| x.is_instrument()).count();
+            let mfx = t.devices.iter().filter(|x| crate::fx::is_midi_fx(&x.kind)).count();
+            let midi_track = s.tracks.iter().any(|x| x.uid == t.uid) && t.kind == TrackKind::Midi && !t.is_group;
+            if !midi_track {
+                assert!(inst == 0 && mfx == 0, "{at}: {} holds an instrument or MIDI effect", t.name);
+            }
+            assert!(inst <= 1, "{at}: {} holds {inst} instruments", t.name);
+            assert!(t.devices.windows(2).all(|w| w[0].chain_rank() <= w[1].chain_rank()), "{at}: {} has a device out of order: {:?}", t.name, t.devices.iter().map(|x| x.kind.as_str()).collect::<Vec<_>>());
         }
     }
 

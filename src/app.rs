@@ -3661,14 +3661,18 @@ impl App {
             vec![]
         };
         let Some(tr) = self.song.track_mut(r) else { return };
-        let after_midi_fx = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
-        if d.is_instrument() {
-            // (what aimed at the instrument replaced goes with it - #721)
-            let gone: Vec<u64> = tr.devices.iter().filter(|x| x.is_instrument() || playing_instruments.contains(&x.uid)).flat_map(crate::model::device_uids_deep).collect();
-            tr.devices.retain(|x| !x.is_instrument() && !playing_instruments.contains(&x.uid));
-            crate::model::forget_devices(tr, &gone);
-            let at = tr.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count();
-            tr.devices.insert(at, d);
+        if midi_fx && tr.kind != TrackKind::Midi {
+            self.status = format!("{name} is a MIDI effect: drop it on a MIDI track.");
+            return;
+        }
+        // (where the app's one rule puts it - `Track::put_device`, which MCP and Convert use too;
+        // what aimed at an instrument it replaces goes with it - #721, #938)
+        let instrument = d.is_instrument();
+        if let Err(why) = tr.put_device(d, None, &playing_instruments) {
+            self.status = why;
+            return;
+        }
+        if instrument {
             // a track still called "N MIDI" takes the instrument's name
             if let TrackRef::Track(ti) = r
                 && tr.name.ends_with(" MIDI") {
@@ -3680,15 +3684,7 @@ impl App {
             // its empty slots - the automatic arm - without its Arm button being switched on
             // (the person's note, round 106: dropping things used to arm the track for good)
             self.sel.set_track(r);
-        } else if midi_fx {
-            if tr.kind != TrackKind::Midi {
-                self.status = format!("{name} is a MIDI effect: drop it on a MIDI track.");
-                return;
-            }
-            tr.devices.insert(after_midi_fx, d);
-            self.status = format!("Added {name} to {}", tr.name);
         } else {
-            tr.devices.push(d);
             self.status = format!("Added {name} to {}", tr.name);
         }
         self.sel.set_track(r);

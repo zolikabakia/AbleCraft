@@ -1347,6 +1347,18 @@ pub enum DeviceRole {
     Other,
 }
 
+impl Device {
+    /// Where a device stands in a chain: MIDI effects (0), then the instrument (1), then audio
+    /// effects (2) - the order every chain keeps.
+    pub fn chain_rank(&self) -> u8 {
+        match self.role() {
+            DeviceRole::MidiEffect => 0,
+            DeviceRole::Instrument => 1,
+            DeviceRole::Other => 2,
+        }
+    }
+}
+
 /// The furthest frame a zone's start, end or loop start may name (2^40: some 290 days at
 /// 44.1 kHz, so no real sample is cut; past it the frame counts overflowed - #770).
 pub const MAX_ZONE_FRAME: usize = 1 << 40;
@@ -2452,6 +2464,25 @@ impl Track {
                 self.devices.insert(i, d);
                 Ok(i)
             }
+        }
+    }
+
+    /// Device `from` moved to place `to` in the chain, as the app lets one move: the chain stays
+    /// MIDI effects, then the instrument, then audio effects (`Device::chain_rank`); refused (the
+    /// chain as it was) otherwise. The device drag, Move Left/Right and the fuzz all keep this one
+    /// rule - the torture run moved devices anywhere (#867, #938).
+    pub fn move_device(&mut self, from: usize, to: usize) -> Result<usize, &'static str> {
+        if from >= self.devices.len() || to >= self.devices.len() {
+            return Err("The device can't move: it is at the end of the chain already.");
+        }
+        let d = self.devices.remove(from);
+        self.devices.insert(to, d);
+        if self.devices.windows(2).all(|w| w[0].chain_rank() <= w[1].chain_rank()) {
+            Ok(to)
+        } else {
+            let d = self.devices.remove(to);
+            self.devices.insert(from, d);
+            Err("The device can't move there: MIDI effects come before the instrument, audio effects after it.")
         }
     }
 
