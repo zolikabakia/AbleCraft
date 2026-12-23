@@ -793,6 +793,20 @@ pub fn fmt_pos(beat: f64, bar_len: f64) -> String {
 
 
 /// A chooser's down chevron, 7 points wide, centred on `c`, in `col` at stroke `width`.
+/// A value field's drag and double-click (#895): a drag moves `v` to `drag(v, the pointer's move
+/// this frame)`, kept in `range`; a double-click puts it at `reset`. The new value, or None when
+/// neither happened. (Each field keeps its own look, id and hint.)
+pub fn drag_or_reset(resp: &Response, v: f32, drag: impl FnOnce(f32, Vec2) -> f32, range: std::ops::RangeInclusive<f32>, reset: f32) -> Option<f32> {
+    let mut out = None;
+    if resp.dragged() {
+        out = Some(drag(v, resp.drag_delta()).clamp(*range.start(), *range.end()));
+    }
+    if resp.double_clicked() {
+        out = Some(reset);
+    }
+    out
+}
+
 pub fn chevron(p: &egui::Painter, c: egui::Pos2, col: egui::Color32, width: f32) {
     p.add(egui::Shape::line(vec![egui::pos2(c.x - 3.5, c.y - 1.8), egui::pos2(c.x, c.y + 1.8), egui::pos2(c.x + 3.5, c.y - 1.8)], egui::Stroke::new(width, col)));
 }
@@ -986,5 +1000,47 @@ mod short_fader_tests {
         h.frame(vec![button(at - vec2(0.0, 18.0), false)], &mut view);
         drop(view);
         assert_eq!(db, -10.0, "the level stays");
+    }
+}
+
+#[cfg(test)]
+mod drag_or_reset_tests {
+    use super::*;
+    use egui::{Event, Id, PointerButton, Sense, pos2};
+
+    /// A field drawn with `drag_or_reset` (as the arrangement's volume field is): a drag moves it
+    /// and stops at the end of its range, a double-click puts it back, a drag down lowers it.
+    #[test]
+    fn a_field_drags_within_its_range_and_a_double_click_resets_it() {
+        let v = std::cell::Cell::new(-10.0f32);
+        let mut h = crate::testui::Harness::new(400.0, 200.0);
+        let r = Rect::from_min_size(pos2(100.0, 80.0), vec2(60.0, 16.0));
+        let mut view = |ui: &mut egui::Ui| {
+            let resp = ui.interact(r, Id::new("dor_field"), Sense::CLICK | Sense::DRAG);
+            if let Some(x) = drag_or_reset(&resp, v.get(), |v, d| v + d.x * 0.4 - d.y * 0.4, -70.0..=6.0, 0.0) {
+                v.set(x);
+            }
+        };
+        let at = r.center();
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![], &mut view);
+        h.frame(vec![Event::PointerMoved(at)], &mut view);
+        h.frame(vec![button(at, true)], &mut view);
+        for k in 1..=10 {
+            h.frame(vec![Event::PointerMoved(at + vec2(k as f32 * 20.0, 0.0))], &mut view);
+        }
+        h.frame(vec![button(at + vec2(200.0, 0.0), false)], &mut view);
+        assert_eq!(v.get(), 6.0, "dragged right past the top, it stops at +6 dB");
+        h.click(at, false, &mut view);
+        h.click(at, false, &mut view);
+        assert_eq!(v.get(), 0.0, "a double-click puts it at 0 dB");
+        h.frame(vec![Event::PointerMoved(at)], &mut view);
+        h.frame(vec![button(at, true)], &mut view);
+        for k in 1..=4 {
+            h.frame(vec![Event::PointerMoved(at + vec2(0.0, k as f32 * 10.0))], &mut view);
+        }
+        h.frame(vec![button(at + vec2(0.0, 40.0), false)], &mut view);
+        let v = v.get();
+        assert!((-16.0..-4.0).contains(&v), "dragged down 40 points it is lower by up to 16 dB, not {v}");
     }
 }

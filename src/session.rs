@@ -1431,15 +1431,9 @@ impl App {
         let on = t.delay_ms.abs() > 1e-3;
         let txt = format!("{:.2} ms", t.delay_ms);
         p.text(fr.center(), Align2::CENTER_CENTER, txt, tiny(), if on { crate::theme::readable(ACCENT(), FIELD(), 3.0) } else { TEXT() });
-        let mut v = t.delay_ms;
-        if resp.dragged() {
-            let step = if ui.input(|i| i.modifiers.shift) { 0.01 } else { 0.1 };
-            v -= resp.drag_delta().y * step;
-        }
-        if resp.double_clicked() {
-            v = 0.0;
-        }
-        let v = v.clamp(-crate::engine::MAX_TRACK_DELAY_MS, crate::engine::MAX_TRACK_DELAY_MS);
+        let step = if ui.input(|i| i.modifiers.shift) { 0.01 } else { 0.1 };
+        let max = crate::engine::MAX_TRACK_DELAY_MS;
+        let v = drag_or_reset(&resp, t.delay_ms, |v, d| v - d.y * step, -max..=max, 0.0).unwrap_or(t.delay_ms).clamp(-max, max);
         if (v - t.delay_ms).abs() > 1e-6 {
             if let Some(dst) = self.song.track_mut(tr) {
                 dst.delay_ms = v;
@@ -1621,13 +1615,9 @@ impl App {
             p.rect_stroke(vf, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(if resp.hovered() { 110 } else { 60 })), StrokeKind::Inside);
             let txt = if nt.volume_db <= -69.9 { "-\u{221E}".to_string() } else { format!("{:.1}", nt.volume_db) };
             p.text(vf.center(), Align2::CENTER_CENTER, txt, small(), TEXT());
-            if resp.dragged() {
-                let fine = ui.input(|i| i.modifiers.shift);
-                nt.volume_db = (nt.volume_db - resp.drag_delta().y * if fine { 0.05 } else { 0.4 }).clamp(-70.0, 6.0);
-                changed = true;
-            }
-            if resp.double_clicked() {
-                nt.volume_db = 0.0;
+            let fine = ui.input(|i| i.modifiers.shift);
+            if let Some(x) = drag_or_reset(&resp, nt.volume_db, |v, d| v - d.y * if fine { 0.05 } else { 0.4 }, -70.0..=6.0, 0.0) {
+                nt.volume_db = x;
                 changed = true;
             }
             self.hint(&resp, "Track Volume", "The track's level in dB. Drag up or down (Shift for fine steps); double-click sets 0 dB. The triangle beside the meter does the same.");
@@ -1647,13 +1637,7 @@ impl App {
                 p.rect_filled(Rect::from_min_max(pos2(mid.min(x), sr.top() + 1.0), pos2(mid.max(x), sr.bottom() - 1.0)), 0.0, MIX_ARC());
                 p.line_segment([pos2(mid, sr.top()), pos2(mid, sr.bottom())], Stroke::new(1.0, crate::theme::g(90)));
                 p.text(pos2(sr.left() + 3.0, sr.center().y), Align2::LEFT_CENTER, lab, tiny(), TEXT());
-                let mut nv = v;
-                if resp.dragged() {
-                    nv = (v + (resp.drag_delta().x - resp.drag_delta().y) / 60.0).clamp(-1.0, 1.0);
-                }
-                if resp.double_clicked() {
-                    nv = if k == 0 { -1.0 } else { 1.0 };
-                }
+                let nv = drag_or_reset(&resp, v, |v, d| v + (d.x - d.y) / 60.0, -1.0..=1.0, if k == 0 { -1.0 } else { 1.0 }).unwrap_or(v);
                 if (nv - v).abs() > 1e-6 {
                     if k == 0 {
                         nt.pan_l = nv;

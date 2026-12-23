@@ -7,7 +7,7 @@
 
 use crate::app::App;
 use crate::model::Device;
-use crate::widgets::{ACCENT, DIM, tiny, toggle_box};
+use crate::widgets::{ACCENT, DIM, drag_or_reset, tiny, toggle_box};
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, pos2, vec2};
 
 /// How wide the Drum Bus panel is (its controls and the meter panel).
@@ -101,13 +101,8 @@ impl App {
                 let ar = Rect::from_min_max(pos2(ax - 1.0, out_r.top() - 4.0), pos2(ax + 12.0, out_r.bottom() + 4.0));
                 let resp = ui.interact(ar, Id::new(("dbout", d.uid)), Sense::CLICK | Sense::DRAG);
                 p.add(egui::Shape::convex_polygon(tri, if resp.hovered() || resp.dragged() { Color32::WHITE } else { crate::theme::g(190) }, Stroke::NONE));
-                if resp.dragged() {
-                    let nt = (t - resp.drag_delta().y / out_r.height()).clamp(0.0, 1.0);
-                    nd.set(pi.id, pi.clamp(pi.from_normalized(nt)));
-                    *changed = true;
-                }
-                if resp.double_clicked() {
-                    nd.set(pi.id, pi.default);
+                if let Some(x) = drag_or_reset(&resp, v, |_, d| pi.clamp(pi.from_normalized((t - d.y / out_r.height()).clamp(0.0, 1.0))), pi.min..=pi.max, pi.default) {
+                    nd.set(pi.id, x);
                     *changed = true;
                 }
                 if resp.hovered() || resp.dragged() {
@@ -134,15 +129,9 @@ impl App {
         let fill = if d.on { crate::theme::lerp(ACCENT(), crate::theme::g(40), 0.15) } else { crate::theme::g(60) };
         p.rect_filled(r, crate::theme::rr(2.0), fill);
         p.text(r.center(), Align2::CENTER_CENTER, pi.format(v), tiny(), crate::theme::on_fill(fill));
-        if resp.dragged() {
-            let fine = ui.input(|i| i.modifiers.shift);
-            let k = if fine { 0.001 } else { 0.005 };
-            let nt = (pi.to_normalized(v) - resp.drag_delta().y * k).clamp(0.0, 1.0);
-            nd.set(pi.id, pi.clamp(pi.from_normalized(nt)));
-            *changed = true;
-        }
-        if resp.double_clicked() {
-            nd.set(pi.id, pi.default);
+        let k = if ui.input(|i| i.modifiers.shift) { 0.001 } else { 0.005 };
+        if let Some(x) = drag_or_reset(&resp, v, |v, d| pi.clamp(pi.from_normalized((pi.to_normalized(v) - d.y * k).clamp(0.0, 1.0))), pi.min..=pi.max, pi.default) {
+            nd.set(pi.id, x);
             *changed = true;
         }
         if resp.hovered() || resp.dragged() {

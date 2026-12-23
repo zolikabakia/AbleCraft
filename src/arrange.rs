@@ -3030,12 +3030,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         }
         let resp = ui.interact(r.intersect(clip), id, Sense::CLICK | Sense::DRAG);
         let mut changed = false;
-        if resp.dragged() {
-            *db = (*db + resp.drag_delta().x * 0.4 - resp.drag_delta().y * 0.4).clamp(-70.0, 6.0);
-            changed = true;
-        }
-        if resp.double_clicked() {
-            *db = 0.0;
+        if let Some(x) = drag_or_reset(&resp, *db, |v, d| v + d.x * 0.4 - d.y * 0.4, -70.0..=6.0, 0.0) {
+            *db = x;
             changed = true;
         }
         p.rect_filled(r, crate::theme::rr(1.0), crate::theme::g(26));
@@ -3094,12 +3090,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         }
         let resp = ui.interact(r.intersect(clip), id, Sense::CLICK | Sense::DRAG);
         let mut changed = false;
-        if resp.dragged() {
-            *pan = (*pan + (resp.drag_delta().x - resp.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
-            changed = true;
-        }
-        if resp.double_clicked() {
-            *pan = 0.0;
+        if let Some(x) = drag_or_reset(&resp, *pan, |v, d| v + (d.x - d.y) / 100.0, -1.0..=1.0, 0.0) {
+            *pan = x;
             changed = true;
         }
         // (as on the original: a grey field reading C, 25L or 25R, blue from the centre out)
@@ -3124,12 +3116,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         }
         let resp = ui.interact(r.intersect(clip), id, Sense::CLICK | Sense::DRAG);
         let mut changed = false;
-        if resp.dragged() {
-            *v = (*v + (resp.drag_delta().x - resp.drag_delta().y) / 120.0).clamp(0.0, 1.0);
-            changed = true;
-        }
-        if resp.double_clicked() {
-            *v = 0.0;
+        if let Some(x) = drag_or_reset(&resp, *v, |v, d| v + (d.x - d.y) / 120.0, 0.0..=1.0, 0.0) {
+            *v = x;
             changed = true;
         }
         // (as on the original: a grey field with the send in dB, "-∞" for none)

@@ -55,10 +55,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** Delete them (move settle_pending's doc onto settle_pending_as). Drop dead_code from the allow at main.rs:6 locally and run cargo check --all-targets on Windows and Linux to list the rest; delete those too, giving cfg-only items their cfg_attr; then keep the lint on. Check: clippy -D warnings and the tests.
 
-### - [ ] 895. The same drag-to-change, double-click-to-reset field logic is written 10 times (Low)
+### - [x] 895. The same drag-to-change, double-click-to-reset field logic is written 10 times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 20:25 UTC. 2026-12-23: one widgets::drag_or_reset(resp, v, drag, range, reset) -> Option<f32>; the arrangement's volume, pan and send fields, the session strip's delay, volume and split pan, the rack chain's volume and pan, the kit send and the Drum Bus arrow and value box use it, each keeping its own steps, look, id and hint
+- **To verify:** widgets::drag_or_reset_tests::a_field_drags_within_its_range_and_a_double_click_resets_it, and the rackview, kitview and session strip tests, pass; dragging and double-clicking these fields in the app behaves as before
 
 `src/arrange.rs:3014`: arrange vol_bar/pan_bar/send_bar (src/arrange.rs:3014-3024, 3078-3088, 3108-3118); session track delay, volume, split pan (src/session.rs:1426-1438, 1616-1628, 1631-1653); rackview chain volume/pan (src/rackview.rs:184-198, 201-214); kitview send (src/kitview.rs:546-558); drumbusview arrow and value box (src/drumbusview.rs:102-111, 131-145). Only factors, range and reset differ.
 

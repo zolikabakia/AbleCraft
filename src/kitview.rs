@@ -563,13 +563,8 @@ impl App {
                 p.rect_filled(sb, crate::theme::rr(2.0), crate::theme::g(30));
                 p.rect_filled(Rect::from_min_size(sb.min, vec2(sb.width() * v, sb.height())), crate::theme::rr(2.0), crate::theme::lerp(crate::theme::g(30), ACCENT(), 0.55));
                 p.text(sb.center(), Align2::CENTER_CENTER, format!("{lab} {:.0}%", v * 100.0), tiny(), TEXT());
-                if sr.dragged() {
-                    let nv = (v - sr.drag_delta().y / 100.0 + sr.drag_delta().x / 100.0).clamp(0.0, 1.0);
+                if let Some(nv) = drag_or_reset(&sr, v, |v, d| v - d.y / 100.0 + d.x / 100.0, 0.0..=1.0, 0.0) {
                     mix_mut(nd, i).sends[k] = nv;
-                    *changed = true;
-                }
-                if sr.double_clicked() {
-                    mix_mut(nd, i).sends[k] = 0.0;
                     *changed = true;
                 }
                 self.hint(&sr, &format!("Send {lab}"), "How much of this pad goes to the kit's return chain (shown under the chain list). Drag up or down; double-click for none.");

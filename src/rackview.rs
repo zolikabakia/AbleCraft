@@ -209,15 +209,9 @@ impl App {
                 let vr = ui.interact(vb, Id::new(("rk_vol", d.uid, ci)), Sense::click_and_drag());
                 p.rect_filled(vb, crate::theme::rr(2.0), crate::theme::g(28));
                 p.text(vb.center(), Align2::CENTER_CENTER, format!("{} dB", fmt_db(ch.vol_db)), tiny(), TEXT());
-                if vr.dragged() {
+                if let Some(x) = drag_or_reset(&vr, ch.vol_db, |v, d| v - d.y * 0.25, -70.0..=6.0, 0.0) {
                     if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
-                        c.vol_db = (ch.vol_db - vr.drag_delta().y * 0.25).clamp(-70.0, 6.0);
-                    }
-                    *changed = true;
-                }
-                if vr.double_clicked() {
-                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
-                        c.vol_db = 0.0;
+                        c.vol_db = x;
                     }
                     *changed = true;
                 }
@@ -226,15 +220,9 @@ impl App {
                 let pr = ui.interact(pb, Id::new(("rk_pan", d.uid, ci)), Sense::click_and_drag());
                 p.rect_filled(pb, crate::theme::rr(2.0), crate::theme::g(28));
                 p.text(pb.center(), Align2::CENTER_CENTER, fmt_pan(ch.pan), tiny(), TEXT());
-                if pr.dragged() {
+                if let Some(x) = drag_or_reset(&pr, ch.pan, |v, d| v + (d.x - d.y) / 100.0, -1.0..=1.0, 0.0) {
                     if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
-                        c.pan = (ch.pan + (pr.drag_delta().x - pr.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
-                    }
-                    *changed = true;
-                }
-                if pr.double_clicked() {
-                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
-                        c.pan = 0.0;
+                        c.pan = x;
                     }
                     *changed = true;
                 }
