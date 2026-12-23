@@ -1056,7 +1056,7 @@ impl App {
                             if !ac.clip.looping && ac.clip.audio.is_none() {
                                 // (a split's right piece starts part-way in: its clip runs on
                                 // from there - #617)
-                                ac.clip.length = ac.offset + nl;
+                                crate::model::set_clip_len(&mut ac.clip, ac.offset + nl);
                             }
                             self.changed();
                         }

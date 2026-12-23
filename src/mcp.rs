@@ -291,7 +291,7 @@ impl Studio {
                     "kind": if t.kind == TrackKind::Audio { "audio" } else { "midi" },
                     "devices": t.devices.iter().map(|d| d.display_name()).collect::<Vec<_>>(),
                     "volume_db": t.volume_db,
-                    "session_clips": t.slots.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| json!({"scene": k, "name": c.name, "bars": c.length / s.bar_len(), "notes": c.notes.len()}))).collect::<Vec<_>>(),
+                    "session_clips": t.slots.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| json!({"scene": k, "name": c.name, "bars": crate::model::clip_end(c) / s.bar_len(), "notes": c.notes.len()}))).collect::<Vec<_>>(),
                     "arrangement_clips": t.arrangement.iter().map(|a| json!({"bar": a.start / s.bar_len(), "bars": a.len / s.bar_len(), "name": a.clip.name, "notes": a.clip.notes.len()})).collect::<Vec<_>>(),
                 })
             })
@@ -636,7 +636,7 @@ impl Studio {
                     c.notes.extend(new);
                     c.notes.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));
                     if let Some(b) = bars {
-                        c.length = b * bar;
+                        crate::model::set_clip_len(c, b * bar);
                     }
                     let mut said = format!("{} {count} notes in {} ({} in all).", if add { "Added" } else { "Wrote" }, c.name, c.notes.len());
                     // (an Arrangement clip given bars plays them there too: its place in the
@@ -647,7 +647,8 @@ impl Studio {
                         let mut me = arrv.remove(k);
                         let start = me.start;
                         let room = ((MAX_BAR + 1.0) * bar - start).max(0.25 * bar);
-                        let len = if me.clip.looping { b * bar } else { (b * bar - me.offset).max(0.25 * bar) }.min(room);
+                        // (what it plays from its Start marker and where it is placed in it, to its end)
+                        let len = if me.clip.looping { b * bar } else { (crate::model::clip_end(&me.clip) - me.clip.start_marker - me.offset).max(0.25 * bar) }.min(room);
                         me.len = len;
                         let (removed, cut) = covered(arrv, start, start + len);
                         t.replace_range(start, len, me);
@@ -1035,6 +1036,36 @@ mod tests {
         assert!((riff.len - 4.0 * bar).abs() < 1e-9, "it plays four bars in the Arrangement: {}", riff.len / bar);
         assert!(!st.song.tracks[t].arrangement.iter().any(|a| a.clip.name == "Later"), "the clip it now covers is replaced");
         assert!(msg.contains("4 bars in the Arrangement") && msg.contains("replaced 1 clip"), "{msg}");
+    }
+
+    /// set_clip_notes with bars on a clip that doesn't loop and has an End marker plays the new
+    /// bars: its End marker moves with its length - the clip stopped at the old marker, and the
+    /// notes after it weren't heard (#841). In the Arrangement and in a Session slot.
+    #[test]
+    fn set_clip_notes_bars_move_the_end_marker() {
+        let dir = crate::test_dir::TestDir::new("mcp-841");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys", "sound": "subtractive_synth"})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        let bar = st.song.bar_len();
+        st.run("add_clip", &json!({"track": t, "name": "Riff", "bar": 0, "bars": 1, "length_bars": 1, "notes": [{"pitch": 60}]})).unwrap();
+        st.run("add_clip", &json!({"track": t, "name": "Slot", "scene": 0, "bars": 1, "notes": [{"pitch": 60}]})).unwrap();
+        // both made not to loop, with an End marker at the end of their one bar
+        let tr = &mut st.song.tracks[t];
+        for c in [&mut tr.arrangement[0].clip, tr.slots[0].as_mut().unwrap()] {
+            (c.looping, c.end_marker) = (false, bar);
+        }
+        let notes: Vec<Value> = (4..16).map(|b| json!({"pitch": 64, "start": b})).collect();
+        let msg = st.run("set_clip_notes", &json!({"track": t, "clip": 0, "bars": 4, "notes": notes})).unwrap();
+        let riff = st.song.tracks[t].arrangement.iter().find(|a| a.clip.name == "Riff").expect("the clip");
+        assert!(crate::model::clip_end(&riff.clip) >= 4.0 * bar - 1e-9, "it plays to its new end: {}", crate::model::clip_end(&riff.clip));
+        let heard = crate::editops::arr_clip_notes(riff).iter().filter(|n| n.pitch == 64).count();
+        assert_eq!(heard, 12, "every new note is heard");
+        assert!(msg.contains("4 bars in the Arrangement"), "{msg}");
+        st.run("set_clip_notes", &json!({"track": t, "scene": 0, "bars": 4, "notes": notes})).unwrap();
+        let slot = st.song.tracks[t].slots[0].as_ref().unwrap();
+        assert!((crate::model::clip_end(slot) - 4.0 * bar).abs() < 1e-9, "the slot's clip plays four bars: {}", crate::model::clip_end(slot) / bar);
     }
 
     /// A clip placed over part of another cuts only the time it takes; Set files with a folder

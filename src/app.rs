@@ -221,7 +221,7 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
         st + el
     };
     if !a.clip.looping && start + len > a.clip.length {
-        a.clip.length = ((start + len) / bar).ceil() * bar;
+        crate::model::set_clip_len(&mut a.clip, ((start + len) / bar).ceil() * bar);
         // (grown no further than the next clip on the lane - #538)
         a.len = a.len.max(a.clip.length - st - a.offset).min((next - a.start).max(a.len));
     }

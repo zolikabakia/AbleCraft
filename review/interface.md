@@ -72,10 +72,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 841. An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) (Medium)
+### - [x] 841. An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 17:20 UTC, commit `8b236911` (Cycle 6 medium review, part 2)
+- **Fixed:** 2026-12-23 02:35 UTC. As review/solutions.md, with one difference: `model::set_clip_len(c, len)` sets the length and, for a clip that doesn't loop and has an End marker, moves the marker there; it doesn't also clamp the Start marker and loop start, since every reader clamps them already and a clip shrunk and grown back keeps them. Used by set_clip_notes' bars (src/mcp.rs), the Arrangement clip's right-edge resize (src/arrange.rs) and `record_into` growing a clip (src/app.rs). The Arrangement span is now what plays from the Start marker and offset to `clip_end`, and set_info reports a session clip's bars from `clip_end`.
+- **To verify:** `mcp::tests::set_clip_notes_bars_move_the_end_marker` (a non-looping 1-bar clip with an End marker, given bars 4 and notes on beats 4-15: `clip_end` is 16 and all 12 notes are heard, in the Arrangement and in a slot; 4 with the marker left).
 
 `src/mcp.rs:643`: `bars` sets only `c.length` (and the Arrangement span); `clip_end` returns `end_marker` for a non-looping clip whenever it is above 0. A 1-bar clip whose End marker sits at beat 4, given bars 4 and notes up to beat 15: the reply says it plays 4 bars, but only the first bar sounds.
 

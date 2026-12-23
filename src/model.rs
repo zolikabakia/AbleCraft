@@ -2118,6 +2118,17 @@ impl KeyScale {
 
 /// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
 /// always a little after the start marker. A looping clip's region ends at the loop end.
+/// Clip `c` made `len` beats long - in what it plays too: a clip that doesn't loop and has an
+/// End marker stops at the new length (the marker moves there). Every change of how long a
+/// clip is goes through here: setting `length` alone left such a clip stopping at its old End
+/// marker, the notes after it never heard (#841).
+pub fn set_clip_len(c: &mut Clip, len: f64) {
+    c.length = len;
+    if !c.looping && c.end_marker > 0.0 {
+        c.end_marker = len;
+    }
+}
+
 pub fn clip_end(c: &Clip) -> f64 {
     let le = c.length.max(0.0625);
     if c.looping || c.end_marker <= 0.0 {
