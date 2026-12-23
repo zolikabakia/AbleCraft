@@ -218,8 +218,11 @@ impl App {
                 }
             });
         }
-        if let Some(beats) = slice {
-            let parts = slice_zone(&nd.zones[sel], beats, tempo);
+        // (the zone as it is in the zones being edited: one an earlier edit in this pass took away
+        // is left alone - #860)
+        if let Some(beats) = slice
+            && let Some(z) = nd.zones.get(sel) {
+            let parts = slice_zone(z, beats, tempo);
             if parts.len() > 1 {
                 let n = parts.len();
                 nd.zones.splice(sel..=sel, parts);

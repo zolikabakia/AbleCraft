@@ -18,6 +18,28 @@ fn dev_place(rack: &Device, uid: u64) -> Option<(usize, usize)> {
     rack.chains.iter().enumerate().find_map(|(c, ch)| ch.devices.iter().position(|x| x.uid == uid).map(|i| (c, i)))
 }
 
+/// Whether racks `d` (as drawn) and `nd` (as being edited) have the same chains: as many, each
+/// with the same devices (by id).
+fn same_chains(d: &Device, nd: &Device) -> bool {
+    d.chains.len() == nd.chains.len() && d.chains.iter().zip(&nd.chains).all(|(a, b)| a.devices.iter().map(|x| x.uid).eq(b.devices.iter().map(|x| x.uid)))
+}
+
+/// Where the drawn rack's chain `ci` is in the rack being edited: the same place while the
+/// chains are as drawn, else the chain holding the same devices (None for an empty chain, which
+/// can't be told apart). Every chain-list edit finds its chain here, as the device edits find
+/// their device by its id (`dev_place`): another edit in the same pass can have moved the chains,
+/// and the drawn place edited another chain, or went past the end (#726, #860).
+fn chain_in(d: &Device, nd: &Device, ci: usize) -> Option<usize> {
+    if same_chains(d, nd) {
+        return (ci < nd.chains.len()).then_some(ci);
+    }
+    let want: Vec<u64> = d.chains.get(ci)?.devices.iter().map(|x| x.uid).collect();
+    if want.is_empty() {
+        return None;
+    }
+    nd.chains.iter().position(|c| c.devices.iter().map(|x| x.uid).eq(want.iter().copied()))
+}
+
 /// How wide the rack's view is beside its macro knobs.
 pub const RACK_VIEW_W: f32 = 600.0;
 
@@ -129,6 +151,8 @@ impl App {
             p.text(pos2(down.right() + 4.0, down.center().y), Align2::LEFT_CENTER, format!("{}-{last}/{}", first + 1, d.chains.len()), tiny(), DIM());
         }
         for (ci, ch) in d.chains.iter().enumerate().skip(first).take(shown) {
+            // (the chain this row edits, in the rack being edited - #860)
+            let chain_k = chain_in(d, nd, ci);
             let row = Rect::from_min_size(pos2(chains_r.left(), rows_top + 4.0 + (ci - first) as f32 * 22.0), vec2(chains_r.width(), 20.0));
             let sel = d.sel_chain == ci;
             p.rect_filled(row, crate::theme::rr(2.0), if sel { crate::theme::g(66) } else { crate::theme::g(42) });
@@ -136,11 +160,12 @@ impl App {
             let nr = Rect::from_min_size(row.min, vec2(name_w, row.height()));
             let resp = crate::craftpress::press_sense(ui, Id::new(("rk_ch", d.uid, ci)), nr, "Chain", Sense::click());
             p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 6.0, nr.center().y), Align2::LEFT_CENTER, &ch.name, small(), if ch.mute { DIM() } else { TEXT() });
-            if resp.clicked() {
-                nd.sel_chain = ci;
-                nd.sel_in_chain = 0;
-                *changed = true;
-            }
+            if resp.clicked()
+                && let Some(k) = chain_k {
+                    nd.sel_chain = k;
+                    nd.sel_in_chain = 0;
+                    *changed = true;
+                }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                 if ui.button("Duplicate Chain").clicked() {
                     dup_chain = Some(ci);
@@ -165,7 +190,7 @@ impl App {
                 p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(28) });
                 p.text(mb.center(), Align2::CENTER_CENTER, "On", FontId::proportional(9.5), if !ch.mute { crate::theme::btn_text(ACCENT()) } else { DIM() });
                 if mr.clicked() {
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         c.mute = !ch.mute;
                     }
                     *changed = true;
@@ -175,7 +200,7 @@ impl App {
                 p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(28) });
                 p.text(sb.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.5), if ch.solo { crate::theme::btn_text(SOLO()) } else { DIM() });
                 if sr.clicked() {
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         c.solo = !ch.solo;
                     }
                     *changed = true;
@@ -185,13 +210,13 @@ impl App {
                 p.rect_filled(vb, crate::theme::rr(2.0), crate::theme::g(28));
                 p.text(vb.center(), Align2::CENTER_CENTER, format!("{} dB", fmt_db(ch.vol_db)), tiny(), TEXT());
                 if vr.dragged() {
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         c.vol_db = (ch.vol_db - vr.drag_delta().y * 0.25).clamp(-70.0, 6.0);
                     }
                     *changed = true;
                 }
                 if vr.double_clicked() {
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         c.vol_db = 0.0;
                     }
                     *changed = true;
@@ -202,13 +227,13 @@ impl App {
                 p.rect_filled(pb, crate::theme::rr(2.0), crate::theme::g(28));
                 p.text(pb.center(), Align2::CENTER_CENTER, fmt_pan(ch.pan), tiny(), TEXT());
                 if pr.dragged() {
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         c.pan = (ch.pan + (pr.drag_delta().x - pr.drag_delta().y) / 100.0).clamp(-1.0, 1.0);
                     }
                     *changed = true;
                 }
                 if pr.double_clicked() {
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         c.pan = 0.0;
                     }
                     *changed = true;
@@ -252,7 +277,7 @@ impl App {
                         nhi = nlo + w;
                     }
                     let (a, b) = (nlo.round() as u8, nhi.round() as u8);
-                    if let Some(c) = nd.chains.get_mut(ci) {
+                    if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         match mode {
                             1 => (c.key_lo, c.key_hi) = (a, b),
                             2 => (c.vel_lo, c.vel_hi) = (a.max(1), b.max(1)),
@@ -262,7 +287,7 @@ impl App {
                     }
                 }
                 if zresp.double_clicked()
-                    && let Some(c) = nd.chains.get_mut(ci) {
+                    && let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                         match mode {
                             1 => (c.key_lo, c.key_hi) = (0, 127),
                             2 => (c.vel_lo, c.vel_hi) = (1, 127),
@@ -275,7 +300,7 @@ impl App {
                         ui.label(egui::RichText::new("Fade at the edges").small());
                         for f in [0u8, 8, 16, 32, 64] {
                             if ui.selectable_label(ch.sel_fade == f, if f == 0 { "None".to_string() } else { format!("{f} steps") }).clicked() {
-                                if let Some(c) = nd.chains.get_mut(ci) {
+                                if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
                                     c.sel_fade = f;
                                 }
                                 *changed = true;
@@ -293,8 +318,8 @@ impl App {
                 }
             }
         }
-        if let Some(ci) = dup_chain {
-            let mut c = nd.chains[ci].clone();
+        if let Some(ci) = dup_chain.and_then(|ci| chain_in(d, nd, ci))
+            && let Some(mut c) = nd.chains.get(ci).cloned() {
             c.name = format!("{} Copy", c.name);
             // (every device in it a new id, inside racks and kit returns too)
             self.song.renew_device_ids(&mut c.devices);
@@ -303,20 +328,20 @@ impl App {
             nd.macros_after_chain_insert(ci + 1);
             *changed = true;
         }
-        if let Some(ci) = extract_chain
+        if let Some(ci) = extract_chain.and_then(|ci| chain_in(d, nd, ci))
             && let Some(c) = nd.chains.get(ci).cloned()
             && self.extract_chain(c)
         {
             // (the chain leaves the rack only when the new track was made)
-            drop_chain = Some(ci);
-        }
-        if let Some(ci) = drop_chain {
+            nd.remove_chain(ci);
+            *changed = true;
+        } else if let Some(ci) = drop_chain.and_then(|ci| chain_in(d, nd, ci)) {
             nd.remove_chain(ci);
             *changed = true;
         }
         // (the chains changed places in this pass: the device section below would edit `nd`
         // at the drawn rack's places - another chain's device, or past the end - #726)
-        let reshaped = dup_chain.is_some() || drop_chain.is_some();
+        let reshaped = dup_chain.is_some() || drop_chain.is_some() || extract_chain.is_some();
         // macro variations: store the macros as they are, recall them later; Rand shakes the
         // mapped macros up
         let vy = chains_r.bottom() - 38.0;
@@ -471,13 +496,14 @@ impl App {
         if let Some(k) = new_kind {
             let uid = self.song.uid();
             if let Some(dv) = Device::new(uid, &k) {
-                if let Some(c) = nd.chains.get_mut(ci) {
-                    // MIDI effects go before the instrument, the rest at the end
-                    let at = if crate::fx::is_midi_fx(&k) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
-                    c.devices.insert(at, dv);
-                    nd.sel_in_chain = at;
-                    nd.macros_after_device_insert(ci, at);
-                }
+                if let Some(kc) = chain_in(d, nd, ci)
+                    && let Some(c) = nd.chains.get_mut(kc) {
+                        // MIDI effects go before the instrument, the rest at the end
+                        let at = if crate::fx::is_midi_fx(&k) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
+                        c.devices.insert(at, dv);
+                        nd.sel_in_chain = at;
+                        nd.macros_after_device_insert(kc, at);
+                    }
                 *changed = true;
             }
         }
@@ -491,11 +517,12 @@ impl App {
                     // them out too)
                     // (nor an External Audio Effect or Instrument: they work only on a track - #596)
                     if let Some(dv) = self.device_from_item(&item).filter(|dv| !matches!(dv.kind.as_str(), "rack" | "drum_kit") && crate::fx::chain_ok(&dv.kind))
-                        && let Some(c) = nd.chains.get_mut(ci) {
+                        && let Some(k) = chain_in(d, nd, ci)
+                        && let Some(c) = nd.chains.get_mut(k) {
                             let at = if crate::fx::is_midi_fx(&dv.kind) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
                             c.devices.insert(at, dv);
                             nd.sel_in_chain = at;
-                            nd.macros_after_device_insert(ci, at);
+                            nd.macros_after_device_insert(k, at);
                             *changed = true;
                         }
                     egui::DragAndDrop::clear_payload(ui.ctx());
@@ -674,7 +701,10 @@ impl App {
                 }
                 // each mapping's own range: where on this control the macro's travel starts
                 // and ends (the ends may cross, for a macro that turns it down)
-                for m in nd.macro_maps.iter_mut().filter(|m| m.chain == ci && m.dev == di && m.param == k) {
+                // (the mappings of this device where it is in the rack being edited: they are
+                // kept by place - #860)
+                let here = dev_place(nd, dv.uid);
+                for m in nd.macro_maps.iter_mut().filter(|m| Some((m.chain, m.dev)) == here && m.param == k) {
                     ui.separator();
                     ui.label(egui::RichText::new(format!("Macro {} range", m.mac + 1)).small());
                     let mut lo = m.lo * 100.0;
@@ -880,6 +910,58 @@ mod overflow_tests {
 mod reshaped_rack_tests {
     use crate::app::App;
     use crate::model::{Chain, Device};
+
+    /// With chain A gone from the rack being edited earlier in the pass, chain C's Solo solos C,
+    /// not B, and its Duplicate Chain copies C without a panic: the rows edited the rack being
+    /// edited at their drawn places (#860).
+    #[test]
+    fn chain_row_edits_hit_their_own_chain_after_a_chain_went() {
+        let mut app = App::for_tests();
+        let mut d = app.song.device("rack").unwrap();
+        let dev = |app: &mut App| app.song.device("chorus").unwrap();
+        d.chains = vec![
+            Chain { name: "A".into(), devices: vec![dev(&mut app)], ..Default::default() },
+            Chain { name: "B".into(), devices: vec![dev(&mut app)], ..Default::default() },
+            Chain { name: "C".into(), devices: vec![dev(&mut app)], ..Default::default() },
+        ];
+        let ru = d.uid;
+        let body = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(1000.0, 300.0));
+        type Act<'a> = &'a dyn Fn(&mut crate::testui::Harness, &mut dyn FnMut(&mut egui::Ui));
+        let run = |app: &mut App, d: &Device, act: Act| -> Option<Device> {
+            let mut h = crate::testui::Harness::new(1200.0, 400.0);
+            let mut edited: Option<Device> = None;
+            let mut view = |ui: &mut egui::Ui| {
+                // (chain A gone from the rack being edited earlier in this pass)
+                let mut nd = d.clone();
+                nd.remove_chain(0);
+                let mut changed = false;
+                app.rack_view(ui, body, d, &mut nd, &mut changed);
+                if changed {
+                    edited = Some(nd);
+                }
+            };
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            act(&mut h, &mut view);
+            drop(view);
+            edited
+        };
+        // Solo on C's row
+        let nd = run(&mut app, &d, &|h, view| {
+            let r = h.rect_of(egui::Id::new(("rk_solo", ru, 2usize))).expect("chain C's Solo");
+            h.click(r.center(), false, &mut |ui| view(ui));
+        }).expect("the click edited the rack");
+        let solo = |name: &str| nd.chains.iter().find(|c| c.name == name).map(|c| c.solo);
+        assert_eq!((solo("B"), solo("C")), (Some(false), Some(true)), "C is soloed, B isn't");
+        // Duplicate Chain on C's row: no panic, the copy follows C
+        let nd = run(&mut app, &d, &|h, view| {
+            let r = h.rect_of(egui::Id::new(("rk_ch", ru, 2usize))).expect("chain C's name");
+            h.click(r.center(), true, &mut |ui| view(ui));
+            assert!(h.click_label("Duplicate Chain", &mut |ui| view(ui)), "the chain's menu: {:?}", h.labels());
+        }).expect("the menu edited the rack");
+        let names: Vec<&str> = nd.chains.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["B", "C", "C Copy"]);
+    }
 
     #[test]
     fn a_device_click_edits_its_own_device_after_a_chain_went() {

@@ -94,10 +94,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Use `stop_if_playing` in all of them (and take the engine lock once in it so check and stop can't race); grep for other `rv.playing` + `stop()` pairs. Test: with the engine stopped but rv.playing still true, each path leaves the insert marker.
 
-### - [ ] 860. The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) (Medium)
+### - [x] 860. The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 03:15 UTC. As review/solutions.md, with one difference: one chain resolver, `chain_in(d, nd, ci)` beside `dev_place` (the drawn place while the chains are as drawn, else the chain holding the same devices; None for an empty chain); every chain-row edit, Duplicate, Extract and Delete goes through it, and Duplicate uses `get(..).cloned()` (no panic). The device section is not cut off when the shapes differ - the #726 test needs its device edits by id to work then - instead its two index-keyed adds (Add Device, a browser drop) go through `chain_in` and the macro-range sliders find their mappings by `dev_place`; an Extract now counts as a reshape too. The zone view's Slice takes its zone by `get` (src/rackview.rs, src/zoneview.rs; the zone view change has no test of its own).
+- **To verify:** `rackview::reshaped_rack_tests::chain_row_edits_hit_their_own_chain_after_a_chain_went` (chain A gone from the rack being edited: C's Solo solos C, not B; its Duplicate Chain makes 'C Copy' after C without a panic; on the old code nothing was soloed), with `a_device_click_edits_its_own_device_after_a_chain_went` (#726) unchanged.
 
 `src/rackview.rs:297`: Every chain-row edit looks the chain up in `nd` by its drawn index `ci`: Duplicate (`nd.chains[ci].clone()`, a panic when `nd` is shorter), Delete, On/Solo/Volume/Pan/zone/fade and the macro-range sliders (line 677).
 
