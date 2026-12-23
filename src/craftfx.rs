@@ -44,10 +44,14 @@ impl Plugin for CraftFx {
     fn prepare(&mut self, sample_rate: f32, max_block: usize, _channels: usize) {
         // (made here, on the screen's side: the craft effect sizes all its buffers when made)
         self.fx = (self.make)(self.effect, sample_rate, 2);
+        // (the device's settings from the first sample: set and snapped, not glided to from the
+        // craft effect's own defaults - a Gain at -96 dB opened with ~20 ms at full level - #968)
         if let Some(fx) = self.fx.as_mut() {
             fx.set_offline(self.offline);
+            (self.map)(&self.p, fx.as_mut());
+            fx.reset();
         }
-        self.dirty = true;
+        self.dirty = false;
         if self.fx.as_ref().is_some_and(|f| f.key_channels() > 0) {
             let room = max_block.max(crate::engine::CHUNK);
             self.key = [vec![0.0; room], vec![0.0; room]];
@@ -76,6 +80,11 @@ impl Plugin for CraftFx {
     }
     fn reset(&mut self) {
         if let Some(fx) = self.fx.as_mut() {
+            // (settings changed since are taken first, so the reset snaps to them - #968)
+            if self.dirty {
+                (self.map)(&self.p, fx.as_mut());
+                self.dirty = false;
+            }
             fx.reset();
         }
     }
@@ -278,6 +287,20 @@ mod tests {
         fn set_offline(&mut self, offline: bool) {
             self.0 = offline;
         }
+    }
+
+    /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first
+    /// sample: the craft effect began at its own 0 dB and glided down (#968).
+    #[test]
+    fn a_render_starts_at_the_devices_settings() {
+        let mut fx = gain();
+        fx.set_param("gain", -96.0);
+        fx.set_offline(true);
+        fx.prepare(48_000.0, 512, 2);
+        let mut io = vec![vec![0.5f32; 512]; 2];
+        fx.process(&mut io, 512);
+        let loudest = io.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(loudest < 1e-6, "silent from the first sample: {loudest}");
     }
 
     /// Told it renders offline before `prepare` (as the engine does for an export, freeze or

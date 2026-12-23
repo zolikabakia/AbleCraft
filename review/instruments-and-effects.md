@@ -105,10 +105,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Store the flag in a `CraftFx` field and call `fx.set_offline(self.offline)` on the effect `prepare` makes. Test: an offline-prepared CraftFx reports/behaves offline after prepare.
 
-### - [ ] 968. Every render of a craft-libs device starts at craft-libs' defaults and glides to the device's settings (a Gain at -96 dB opens with ~20 ms at full level) (came in with the CraftLibs move) (Medium)
+### - [x] 968. Every render of a craft-libs device starts at craft-libs' defaults and glides to the device's settings (a Gain at -96 dB opens with ~20 ms at full level) (came in with the CraftLibs move) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:30 UTC. `CraftFx::prepare` sets the craft effect from the device's parameters as soon as it is made and snaps them (`reset`), and `reset` takes changed settings first, so a render starts at the device's settings instead of gliding from craft-libs' defaults (src/craftfx.rs). The golden sounds of the Phaser, Flanger and EQ 1-Band, which changed with it, were re-recorded; docs/AUDIO-MATHS.md says by how much (Phaser +3.10 / -0.28 dB against the old device, Flanger +2.85 / +3.17 dB).
+- **To verify:** `craftfx::tests::a_render_starts_at_the_devices_settings` (a Gain at -96 dB, offline, prepared and rendered: silent from the first sample; checked to fail, 0.4995 at the start, on the old prepare), and `golden::every_device_sounds_as_recorded`.
 
 `src/craftfx.rs:84`: `prepare` makes a new effect at its defaults; the device's values arrive on the first `process` through `set_param` -> `apply_params(false)`, a smoothed ramp. Exports, freezes and bounces of Gain, Flanger, EQ 1-Band, Phaser mix and the rest start with a glide.
 
