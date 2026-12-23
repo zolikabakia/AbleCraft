@@ -331,7 +331,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 895 | Code quality | Low | The same drag-to-change, double-click-to-reset field logic is written 10 times | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:25 |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
 | 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
-| 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:20 |  |
+| 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:55 |  |
 | 902 | Code quality | Low | Two MCP check scripts repeat the same start-AbleCraft code | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:31 |  |
 | 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:40 |  |
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Fixed, not yet verified | 2026-12-23 01:25 | 2026-12-23 20:36 |  |

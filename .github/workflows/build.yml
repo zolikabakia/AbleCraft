@@ -48,7 +48,7 @@ jobs:
         # (only when the build itself failed: a failure before it read a build.log that wasn't
         # there and hid the real error - #15)
         if: failure() && steps.build.outcome == 'failure'
-        run: sh tools/show-build-errors.sh 'ld: |Undefined symbols|clang: error'
+        run: "sh tools/show-build-errors.sh 'ld: |Undefined symbols|clang: error'"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ablecraft-macos-${{ matrix.arch }}
@@ -91,7 +91,7 @@ jobs:
         # (only when the build itself failed: a failure before it read a build.log that wasn't
         # there and hid the real error - #15)
         if: failure() && steps.build.outcome == 'failure'
-        run: sh tools/show-build-errors.sh 'ld: |clang: error'
+        run: "sh tools/show-build-errors.sh 'ld: |clang: error'"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ablecraft-linux-x86_64

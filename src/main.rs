@@ -827,6 +827,31 @@ mod packaging_tests {
         }
     }
 
+    /// Every workflow reads as YAML: a one-line value that isn't quoted can't hold ": " (YAML
+    /// takes it for a key), which made GitHub refuse the whole Build workflow when a step's
+    /// error words ('ld: ...') were put on its `run:` line (#901).
+    #[test]
+    fn no_plain_workflow_value_holds_a_colon_and_space() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(dir) = std::fs::read_dir(root.join(".github/workflows")) else { return };
+        for f in dir.flatten() {
+            let Ok(yml) = std::fs::read_to_string(f.path()) else { continue };
+            for (n, l) in yml.lines().enumerate() {
+                let t = l.trim_start().trim_start_matches("- ");
+                if t.starts_with('#') {
+                    continue;
+                }
+                let Some((key, v)) = t.split_once(": ") else { continue };
+                // (only a plain one-line value: not a block, quoted, flow or comment)
+                let v = v.split(" #").next().unwrap_or("").trim();
+                if key.contains(' ') || v.is_empty() || v.starts_with(['"', '\'', '[', '{', '|', '>', '&', '*', '!']) {
+                    continue;
+                }
+                assert!(!v.contains(": "), "{}:{}: quote this value: {l}", f.path().display(), n + 1);
+            }
+        }
+    }
+
     /// The build of a commit that already has a release, run again, sets the release's Latest
     /// mark by the same rule as a new release (Latest only while the commit is the branch's
     /// newest): only `gh release create` got it (#930).
