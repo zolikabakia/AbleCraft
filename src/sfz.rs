@@ -311,6 +311,37 @@ fn read_sfz_text(path: &Path) -> Result<String, String> {
     })
 }
 
+/// How deep `#include`s may go (one including another...).
+const INCLUDE_DEPTH: usize = 8;
+
+/// `text` with each `#include "file"` line replaced by that file's text (its own includes too),
+/// the file named relative to the instrument's folder `root`: a plain relative path inside it
+/// (no `..`, no drive, no link out of it), at most `INCLUDE_DEPTH` deep, and all of it within
+/// `room` bytes (what the size limit leaves). An include that can't be used is left out and
+/// named in `skipped`, said with the missing samples.
+fn with_includes(text: &str, root: &Path, depth: usize, room: &mut u64, skipped: &mut Vec<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("#include") else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let name = rest.trim().trim_matches('"').trim();
+        let rel = Path::new(name);
+        let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+        let file = if plain && depth < INCLUDE_DEPTH { crate::files::inside_without_links(root, rel).ok() } else { None };
+        match file.map(|f| read_sfz_text(&f)) {
+            Some(Ok(t)) if (t.len() as u64) <= *room => {
+                *room -= t.len() as u64;
+                out.push_str(&with_includes(&t, root, depth + 1, room, skipped));
+            }
+            _ => skipped.push(format!("{name} (an #include that couldn't be read)")),
+        }
+    }
+    out
+}
+
 /// Builds the instrument at `path` as one Multi Sampler. Returns it and the samples that
 /// couldn't be read.
 pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
@@ -321,11 +352,16 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     // (read with a size limit, as presets and kits are: a multi-GB file was read whole, twice -
     // #507; text that isn't UTF-8 is read as Latin-1 rather than refused)
     let text = read_sfz_text(path)?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    // (the files it `#include`s put in where they are named: many instruments keep their
+    // regions there, and they loaded as "no samples in it" - #975)
+    let mut skipped = vec![];
+    let mut room = SFZ_LIMIT.saturating_sub(text.len() as u64);
+    let text = with_includes(&text, dir, 0, &mut room, &mut skipped);
     let regions = parse(&text);
     if regions.is_empty() {
         return Err(format!("{}: no samples in it", path.display()));
     }
-    let dir = path.parent().unwrap_or(Path::new("."));
     let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Instrument".into());
     let mut dev = song.device("multi_sampler").ok_or("no Multi Sampler device")?;
     dev.preset = name;
@@ -336,7 +372,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     // (a network path the SFZ names outside its own folder is never touched: `may_open`)
     let loaded = crate::par::map(&files, |f| if crate::library::may_open(Path::new(f), &[dir]) { crate::model::load_audio(f).ok() } else { None });
     let mut cache: HashMap<String, Option<Arc<AudioData>>> = files.into_iter().zip(loaded).collect();
-    let mut missing = vec![];
+    let mut missing = skipped;
     let mut release: Option<f32> = None;
     for r in regions.iter().take(MAX_REGIONS) {
         let file = dir.join(&r.sample);
@@ -521,6 +557,23 @@ mod tests {
         let heard = |k: usize| dev.zones[k].root as f32 - dev.zones[k].tune / 100.0;
         assert!((heard(0) - 144.0).abs() < 1e-3, "{}", heard(0));
         assert!((heard(1) + 10.0).abs() < 1e-3, "{}", heard(1));
+    }
+
+    /// An instrument whose main file only `#include`s its mapping loads that mapping's regions:
+    /// every `#` line but `#define` was dropped, and it loaded as "no samples in it". An include
+    /// out of the instrument's folder isn't read, and is said (#975).
+    #[test]
+    fn an_instrument_with_its_regions_in_an_include_loads_them() {
+        let td = crate::test_dir::TestDir::new("sfz-include");
+        write_tone(&td.join("tone.wav"), 4800);
+        std::fs::create_dir_all(td.join("map")).unwrap();
+        std::fs::write(td.join("map").join("keys.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
+        std::fs::write(td.join("Main.sfz"), "// the mapping\n#include \"map/keys.sfz\"\n#include \"../outside.sfz\"\n").unwrap();
+        let mut song = Song::default_set_with(1);
+        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its regions load");
+        assert_eq!(dev.zones.len(), 1, "the included region");
+        assert!(dev.zones[0].sample.data.is_some());
+        assert!(missing.iter().any(|m| m.contains("../outside.sfz")), "the include out of the folder is said: {missing:?}");
     }
 
     #[test]

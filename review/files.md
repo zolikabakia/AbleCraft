@@ -95,10 +95,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** On a busy/temporary connect error wait and retry briefly (WaitNamedPipe semantics); take over only when the pipe doesn't exist. Test: a listener busy with one client; a second launch retries and hands over.
 
-### - [ ] 975. An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' (Medium)
+### - [x] 975. An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 16:01 UTC. Before parsing, `sfz::load` puts each `#include "file"` line's file in its place (`with_includes`): named relative to the instrument's folder, a plain relative path inside it (no `..`, drive or link out: `files::inside_without_links`), at most 8 deep, all of it within the main file's size limit; an include that can't be used is left out and said with the missing samples (src/sfz.rs).
+- **To verify:** `sfz::tests::an_instrument_with_its_regions_in_an_include_loads_them` (a main file holding only #include lines: the included region loads, the include out of the folder is said; checked to fail, "no samples in it", without the expansion).
 
 `src/sfz.rs:166`: `parse` drops every `#` line other than `#define`, so `#include "mapping.sfz"` is lost; many free SFZ instruments (the SFZ Instruments library in FREE_LIBRARIES) split their regions this way.
 

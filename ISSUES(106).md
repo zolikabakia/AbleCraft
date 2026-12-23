@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 886 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 52 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 53 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 47 | Nothing to verify yet |
+| Open, not fixed (here) | 46 | Nothing to verify yet |
 | Numbered findings | 992 | 886 fully verified (89 %) |
 
 Separately:
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 932 | Files | Medium | Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 13:19 |  |
 | 973 | Files | Medium | Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 14:53 |  |
 | 974 | Files | Medium | On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 15:56 |  |
-| 975 | Files | Medium | An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' | Open | 2026-12-23 13:20 |  |  |
+| 975 | Files | Medium | An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 16:01 |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed in part, not yet verified (held back) | 2026-12-21 04:05 | 2026-12-21 22:20 |  |
 | 964 | Files | Low | A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) | Fixed, not yet verified | 2026-12-23 08:50 | 2026-12-23 13:14 |  |
