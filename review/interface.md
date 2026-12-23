@@ -83,10 +83,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Sense::CLICK | Sense::DRAG, as `arrhead_h`. Test through the harness: a double-click resets lane_h.
 
-### - [ ] 924. An Arrangement clip made longer by its right edge runs over the next clip and both play (Medium)
+### - [x] 924. An Arrangement clip made longer by its right edge runs over the next clip and both play (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:34 UTC. Letting go of a clip's right edge lands the clip as a moved clip is landed (`land_arr_clip`): the clips it now lies over are cut where it ends (the `Drag::ArrResize` release in `App::arrange_view`, src/arrange.rs).
+- **To verify:** `arrange::time_selection_tests::a_clip_made_longer_over_the_next_one_takes_its_place` (clip 0-4 dragged by its right edge to beat 10 over clip 8-12 through the harness: no clips over each other; checked to fail, (0, 10) over (8, 4), without the fix).
 
 `src/arrange.rs:1243`: The ArrMove release lands the clip and cuts what is under it; the ArrResize release only clears the drag.
 

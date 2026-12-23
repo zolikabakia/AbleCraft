@@ -1232,7 +1232,13 @@ impl App {
                     }
                     self.drag = None;
                 }
-                Drag::ArrResize { .. } | Drag::LoopMove { .. } | Drag::LoopStart | Drag::LoopEnd | Drag::AutoPoint { .. } => self.drag = None,
+                Drag::ArrResize { track, idx, clip } => {
+                    // made longer over the next clip: it takes the place it now covers, as a
+                    // moved clip does (both played over each other - #924)
+                    self.land_arr_clip(track, idx, clip);
+                    self.drag = None;
+                }
+                Drag::LoopMove { .. } | Drag::LoopStart | Drag::LoopEnd | Drag::AutoPoint { .. } => self.drag = None,
                 _ => {}
             }
         }
@@ -4267,6 +4273,21 @@ mod time_selection_tests {
     fn select(s: &mut S) {
         let (from, to) = (at(s, 0, 1.0, false), at(s, 1, 10.0, false));
         drag(s, from, to);
+    }
+
+    /// Clip a (0-4) made longer by its right edge to beat 10, over clip c (8-12): c gives way
+    /// from 10, as under a moved clip; both played over each other (#924).
+    #[test]
+    fn a_clip_made_longer_over_the_next_one_takes_its_place() {
+        let mut s = set_up();
+        let edge = at(&s, 0, 4.0, false) - egui::vec2(2.0, 0.0);
+        let to = at(&s, 0, 10.0, false) - egui::vec2(2.0, 0.0);
+        drag(&mut s, edge, to);
+        let lane = &clips(&s.0)[0];
+        assert_eq!(lane[0].0, 0.0, "{}", s.0.status);
+        let end = lane[0].0 + lane[0].1;
+        assert!(end > 8.5, "a reaches past c's start: {lane:?}");
+        assert!(lane.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0 + 1e-9), "no clips over each other: {lane:?}");
     }
 
     #[test]
