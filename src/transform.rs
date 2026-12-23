@@ -11,7 +11,6 @@ use crate::model::{Clip, Note};
 pub enum Fmt {
     Num,
     Pct,
-    Semi,
     /// A step size: an index into [`STEPS`].
     Step,
     Choice(&'static [&'static str]),
@@ -50,7 +49,6 @@ pub fn fmt_value(prm: &Param, v: i32) -> String {
     match prm.fmt {
         Fmt::Num => v.to_string(),
         Fmt::Pct => format!("{v} %"),
-        Fmt::Semi => format!("{v:+} st"),
         Fmt::Step => STEPS.get(v as usize).map(|s| s.0.to_string()).unwrap_or_default(),
         Fmt::Choice(c) => c.get(v as usize).copied().unwrap_or("").to_string(),
     }

@@ -34,6 +34,7 @@ pub fn own_other_window_in_front() -> bool {
 /// Whether a window title is one of AbleCraft's own windows - the main one, the popped-out
 /// Console, the second window ("AbleCraft - ..."), whose typing reaches egui - and not a
 /// plug-in's editor: typing in the Console's Find box played notes (#603).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_ablecraft_window(title: &str) -> bool {
     title.starts_with("AbleCraft")
 }

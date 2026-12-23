@@ -40,7 +40,6 @@ pub mod note {
     pub const SOLO: u8 = 8;
     pub const MUTE: u8 = 16;
     pub const SELECT: u8 = 24;
-    pub const VPOT_PUSH: u8 = 32;
     pub const BANK_LEFT: u8 = 46;
     pub const BANK_RIGHT: u8 = 47;
     pub const CHANNEL_LEFT: u8 = 48;

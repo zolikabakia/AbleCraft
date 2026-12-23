@@ -103,7 +103,6 @@ def!(PUNCH_OUT, ["M2 17h8l5-10h7"]);
 // a ring (Session Record)
 def!(RING, [], [(12.0, 12.0, 8.0)]);
 // a gear (Settings)
-def!(SETTINGS, ["M12 2v3", "M12 19v3", "M2 12h3", "M19 12h3", "m4.9 4.9 2.1 2.1", "m17 17 2.1 2.1", "m4.9 19.1 2.1-2.1", "m17 7 2.1-2.1"], [(12.0, 12.0, 4.5)]);
 // a floppy disk (Save Preset)
 def!(SAVE, ["M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M7 3v5h8", "M7 21v-7h10v7"]);
 // two arrows swapping (Hot-Swap)
@@ -437,11 +436,11 @@ mod tests {
 
     #[test]
     fn every_icon_parses_and_stays_on_the_grid() {
-        let all: [&Def; 50] = [
+        let all: [&Def; 49] = [
             &HEADPHONES, &LOCK, &ARROW_LEFT, &ARROW_RIGHT,
             &LIBRARY, &MUSIC, &DRUM, &PIANO, &BARS, &SLIDERS, &WAVE, &CODE, &PLUG, &CLIP, &SAMPLE, &GROOVE, &TUNING, &TEMPLATE, &PACKAGE, &USER,
             &CLOUD, &BAG, &CONTROLLER, &FOLDER, &FOLDER_PLUS, &MONITOR, &PALETTE, &SPEAKER, &RECORD, &PRESET, &SET, &KIT, &METRONOME, &FOLLOW,
-            &LOOP, &PLUS, &AUTOMATION, &BACK, &CAPTURE, &PENCIL, &PUNCH_IN, &PUNCH_OUT, &SETTINGS, &SAVE, &SWAP, &MORE, &WINDOW, &ASSISTANT, &RESET, &HISTORY,
+            &LOOP, &PLUS, &AUTOMATION, &BACK, &CAPTURE, &PENCIL, &PUNCH_IN, &PUNCH_OUT, &SAVE, &SWAP, &MORE, &WINDOW, &ASSISTANT, &RESET, &HISTORY,
         ];
         for d in all {
             assert!(!d.paths.is_empty() || !d.circles.is_empty());

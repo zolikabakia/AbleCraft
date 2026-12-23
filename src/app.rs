@@ -374,7 +374,6 @@ pub struct App {
     pub draw_mode: bool,
     pub click_only_rec: bool,
     pub audio_on: bool,
-    pub delay_comp: bool,
     pub chase_notes: bool,
     /// Options > Lock Envelopes (and the lock button over the track headers): when off, moving
     /// an arrangement clip takes the automation under it along; when on, automation stays put.
@@ -385,8 +384,6 @@ pub struct App {
     pub(crate) arr_move_auto: Vec<(usize, usize, f64, f32)>,
     /// The locator clicked last (its triangle lights up; Delete and Ctrl+R work on it).
     pub sel_locator: Option<usize>,
-    pub solo_in_place: bool,
-    pub launch_q_on: bool,
     pub saved_quant: f64,
     pub show_overview: bool,
     pub show_io: bool,
@@ -705,7 +702,6 @@ pub struct App {
     pub dev_rects: Vec<(usize, egui::Rect)>,
     /// A device being dragged along the chain by its title: its track and place.
     pub dev_drag: Option<(TrackRef, usize)>,
-    pub spec_cache: HashMap<u64, Vec<f32>>,
     pub peak_hold: HashMap<u64, (f32, f64)>,
     pub mixer_split_y: Option<f32>,
     /// Top edge of the arrangement's mixer section this frame (for its divider).
@@ -895,13 +891,10 @@ impl App {
             draw_mode: false,
             click_only_rec: false,
             audio_on: true,
-            delay_comp: true,
             chase_notes: true,
             lock_envelopes: false,
             arr_move_auto: vec![],
             sel_locator: None,
-            solo_in_place: true,
-            launch_q_on: true,
             saved_quant: 4.0,
             show_overview: false,
             show_io: true,
@@ -1084,7 +1077,6 @@ impl App {
             dev_meters: HashMap::new(),
             dev_rects: vec![],
             dev_drag: None,
-            spec_cache: HashMap::new(),
             peak_hold: HashMap::new(),
             mixer_split_y: None,
             arr_mixer_split_y: None,
@@ -2190,10 +2182,6 @@ impl App {
             ClipSel::Slot(t, s) => self.song.tracks.get_mut(t)?.slots.get_mut(s)?.as_mut(),
             ClipSel::Arr(t, i) => self.song.tracks.get_mut(t)?.arrangement.get_mut(i).map(|a| &mut a.clip),
         }
-    }
-
-    pub fn track_uid(&self, r: TrackRef) -> Option<u64> {
-        self.song.track(r).map(|t| t.uid)
     }
 
     // -------------------------------------------------------------- transport

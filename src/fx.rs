@@ -1100,6 +1100,7 @@ pub const KIT_PAD_CONTROLS: [(&str, f32, f32); 3] = [("Volume", -36.0, 12.0), ("
 /// A pad's mixing with the kit's macros applied: each mapping (pad = `chain`, control =
 /// `param`: 0 volume, 1 pan, 2 transpose) sets its control across `lo..hi` of the control's
 /// range as its macro turns.
+#[cfg(test)]
 pub fn kit_pad_mix(d: &crate::model::Device, pad: usize) -> crate::model::PadMix {
     let mut m = d.pad_mix.get(pad).copied().unwrap_or_default();
     for mm in d.macro_maps.iter().filter(|mm| mm.chain == pad) {

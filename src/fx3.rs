@@ -14,7 +14,6 @@ const LP: FilterType = FilterType::LowPass;
 const HP: FilterType = FilterType::HighPass;
 const BP: FilterType = FilterType::BandPass;
 const PK: FilterType = FilterType::Peak;
-const LS: FilterType = FilterType::LowShelf;
 const HS: FilterType = FilterType::HighShelf;
 
 fn bq(kind: FilterType, f: f32, q: f32, g: f32, sr: f32) -> Biquad {

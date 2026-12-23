@@ -745,16 +745,7 @@ pub enum Missing {
     HostingOff,
 }
 
-/// Whether plug-in `id` is missing here, and why (None: it loads). Loads the plug-in the first
-/// time it is asked about, as showing its controls does.
-pub fn missing(id: &str) -> Option<Missing> {
-    if !is_hosted(id) || info(id).is_some() {
-        return None;
-    }
-    Some(missing_without_loading(id))
-}
-
-/// As `missing` for a plug-in already known not to load: why, from the plug-in list alone.
+/// Why plug-in `id`, already known not to load, is missing: from the plug-in list alone.
 pub fn missing_without_loading(id: &str) -> Missing {
     if hosting_disabled() {
         Missing::HostingOff

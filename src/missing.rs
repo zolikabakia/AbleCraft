@@ -301,6 +301,7 @@ pub fn uses_plugins(ds: &[Device]) -> bool {
 
 /// The tracks a portable export freezes: those with a plug-in (and clips to render) that aren't
 /// frozen yet.
+#[cfg(test)]
 pub fn tracks_to_freeze(song: &Song) -> Vec<usize> {
     tracks_to_freeze_in(song, &known_plugin_ids()).0
 }

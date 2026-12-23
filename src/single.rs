@@ -37,6 +37,7 @@ pub fn keep(intake: Option<FileIntake>) {
 /// another, with ABLECRAFT_MULTI, or without the socket - one of its own, which nothing but this
 /// process feeds. macOS hands a Set opened from Finder to the running app as an Apple event, and
 /// such a copy had nowhere to take it: the open was dropped (#700).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn own_intake() -> IntakeSender {
     let mut kept = INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     sender_into(&mut kept, || {
@@ -49,6 +50,7 @@ pub fn own_intake() -> IntakeSender {
 }
 
 /// The sender into `slot`'s intake, made with `make` when there is none.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 fn sender_into(slot: &mut Option<FileIntake>, make: impl FnOnce() -> (FileIntake, IntakeSender)) -> IntakeSender {
     if let Some(i) = slot.as_ref() {
         return i.sender();

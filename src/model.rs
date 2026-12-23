@@ -1423,10 +1423,6 @@ impl Zone {
         let bpm = bpm_from_name(&self.sample.path).unwrap_or(tempo);
         (secs * bpm / 60.0).round().max(1.0)
     }
-    /// Whether a note at `key` and `vel` plays this zone.
-    pub fn plays(&self, key: u8, vel: u8) -> bool {
-        key >= self.key_lo.min(self.key_hi) && key <= self.key_hi.max(self.key_lo) && vel >= self.vel_lo.min(self.vel_hi) && vel <= self.vel_hi.max(self.vel_lo)
-    }
 }
 
 /// One drum pad's mixing in a kit: level (dB), pan (-1..1), mute, solo, choke group (0 = none;

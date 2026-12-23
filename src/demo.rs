@@ -441,6 +441,7 @@ pub fn arrange_three_minutes(s: &mut Song) {
 }
 
 /// How long the arrangement plays, in seconds, following the song's tempo lane.
+#[cfg(test)]
 pub fn arrangement_seconds(s: &Song) -> f64 {
     let end = s.tracks.iter().flat_map(|t| t.arrangement.iter().map(|a| a.start + a.len)).fold(0.0f64, f64::max);
     let step = 0.25;

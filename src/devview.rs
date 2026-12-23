@@ -746,8 +746,6 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
     edits
 }
 
-pub fn unused(_: Rect) {}
-
 /// The Tuner names the note it hears as the rest of AbleCraft does: 440 Hz is A3, as MIDI 69 is
 /// on the keyboards and in the MIDI Monitor (it said A4) (#528).
 #[cfg(test)]

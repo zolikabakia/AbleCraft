@@ -64,76 +64,6 @@ pub const LESSONS: &[Lesson] = &[
     },
 ];
 
-/// A manual section: its title and paragraphs.
-pub struct Section {
-    pub title: &'static str,
-    pub text: &'static [&'static str],
-}
-
-pub const MANUAL: &[Section] = &[
-    Section {
-        title: "Sets and Files",
-        text: &[
-            "A Set is one song: its tracks, clips, devices, mixer and arrangement. File > Save Set keeps it as one file; recorded audio goes to a Samples/Recorded folder next to it.",
-            "AbleCraft autosaves unsaved work (Settings > File & Folder) and offers to bring it back after a crash.",
-            "File > Manage Files lists every audio file the Set uses and shows any that are missing.",
-        ],
-    },
-    Section {
-        title: "Session View",
-        text: &[
-            "Clip slots hold MIDI or audio clips. A clip starts on the next launch quantization step; Global follows the control bar's quantization, each clip can set its own.",
-            "Launch modes: Trigger starts on click, Gate plays while held, Toggle starts and stops, Repeat retriggers at the quantization while held. Legato keeps the playing position when switching clips.",
-            "The track status shows how far a playing clip is through its loop. The scene column starts whole rows; scenes can carry their own tempo and time signature.",
-        ],
-    },
-    Section {
-        title: "Arrangement View",
-        text: &[
-            "Clips sit on a timeline. Drag to move, drag the edges to shorten or lengthen, Ctrl+D duplicates, Ctrl+E splits at the insert marker. Locators mark places in the song.",
-            "The loop brace repeats a section while playing; Punch In and Out limit recording to it.",
-            "Each track header holds the arm, solo and activator switches, and with In/Out shown, the track's routing and its volume, pan and sends.",
-        ],
-    },
-    Section {
-        title: "Clip View",
-        text: &[
-            "The clip panel sets the clip's Start, End and loop (Position and Length), its time signature, groove and scale. The Set buttons put a marker where the playing clip is now.",
-            "MIDI clips open the note editor with the velocity and chance lanes; Fold shows only rows that have notes, Scale only the notes of the scale. Audio clips show their waveform with gain and fades.",
-            "Envelopes in a clip move a control while that clip plays. MPE expression lanes are not available yet.",
-        ],
-    },
-    Section {
-        title: "Devices",
-        text: &[
-            "Instruments make sound from notes; MIDI effects change notes before the instrument; audio effects work on the sound after it. Modulators move other controls over time.",
-            "Plug-ins (VST3 and CLAP) open in their own windows. Presets are saved with the save button on a device's title bar.",
-            "Freeze Track (in a track's right-click menu) renders it to audio to save processing; Bounce to New Track (Ctrl+B) turns a clip into audio.",
-        ],
-    },
-    Section {
-        title: "MIDI and Sync",
-        text: &[
-            "Settings > Link, Tempo & MIDI lists the MIDI inputs and outputs. A ticked input plays the monitored tracks; Sync on an input makes AbleCraft follow its clock (EXT in the control bar).",
-            "A MIDI track without an instrument can send its notes to an external synth: pick the port in MIDI To and the channel under it. Sync on an output sends clock, start and stop to it.",
-            "The mod wheel and pressure add vibrato to AbleCraft's own instruments; pitch bend and the sustain pedal work as usual.",
-        ],
-    },
-    Section {
-        title: "Recording",
-        text: &[
-            "Armed tracks record when Record is on and the transport runs. MIDI recording overdubs when MIDI Arrangement Overdub is on. Capture MIDI (Ctrl+Shift+C) recovers what was just played even with Record off.",
-            "Audio recordings are moved earlier by the measured latency plus Driver Error Compensation. A session slot recording starts on the next launch quantization step.",
-        ],
-    },
-    Section {
-        title: "Keyboard",
-        text: &[
-            "Help > Keyboard Shortcuts lists every shortcut. The arrow keys move the selection in the grid, the arrangement and the note editor; Ctrl+K and Ctrl+M switch the map modes.",
-        ],
-    },
-];
-
 impl App {
     /// The Built-In Lessons and Manual windows, when open.
     pub fn help_windows(&mut self, ctx: &egui::Context) {
@@ -275,8 +205,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_lesson_and_section_has_text() {
+    fn every_lesson_has_text() {
         assert!(LESSONS.iter().all(|l| !l.pages.is_empty() && l.pages.iter().all(|p| p.len() > 20)));
-        assert!(MANUAL.iter().all(|s| !s.text.is_empty()));
     }
 }

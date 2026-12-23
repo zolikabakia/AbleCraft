@@ -32,7 +32,6 @@ fn FIELD_TXT() -> Color32 {
 fn GLYPH() -> Color32 {
     crate::theme::g(181)
 }
-const DARK: Color32 = Color32::from_rgb(10, 8, 4);
 
 fn field(p: &egui::Painter, r: Rect, hovered: bool) {
     p.rect_filled(r, crate::theme::rr(2.0), if hovered { HOVER() } else { PANEL2() });

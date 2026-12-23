@@ -16,8 +16,6 @@ pub const PLACES: [&str; 6] = ["Packs", "Sample Store", "Cloud", "Controller", "
 /// Every filter group, in the order they show above the list.
 pub const TAG_GROUPS: [&str; 14] = ["Content", "Type", "Sounds", "Drums", "Clips", "Genres", "Key", "Grooves", "Character", "Devices", "Function", "Format", "Creator", "My Tags"];
 
-/// Default width of the browser's sidebar (the person can drag it).
-pub const SIDE_W: f32 = 126.0;
 /// List row height (24 px in the live picture of the original at this scale).
 const ROW_H: f32 = 23.8;
 const SIDE_ROW: f32 = 23.8;

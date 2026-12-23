@@ -110,6 +110,7 @@ impl CraftFx {
 
 /// The devices that play on craft-libs' effects, by kind: the one list (`fx::create` asks
 /// `create` first).
+#[cfg(test)]
 pub const KINDS: &[&str] = &["phaser", "flanger", "expander_gate", "maximizer", "ring_mod", "signal_generator", "gain", "dither", "invert", "eq_1band", "trim", "pitch_shifter", "channel_eq"];
 
 /// The device of `kind` on its craft-libs effect, if it is one of `KINDS`.

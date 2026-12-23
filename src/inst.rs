@@ -850,7 +850,6 @@ struct MalVoice {
     note: u8,
     on: bool,
     held: bool,
-    ph: [f32; 4],
     amp: [f32; 4],
     click: f32,
     rng: crate::dsp_common::Rng,
@@ -936,7 +935,7 @@ impl Plugin for MalletSynth {
                 let i = self.ages.pick(v.iter().map(|x| x.on));
                 let vf = vel as f32 / 127.0;
                 let amps: [f32; 4] = std::array::from_fn(|k| vf * (bright * (0.4 + vf * 0.6)).powf(k as f32 * 0.5) * if k == 0 { 1.0 } else { 0.6 });
-                v[i] = MalVoice { note, on: true, held: true, ph: [0.0; 4], amp: amps, click: vf * hard, rng: crate::dsp_common::Rng(0x9E37_79B9 ^ note as u32), osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
+                v[i] = MalVoice { note, on: true, held: true, amp: amps, click: vf * hard, rng: crate::dsp_common::Rng(0x9E37_79B9 ^ note as u32), osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
                 mal_tune(&mut v[i], mtof(note as f32 + bend), &ratios, sr);
             },
             |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.held = false),

@@ -66,7 +66,6 @@ const STOP_H: f32 = 22.0;
 const MAIN_W: f32 = 130.0;
 /// Height of the In/Out section above the mixer.
 pub const IO_H: f32 = 142.0;
-pub const MIXER_H: f32 = 310.0;
 
 /// The grey Live uses for a selected track column or scene row.
 fn hilite() -> Color32 {

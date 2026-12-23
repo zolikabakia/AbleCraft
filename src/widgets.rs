@@ -314,12 +314,6 @@ pub fn focus_brackets(p: &egui::Painter, r: Rect) {
     }
 }
 
-/// A rotary knob on a 0..1 travel. Drag up/down; double-click resets to `default`.
-pub fn knob(ui: &mut Ui, id: egui::Id, norm: &mut f32, default: f32, size: f32, color: Color32, bipolar: bool) -> Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    knob_at(ui, id, "Knob", rect, norm, default, color, bipolar)
-}
-
 /// `knob` at `rect`, named `name` (the slider's name a screen reader speaks).
 #[allow(clippy::too_many_arguments)]
 pub fn knob_at(ui: &mut Ui, id: egui::Id, name: &str, rect: Rect, norm: &mut f32, default: f32, color: Color32, bipolar: bool) -> Response {

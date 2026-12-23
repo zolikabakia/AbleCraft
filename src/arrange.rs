@@ -3202,18 +3202,6 @@ pub fn set_wave_zoom(z: f32) {
     WAVE_ZOOM.store(z.clamp(1.0, 16.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
-pub fn grid_name(g: f64) -> &'static str {
-    if g <= 0.25 {
-        "1/16"
-    } else if g <= 1.0 {
-        "1/4"
-    } else if g <= 4.0 {
-        "1 Bar"
-    } else {
-        "4 Bars"
-    }
-}
-
 /// An automation lane's choices for device `d` - each of its controls a lane can be kept by,
 /// the first 256 (`detail::mappable_controls`: past them the one-byte number wrapped round onto
 /// another control - #694) - and those of the devices in its racks' chains, named by the rack.

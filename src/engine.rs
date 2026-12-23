@@ -1328,6 +1328,7 @@ impl InputRing {
     }
 
     /// A ring holding `frames` (for tests).
+    #[cfg(test)]
     pub fn from_frames(frames: &[[f32; 2]]) -> Self {
         let r = Self::new(frames.len().max(INPUT_RING));
         for f in frames {
@@ -1371,6 +1372,7 @@ impl InputRing {
         self.tail.load(std::sync::atomic::Ordering::Acquire).wrapping_sub(self.head.load(std::sync::atomic::Ordering::Acquire))
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -1434,10 +1436,6 @@ impl Take {
     /// How many samples (interleaved) it holds.
     pub fn len(&self) -> usize {
         self.chunks.iter().map(|c| c.len()).sum()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     /// The whole take as one run of interleaved stereo frames (on the screen's side).
@@ -3002,6 +3000,7 @@ impl Rt {
     }
 
     /// Opens a hosted plug-in's own editor window (main/UI thread only).
+    #[cfg(test)]
     pub fn open_editor(&mut self, uid: u64) -> Result<(), String> {
         match self.device_mut(uid) {
             Some(d) => d.plugin.open_editor(),
@@ -5457,6 +5456,7 @@ fn device_ids(rt: &Rt) -> HashMap<u64, (String, bool)> {
 /// doesn't have yet are made first (loading a plug-in, analysing samples, building a rack can
 /// take a while), then the Set goes in under the lock using them - so the audio doesn't wait
 /// for them. What wasn't used is let go after the lock is released.
+#[cfg(test)]
 pub fn sync_song(engine: &std::sync::Mutex<Rt>, song: &Song) {
     sync_song_counted(engine, song, None);
 }

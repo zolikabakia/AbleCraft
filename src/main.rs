@@ -3,7 +3,7 @@
 // it on every start from the Start menu or a Set - #800; `attach_parent_console` lets the
 // command-line options still print in the terminal they are run from)
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
-#![allow(deprecated, dead_code)]
+#![allow(deprecated)]
 // (the sound code steps through channels and samples by index, reading and writing several
 // buffers in step - `io[c][i]` beside a state per channel; that is the clearest form for it,
 // and rewriting its loops as iterators would risk the sound the golden tests check for no

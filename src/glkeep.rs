@@ -14,12 +14,17 @@ type Saved = (u8, [usize; 4]);
 /// One API's current state on this thread: its handles, or None when it has no context current.
 type State = Option<[usize; 4]>;
 
+#[cfg_attr(not(windows), allow(dead_code))]
 const WGL: u8 = 1;
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 const EGL: u8 = 2;
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 const GLX: u8 = 3;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const CGL: u8 = 4;
 
 /// Whether this system has a way to keep the context (every system AbleCraft ships for).
+#[cfg(test)]
 pub const KEEPS_CONTEXT: bool = sys::KEEPS;
 
 thread_local! {
@@ -120,6 +125,7 @@ impl GlKeep {
     }
 
     /// Whether a context was current when this was made (only then is there one to restore).
+    #[cfg(test)]
     pub fn had_context(&self) -> bool {
         self.saved.is_some()
     }
@@ -159,6 +165,7 @@ impl Drop for GlKeep {
 mod sys {
     use super::{Saved, State, WGL};
 
+    #[cfg(test)]
     pub const KEEPS: bool = true;
     pub const APIS: &[u8] = &[WGL];
 
@@ -195,6 +202,7 @@ mod sys {
     use std::ffi::{CStr, c_char, c_int, c_ulong, c_void};
     use std::sync::OnceLock;
 
+    #[cfg(test)]
     pub const KEEPS: bool = true;
     pub const APIS: &[u8] = &[EGL, GLX];
 
@@ -349,6 +357,7 @@ mod sys {
     use super::{CGL, Saved, State};
     use std::ffi::c_void;
 
+    #[cfg(test)]
     pub const KEEPS: bool = true;
     pub const APIS: &[u8] = &[CGL];
 
@@ -380,6 +389,7 @@ mod sys {
 mod sys {
     use super::{Saved, State};
 
+    #[cfg(test)]
     pub const KEEPS: bool = false;
     pub const APIS: &[u8] = &[];
 
