@@ -94,10 +94,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Wrap the grain read position with the same `loop_back` when the zone loops; one helper for every read position.
 
-### - [ ] 967. Devices on craft-libs never get offline mode in an export, freeze or bounce (came in with the CraftLibs move) (Medium)
+### - [x] 967. Devices on craft-libs never get offline mode in an export, freeze or bounce (came in with the CraftLibs move) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:23 UTC. `CraftFx` keeps the offline flag (`offline`) and `prepare` passes it to the craft effect it makes, which started live; the effect maker is a field (craft-libs' `create_effect`) so a test can see what the effect is told (src/craftfx.rs). No craft effect acts on offline yet, so nothing is heard to change today.
+- **To verify:** `craftfx::tests::offline_reaches_the_effect_prepare_makes` (set offline, then prepare, as the engine does: the effect made in prepare renders offline; checked to fail without passing the flag on).
 
 `src/craftfx.rs:41`: The engine calls `set_offline` before `prepare` (engine.rs:5554-5555). `CraftFx::set_offline` passes the flag only to `self.fx`, and `prepare` then makes a new effect that starts realtime, so offline renders of a Maximizer, Gate, Dither or any CraftFx device use the realtime paths.
 

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 886 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 55 | Nothing to verify yet |
+| Open, not fixed (here) | 54 | Nothing to verify yet |
 | Numbered findings | 992 | 886 fully verified (89 %) |
 
 Separately:
@@ -317,7 +317,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
 | 915 | Instruments and effects | Medium | The Looper stops in Play when its input and output are silent for three blocks | Open | 2026-12-23 02:10 |  |  |
 | 933 | Instruments and effects | Medium | A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 13:24 |  |
-| 967 | Instruments and effects | Medium | Devices on craft-libs never get offline mode in an export, freeze or bounce (came in with the CraftLibs move) | Open | 2026-12-23 13:20 |  |  |
+| 967 | Instruments and effects | Medium | Devices on craft-libs never get offline mode in an export, freeze or bounce (came in with the CraftLibs move) | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 14:23 |  |
 | 968 | Instruments and effects | Medium | Every render of a craft-libs device starts at craft-libs' defaults and glides to the device's settings (a Gain at -96 dB opens with ~20 ms at full level) (came in with the CraftLibs move) | Open | 2026-12-23 13:20 |  |  |
 | 976 | Instruments and effects | Medium | During a count-in Auto Filter's synced LFO goes far outside its range | Open | 2026-12-23 13:20 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |

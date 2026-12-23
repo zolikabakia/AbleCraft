@@ -24,11 +24,16 @@ pub struct CraftFx {
     /// how many of its samples there are (0: none, the effect listens to its own input)
     key: [Vec<f32>; 2],
     key_n: usize,
+    /// rendering offline (an export, freeze or bounce): kept here, as the engine says so before
+    /// `prepare`, which makes the craft effect anew - it started live (#967)
+    offline: bool,
+    /// makes the craft effect (craft-libs' `create_effect`; a test hands in its own)
+    make: fn(&str, f32, usize) -> Option<Box<dyn AudioEffect>>,
 }
 
 impl CraftFx {
     pub fn new(info: &'static PluginInfo, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect)) -> Self {
-        Self { p: Params::new(info), effect, fx: None, map, dirty: true, key: [Vec::new(), Vec::new()], key_n: 0 }
+        Self { p: Params::new(info), effect, fx: None, map, dirty: true, key: [Vec::new(), Vec::new()], key_n: 0, offline: false, make: craft_audio_dsp::create_effect }
     }
 }
 
@@ -38,7 +43,10 @@ impl Plugin for CraftFx {
     }
     fn prepare(&mut self, sample_rate: f32, max_block: usize, _channels: usize) {
         // (made here, on the screen's side: the craft effect sizes all its buffers when made)
-        self.fx = craft_audio_dsp::create_effect(self.effect, sample_rate, 2);
+        self.fx = (self.make)(self.effect, sample_rate, 2);
+        if let Some(fx) = self.fx.as_mut() {
+            fx.set_offline(self.offline);
+        }
         self.dirty = true;
         if self.fx.as_ref().is_some_and(|f| f.key_channels() > 0) {
             let room = max_block.max(crate::engine::CHUNK);
@@ -61,6 +69,7 @@ impl Plugin for CraftFx {
         self.key_n = n;
     }
     fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
         if let Some(fx) = self.fx.as_mut() {
             fx.set_offline(offline);
         }
@@ -245,6 +254,44 @@ pub fn eq_1band() -> CraftFx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in craft effect that remembers whether it was told it renders offline.
+    struct Probe(bool);
+    static PROBE_OFFLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    impl AudioEffect for Probe {
+        fn id(&self) -> &'static str {
+            "probe"
+        }
+        fn params(&self) -> &'static [craft_audio_dsp::ParamSpec] {
+            &[]
+        }
+        fn set_param(&mut self, _: &str, _: f32) -> bool {
+            false
+        }
+        fn param(&self, _: &str) -> Option<f32> {
+            None
+        }
+        fn reset(&mut self) {}
+        fn process(&mut self, _: &mut [&mut [f32]]) {
+            PROBE_OFFLINE.store(self.0, std::sync::atomic::Ordering::Relaxed);
+        }
+        fn set_offline(&mut self, offline: bool) {
+            self.0 = offline;
+        }
+    }
+
+    /// Told it renders offline before `prepare` (as the engine does for an export, freeze or
+    /// bounce), the craft effect `prepare` makes renders offline: it was made anew, live (#967).
+    #[test]
+    fn offline_reaches_the_effect_prepare_makes() {
+        let mut fx = gain();
+        fx.make = |_, _, _| Some(Box::new(Probe(false)));
+        fx.set_offline(true);
+        fx.prepare(48_000.0, 512, 2);
+        let mut io = vec![vec![0.0f32; 64]; 2];
+        fx.process(&mut io, 64);
+        assert!(PROBE_OFFLINE.load(std::sync::atomic::Ordering::Relaxed), "the new effect renders offline");
+    }
 
     /// A device on craft-libs listens to its sidechain key: a quiet input stays shut behind the
     /// Gate on its own, and comes through while a loud key opens it.
