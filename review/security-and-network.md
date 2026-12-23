@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 
@@ -17,3 +17,12 @@ hashes of the time and the process id. `RandomState`'s keys are random, so this 
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
+
+### - [ ] 911. An MCP change can still run after the assistant was told the call timed out (504), so a retry runs it twice (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/mcp_live.rs:470`: The HTTP thread waits answer_wait()+15 s from queueing; the app's 60 s Allow timeout (`McpPending.at`) and the run start only when mcp_logic takes the request off `rx`. With the UI thread 20 s late and Allow clicked at 58 s, the client got 504 at 75 s but the track is still added; its retry adds a second.
+
+**Fix:** Put the arrival time (or a deadline) in McpRequest; refuse requests whose HTTP wait has passed, and measure the pending timeout from that time. Test: a request taken after its deadline changes nothing and answers 'timed out'.

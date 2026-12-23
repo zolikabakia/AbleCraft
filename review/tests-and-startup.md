@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -35,3 +35,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/clippanel.rs:1544`: The test times Arpeggiate over 100,000 notes and asserts under 0.5 s. On the macOS Intel CI runner at `534684f6` it took 548 ms and failed the whole Build, although nothing in Arpeggiate changed. A time limit on a shared runner measures the runner, not the code; the one-pass property (#291) is not what fails.
 
 **Fix:** Prove the one-pass property without the clock: count the inner comparisons (a test-only counter, or measure 10,000 vs 100,000 notes and assert the time grows about tenfold, not a hundredfold), or keep a far looser bound (5 s) that only a quadratic pass could miss.
+
+### - [ ] 938. The torture run still builds device chains the app can't make (#867 again: its fix covers `edit` only) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/stress.rs:524`: torture cases 2|3, 4 and 7|8 move or insert devices at any index (instrument after effects, effect before the instrument).
+
+**Fix:** Route torture edits through `place_for` (and an in-chain move check); run the #867 test on torture_edit too.

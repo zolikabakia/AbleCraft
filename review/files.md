@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,3 +50,30 @@ progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(6
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
+
+### - [ ] 912. While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/plugins.rs:635`: `rescan_in` sets the same `scanning` flag as the first scan, so `first_scan_running()` is true: `info()` returns None for every hosted id and `list()` is empty. The rack shows a loaded synth as 'not installed', `Device::set/get` do nothing and MCP set_device_control fails.
+
+**Fix:** Keep a separate first-scan flag for `info()`/`listed()`, or answer from the loaded registry and last list during a rescan; block only `create()` of unloaded ids. Test: during a rescan a loaded plug-in's info and controls answer.
+
+### - [ ] 913. A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/single.rs:327`: The launch writes `abs.to_string_lossy()` one per line: invalid bytes become U+FFFD and a newline splits a path in two. The running copy still sends ACK, so the second launch exits as Handed and the Set never opens.
+
+**Fix:** Send the path as raw OS bytes with a length prefix (or escaped), or refuse to hand over (`Beside`) when `to_str()` fails or the path holds '\n'. Test: a path with a newline is not handed over (or arrives whole).
+
+### - [ ] 932. Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/convert.rs:263`: The Slot branch analyses start_marker..clip_end and leaves loop_start at 0, ignoring the audio's loop_start: an 8-beat clip looping 4..8 becomes MIDI looping 0..8.
+
+**Fix:** As the arrangement branch: convert from min(start_marker, loop_start), set midi.loop_start and start_marker relative to it. One shared helper for both branches.

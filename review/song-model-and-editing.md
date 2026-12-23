@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -43,3 +43,30 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/actions.rs:183`: In the Session View an empty selected slot on a non-MIDI track makes `target` that slot's track; the insert then falls to the third branch, which uses `self.sel.track()`, never checked. A frozen selected MIDI track gets the clip. (The frozen-track family rule in review/solutions.md, #815/#838, covers this path too.)
 
 **Fix:** Check the track each branch actually uses (the shared `clips_locked`/`no_clips_here` at the top of `new_midi_clip`). Test: the case above adds no clip to the frozen track.
+
+### - [ ] 920. Paste Time changes automation before the paste point on a lane with points after it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/model.rs:3924`: `insert_time_in` puts a held point at `at`, but `paste_piece` then deletes every point in [at, end), that one too, so the segment from the previous point runs to the piece's first value. Volume (0,0)->(32,1), Copy [24,28), Paste at 16: beat 8 goes from 0.25 to 0.375; on Main's tempo lane timing before the paste changes. (#811's area; held back with #850.)
+
+**Fix:** Keep a point at at-ε holding the old value for existing lanes too, or remove only points strictly after `at`. Test: automation before the paste point is unchanged.
+
+### - [ ] 921. Moving a track out of a nested group splits the outer group's run of tracks (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/model.rs:2936`: With gid None (or a far ancestor) `set_group` anchors after the old inner group, still inside the outer group's run: O, I, T(top level), U(in O). Group drawing, folding and `move_track_block` need members in one run.
+
+**Fix:** When leaving, anchor after the outermost group being left. Test: set_group(T, None) puts T after U.
+
+### - [ ] 922. After Consolidate a same-sized clip on another track can end up selected (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/editops.rs:875`: The selection takes the first clip anywhere with the same start and length, not only on the consolidated tracks; the next edit hits that clip.
+
+**Fix:** Search only the consolidated tracks. Test: an equal clip on track 0 isn't picked after consolidating track 3.

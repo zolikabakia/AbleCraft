@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -107,3 +107,102 @@ progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(6
 `src/browser.rs:971`: Favorites rebuilds its rows only from Drums, Sounds, Instruments, Plug-Ins, All and `file:` keys; none holds `BrowserItem::Tuning` or `TemplateTrack`. A template track's `fav_key` is `Clip:<name>`, the same as a library clip of that name.
 
 **Fix:** Scan Tunings and Templates too and give those items their own key prefix. Test: favorite the Just tuning and a template track: both are listed, and a same-named clip is not marked.
+
+### - [ ] 923. Double-clicking a track's lower edge in the Arrangement never resets its height (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/arrange.rs:1802`: The edge response senses DRAG only; `double_clicked()` needs CLICK sense, so the hint's 'double-click: back to its usual height' does nothing.
+
+**Fix:** Sense::CLICK | Sense::DRAG, as `arrhead_h`. Test through the harness: a double-click resets lane_h.
+
+### - [ ] 924. An Arrangement clip made longer by its right edge runs over the next clip and both play (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/arrange.rs:1243`: The ArrMove release lands the clip and cuts what is under it; the ArrResize release only clears the drag.
+
+**Fix:** Call `land_arr_clip` on ArrResize release (or cap at the next clip). Test: resizing over the next clip leaves no overlap.
+
+### - [ ] 925. The Arrangement time selection keeps raw track numbers when tracks are deleted, moved, inserted, pasted or undone (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/app.rs:2639`: Nothing remaps `arr_sel`'s (t0, t1); after deleting track 1 the band covers other tracks and Delete removes clips from a track never selected.
+
+**Fix:** Remap or clear `arr_sel` in delete_track, move_track, insert/paste/duplicate and after_history, by track uid. Test: delete a track above the band: Delete acts on the same tracks.
+
+### - [ ] 926. In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/session.rs:893`: The `thead` interact covers the whole header and is registered after the buttons; egui gives the click to the last widget, so `groupfold`/`chainfold` may never fire (the Arrangement registers its header first).
+
+**Fix:** Register `thead` before the fold buttons or leave their rects out; check with a harness click on each.
+
+### - [ ] 927. Settings check boxes have no screen-reader name, and clicking their text does nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/craftdlg.rs:202`: `toggle`/`toggle_hint` draw an unlabelled `Checkbox::new(Bind)` with a separate Text; Settings uses them 16 times.
+
+**Fix:** Give the checkbox `.label(text)` (or make the text toggle it). Test: the AccessKit tree names each Settings check box.
+
+### - [ ] 928. Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/grainview.rs:261`: With Ctrl held, egui puts the wheel only into `zoom_factor_delta`, so `smooth_scroll_delta` is 0 and the zoom never moves.
+
+**Fix:** Read `i.zoom_delta()` when Ctrl is held, as arrange.rs:330. Test through the harness: Ctrl+wheel changes the zoom.
+
+### - [ ] 929. One wheel notch over the kit's pads doesn't move the bank (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/kitview.rs:146`: It wants smooth_scroll_delta.y > 20 in one frame; egui spreads a notch over ~0.1 s (about 13 points a frame at 60 Hz), so only a fast spin moves it, and then by several banks.
+
+**Fix:** Count raw MouseWheel events (as list_first), or add up the smoothed delta and step one row per 40 points. Test: one notch event moves one bank.
+
+### - [ ] 934. Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/arrange.rs:252`: land_arr_clip's no-overlap return, the copy-drag push (783), the cross-track push (994), split_at_marker (app.rs:5209), place_dropped_clip (app.rs:3085) and record_into (app.rs:206) don't sort.
+
+**Fix:** One rule: every lane insert goes through a helper that sorts by start and re-picks the clip by id.
+
+### - [ ] 935. A clip or sample dropped on an Arrangement lane lands on top of what is there (#618/#538 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/app.rs:3085`: `place_dropped_clip` pushes straight onto the lane; every other path uses replace_range.
+
+**Fix:** Use `replace_range` and pick the clip by id, as arr_new_midi_clip.
+
+### - [ ] 936. A browser clip or sample sent to the device chain lands on a frozen track or a group (#669 again: its guard skips DropTarget::Chain) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/app.rs:3618`: add_item's no_clips_here guard checks Track, Slot and ArrLane; the Clip (3744) and Sample (3819) branches turn Chain into the selected track.
+
+**Fix:** Run no_clips_here on the chosen ti inside both branches (the shared rule at the place the track is chosen).
+
+### - [ ] 937. Comping, the Clip View, Follow Action Chain and Activate still change a frozen track's clips (#815 again: siblings outside its list) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/arrange.rs:1772`: comp_take (1761/1772), clip_view's `*dst = nc` (detail.rs:1088), follow_action_chain (session.rs:1325) and the activate toggle (session.rs:1243) make no clips_locked check.
+
+**Fix:** Call refuse_locked in each, and extend nothing_changes_a_frozen_tracks_clips with them.

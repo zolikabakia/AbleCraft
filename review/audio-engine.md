@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -51,3 +51,30 @@ count a busy lock as an input underrun.
 `src/engine.rs:147`: `MidiFxState::became` loses an entry only on that key's note-off. Stop clears `tr.held`/`tr.live_held` (no note-offs), `forget_notes`/`notes_off` reset only timed effects, and a switched-off Chord never sees note-offs. Stale entries pile up to the 128 kept, after which nothing is recorded. A clip note keeps its id (`clip_note_id`), so after Stop and a chord change its note-off takes the stale entry and the new chord's extra tone hangs.
 
 **Fix:** Clear `became` in `DevRt::notes_off`/`forget_notes` for midi_chord/midi_scale and when the device is switched off. Test: play through Chord, Stop mid-chord, change the chord, play and release: nothing hangs; 200 stops leave the record empty.
+
+### - [ ] 908. Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/engine.rs:4823`: `render_chunk` clamps Main (and the 5.1 channels) to -1..1 every block, and `render_until`/`take_rendered`/`render_track` save that clamped `rt.out`. A track peaking at +6 dB played with its fader at -10 dB is clean live, but Freeze renders it at 0 dB and the float WAV is flat-topped; a float export with Normalize is clipped first, then scaled.
+
+**Fix:** Clamp only on the way to the sound card (in the output callback), not in the engine's master buffer that offline renders read. Test: a render of a +6 dB sine to float keeps peaks above 1.0; the live callback path still clamps.
+
+### - [ ] 909. The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/engine.rs:3645, 4019, 5918`: `render` grows `out6` to frames*6 when Main Out 5.1 turns on and frees it when it turns off; `out`/`cue_out`/`ext_out` grow with a bigger callback buffer; `sc_bus.retain` frees a removed sidechain's buffers on the audio thread; `lagged_key` builds a new `vec!` the first time a keyed effect runs.
+
+**Fix:** Size these buffers on the screen's side (`sync_with`, or when the stream opens), keep `out6` and only mark it unused, drop `sc_bus` entries in `sync_with`, pre-size the lagged key. Test with `alloc_count::count` around render across each change.
+
+### - [ ] 910. The sample position given to devices jumps when tempo, Tempo Nudge or Network Sync trim changes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/engine.rs:3971`: `Transport.samples` is `a0 / bpf`, and `bpf` includes the current tempo, nudge and trim, so it is the beat position re-scaled by today's rate. At beat 64, 120 bpm, holding Nudge up (x1.04) drops it from 1,536,000 to about 1,476,900; a hosted plug-in syncing to samples sees the transport jump back. `seconds` has the same flaw with a tempo lane.
+
+**Fix:** Keep a running sample counter (add n each playing block, reset on locate or loop wrap), and seconds likewise. Test: samples rise by exactly n per block across a nudge and a tempo-lane step.

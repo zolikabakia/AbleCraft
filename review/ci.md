@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -61,3 +61,12 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:150`: The `tests` job (and Review's tests and clippy) run only on ubuntu-24.04, so the `cfg(windows)` / `cfg(target_os = "macos")` code (src/single.rs, files.rs, plugins.rs, glkeep.rs, app.rs, main.rs) is never compiled under test, and the Linux tests don't use the Ubuntu 22.04 setup that builds the shipped binary. High because the person asked (2026-12-20) that every platform be truly supported. Example: a change breaks the Windows named-pipe hand-over in src/single.rs with a failing test: the Linux tests pass and `release` publishes Windows and macOS builds marked Latest, though the workflow says a commit whose tests fail is never released (#98).
 
 **Fix:** Make `tests` a matrix over windows-latest, macos-15 and macos-15-intel (plus the 22.04 build image), keep `release` waiting on all of them, and run clippy per target.
+
+### - [ ] 930. Re-running the build of a commit that already has a release never updates its Latest mark (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`.github/workflows/build.yml:238`: Only `gh release create` gets `$LATEST`; the `upload --clobber` branch ignores it.
+
+**Fix:** Run `gh release edit "$T" $LATEST` after the upload.

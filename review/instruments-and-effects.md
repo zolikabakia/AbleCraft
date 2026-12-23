@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -72,3 +72,66 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
+
+### - [ ] 914. A Multi Sampler zone ending or looping on the sample's last frame plays one frame short, so short loops play sharp (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/multisamp.rs:407`: `e0` caps `z.end` at frames-1; SFZ writes `end = loop_end + 1` and SF2 `le - s`, so both lose a frame. A 100-frame single-cycle loop runs 99 frames, about 17 cents sharp.
+
+**Fix:** Allow `e0 == frames` and wrap the interpolation's `i0 + 1` to the loop start for looped voices instead of capping. Test: a 100-frame loop on the last frame plays at the right pitch (period 100).
+
+### - [ ] 915. The Looper stops in Play when its input and output are silent for three blocks (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
+
+**Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
+
+### - [ ] 916. A Duo Synth note's own bend snaps back when it is released (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/inst/duo.rs:368`: Each block sets `x.ex = expr_of(...)` for every active voice; a releasing voice gets no expression, so `ex` becomes None and the bend falls back mid-tail. A +12 bent note with 2 s release drops an octave at note-off.
+
+**Fix:** Overwrite `x.ex` only when `expr_of` returns Some (as Granular keeps `v.bend`). Test: a bent note's release stays at the bent pitch.
+
+### - [ ] 917. Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/inst/duo.rs:367`: `expr_of` falls back to any id-0 entry with the same note and gives it to every active voice of that pitch, releasing ones too; Granular's `note_expression_id` limits it to held voices.
+
+**Fix:** When matching by pitch skip voices with `env.stage == 4` (or give it to the newest held voice). Test: a re-struck C4 with a bend leaves the old C4's tail unbent.
+
+### - [ ] 918. The Dual Reverb can rest before its wet sound arrives with a short Decay and a long Predelay (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/fx4.rs:967`: `tail_samples` is decay*1.2 s and ignores Predelay (up to 250 ms) and the early-reflection taps; with Decay 0.2 s and Predelay 250 ms the device rests before the wet starts and a lone hit's reverb is never heard (the #657 failure, in another device).
+
+**Fix:** Add `predelay + ER_TAPS.last().0 * size` to the tail. Test through the engine: a hit after silence with those settings gives wet output after the predelay.
+
+### - [ ] 919. On the built-in synths a pitch-bend range change (RPN 0) doesn't reach a bend already held (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/inst.rs:314`: `ev.1` is worked out only when a bend arrives; CC 6 updates `ev.7` but not `ev.1`. Grain and Cycle Blend recompute it. FM, Wavetable, E-Piano, Mallet, String and Duo keep +2 st until the wheel moves.
+
+**Fix:** Keep the normalised bend in `Events` and recompute `ev.1` when CC 6 sets the range. Test: wheel up, then RPN 0 = 12: the FM Synth jumps to +12.
+
+### - [ ] 933. A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+
+`src/multisamp.rs:461`: `v.t` wraps with `loop_back(.., z.loop_start)`, but each grain's read position uses `.rem_euclid(len)`, so a grain running past the end plays the attack every pass.
+
+**Fix:** Wrap the grain read position with the same `loop_back` when the zone loops; one helper for every read position.
