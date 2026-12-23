@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(98).md`](../ISSUES(98).md).
+progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -32,7 +32,7 @@ count a busy lock as an input underrun.
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
 ### - [ ] 822. A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) (Medium)
-- **Status:** Validation 2026-12-23: `a_long_recording_asks_for_no_memory_in_render` passes on Windows and macOS but fails on Linux CI (ubuntu-22.04 and 24.04) at `534684f6`: render makes 3000 allocations and 3000 frees in the first recorded second. The Linux recording path still asks for memory on the audio thread; find it there (run the test under Linux or WSL) and fix it in the shared path.
+- **Status:** Validation 2026-12-23: `a_long_recording_asks_for_no_memory_in_render` passes on Windows and macOS but fails on Linux CI (ubuntu-22.04 and 24.04) at `534684f6`: render makes 3000 allocations and 3000 frees in the first recorded second. The Linux recording path still asks for memory on the audio thread; find it there (run the test under Linux or WSL) and fix it in the shared path. Found 2026-12-23 (reproduced in WSL with gdb): `perf::auto_threads()` calls `std::thread::available_parallelism()` in every block, which on Linux reads the cgroup files and allocates; see review/solutions.md.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 13:25 UTC, commit `8b5b37d3` (Cycle 5 medium review, part 1)

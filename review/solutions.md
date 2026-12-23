@@ -7,21 +7,97 @@ test that must fail without the fix. Written by a separate reviewer (read-only r
 the builder may choose a better way if it finds one, and says why in the finding's Fixed line.
 A section is deleted when its finding moves to `FIXED.md`.
 
-## #822 Long recording grows the take's chunk list on the audio thread (#18 again)
+## #822 Linux: render asks how many cores in every block (the take-list part is fixed)
+- **Why the earlier fix missed it:** 7b9c6fc8 fixed the chunk list. The Linux failure is something else, reproduced in WSL (release build): `(3000, 3000)` at second 0, as on CI. gdb on malloc inside the first recorded `render`: all 4 allocations per 64-frame block come from `std::thread::available_parallelism()`, called from `Rt::render_chunk` (750 blocks x 4 = 3000). Windows (GetSystemInfo) and macOS (sysctl) answer without allocating; Linux std reads the cgroup files (`/proc/self/cgroup`, `cpu.max`): allocation and file I/O. The other no-memory tests (engine.rs:12151, 12270, 12328, 12616, 13166) set `rt.threads_here`, which skips the lookup - that hid it.
+- **Root cause:** `render_chunk` -> `plan_threads()` (engine.rs:3993) -> `perf::threads()` (engine.rs:3106, 199-207) -> `auto_threads()` (engine.rs:213) -> `available_parallelism()`, once per block whenever Threads is Automatic (the default, prefs.rs:246 `threads: 0`). The shipped Linux app does file I/O and allocates on the audio thread every block, recording or not.
+- **The change:** one rule in `engine::perf`: the audio thread's thread count is a plain atomic load, worked out off the audio thread.
+  - `static AUTO: AtomicUsize` (0 = not known) and `pub fn init()`, which runs `available_parallelism()` once and stores `saturating_sub(1).clamp(1, 8)`.
+  - `auto_threads()` returns `AUTO.load()`; if still 0 it returns 2 and does not look up.
+  - Call `perf::init()` in `main` before the engine starts, and in `Rt::new`/`Engine::new` (screen side), so tests and `--render` get it.
+  - `perf::threads()` and `plan_threads()` stay as they are.
+  - A test counter `perf::LOOKUPS: AtomicUsize` incremented in `init()`.
+- **Siblings to cover:** `par::map` (par.rs:22), the Threads chooser (dialogs.rs:431, calls `auto_threads()` every drawn frame) and bench.rs:141 use the cached value; app.rs:11093, dialogs.rs:432, bench.rs:140 and stress.rs:949 call `available_parallelism()` themselves off the audio thread: point them at a cached `perf::cores()`. In the no-memory tests, drop `threads_here` where it isn't under test so they cover the default path.
+- **Test:** keep `a_long_recording_asks_for_no_memory_in_render` (fails on Linux today). Add `engine::perf_tests::render_never_asks_how_many_cores`: `Rt::new`, note `LOOKUPS`, `play()`, `render(48_000)` with `threads_here = 0`; `LOOKUPS` unchanged and `alloc_count::count(perf::threads) == (0, 0)` - fails on every system without the fix.
 
-- **Root cause:** #18's fix (`keep_take_room`) makes only the chunks ahead of time. The list
-  holding them (`Take.chunks`, `Vec::with_capacity(256)`) and the `takes` map entry are still
-  made and grown in `render`. `playing_asks_for_no_memory` hides it: the take starts during the
-  warm-up blocks and only about 6 chunks are counted.
-- **Change (engine.rs):** (a) `Rt.spare_lists: Vec<Vec<Vec<f32>>>`; the `or_insert_with` closure
-  becomes `Take { chunks: self.spare_lists.pop().unwrap_or_default() }`. (b) `keep_take_room(armed)`
-  keeps `armed + 1` spare lists of capacity 512 and calls `rt.takes.reserve(armed)`. (c) For each
-  live take with little room left, make a list twice the size outside the lock; under the lock move
-  the chunk headers over (`extend(drain(..))`) and swap; drop the old list after unlocking.
-  (d) app.rs's `std::mem::take(&mut rt.takes)` leaves a map with no room: drain it instead
-  (filtered by `slot_rec`), which keeps the capacity.
-- **Also cover:** slot takes (same line, keyed by `slot_rec`).
-- **Test (`take_chunk_tests`):** one armed track recording, `keep_take_room(1)` between blocks as
-  the screen does, `render(512)` for more than 300 chunks; count allocations in `render` from the
-  very first recording block: (0, 0). Fails today at the first block and at chunk 257.
+## #841 set_clip_notes bars still stops at the old End marker (#740 again)
+- **Why the earlier fix missed it:** #740 fixed the Arrangement span (`me.len`, mcp.rs:645-662) and its test made the clip with `add_clip` (no End marker). How long a non-looping clip plays comes from `model::clip_end` (model.rs:2121), which returns `end_marker` when > 0, so setting `length` alone changes nothing heard; the reply's "plays N bars" also reads `length`.
+- **Root cause:** mcp.rs:638-640 writes `c.length = b * bar` directly; there is no model operation for "this clip now plays this long".
+- **The change:**
+  - model.rs beside `clip_end`: `pub fn set_clip_len(c: &mut Clip, len: f64)`: sets `length`; if `!c.looping && c.end_marker > 0.0` moves `end_marker` to `len`; clamps `start_marker` below `len - 0.0625` and `loop_start` below `len`.
+  - mcp.rs:639 calls it; mcp.rs:650 takes the Arrangement span from `clip_end(&me.clip) - start_marker - offset`.
+  - set_info (mcp.rs:294) reports "bars" from `clip_end(c)` for non-looping clips.
+- **Siblings to cover:** arrange.rs:1059 (right-edge resize of an Arrangement MIDI clip, `ac.clip.length = ac.offset + nl`) and app.rs:224 (`record_into` growing `a.clip.length` past the old marker) call `set_clip_len`. clippanel.rs:370/405/448-479 and detail.rs:1996/2009 (looping clip / loop brace) and app.rs:5391 are right. Doc on `Clip::length`: "change it with `set_clip_len`".
+- **Test:** `mcp::tests::set_clip_notes_bars_move_the_end_marker`: a 1-bar Arrangement clip with `looping = false`, `end_marker = 4.0`; `set_clip_notes` with bars 4 and notes on beats 4..15: `clip_end >= 16`, the reply says 4 bars; through the engine (`Engine::new`, sync, play, render 8 s at 120 BPM) `notes_sent == 12`; the same for the scene path. Plus an arrange test: dragging the right edge to bar 4 gives `clip_end == 16`. Old code: 0-1 notes, `clip_end` 4.
 
+## #843 Chord and Scale's record of held keys is never cleared (came with #824)
+- **Why the earlier fix missed it:** #824 added `MidiFxState::became` (engine.rs:96-145) but no reset path clears it: `forget_notes` (engine.rs:148) leaves it out; `DevRt::notes_off` (engine.rs:6142) calls `forget_notes` only for `midi_fx_timed` kinds (Chord/Scale aren't); `let_go` (engine.rs:1901) acts only for timed devices and racks; the track path calls it only `if !d.on && (midi_fx_timed || chains)` (engine.rs:4369). After Stop, a clip stop (`cut_notes`, engine.rs:962) or switching off, entries stay; clip notes keep their id, so a stale entry matches the wrong note-off; after 128 entries `keep_became` records nothing and #824 is back.
+- **Root cause:** no single reset of per-device MIDI state (engine.rs:148-159, 1901-1911, 6142-6144, 4369).
+- **The change:**
+  - `MidiFxState::forget_notes` is the one "forget everything": add `self.became.clear()`.
+  - `DevRt::notes_off` calls `self.mfx.forget_notes()` for every device (only `clear()`s: no allocation) - covers Stop (engine.rs:3461), `cut_notes`, engine.rs:7261.
+  - Switched off: `let_go` also runs a new `let_go_became(&mut dv.mfx, evs)` that puts a note-off at offset 0 for every pitch in `became` (as `let_go_timed`), then clears it; engine.rs:4369 calls `let_go` for every switched-off device (a no-op for other kinds).
+  - Can't wear out: in `keep_became`, when full `remove(0)` (oldest); `take_became` uses `remove` (keeps order); a note-on for a `(key, id)` already recorded replaces that entry.
+- **Siblings to cover:** the rack chain path (engine.rs:6212, 6318) already calls `let_go`; in `chain_note_offs` (engine.rs:1850-1855) a switched-off Chord in a muted chain also calls `let_go`. Doc on `MidiFxState`: every field is cleared in `forget_notes`.
+- **Test:** `engine::tests::chord_forgets_held_keys_at_stop_and_switch_off` (as `a_held_key_ends_what_chord_or_scale_made_of_it`, engine.rs:11329): (1) Chord type 3 + synth, note-on id 7, render, `rt.stop()` without note-off, type 1, note-on/off id 7, render: synth `sounding` empty and `became` empty; (2) 200 rounds of note-on then Stop: `became.len() == 0`; (3) hold a key, switch the Chord off, render: all 4 tones released. Old code: an extra tone sounding; 128; 3 tones sounding.
+
+## #852 Insert MIDI Clip's frozen-track check looks at another track (#780 again)
+- **Why the earlier fix missed it:** #780 put its own frozen check in `insert_empty_midi_clip` (actions.rs:182-192) on a `target` it works out itself; the third branch (actions.rs:212-218) puts the clip on `self.sel.track()`, never checked. Since 26a61c36 (#815/#838) `refuse_new_clip(t)` at the top of `new_midi_clip` (app.rs:3096) and `arr_new_midi_clip` (arrange.rs:1888) stops the clip landing on the frozen track, but two flaws stay: the caller's second rule can refuse, with the wrong track's message, an insert going to an unfrozen track; and it exists only because a frozen MIDI track has kind Audio (app.rs:5331), so the `kind == Midi` filters (actions.rs:196, 208, 214) answer "Select an empty slot on a MIDI track" before the primitive's rule.
+- **Root cause:** actions.rs:182-192 works out "which track" twice with different logic; the `kind == Midi` checks run before the primitive.
+- **The change:** delete the `target` check (actions.rs:182-192); add `Track::takes_midi_clips(&self) -> bool` in model.rs (`self.frozen.as_deref().map_or(self.kind, |f| f.kind) == TrackKind::Midi && !self.is_group`) and use it in place of `kind == TrackKind::Midi` at actions.rs:196, 208, 214 and in `new_midi_clip` (app.rs:3100) / `arr_new_midi_clip` (arrange.rs:1892) after `refuse_new_clip`. Each branch goes to its primitive with the exact track that gets the clip; the primitive's `no_clips_here` speaks once, on the right track.
+- **Siblings to cover:** the Capture MIDI / Session Record pick in app.rs (the `find(|&i| ... kind == TrackKind::Midi && self.no_clips_here(i).is_none())` from 26a61c36), MIDI file drops (`drop_ok`, app.rs:2860); MCP `add_clip` (mcp.rs:427, `editable_track`) is fine. No caller keeps a frozen check of its own (grep `frozen.is_some()` in actions.rs, app.rs, arrange.rs outside `clips_locked`).
+- **Test:** `actions::frozen_insert_tests::insert_midi_clip_checks_the_track_that_gets_it` (Session View): (1) unfrozen audio track A with its empty slot selected, `sel.track()` a frozen MIDI-kind track B: `insert_empty_midi_clip()` leaves B unchanged and the status names B as frozen; (2) A frozen (former MIDI), unfrozen MIDI track B selected: the clip goes to B or the message names A, never "frozen" about B. At HEAD (2) fails.
+
+## #850 + #920 Paste/Duplicate Time change automation outside the pasted range
+- **Why the earlier fix missed it:** #811 (`d98b28f4`) added the "hold the old value on both sides of the piece" points only behind `if new_lane`, assuming an existing lane was already framed by `insert_time_in`'s held gap. That is wrong twice: (a) with no point at or after `at`, `insert_time_in` adds nothing (`if after`) - #850; (b) with points after `at`, the held point it puts at `at` falls inside the range `paste_piece` then deletes - #920.
+- **Root cause:** `src/model.rs:3878-3896` (`insert_time_in`) adds the held points `(at,v)`/`(at+len,v)` only when `after`; `src/model.rs:3924` (`paste_piece`) `retain(!(at <= beat < end))` removes `(at,v)` too; `src/model.rs:3929-3936` frames only a new lane.
+- **The change:** one framing rule in `paste_piece`, the same for every lane (drop the `new_lane` branch):
+  1. After `ensure_auto` and before the `retain`, read both edge values from the lane as `insert_time` left it: `v_in = l.value_at(at)`, `v_out = l.value_after(end)`; on an empty lane use `held` for both (a lane `ensure_auto` just made gives `held`, so #811's behaviour stays).
+  2. `retain` as now, then extend with the piece's points.
+  3. If `at > 1e-6` and no point lies in `(at-2e-6, at)`, push `(at-1e-6, v_in, curve 0)`.
+  4. If no point is within 1e-9 of `end`, push `(end, v_out, curve 0)`.
+  5. Sort (stable). Put it in a helper `frame_piece(l, at, end, v_in, v_out)` with a doc naming #811, #850, #920. Leave `insert_time_in`'s `after` guard alone (plain Insert Time is right).
+- **Siblings to cover:** `paste_time` calls `paste_piece` for live tracks (`model.rs:4067`) and frozen originals (`model.rs:4073`); `duplicate_time` (`model.rs:4086`) goes through `paste_time`; callers `app.rs:5029`, `app.rs:5114`; Main's tempo lane is in `all_tracks_mut`. `delete_time_in` (`model.rs:3798-3820`) is already right (inserts `(a,va)`, `(a,vb)` after its retain): the model for this rule.
+- **Test:** `model::time_tests::a_pasted_piece_leaves_an_existing_lane_alone_outside_it` through `Song::paste_time`/`duplicate_time`: (1) #850: Volume `(0,0.5)`,`(8,0.5)`, paste at 16 a chunk ending at 0.9: `value_at` 12, 16-1e-3, end+0.5, end+50 all 0.5; (2) #920: `(0,0)`->`(32,1)`, copy [24,28), paste at 16: `value_at(8)==0.25`, `value_at(16-1e-3)`~0.5, `value_at(20)==0.5`; (3) Duplicate Time of [8,12) on `(0,0)`,`(4,1)`: 1 after the copy; (4) #811's test still passes. Old code: a ramp at 12 and 0.9 after the piece; 0.375 at beat 8. (#920 is held back this run; the shared rule fixes it with #850 - say so in its row.)
+
+## #856 Stops decided on a stale `rv.playing` send the playhead home (#804/#805 again)
+- **Why the earlier fix missed it:** #804/#805 (`d0a7026a`) added `stop_if_playing` and switched only the two reported callers. The trap stayed the default: `stop()` still means "stop, or go home if already stopped", and every other caller pairs it with the one-frame-stale `self.rv.playing`. Even the menu twin of #805 (`menus.rs:629-631`, `stop(); play()`) was missed.
+- **Root cause:** `src/app.rs:2137-2147`: `stop()` resets `start_marker = 0` when the engine is already stopped, but callers decide on `self.rv.playing`: `app.rs:2123` (`toggle_play`), `6169` (mapped Play), `6229` (clock Stop), `7543` (`net_frame`), `command_run.rs:216` (`playback.continue`), `controlbar.rs:700` (Play click), `menus.rs:630`.
+- **The change:** make "go home" opt-in by name, and decide on the engine's state under one lock.
+  1. Rename today's `stop()` to `stop_pressed()` (the Stop button: a second press goes home); use it only from `controlbar.rs:712`, `MapTarget::Stop` (`app.rs:6174`) and the surface's `Act::Stop` (`app.rs:6346`).
+  2. New `stop()` = "make sure it is stopped": one `self.engine.lock()`, `if !rt.playing { return; }`, then today's body without the home reset. Delete `stop_if_playing`; its callers use `stop()`.
+  3. Add `play_from_marker()`: one lock; stop if playing (clear `rec_notes`, `take_pass`), `rt.beat = start_marker; rt.play()`. Use it for mapped Play, the control-bar Play click, `playback.play_from_insert` and `menus.rs:629`.
+  4. `toggle_play`, `playback.continue`, clock Start/Continue/Stop (`app.rs:6219-6231`) and MCP `Some(true) if !self.rv.playing` (`mcp_live.rs:1742`) read `self.engine.lock().playing`.
+- **Siblings to cover:** all of the above; grep `rv.playing` next to `stop()`/`play()`: `app.rs:2123, 6169, 6219, 6224, 6229, 7522-7543`, `command_run.rs:216`, `controlbar.rs:700`, `menus.rs:623-631`, `mcp_live.rs:1742`. Display-only reads (`controlbar.rs:687`, `arrange.rs`) stay.
+- **Test:** `app::app_tests::a_stale_playing_flag_never_sends_a_stopped_playhead_home`: `App::for_tests()`, `set_position(8 bars)`, engine stopped, `app.rv.playing = true`; (a) `toggle_play()` plays from the marker; (b) `run_mapping(MapTarget::Play)` too; (c) with `ext_sync`, `follow_clock(0,[0xFC,0,0],0)` keeps the marker; (d) `playback.continue` keeps it; (e) `MapTarget::Stop` with `rv.playing = false` does go home (the double-Stop feature). Old code: (a)-(d) leave `start_marker == 0`.
+
+## #857 Queued lights go out on the wrong MIDI port after outputs change (came with #827)
+- **Why the earlier fix missed it:** #827 (`425679cf`) resends everything when `feedback_outs` reports changed outputs, but the backlog keeps raw port indices from the old list, and `grid_feedback` calls `flush_lights()` before it refreshes its outs (`app.rs:6418`), so stale entries go out first.
+- **Root cause:** `src/app.rs:618` `light_backlog: Vec<(usize,[u8;3])>` is keyed by an index valid for one generation of `midi_out_ports` (changed at `app.rs:6553-6560`, and when `prefs.grid_in`/`surface_in` change, `app.rs:6421`, `6508`); `send_lights` (`app.rs:6462`) and `flush_lights` (`app.rs:6483`) never re-check.
+- **The change:** a queued light names its port by name and goes out only while that port is still a feedback output.
+  1. `light_backlog: Vec<(String,[u8;3])>`; `send_lights` maps each `outs` index to `midi_out_ports[i]`; "same light" matches on the name.
+  2. `flush_lights` first retains entries whose name is in `grid_outs ∪ surface_outs` and in `midi_out_ports`, then sends with `position(name)`; the rest are dropped (the #827 reset resends the current state).
+  3. In `grid_feedback`, move the leading `flush_lights()` after `feedback_outs(...)`.
+  4. `fn set_midi_out_ports(&mut self, ports)` (used by `app.rs:1350`, `app.rs:6557`) updates app and engine lists and clock ports, then prunes the backlog; make the field private to it.
+- **Siblings to cover:** `apply_clock_ports` (`app.rs:6533`) already maps by name; every future rescan goes through `set_midi_out_ports`.
+- **Test:** `app::app_tests::queued_lights_never_reach_a_port_that_is_no_longer_theirs`: `midi_out_ports = ["Pads","Fader Box"]`, `grid_in = ["Pads"]`, a full `sync_channel(1)` as `lights_tx` (as `surface_lights_never_wait_on_a_full_queue`), `grid_feedback()`: backlog not empty; reorder to `["Fader Box","Pads"]`, fresh large channel, `flush_lights()`: nothing on port 0; `grid_in = []`, `flush_lights()`: nothing sent. Old code: the grid's note-ons arrive on index 0 (Fader Box).
+
+## #860 Rack chain list edits the wrong chain or panics after an earlier reshape (#726 again)
+- **Why the earlier fix missed it:** #726 (`c5c21b49`) moved only the device section onto device uids (`dev_place`); chain rows `nd.chains[ci]` became `get_mut(ci)`, which no longer panics but still edits the wrong chain. Its `reshaped` flag only knows this call's own Duplicate/Delete, not an `nd` that already differs from `d` when the list is drawn.
+- **Root cause:** `src/rackview.rs:131-290`: row edits address `nd` by the drawn index `ci` from `d` (lines 168, 178, 188, 194, 205, 211, 255, 265, 278); `rackview.rs:297` `nd.chains[ci].clone()` panics when `nd` is shorter; also `313` (delete by `ci`), `474`/`494` (add device to chain `ci`), `677` (macro-range sliders filter `nd.macro_maps` by drawn `ci`/`di`); `319`/`429` the `reshaped` flag.
+- **The change:** one chain resolver next to `dev_place`:
+  1. `fn chain_in(d:&Device, nd:&Device, ci:usize) -> Option<usize>`: if `same_chains(d,nd)` (same count, each chain's device-uid list equal) `Some(ci)`; else the chain in `nd` with the drawn chain's device-uid list (unique for non-empty lists); `None` for an empty chain.
+  2. Every row edit and dup/extract/delete goes through `chain_in`; Dup uses `nd.chains.get(k).cloned()`.
+  3. Replace `reshaped` with `if !same_chains(d, nd) { return; }` before the device section (covers 474, 494, 677; `macro_maps` are index-keyed, so edit them only when the shapes match).
+- **Siblings to cover:** `zoneview.rs:222` `nd.zones[sel]` -> `nd.zones.get(sel)`, skip if None. The kit view (`kitview.rs:587-611`) already finds chains by key and uid.
+- **Test:** `rackview::reshaped_rack_tests::chain_row_edits_hit_their_own_chain_after_a_chain_went` (the #726 harness): chains A, B, C, `nd.remove_chain(0)` before `rack_view`; click `("rk_solo", ru, 2usize)`: in `nd` C is soloed, B not; `("rk_ch", ru, 2usize)` menu -> Duplicate Chain: no panic, "C Copy" follows C. Old code: Solo lands nowhere or on B; Duplicate panics.
+
+## #861 Favorited tunings and template tracks never listed; key collision with clips (#683 again)
+- **Why the earlier fix missed it:** #683 (`891b4441`) keyed by identity only the variants it thought of; everything else falls through to `"{icon_kind}:{name}"`. Favorites also scans a hand-written list of five locations.
+- **Root cause:** `src/browser.rs:176-187` `fav_key`'s wildcard fallback: `TemplateTrack` gets `Clip:<name>` (same as `Clip(i)`), `EffectPreset`/`DevicePreset` share `Preset:<name>`, `Tuning` gets `Tuning:<name>`; `browser.rs:971` Favorites loops only `["Drums","Sounds","Instruments","Plug-Ins","All"]`; `browser.rs:709` `is_fav` also matches a bare `r.name`.
+- **The change:**
+  1. `fav_key` an exhaustive `match` on `BrowserItem` with no `_` arm: `tuning:{TUNINGS[i].0}`, `template:{TEMPLATES[i]}`, `template_track:{template}/{track}`, `clip:{name}`, `groove:{GROOVES[i].0}`, `effect_preset:{device id}/{name}`.
+  2. `DevicePreset` in `item_file` (`browser.rs:2413-2418`) so it is `file:`.
+  3. Favorites iterates `["Drums","Sounds","Instruments","Plug-Ins"]` then every `LIBRARY` entry (`browser.rs:11`), deduplicated by `seen`.
+  4. Migrate bare-name favorites once at prefs load (each to the key of the first row with that name, in that order); then drop the `f.contains(&r.name)` arm from `is_fav`.
+- **Siblings to cover:** every former fallback (`Clip`/`TemplateTrack`, `EffectPreset`/`DevicePreset`, `Template`, `Groove`, `Tuning`); the add/remove favorite menu uses `fav_key` and follows.
+- **Test:** `browser::tag_and_key_tests::favorites_list_tunings_and_template_tracks_by_their_own_key`: push `fav_key` of the Just tuning row and of a `TemplateTrack` row; `rows_for("Favorites")` lists both; a `Clip(0)` row with the template track's name is `!is_fav`; keys start `tuning:`/`template_track:`. Old code: neither listed, the clip row marked.

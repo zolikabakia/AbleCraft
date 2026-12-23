@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(98).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(122).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 841 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 57 | Nothing to verify yet |
-| Numbered findings | 939 | 841 fully verified (90 %) |
+| Open, not fixed (here) | 81 | Nothing to verify yet |
+| Numbered findings | 963 | 841 fully verified (87 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 45 Low findings
-and 1 Info: 57 open, 7 fixed in part and 34 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 69 Low findings
+and 1 Info: 81 open, 7 fixed in part and 34 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -376,6 +376,30 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Open | 2026-12-23 01:25 |  |  |
 | 906 | Code quality | Low | Six more inline xorshift32 copies beside `dsp_common::Rng` | Open | 2026-12-23 01:25 |  |  |
 | 907 | Code quality | Low | Leftovers of #870 and #891: convo sizes by the first channel inline; five local imports still name `Relaxed` | Open | 2026-12-23 01:25 |  |  |
+| 940 | Code quality | Low | Adding a scene at the end when a track has no empty slot is written three times | Open | 2026-12-23 02:55 |  |  |
+| 941 | Code quality | Low | The clip panel's 'move to the next column' block is pasted five times with the same comment | Open | 2026-12-23 02:55 |  |  |
+| 942 | Code quality | Low | Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times | Open | 2026-12-23 02:55 |  |  |
+| 943 | Code quality | Low | A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice | Open | 2026-12-23 02:55 |  |  |
+| 944 | Code quality | Low | Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test | Open | 2026-12-23 02:55 |  |  |
+| 945 | Code quality | Low | Mixing a stereo pair into the Ext. Out sends is written three times in the engine | Open | 2026-12-23 02:55 |  |  |
+| 946 | Code quality | Low | Four doc comments sit on the wrong item or hold a leftover fragment | Open | 2026-12-23 02:55 |  |  |
+| 947 | Code quality | Low | craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop | Open | 2026-12-23 02:55 |  |  |
+| 948 | Code quality | Low | Double-click-to-default for device curve handles is written three times in devview | Open | 2026-12-23 02:55 |  |  |
+| 949 | Code quality | Low | The root-note menu and the clip grid menu are each written twice | Open | 2026-12-23 02:55 |  |  |
+| 950 | Code quality | Low | The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice | Open | 2026-12-23 02:55 |  |  |
+| 951 | Code quality | Low | Nine test-only Plugin stubs repeat the same no-op methods | Open | 2026-12-23 02:55 |  |  |
+| 952 | Code quality | Low | single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times | Open | 2026-12-23 02:55 |  |  |
+| 953 | Code quality | Low | netsync tests write the same poll-until-true closure three times | Open | 2026-12-23 02:55 |  |  |
+| 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Open | 2026-12-23 02:55 |  |  |
+| 955 | Code quality | Low | save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code | Open | 2026-12-23 02:55 |  |  |
+| 956 | Code quality | Low | read_sfz_text copies files::read_text_limited apart from its message and its non-UTF-8 handling | Open | 2026-12-23 02:55 |  |  |
+| 957 | Code quality | Low | The Drum Sampler's noise() is another inline xorshift32 copy of dsp_common::Rng (missed by #906) | Open | 2026-12-23 02:55 |  |  |
+| 958 | Code quality | Low | Five more doc comments sit on the wrong item | Open | 2026-12-23 02:55 |  |  |
+| 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Open | 2026-12-23 02:55 |  |  |
+| 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Open | 2026-12-23 02:55 |  |  |
+| 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Open | 2026-12-23 02:55 |  |  |
+| 962 | Code quality | Low | Three serde default fns in model.rs all return true | Open | 2026-12-23 02:55 |  |  |
+| 963 | Code quality | Low | Three sfz tests write the same test tone WAV by hand | Open | 2026-12-23 02:55 |  |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
@@ -391,4 +415,4 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
-- [Code quality](review/code-quality.md) (13)
+- [Code quality](review/code-quality.md) (37)
