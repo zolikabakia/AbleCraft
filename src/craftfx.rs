@@ -184,6 +184,19 @@ pub fn ring_mod() -> CraftFx {
     })
 }
 
+// ------------------------------------------------------------------ Signal Generator
+
+/// The Signal Generator (kept for older Sets) on craft-libs' signal generator: the same three
+/// controls under the same ids and choices (Waveform: Sine, Square, Saw, Triangle, White Noise,
+/// Pink Noise; Frequency; Level).
+pub fn signal_generator() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::utility::GEN_INFO, "signal_generator", |p, fx| {
+        for id in ["waveform", "freq", "level"] {
+            fx.set_param(id, p.get(id).unwrap_or(0.0));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
