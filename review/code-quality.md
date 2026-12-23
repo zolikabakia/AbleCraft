@@ -291,10 +291,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `pub fn read_bytes_limited(path, limit, too_big: &str) -> Result<Vec<u8>, String>` in files.rs formatting "{path}: {too_big} (more than {} MB)"; read_text_limited = it + its UTF-8 check; read_sfz_text = it + the Latin-1 fallback. Messages unchanged. Covered by files::text_past_the_limit_is_refused and sfz::a_huge_sfz_is_refused_before_it_is_read.
 
-### - [ ] 957. The Drum Sampler's noise() is another inline xorshift32 copy of dsp_common::Rng (missed by #906) (Low)
+### - [x] 957. The Drum Sampler's noise() is another inline xorshift32 copy of dsp_common::Rng (missed by #906) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:46 UTC. The Drum Sampler's `rng` is a `crate::dsp_common::Rng` seeded 0x9e37_79b9 (nonzero: bit-identical), `noise()` is deleted and its one caller uses `self.rng.bi()` (src/drumsamp.rs).
+- **To verify:** Build, clippy and the full suite pass, `golden::every_device_sounds_as_recorded` (the Drum Sampler unchanged) and `drumsamp::the_pitch_envelope_and_effects_change_the_hit` included.
 
 `src/drumsamp.rs:61, 68, 82-87, 180`: `noise()` is exactly `dsp_common::Rng::bi()` on a u32 field seeded 0x9e37_79b9 (nonzero, so Rng's zero guard never fires: bit-identical). Only caller drumsamp.rs:180.
 

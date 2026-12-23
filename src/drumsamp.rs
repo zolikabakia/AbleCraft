@@ -58,14 +58,14 @@ pub struct DrumSampler {
     sample: Option<Arc<dyn SampleSource>>,
     v: [Voice; VOICES],
     filt: [Biquad; 2],
-    rng: u32,
+    rng: crate::dsp_common::Rng,
     events: Vec<(usize, u8, u8)>,
 }
 
 impl DrumSampler {
     pub fn new() -> Self {
         let f = Biquad::design(FilterType::LowPass, 20000.0, 0.7, 0.0, 48000.0);
-        Self { p: Params::new(&DS_INFO), sr: 48000.0, sample: None, v: [Voice::default(); VOICES], filt: [f, f], rng: 0x9e37_79b9, events: Vec::with_capacity(EVENTS_MAX) }
+        Self { p: Params::new(&DS_INFO), sr: 48000.0, sample: None, v: [Voice::default(); VOICES], filt: [f, f], rng: crate::dsp_common::Rng(0x9e37_79b9), events: Vec::with_capacity(EVENTS_MAX) }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -78,12 +78,6 @@ impl DrumSampler {
         // a free voice, else the oldest
         let k = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).max_by(|a, b| self.v[*a].t.total_cmp(&self.v[*b].t)).unwrap_or(0));
         self.v[k] = Voice { on: true, note, vel: vel as f32 / 127.0, pos: start, end, t: 0.0, ph: 0.0, amp: 0.0, pitch: 1.0, rising: true, stopping: false };
-    }
-    fn noise(&mut self) -> f32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 17;
-        self.rng ^= self.rng << 5;
-        self.rng as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
 }
 
@@ -177,7 +171,7 @@ impl Plugin for DrumSampler {
                 if !self.v[vi].on {
                     continue;
                 }
-                let nz = if effect == 3 { self.noise() } else { 0.0 };
+                let nz = if effect == 3 { self.rng.bi() } else { 0.0 };
                 let x = &mut self.v[vi];
                 // the envelope: a short rise, then the decay
                 // (a hit stopped in its attack rises no more: the rise and the stop's fade met at a
