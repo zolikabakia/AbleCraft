@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 910 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 39 | Nothing to verify yet |
 | Numbered findings | 992 | 910 fully verified (92 %) |
 
@@ -346,7 +346,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 949 | Code quality | Low | The root-note menu and the clip grid menu are each written twice | Open | 2026-12-23 02:55 |  |  |
 | 950 | Code quality | Low | The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice | Open | 2026-12-23 02:55 |  |  |
 | 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Open | 2026-12-23 02:55 |  |  |
-| 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Fixed in part | 2026-12-23 02:55 | 2026-12-23 10:39 |  |
+| 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:00 |  |
 | 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Open | 2026-12-23 02:55 |  |  |
 | 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Open | 2026-12-23 02:55 |  |  |
 | 965 | Code quality | Low | Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` | Open | 2026-12-23 12:30 |  |  |

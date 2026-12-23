@@ -204,13 +204,15 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** `fn render_dir(&self, sub: &str) -> PathBuf` on App in editops.rs beside file_stamp (makes the folder, errors ignored as now) and a free `fn safe_file_name(s: &str) -> String`; the six sites call them; 4796 becomes `safe_file_name(s).trim().to_string()`. File names and folders byte-identical. Covered by the slice, separate-stems, consolidate and freeze/bounce tests.
 
-### - [ ] 959. Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines (Low)
-- **Status:** Validation 2026-12-23: the manual_pdf.rs half is clean, but the model.rs line was `GROOVES`' own doc (`pub const GROOVES` at src/model.rs:5174 still exists): put 'Swing grooves for the browser: (name, grid in beats, swing percent 50..75).' back above it.
+### - [x] 959. Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines (Low)
+- **Status:** Fixed, not yet verified
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
 - **Fixed:** 2026-12-23 10:39 UTC. The orphan 'Swing grooves' line on `TUNINGS` (model.rs) and the older one-line summary on `count_lines` (manual_pdf.rs) are deleted. Comments only.
 - **To verify:** The diff shows two deleted /// lines; build, clippy and the full suite pass.
+- **Fixed:** 2026-12-23 19:00 UTC. The 'Swing grooves for the browser: (name, grid in beats, swing percent 50..75).' line, deleted in run 8 as an orphan on TUNINGS, is put back where it belongs: on `GROOVES` (src/model.rs), which does exist. Comment only.
+- **To verify:** The diff adds one /// line above GROOVES; build, clippy and the full suite pass.
 
 `src/model.rs:5049, src/manual_pdf.rs:348`: model.rs:5049 '/// Swing grooves for the browser...' opens TUNINGS' doc, though no swing-groove list exists any more. manual_pdf.rs:348 is an older one-line summary the next three lines restate in full.
 

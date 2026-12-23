@@ -5273,6 +5273,7 @@ pub fn song_tuning(s: &Song) -> [f32; 12] {
     }
 }
 
+/// Swing grooves for the browser: (name, grid in beats, swing percent 50..75).
 pub const GROOVES: &[(&str, f64, f64)] = &[
     ("Straight 8ths", 0.5, 50.0),
     ("Swing 8ths 55", 0.5, 55.0),
