@@ -1057,8 +1057,11 @@ impl App {
                     && ui.input(|i| i.pointer.primary_pressed())
                 {
                     self.launch_clip_held(ti, s);
-                    self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
-                    self.sel.set_track(TrackRef::Track(ti));
+                    // (only with "Select on Launch" on, as a Trigger or Toggle click - #979)
+                    if self.prefs.select_on_launch {
+                        self.sel.set_clip(Some(ClipSel::Slot(ti, s)));
+                        self.sel.set_track(TrackRef::Track(ti));
+                    }
                 }
                 if tresp.clicked() && !dropping {
                     if !matches!(launch_mode, LaunchMode::Gate | LaunchMode::Repeat) {
@@ -2731,6 +2734,29 @@ mod menu_delete_tests {
         drop(view);
         assert!(h.rect_of(Id::new(("arm", ua))).is_some(), "a track that isn't frozen has its Arm button");
         assert!(h.rect_of(Id::new(("arm", ub))).is_none(), "the frozen track has none");
+    }
+
+    /// With "Select on Launch" off, launching a clip in Gate (or Repeat) mode leaves the
+    /// selection where it was, as a Trigger clip's launch does: the press picked it (#979).
+    #[test]
+    fn a_gate_clips_launch_keeps_the_selection_with_select_on_launch_off() {
+        let (mut app, mut h) = session(2, 2);
+        app.prefs.select_on_launch = false;
+        let mut c = crate::model::Clip::midi("gate", [0, 0, 0], 4.0);
+        c.launch_mode = crate::model::LaunchMode::Gate;
+        app.song.tracks[1].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(None);
+        let uid = app.song.tracks[1].uid;
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let play = h.rect_of(Id::new(("slotplay", uid, 0usize))).expect("the clip's launch button");
+        h.click(play.center(), false, &mut view);
+        drop(view);
+        assert_eq!(app.sel.track(), TrackRef::Track(0), "the track selection stays");
+        assert_eq!(app.sel.clip(), None, "no clip picked");
     }
 
     #[test]
