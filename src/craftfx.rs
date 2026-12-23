@@ -108,6 +108,30 @@ impl CraftFx {
     }
 }
 
+/// The devices that play on craft-libs' effects, by kind: the one list (`fx::create` asks
+/// `create` first).
+pub const KINDS: &[&str] = &["phaser", "flanger", "expander_gate", "maximizer", "ring_mod", "signal_generator", "gain", "dither", "invert", "eq_1band", "trim", "pitch_shifter", "channel_eq"];
+
+/// The device of `kind` on its craft-libs effect, if it is one of `KINDS`.
+pub fn create(kind: &str) -> Option<CraftFx> {
+    Some(match kind {
+        "phaser" => phaser(),
+        "flanger" => flanger(),
+        "expander_gate" => gate(),
+        "maximizer" => maximizer(),
+        "ring_mod" => ring_mod(),
+        "signal_generator" => signal_generator(),
+        "gain" => gain(),
+        "dither" => dither(),
+        "invert" => invert(),
+        "eq_1band" => eq_1band(),
+        "trim" => trim(),
+        "pitch_shifter" => pitch_shifter(),
+        "channel_eq" => channel_eq(),
+        _ => return None,
+    })
+}
+
 /// The map of a device whose controls the craft effect takes as they are: each of the device's
 /// parameters set under its own id, in the device's order.
 fn same_ids(p: &Params, fx: &mut dyn AudioEffect) {
@@ -607,6 +631,17 @@ mod tests {
         assert!((db - 12.0).abs() < 1.0, "the Mid lifts by {db} dB");
         let (open, cut) = (level(&[], 30.0), level(&[("low_cut", 1.0)], 30.0));
         assert!(cut < open * 0.3, "Low Cut takes 30 Hz down: {cut} vs {open}");
+    }
+
+    /// `KINDS` and `create` name the same devices, each its own (the list and the match are
+    /// written side by side: one left out of either is caught here).
+    #[test]
+    fn every_kind_is_made_on_craft_libs() {
+        for kind in KINDS {
+            let fx = create(kind).unwrap_or_else(|| panic!("{kind} isn't made"));
+            assert_eq!(fx.info().id, *kind, "{kind} makes its own device");
+        }
+        assert!(create("chorus").is_none(), "only those");
     }
 
     /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first

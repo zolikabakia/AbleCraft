@@ -280,10 +280,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** `fn same_ids(p: &Params, fx: &mut dyn AudioEffect)` iterating `p.info.params` passed as the map for the six; optionally `fn get(p, id)` for phaser, flanger, eq_1band; compute `kn` once at craftfx.rs:90. Tests: golden every_device_sounds_as_recorded, a_key_drives_a_craft_device.
 
-### - [ ] 985. The list of moved devices is written twice (fx::create and golden::moved_devices) (Low)
+### - [x] 985. The list of moved devices is written twice (fx::create and golden::moved_devices) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:13 UTC. The devices on craft-libs are listed once: `craftfx::KINDS` and `craftfx::create(kind)`, which `fx::create` asks before its own match (the thirteen arms there are gone); golden's moved_devices went with #983 (src/craftfx.rs, src/fx.rs).
+- **To verify:** `craftfx::tests::every_kind_is_made_on_craft_libs` (every KINDS entry made as its own device), `golden::every_device_sounds_as_recorded` and `craftfx::tests::a_key_drives_a_craft_device` pass, with the full suite.
 
 `src/fx.rs:1428-1438; src/golden.rs:320-324, 338-340`: The ten kinds on craft-libs are match arms in fx::create and again in golden::moved_devices, so an 11th move edits both; move_report rebuilds all ten old devices 21 times to find one.
 

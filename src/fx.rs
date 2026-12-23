@@ -1425,22 +1425,13 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
             }
         };
     }
+    // (the devices on craft-libs' effects: src/craftfx.rs, its one list)
+    if let Some(fx) = crate::craftfx::create(kind) {
+        return Some(Box::new(fx));
+    }
     let flat = Biquad::new(Coeffs::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0));
     Some(match kind {
         "auto_filter" => Box::new(AutoFilter::new()),
-        // (on craft-libs' effects: src/craftfx.rs)
-        "phaser" => Box::new(crate::craftfx::phaser()),
-        "pitch_shifter" => Box::new(crate::craftfx::pitch_shifter()),
-        "trim" => Box::new(crate::craftfx::trim()),
-        "eq_1band" => Box::new(crate::craftfx::eq_1band()),
-        "invert" => Box::new(crate::craftfx::invert()),
-        "dither" => Box::new(crate::craftfx::dither()),
-        "gain" => Box::new(crate::craftfx::gain()),
-        "signal_generator" => Box::new(crate::craftfx::signal_generator()),
-        "ring_mod" => Box::new(crate::craftfx::ring_mod()),
-        "maximizer" => Box::new(crate::craftfx::maximizer()),
-        "expander_gate" => Box::new(crate::craftfx::gate()),
-        "flanger" => Box::new(crate::craftfx::flanger()),
         "stereo_utility" => Box::new(Utility { p: Params::new(&UTILITY_INFO), sr: 48000.0, lp: flat }),
         "tempo_echo" => Box::new(Echo {
             p: Params::new(&ECHO_INFO),
@@ -1495,7 +1486,6 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
         "vinyl" => Box::new(crate::fx2::Vinyl::new()),
         "time_align" => Box::new(crate::fx3::TimeAlign::new()),
         "speaker_cab" => Box::new(crate::fx3::SpeakerCab::new()),
-        "channel_eq" => Box::new(crate::craftfx::channel_eq()),
         "filter_delay" => Box::new(crate::fx3::FilterDelay::new()),
         "grain_delay" => Box::new(crate::fx3::GrainDelay::new()),
         "bus_comp" => Box::new(crate::fx3::BusComp::new()),
