@@ -257,10 +257,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** A file-level #[cfg(test)] `fn test_socket(prefix: &str) -> impl Fn() -> Name<'static> + Clone` holding both cfg arms (keeps the pid/nanos format; 595 passes ""), and #[cfg(test)] `fn intake_until_some(intake: &FileIntake) -> Vec<Intake>` for the four identical loops; `mod tests` and `mod ack_tests` use them. Covered by the single.rs tests themselves on Windows and Linux CI.
 
-### - [ ] 953. netsync tests write the same poll-until-true closure three times (Low)
+### - [x] 953. netsync tests write the same poll-until-true closure three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:54 UTC. One `fn wait(f: impl Fn() -> bool) -> bool` (5 s, every 10 ms) in netsync's `mod tests` replaces the three closures; `wait(&|| ..., 5)` became `wait(|| ...)` (src/netsync.rs).
+- **To verify:** Build, clippy and the full suite pass (`two_copies_find_each_other_and_share_the_tempo`, `a_copy_joining_later_takes_the_sessions_tempo`, `a_flooded_copy_still_sends`).
 
 `src/netsync.rs:894-900, 917-923, 954-960`: `let wait = |f: &dyn Fn() -> bool, secs| { ...sleep 10 ms until f() or secs... f() }` in three tests; the first has 5 s fixed, the others are always called with 5.
 

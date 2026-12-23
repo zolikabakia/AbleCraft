@@ -570,6 +570,15 @@ fn targets(fixed: &[SocketAddr], peers: &HashMap<u64, Peer>, known: &HashMap<Soc
 mod tests {
     use super::*;
 
+    /// Whether `f` comes true within 5 seconds (asked every 10 ms).
+    fn wait(f: impl Fn() -> bool) -> bool {
+        let t = std::time::Instant::now();
+        while !f() && t.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        f()
+    }
+
     fn packet() -> Packet {
         Packet {
             id: 42,
@@ -891,21 +900,14 @@ mod tests {
         let rb = Arc::new(Readout::default());
         let a = NetSync::start(ra, port, true);
         let b = NetSync::start(rb, port, true);
-        let wait = |f: &dyn Fn() -> bool| {
-            let t = Instant::now();
-            while !f() && t.elapsed() < Duration::from_secs(5) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            f()
-        };
-        assert!(wait(&|| a.state().peers == 1 && b.state().peers == 1), "they find each other");
+        assert!(wait(|| a.state().peers == 1 && b.state().peers == 1), "they find each other");
         assert!(a.state().port == port || b.state().port == port, "one listens on the shared port");
         a.state().set_tempo(133.0);
-        assert!(wait(&|| (b.state().tempo - 133.0).abs() < 1e-9), "the tempo reaches the other copy");
+        assert!(wait(|| (b.state().tempo - 133.0).abs() < 1e-9), "the tempo reaches the other copy");
         b.state().set_tempo(97.0);
-        assert!(wait(&|| (a.state().tempo - 97.0).abs() < 1e-9), "and back");
+        assert!(wait(|| (a.state().tempo - 97.0).abs() < 1e-9), "and back");
         drop(b);
-        assert!(wait(&|| a.state().peers == 0), "a copy leaving says so");
+        assert!(wait(|| a.state().peers == 0), "a copy leaving says so");
     }
 
     /// A copy that has played alone past the join window is the session: one that starts
@@ -914,20 +916,13 @@ mod tests {
     #[test]
     fn a_copy_joining_later_takes_the_sessions_tempo() {
         let port = 40000 + (std::process::id() % 9000) as u16;
-        let wait = |f: &dyn Fn() -> bool, secs: u64| {
-            let t = Instant::now();
-            while !f() && t.elapsed() < Duration::from_secs(secs) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            f()
-        };
         let a = NetSync::start(Arc::new(Readout::default()), port, true);
         std::thread::sleep(JOIN_WINDOW + Duration::from_millis(500));
         a.state().set_tempo(128.0);
         let b = NetSync::start(Arc::new(Readout::default()), port, true);
         b.state().set_tempo(100.0);
-        assert!(wait(&|| a.state().peers == 1 && b.state().peers == 1, 5), "they find each other");
-        assert!(wait(&|| (b.state().tempo - 128.0).abs() < 1e-9, 5), "the newcomer takes the session's tempo: {}", b.state().tempo);
+        assert!(wait(|| a.state().peers == 1 && b.state().peers == 1), "they find each other");
+        assert!(wait(|| (b.state().tempo - 128.0).abs() < 1e-9), "the newcomer takes the session's tempo: {}", b.state().tempo);
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(a.state().tempo, 128.0, "the session keeps its tempo");
     }
@@ -951,14 +946,7 @@ mod tests {
         let (ra, rb) = (Arc::new(Readout::default()), Arc::new(Readout::default()));
         let a = NetSync::start(ra, port, true);
         let b = NetSync::start(rb, port, true);
-        let wait = |f: &dyn Fn() -> bool, secs: u64| {
-            let t = Instant::now();
-            while !f() && t.elapsed() < Duration::from_secs(secs) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            f()
-        };
-        assert!(wait(&|| a.state().peers == 1 && b.state().peers == 1, 5), "they find each other");
+        assert!(wait(|| a.state().peers == 1 && b.state().peers == 1), "they find each other");
         // the copy on the shared port is flooded with packets that aren't messages
         let (flooded, other) = if a.state().port == port { (&a, &b) } else { (&b, &a) };
         let stop = Arc::new(AtomicBool::new(false));
@@ -975,7 +963,7 @@ mod tests {
             .collect();
         std::thread::sleep(Duration::from_millis(200));
         flooded.state().set_tempo(111.0);
-        let reached = wait(&|| (other.state().tempo - 111.0).abs() < 1e-9, 5);
+        let reached = wait(|| (other.state().tempo - 111.0).abs() < 1e-9);
         stop.store(true, Ordering::Relaxed);
         for f in flood {
             let _ = f.join();
