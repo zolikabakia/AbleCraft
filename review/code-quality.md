@@ -87,10 +87,12 @@ progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(4
 
 **Fix:** Doc only: row 51 -> craft-libs' design::design, Butterworth order 1 (same coefficients within 2e-6, 2026-12-23); head the first table 'Result after the FFT and filter-design move (2026-11-29)' with a pointer to the later sections; delete the parenthesis.
 
-### - [ ] 995. chevron's doc comment now sits on drag_or_reset, and chevron has none (Low)
+### - [x] 995. chevron's doc comment now sits on drag_or_reset, and chevron has none (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 22:05 UTC, commit `53102911` (Fix run 9 validation (separate reviewers))
+- **Fixed:** 2026-12-23 23:55 UTC. chevron's doc line is back above widgets::chevron; drag_or_reset keeps only its own doc (and the doubled blank line before it is one)
+- **To verify:** Build, clippy and the full suite pass (1116); src/widgets.rs: the chevron line sits on pub fn chevron, drag_or_reset's doc starts with 'A value field's drag'
 
 `src/widgets.rs:789-804`: d78b16af (#895) put `drag_or_reset` between chevron's `/// A chooser's down chevron...` line and `pub fn chevron`: drag_or_reset's doc opens with the chevron sentence and chevron is undocumented. No change in behaviour.
 

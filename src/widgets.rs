@@ -785,8 +785,6 @@ pub fn fmt_pos(beat: f64, bar_len: f64) -> String {
     format!("{}. {}. {}", bar + 1, bt + 1, six + 1)
 }
 
-
-/// A chooser's down chevron, 7 points wide, centred on `c`, in `col` at stroke `width`.
 /// A value field's drag and double-click (#895): a drag moves `v` to `drag(v, the pointer's move
 /// this frame)`, kept in `range`; a double-click puts it at `reset`. The new value, or None when
 /// neither happened. (Each field keeps its own look, id and hint.)
@@ -801,6 +799,7 @@ pub fn drag_or_reset(resp: &Response, v: f32, drag: impl FnOnce(f32, Vec2) -> f3
     out
 }
 
+/// A chooser's down chevron, 7 points wide, centred on `c`, in `col` at stroke `width`.
 pub fn chevron(p: &egui::Painter, c: egui::Pos2, col: egui::Color32, width: f32) {
     p.add(egui::Shape::line(vec![egui::pos2(c.x - 3.5, c.y - 1.8), egui::pos2(c.x, c.y + 1.8), egui::pos2(c.x + 3.5, c.y - 1.8)], egui::Stroke::new(width, col)));
 }

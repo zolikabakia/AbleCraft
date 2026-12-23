@@ -325,7 +325,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 23:53 |  |
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Fixed in part | 2026-12-23 01:25 | 2026-12-23 20:36 |  |
 | 989 | Code quality | Low | docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move | Fixed in part | 2026-12-23 13:50 | 2026-12-23 19:23 |  |
-| 995 | Code quality | Low | chevron's doc comment now sits on drag_or_reset, and chevron has none | Open | 2026-12-23 22:05 |  |  |
+| 995 | Code quality | Low | chevron's doc comment now sits on drag_or_reset, and chevron has none | Fixed, not yet verified | 2026-12-23 22:05 | 2026-12-23 23:55 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
