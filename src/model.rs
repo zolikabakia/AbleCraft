@@ -2941,6 +2941,14 @@ impl Song {
             }
         // leaving towards the outside (out of the group, or into one of its own groups)?
         let leaving = old.is_some_and(|o| gid.is_none() || self.tracks.iter().position(|x| x.uid == o).is_some_and(|oi| self.ancestors(oi).contains(&gid.unwrap_or(0))));
+        // (leaving, it goes after the outermost group it leaves - the one just inside where it
+        // goes - so that group's members stay in one run: after the group it was in, it split an
+        // outer group's run - #921)
+        let chain = self.ancestors(ti);
+        let outer_left = match gid {
+            None => chain.last().copied(),
+            Some(g) => chain.iter().position(|&a| a == g).and_then(|p| p.checked_sub(1)).map(|p| chain[p]),
+        };
         let mut block = vec![ti];
         block.extend(inside);
         block.sort_unstable();
@@ -2951,7 +2959,7 @@ impl Song {
                 m.group = gid;
             }
         }
-        let anchor = if leaving { old } else { gid };
+        let anchor = if leaving { outer_left.or(old) } else { gid };
         let at = match anchor.and_then(|a| self.tracks.iter().position(|x| x.uid == a)) {
             Some(ai) => self.descendants(self.tracks[ai].uid).into_iter().max().unwrap_or(ai) + 1,
             None => ti.min(self.tracks.len()),
@@ -5513,6 +5521,49 @@ mod routing_tests {
         let g2i = s.tracks.iter().position(|t| t.uid == g2u).unwrap();
         assert_eq!(s.tracks[g2i].group, None);
         assert_eq!(s.descendants(g2u).len(), 1);
+    }
+
+    /// A track taken out of a group inside another group, to the top level, goes after the
+    /// outer group's last member: it went after the inner group, splitting the outer group's run
+    /// of tracks, which drawing, folding and moving need in one piece (#921).
+    #[test]
+    fn leaving_a_nested_group_keeps_the_outer_group_in_one_run() {
+        let mut s = Song::empty();
+        for k in 0..3 {
+            s.add_track(TrackKind::Audio, k);
+        }
+        s.fix();
+        let uids: Vec<u64> = s.tracks.iter().map(|t| t.uid).collect();
+        let o = s.group_tracks(&[0, 1, 2]).unwrap();
+        let ou = s.tracks[o].uid;
+        let a = s.tracks.iter().position(|t| t.uid == uids[0]).unwrap();
+        let b = s.tracks.iter().position(|t| t.uid == uids[1]).unwrap();
+        let i = s.group_tracks(&[a, b]).unwrap();
+        let iu = s.tracks[i].uid;
+        let order = |s: &Song| s.tracks.iter().map(|t| t.uid).collect::<Vec<_>>();
+        assert_eq!(order(&s), vec![ou, iu, uids[0], uids[1], uids[2]], "O, I, A, B, C");
+        let b = s.tracks.iter().position(|t| t.uid == uids[1]).unwrap();
+        let ni = s.set_group(b, None).unwrap();
+        assert_eq!(order(&s), vec![ou, iu, uids[0], uids[2], uids[1]], "B after C, O's run whole");
+        assert_eq!(s.tracks[ni].group, None);
+        // into the outer group from the inner one: right after the inner group's members, the
+        // outer group still in one run
+        let a = s.tracks.iter().position(|t| t.uid == uids[0]).unwrap();
+        s.set_group(a, Some(ou)).unwrap();
+        assert_eq!(order(&s), vec![ou, iu, uids[0], uids[2], uids[1]], "A was the inner group's last but one");
+        let mut s2 = Song::empty();
+        for k in 0..3 {
+            s2.add_track(TrackKind::Audio, k);
+        }
+        s2.fix();
+        let u2: Vec<u64> = s2.tracks.iter().map(|t| t.uid).collect();
+        let o2 = s2.group_tracks(&[0, 1, 2]).unwrap();
+        let o2u = s2.tracks[o2].uid;
+        let i2 = s2.group_tracks(&[1, 2]).unwrap(); // A and B
+        let i2u = s2.tracks[i2].uid;
+        let a2 = s2.tracks.iter().position(|t| t.uid == u2[0]).unwrap();
+        s2.set_group(a2, Some(o2u)).unwrap();
+        assert_eq!(order(&s2), vec![o2u, i2u, u2[1], u2[0], u2[2]], "O, I2, B, A, C");
     }
 
     /// A clip, note or arrangement place far too long for the editors to draw (from a file, an

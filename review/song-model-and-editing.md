@@ -36,10 +36,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Keep a point at at-ε holding the old value for existing lanes too, or remove only points strictly after `at`. Test: automation before the paste point is unchanged.
 
-### - [ ] 921. Moving a track out of a nested group splits the outer group's run of tracks (Medium)
+### - [x] 921. Moving a track out of a nested group splits the outer group's run of tracks (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:10 UTC. A track leaving a group goes after the outermost group it leaves (the one just inside where it goes) instead of after the group it was in, so an outer group's members stay in one run (`Song::set_group`, src/model.rs).
+- **To verify:** `model::routing_tests::leaving_a_nested_group_keeps_the_outer_group_in_one_run` (O holding I {A, B} and C: B taken to the top level goes after C, not between A and C; checked to fail with the old anchor).
 
 `src/model.rs:2936`: With gid None (or a far ancestor) `set_group` anchors after the old inner group, still inside the outer group's run: O, I, T(top level), U(in O). Group drawing, folding and `move_track_block` need members in one run.
 
