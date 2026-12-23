@@ -10670,6 +10670,43 @@ mod app_tests {
         assert!(app.sel.track() == TrackRef::Track(2), "the first part is selected");
     }
 
+    /// The Cycle 8 review's case of #851: the first track selected, a 3-part file (Piano, Bass,
+    /// Drums), in the Session and the Arrangement, with and without a default MIDI track saved:
+    /// the parts land after it in the file's order, the first part selected.
+    #[test]
+    fn a_multi_part_import_after_the_first_track_keeps_the_order() {
+        let td = crate::test_dir::TestDir::new("midi-parts-851");
+        let mut file = b"MThd\0\0\0\x06\0\x01\0\x03\0\x60".to_vec();
+        for (name, pitch) in [("Piano", 60u8), ("Bass", 40), ("Drums", 36)] {
+            let mut ev = vec![0x00, 0xFF, 0x03, name.len() as u8];
+            ev.extend_from_slice(name.as_bytes());
+            ev.extend_from_slice(&[0x00, 0x90, pitch, 100, 0x60, 0x80, pitch, 0, 0x00, 0xFF, 0x2F, 0x00]);
+            file.extend_from_slice(b"MTrk");
+            file.extend_from_slice(&(ev.len() as u32).to_be_bytes());
+            file.extend_from_slice(&ev);
+        }
+        std::fs::write(td.join("parts.mid"), &file).unwrap();
+        for view in [View::Session, View::Arrange] {
+            for default_track in [false, true] {
+                let mut app = App::for_tests();
+                if default_track {
+                    let mut d = crate::model::Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
+                    d.devices = vec![app.song.device("subtractive_synth").unwrap()];
+                    app.prefs.default_midi_track = Some(serde_json::to_string(&d).unwrap());
+                }
+                app.view = view;
+                let first = app.song.tracks[0].uid;
+                app.sel.set_track(TrackRef::Track(0));
+                app.finish_edit();
+                app.import_midi_path(&td.join("parts.mid"));
+                let at = app.song.tracks.iter().position(|t| t.uid == first).unwrap();
+                let names: Vec<&str> = app.song.tracks[at + 1..at + 4].iter().map(|t| t.name.as_str()).collect();
+                assert_eq!(names, vec!["Piano", "Bass", "Drums"], "Session {}, default track {default_track}: {}", view == View::Session, app.status);
+                assert_eq!(app.sel.track(), TrackRef::Track(at + 1), "the first part selected");
+            }
+        }
+    }
+
     /// `live_state` counts bars from 0, as `add_clip`, `transport` and `set_info` take them: the
     /// Set's start is bar 0, and the loop's start bar too (#365).
     #[test]
