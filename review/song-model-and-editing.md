@@ -37,10 +37,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Move the selection to each new track after inserting it (as `separate_stems` does), or insert at an index that goes up by one. Test: a 3-part import with track 2 selected gives Drums, Bass, Lead in order with Drums selected.
 
-### - [ ] 852. Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) (Medium)
+### - [x] 852. Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 02:54 UTC. As review/solutions.md: `insert_empty_midi_clip`'s own frozen check (on a track it worked out by another rule) is gone; `Track::takes_midi_clips()` (a MIDI track, frozen or not, not a group) replaces `kind == Midi` in its three branches, so each hands the exact track that gets the clip to `new_midi_clip` / `arr_new_midi_clip`, whose `refuse_new_clip` names that track (src/actions.rs, src/model.rs).
+- **To verify:** `actions::frozen_insert_tests::insert_midi_clip_checks_the_track_that_gets_it` (an audio track's slot picked and a frozen MIDI track selected: the frozen one is named and left alone - the old code said 'Select an empty slot on a MIDI track'; a frozen track's slot picked with another MIDI track selected: the frozen one is named), and `insert_midi_clip_leaves_a_frozen_track_alone` (#780) still passes.
 
 `src/actions.rs:183`: In the Session View an empty selected slot on a non-MIDI track makes `target` that slot's track; the insert then falls to the third branch, which uses `self.sel.track()`, never checked. A frozen selected MIDI track gets the clip. (The frozen-track family rule in review/solutions.md, #815/#838, covers this path too.)
 

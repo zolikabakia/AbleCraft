@@ -176,24 +176,13 @@ impl App {
     }
 
     pub fn insert_empty_midi_clip(&mut self) {
-        // (a frozen track plays its render: a clip put on it cut a hole in the render and was
-        // lost at Unfreeze - #780. `new_midi_clip` and `arr_new_midi_clip` refuse it too; this
-        // says so for a frozen MIDI track, which has become an audio track they never reach)
-        let target = match (self.view == crate::app::View::Arrange, self.sel.clip()) {
-            (false, Some(ClipSel::Slot(t, s))) if self.song.tracks.get(t).is_some_and(|x| x.slots.get(s).is_some_and(|c| c.is_none())) => Some(t),
-            _ => match self.sel.track() {
-                TrackRef::Track(t) => Some(t),
-                _ => None,
-            },
-        };
-        if target.is_some_and(|t| self.clips_locked(t).is_some()) {
-            self.notify("That track is frozen: unfreeze it first to add a MIDI clip");
-            return;
-        }
+        // (each branch hands the exact track that gets the clip to its primitive, which refuses
+        // a frozen one and says so by name - #780; a frozen MIDI track has become an audio
+        // track, so the branches ask `takes_midi_clips`, not its kind - #852)
         // in the arrangement: over the time selection, or one bar at the insert mark
         if self.view == crate::app::View::Arrange {
             if let TrackRef::Track(t) = self.sel.track()
-                && self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi) {
+                && self.song.tracks.get(t).is_some_and(|x| x.takes_midi_clips()) {
                     let (start, len) = match self.arr_sel {
                         Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
                         _ => (self.start_marker, self.song.bar_len()),
@@ -205,13 +194,13 @@ impl App {
             return;
         }
         if let Some(ClipSel::Slot(t, s)) = self.sel.clip()
-            && self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi && x.slots.get(s).is_some_and(|c| c.is_none())) {
+            && self.song.tracks.get(t).is_some_and(|x| x.takes_midi_clips() && x.slots.get(s).is_some_and(|c| c.is_none())) {
                 self.new_midi_clip(t, s);
                 return;
             }
         if let TrackRef::Track(t) = self.sel.track() {
             // (a Set with no tracks: nothing to insert into - not a crash)
-            if self.song.tracks.get(t).is_some_and(|x| x.kind == TrackKind::Midi)
+            if self.song.tracks.get(t).is_some_and(|x| x.takes_midi_clips())
                 && let Some(s) = self.song.tracks[t].slots.iter().position(|x| x.is_none()) {
                     self.new_midi_clip(t, s);
                     return;
@@ -544,6 +533,48 @@ mod frozen_insert_tests {
     use crate::app::{App, View};
     use crate::app::ClipSel;
     use crate::model::{ArrClip, Clip, Note, TrackKind, TrackRef};
+
+    /// Insert MIDI Clip checks the track that gets the clip: with an unfrozen audio track's
+    /// slot picked and a frozen MIDI track selected, the frozen one is named and left alone;
+    /// with a frozen MIDI track's empty slot picked and another MIDI track selected, the message
+    /// names the frozen one - it was a nameless "that track is frozen" worked out from another
+    /// rule than the one placing the clip (#852).
+    #[test]
+    fn insert_midi_clip_checks_the_track_that_gets_it() {
+        let freeze = |app: &mut App, t: usize, name: &str| {
+            app.song.tracks[t].name = name.into();
+            app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+            app.song.tracks[t].kind = TrackKind::Audio;
+        };
+        // (1)
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        freeze(&mut app, b, "Frozen Keys");
+        app.finish_edit();
+        let before = serde_json::to_string(&app.song.tracks[b].slots).unwrap();
+        app.sel.set_clip(Some(ClipSel::Slot(a, 0)));
+        app.sel.set_track(TrackRef::Track(b));
+        app.insert_empty_midi_clip();
+        assert_eq!(serde_json::to_string(&app.song.tracks[b].slots).unwrap(), before, "the frozen track is left alone");
+        assert!(app.status.contains("Frozen Keys") && app.status.contains("frozen"), "{}", app.status);
+        // (2)
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        app.song.tracks[b].name = "Lead".into();
+        freeze(&mut app, a, "Frozen Pad");
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(a, 0)));
+        app.sel.set_track(TrackRef::Track(b));
+        app.insert_empty_midi_clip();
+        let landed = app.song.tracks[b].slots.iter().any(|c| c.is_some());
+        assert!(landed || app.status.contains("Frozen Pad"), "the clip goes to Lead or the frozen track is named: {}", app.status);
+        assert!(!app.status.contains("Lead is frozen"), "{}", app.status);
+        assert!(app.song.tracks[a].slots.iter().all(|c| c.is_none()), "nothing on the frozen track");
+    }
 
     #[test]
     fn insert_midi_clip_leaves_a_frozen_track_alone() {

@@ -989,6 +989,13 @@ impl Track {
         find_device_deep(&self.devices, uid)
     }
 
+    /// Whether this is a MIDI track (frozen or not: a frozen MIDI track plays its render as an
+    /// audio track, but its clips are MIDI clips) that isn't a group - the kind of track Insert
+    /// MIDI Clip goes to; whether it may take one now is `App::no_clips_here`'s (#852).
+    pub fn takes_midi_clips(&self) -> bool {
+        self.frozen.as_deref().map_or(self.kind, |f| f.kind) == TrackKind::Midi && !self.is_group
+    }
+
     /// The lane drawing on `target`, if this track has one.
     pub fn auto_lane(&self, target: AutoTarget) -> Option<&AutoLane> {
         self.auto.iter().find(|l| l.target == target)
