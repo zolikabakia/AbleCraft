@@ -7357,7 +7357,7 @@ impl App {
         if g.renders != self.engine_renders.0 {
             self.engine_renders = (g.renders, now);
         }
-        let stale = !self.engine.has_stream() || now - self.engine_renders.1 > 0.1;
+        let stale = !self.engine.is_open() || now - self.engine_renders.1 > 0.1;
         let settings = [
             self.metronome as u8 as f64,
             self.xfader as f64,

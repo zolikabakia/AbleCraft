@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 51 | Nothing to verify yet |
+| Open, not fixed (here) | 50 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -363,7 +363,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 941 | Code quality | Low | The clip panel's 'move to the next column' block is pasted five times with the same comment | Open | 2026-12-23 02:55 |  |  |
 | 942 | Code quality | Low | Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times | Open | 2026-12-23 02:55 |  |  |
 | 943 | Code quality | Low | A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice | Open | 2026-12-23 02:55 |  |  |
-| 944 | Code quality | Low | Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test | Open | 2026-12-23 02:55 |  |  |
+| 944 | Code quality | Low | Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:31 |  |
 | 945 | Code quality | Low | Mixing a stereo pair into the Ext. Out sends is written three times in the engine | Open | 2026-12-23 02:55 |  |  |
 | 946 | Code quality | Low | Four doc comments sit on the wrong item or hold a leftover fragment | Open | 2026-12-23 02:55 |  |  |
 | 947 | Code quality | Low | craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop | Open | 2026-12-23 02:55 |  |  |

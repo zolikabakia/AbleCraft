@@ -1356,7 +1356,8 @@ mod lock_free_tests {
         let _ = release.0.send(());
         let _ = holder.join();
         assert!(took < std::time::Duration::from_millis(700), "the held Nudge waited for the engine: {took:?}");
-        assert!((app.engine.nudge() - 1.04).abs() < 1e-9, "the nudge reached the engine: {}", app.engine.nudge());
+        let nudge = app.engine.readout().nudge();
+        assert!((nudge - 1.04).abs() < 1e-9, "the nudge reached the engine: {nudge}");
     }
 
     /// The Audio page applies the performance settings only when one of them changes, not on

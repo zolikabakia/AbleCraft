@@ -168,10 +168,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `pub fn return_letter(i: usize) -> char` in model.rs used at every listed site (not session.rs:1529); `fn track_number(tr: TrackRef) -> String` for the two activator labels. Screen-reader labels unchanged: covered by the_strips_solo_and_arm_are_named_and_answer_clicks, the automation chooser tests, the screenshots.
 
-### - [ ] 944. Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test (Low)
+### - [x] 944. Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:31 UTC. `Engine::has_stream` is gone (its doc moved onto `is_open`, which app.rs now calls), and so is `Engine::nudge`: the Tempo Nudge test reads `engine.readout().nudge()` (src/engine.rs, src/app.rs, src/dialogs.rs).
+- **To verify:** The build, clippy and the full suite (the Tempo Nudge test in dialogs.rs) pass; no `has_stream` or `Engine::nudge` left.
 
 `src/engine.rs:6778, 6922, 6840; src/app.rs:7339; src/dialogs.rs:1325`: has_stream and is_open are both `self.stream.is_some()`; has_stream has one caller (app.rs:7339). Engine::nudge only forwards to `self.readout.nudge()`; its only caller is the test at dialogs.rs:1325.
 

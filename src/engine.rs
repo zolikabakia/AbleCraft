@@ -6892,11 +6892,6 @@ impl Engine {
         self.readout.clone()
     }
 
-    /// Whether a sound card is asking the engine for sound.
-    pub fn has_stream(&self) -> bool {
-        self.stream.is_some()
-    }
-
     /// Makes the empty chunks recording takes will fill next, here on the screen's thread, and
     /// hands them over: `TAKE_AHEAD_SECS` of recording at this rate for each of `armed` tracks,
     /// and two more, up to `TAKE_SPARES_MAX` (two a track were half a second at 96 kHz - #487).
@@ -6953,11 +6948,6 @@ impl Engine {
     /// Tempo Nudge held down (-1), up (1) or let go (0), without the engine's lock (#758).
     pub fn set_nudge(&self, dir: i32) {
         self.readout.nudge_dir.store(dir, Relaxed);
-    }
-
-    /// Tempo Nudge's factor now (1.0 = none).
-    pub fn nudge(&self) -> f64 {
-        self.readout.nudge()
     }
 
     /// Reserves the delay-line room the engine asked for (a latency rose while playing), under
@@ -7037,6 +7027,7 @@ impl Engine {
         }
     }
 
+    /// Whether a sound card is asking the engine for sound.
     pub fn is_open(&self) -> bool {
         self.stream.is_some()
     }
