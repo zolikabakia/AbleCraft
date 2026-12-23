@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 910 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 34 | Nothing to verify yet |
+| Open, not fixed (here) | 33 | Nothing to verify yet |
 | Numbered findings | 992 | 910 fully verified (92 %) |
 
 Separately:
@@ -356,7 +356,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 985 | Code quality | Low | The list of moved devices is written twice (fx::create and golden::moved_devices) | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:13 |  |
 | 986 | Code quality | Low | Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:15 |  |
 | 987 | Code quality | Low | Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks | Open | 2026-12-23 13:50 |  |  |
-| 988 | Code quality | Low | soundcraft_dsp::is_generator has no caller | Open | 2026-12-23 13:50 |  |  |
+| 988 | Code quality | Low | soundcraft_dsp::is_generator has no caller | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:18 |  |
 | 989 | Code quality | Low | docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move | Open | 2026-12-23 13:50 |  |  |
 | 990 | Code quality | Low | golden.rs's header and CRAFT-LIBS-REFACTOR.md section 2.2 still describe the plan from before 2026-12-23 | Open | 2026-12-23 13:50 |  |  |
 | 991 | Code quality | Low | craft_biquad_tests' module doc describes only one of its two tests | Open | 2026-12-23 13:50 |  |  |

@@ -311,10 +311,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** `let r = match shape { Some(s) => Rbj::design(...), None => craft_audio_dsp::design::design(&spec, sr).as_slice().first().copied().unwrap_or(Rbj::IDENTITY) };` then narrow and check once. Tests: fx3::craft_biquad_tests, golden every_device_sounds_as_recorded (bit-identical), `cargo test -p soundcraft-dsp`.
 
-### - [ ] 988. soundcraft_dsp::is_generator has no caller (Low)
+### - [x] 988. soundcraft_dsp::is_generator has no caller (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:18 UTC. `soundcraft_dsp::is_generator` and its doc line are deleted; nothing called it (AbleCraft decides in engine.rs) (vendor/soundcraft-dsp/src/lib.rs).
+- **To verify:** Build, clippy --all-targets (AbleCraft and soundcraft-dsp, -D warnings) and the full suite pass.
 
 `vendor/soundcraft-dsp/src/lib.rs:395-398`: `pub fn is_generator(id) -> bool { id == "signal_generator" }`: nothing calls it (AbleCraft decides at engine.rs:6110); pub in a library, so dead_code never flags it.
 
