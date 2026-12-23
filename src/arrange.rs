@@ -254,10 +254,8 @@ impl App {
             return;
         }
         let a = t.arrangement.remove(idx);
-        t.replace_range(s, e - s, a);
-        if let Some(ni) = t.arrangement.iter().position(|x| x.clip.id == clip) {
-            self.sel.set_clip(Some(ClipSel::Arr(track, ni)));
-        }
+        let ni = t.put_clip(a);
+        self.sel.set_clip(Some(ClipSel::Arr(track, ni)));
         self.changed();
     }
 
@@ -1901,10 +1899,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         }
         let color = t.color;
         // (in place of what lay there, as a paste: not on top of it - #618)
-        let ac = ArrClip::new(start, len, Clip::midi("MIDI Clip", color, len));
-        let id = ac.clip.id;
-        t.replace_range(start, len, ac);
-        let ni = t.arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0);
+        let ni = t.put_clip(ArrClip::new(start, len, Clip::midi("MIDI Clip", color, len)));
         self.sel.set_clip(Some(ClipSel::Arr(ti, ni)));
         self.sel.set_track(TrackRef::Track(ti));
         self.arr_sel = None;

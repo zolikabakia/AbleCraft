@@ -468,7 +468,7 @@ impl Studio {
                             // only the time the new clip takes is cleared, as comping does: clips
                             // that reach past it are cut at its edges and keep the rest
                             let (removed, cut) = covered(&s.tracks[ti].arrangement, start, start + len);
-                            s.tracks[ti].replace_range(start, len, ArrClip::new(start, len, c));
+                            s.tracks[ti].put_clip(ArrClip::new(start, len, c));
                             let mut also = vec![];
                             if removed > 0 {
                                 also.push(format!("replaced {removed} clip{} it covered", if removed == 1 { "" } else { "s" }));
@@ -651,7 +651,7 @@ impl Studio {
                         let len = if me.clip.looping { b * bar } else { (crate::model::clip_end(&me.clip) - me.clip.start_marker - me.offset).max(0.25 * bar) }.min(room);
                         me.len = len;
                         let (removed, cut) = covered(arrv, start, start + len);
-                        t.replace_range(start, len, me);
+                        t.put_clip(me);
                         said.push_str(&format!(" It plays {} bars in the Arrangement", len / bar));
                         if removed > 0 {
                             said.push_str(&format!("; replaced {removed} clip{} it now covers", if removed == 1 { "" } else { "s" }));

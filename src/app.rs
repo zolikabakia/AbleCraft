@@ -1807,10 +1807,14 @@ impl App {
             if self.saved_pos.is_some_and(|p| p > self.history_pos()) {
                 self.saved_pos = None;
             }
-            // (every edit leaves each lane in start order: `keep_lanes_in_order` - #934)
+            // (every edit leaves each lane in start order: `keep_lanes_in_order` - #934; and no two
+            // clips on a lane over each other: `Track::put_clip` - #935)
             #[cfg(test)]
             for t in &self.song.tracks {
                 assert!(t.arrangement.is_sorted_by(|a, b| a.start <= b.start), "{}'s lane is out of start order", t.name);
+                if self.drag.is_none() {
+                    assert!(t.arrangement.windows(2).all(|w| w[0].start + w[0].len <= w[1].start + 1e-6), "{}'s lane has clips over each other", t.name);
+                }
             }
             let prev = std::mem::replace(&mut self.committed, self.song.clone());
             self.undo_names.push(crate::model::describe_change(&prev, &self.song));
@@ -3141,8 +3145,9 @@ impl App {
         match at {
             Some(beat) => {
                 let len = clip.length;
-                self.song.tracks[ti].arrangement.push(ArrClip::new(beat.max(0.0), len, clip));
-                self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
+                // (in place of what lies there, as a paste: not on top of it - #935)
+                let ni = self.song.tracks[ti].put_clip(ArrClip::new(beat.max(0.0), len, clip));
+                self.sel.set_clip(Some(ClipSel::Arr(ti, ni)));
             }
             None => {
                 let slot = self.slot_for_drop(ti, target);
@@ -3375,9 +3380,7 @@ impl App {
                 n.clip.id = id;
                 n.start = ac.start + ac.len;
                 // (in place of what lay there, as a paste: not on top of it - #538)
-                let tr = &mut self.song.tracks[t];
-                tr.replace_range(n.start, n.len, n);
-                let ni = tr.arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0);
+                let ni = self.song.tracks[t].put_clip(n);
                 self.sel.set_clip(Some(ClipSel::Arr(t, ni)));
                 self.changed();
             }
@@ -3403,7 +3406,7 @@ impl App {
         let at = ((self.rv.beat / bar).floor() * bar).max(0.0);
         let len = c.length;
         // (in place of what lay there, as a paste: not on top of it - #538)
-        self.song.tracks[t].replace_range(at, len, ArrClip::new(at, len, c));
+        self.song.tracks[t].put_clip(ArrClip::new(at, len, c));
         self.status = format!("Clip placed in the arrangement at bar {}", (at / bar) as i64 + 1);
         self.changed();
     }
@@ -5234,11 +5237,10 @@ impl App {
                             Some(Clipboard::Arr(a)) => ArrClip { start, clip: c, ..a.clone() },
                             _ => ArrClip::new(start, c.length, c),
                         };
-                        let (len, id) = (placed.len, placed.clip.id);
+                        let len = placed.len;
                         // it takes its time on the lane: clips there are cut at its edges and the
                         // part under it goes (two clips never play over each other on one lane)
-                        self.song.tracks[t].replace_range(start, len, placed);
-                        let k = self.song.tracks[t].arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0);
+                        let k = self.song.tracks[t].put_clip(placed);
                         self.sel.set_clip(Some(ClipSel::Arr(t, k)));
                         self.set_position(start + len);
                         self.changed();
@@ -6963,7 +6965,7 @@ impl App {
                 tr.comp_take(k, start, start + len);
             } else {
                 // (in place of what was there, as a paste: not playing over it - #538)
-                tr.replace_range(start, len, ac);
+                tr.put_clip(ac);
             }
             made += 1;
         }
@@ -9437,6 +9439,35 @@ mod app_tests {
             assert!((m.clip.start_marker - play_at).abs() < 1e-6, "its play begins where the audio's did: {}", m.clip.start_marker);
             assert!(!m.clip.notes.is_empty(), "with the clicks as notes");
         }
+    }
+
+    /// A sample or a library MIDI clip dropped in the middle of a clip on a lane takes the place
+    /// it lands on: the clip there is cut where the drop begins, nothing plays over anything, and
+    /// the dropped clip is picked - it was pushed on top (#935).
+    #[test]
+    fn a_dropped_sample_or_clip_takes_the_place_it_lands_on() {
+        let td = crate::test_dir::TestDir::new("drop-place");
+        let wav = td.join("hit.wav");
+        crate::engine::write_render(&vec![0.2f32; 19_200], &wav.to_string_lossy(), 48_000).unwrap();
+        let mut app = App::for_tests();
+        app.lib_clips = vec![("Lib".into(), "Test".into(), crate::model::Clip::midi("Lib", [10, 20, 30], 2.0))];
+        let a = app.song.add_track(TrackKind::Audio, 0);
+        let m = app.song.add_track(TrackKind::Midi, 1);
+        let mut audio = Clip::midi("old", [0, 0, 0], 8.0);
+        audio.audio = Some(AudioRef { path: "old.wav".into(), data: Some(Arc::new(AudioData::new(48_000.0, vec![vec![0.1; 96_000]]))) });
+        app.song.tracks[a].arrangement = vec![crate::model::ArrClip::new(0.0, 8.0, audio)];
+        app.song.tracks[m].arrangement = vec![crate::model::ArrClip::new(0.0, 8.0, Clip::midi("old", [0, 0, 0], 8.0))];
+        app.finish_edit();
+        app.add_item(&BrowserItem::Sample(wav.clone()), DropTarget::ArrLane(a, 2.0));
+        app.finish_edit();
+        app.add_item(&BrowserItem::Clip(0), DropTarget::ArrLane(m, 2.0));
+        app.finish_edit();
+        for t in [a, m] {
+            let lane = &app.song.tracks[t].arrangement;
+            assert!(lane.windows(2).all(|w| w[0].start + w[0].len <= w[1].start + 1e-6), "nothing over anything on track {t}: {:?}", lane.iter().map(|c| (c.start, c.len)).collect::<Vec<_>>());
+            assert!((lane[0].start, lane[0].len) == (0.0, 2.0), "the old clip ends where the drop begins on track {t}");
+        }
+        assert!(matches!(app.sel.clip(), Some(ClipSel::Arr(t, 1)) if t == m), "the dropped clip picked: {:?}", app.sel.clip());
     }
 
     /// A looping Session clip converted to MIDI, or sliced to a new MIDI track, loops the same

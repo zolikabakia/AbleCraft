@@ -83,10 +83,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** One rule: every lane insert goes through a helper that sorts by start and re-picks the clip by id.
 
-### - [ ] 935. A clip or sample dropped on an Arrangement lane lands on top of what is there (#618/#538 again) (Medium)
+### - [x] 935. A clip or sample dropped on an Arrangement lane lands on top of what is there (#618/#538 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 13:49 UTC. As the researched solution: `Track::put_clip(ac) -> index` puts a clip on a lane in place of what lies in its time (cut at its edges, as a paste) and is the one way a new or moved clip goes there: the browser drop (`place_dropped_clip`), `land_arr_clip`, a new MIDI clip, Duplicate, clip to Arrangement, paste, recorded takes, Consolidate and the two MCP writes use it; in tests `commit_now` asserts no two clips on a lane overlap (outside a drag) (src/editops.rs, src/app.rs, src/arrange.rs, src/mcp.rs).
+- **To verify:** `app::app_tests::a_dropped_sample_or_clip_takes_the_place_it_lands_on` (a sample on an audio lane and a library MIDI clip on a MIDI lane, dropped at beat 2 into 8-beat clips: no overlap, the old clip ends at 2, the dropped one picked; checked to fail with the old push).
 
 `src/app.rs:3085`: `place_dropped_clip` pushes straight onto the lane; every other path uses replace_range.
 

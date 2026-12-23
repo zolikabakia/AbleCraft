@@ -184,7 +184,7 @@ impl Track {
     /// lies there.
     pub fn consolidate_midi(&mut self, at: f64, len: f64, pool: &[crate::model::PoolGroove], amount: f32) -> bool {
         let Some(clip) = self.midi_range_clip(at, len, pool, amount) else { return false };
-        self.replace_range(at, len, ArrClip::new(at, len, clip));
+        self.put_clip(ArrClip::new(at, len, clip));
         true
     }
 
@@ -356,6 +356,16 @@ impl Track {
     /// sort every edit that reorders a lane uses (#934).
     pub fn sort_lane(&mut self) {
         self.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+    }
+
+    /// Puts `ac` on the lane in place of what lies in its time - clips crossing its edges are cut
+    /// there and the part under it goes, as a paste does - and returns where it is now. The one
+    /// way a new or moved clip goes on a lane, so no two clips play over each other: a dropped
+    /// clip or sample was pushed on top of what was there (#538, #618, #935).
+    pub fn put_clip(&mut self, ac: ArrClip) -> usize {
+        let id = ac.clip.id;
+        self.replace_range(ac.start, ac.len, ac);
+        self.arrangement.iter().position(|a| a.clip.id == id).unwrap_or(0)
     }
 
     /// Takes every clip out of `at`..`at + len` (clips crossing an edge are cut there) and puts
@@ -860,7 +870,7 @@ impl App {
             if has_audio {
                 match self.render_audio_range(ti, at, len) {
                     Ok(clip) => {
-                        self.song.tracks[ti].replace_range(at, len, ArrClip::new(at, len, clip));
+                        self.song.tracks[ti].put_clip(ArrClip::new(at, len, clip));
                         done += 1;
                         joined.push(ti);
                     }
