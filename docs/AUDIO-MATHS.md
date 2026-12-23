@@ -14,7 +14,9 @@ a device's level; a test proves a smaller change is caught. A few devices that u
 purpose (random LFOs, humanize and the like) play differently each time and are left out of the
 recording by the test itself.
 
-Result after the move: **every recorded device passes**. The largest differences are:
+Result after the FFT and filter-design move (2026-11-29): **every recorded device passed**. The
+largest differences were (later moves are in the sections below: the filters' running state, the
+devices on craft-libs' effects, the helpers):
 
 | Device | Difference (of its level) | Why |
 |---|---|---|
@@ -48,7 +50,7 @@ rustfft stays as a test-only dependency, to keep that comparison.
 | | Before | Now |
 |---|---|---|
 | Second-order filters (low/high/band-pass, notch, all-pass, peak, low and high shelf) | SoundCraft's own RBJ "Audio EQ Cookbook" formulas | `craft_audio_dsp::biquad::Coeffs::design` (craft-libs) |
-| First-order 6 dB/oct low and high-pass | SoundCraft's own | unchanged (craft-libs has no first-order design) |
+| First-order 6 dB/oct low and high-pass | craft-libs' `design::design`, a Butterworth of order 1 (from 2026-12-23) | the same coefficients within 2e-6 (see the helpers table below) |
 | Running the filter (its state, sample by sample) | SoundCraft's own transposed direct form II, state in 32-bit floats | `craft_audio_dsp::biquad::Biquad` (craft-libs, 2026-12-22): the same transposed direct form II, state in 64-bit floats |
 
 **Difference (designs): none.** Both are the same published cookbook formulas computed in 64-bit floats,
@@ -184,6 +186,4 @@ craft-libs `511f4e8`, all 59 effects and the public helper modules):
 
 SoundCraft's metering, spectrum, pitch-detection, panning and offline modules (`meter.rs`,
 `spectrum.rs`, `pitch_detect.rs`, `pan.rs`, `offline.rs` in `vendor/soundcraft-dsp/src`) were never
-used by AbleCraft; they are no longer compiled, and SoundCraft no longer needs rustfft. (The files
-themselves are still on disk: deleting files was not allowed in this session; they can be deleted
-by hand.)
+used by AbleCraft; they are no longer compiled, and SoundCraft no longer needs rustfft.

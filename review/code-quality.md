@@ -324,10 +324,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Delete it and its doc line. Build, clippy --all-targets, the full suite.
 
-### - [ ] 989. docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move (Low)
+### - [x] 989. docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:23 UTC. docs/AUDIO-MATHS.md agrees with itself and the code: the first table is headed as the result of the FFT and filter-design move (2026-11-29), pointing to the later sections; the first-order row names craft-libs' `design::design` (Butterworth order 1, the same coefficients within 2e-6); the parenthesis about files still on disk is gone (they are). Doc only.
+- **To verify:** The diff touches only docs/AUDIO-MATHS.md; the full suite passes.
 
 `docs/AUDIO-MATHS.md:51, 17-24, 172-175`: (1) Row 51 says the first-order sections are SoundCraft's own (craft-libs has none); since 6f9ef121 they come from craft_audio_dsp::design, as the same file's helpers table says. (2) 'Result after the move: every other device 0 (bit for bit)' is out of date (Pedal 1.2e-4 from the biquad-state move; ten devices re-recorded). (3) 'The files are still on disk... can be deleted by hand': meter.rs, spectrum.rs, pitch_detect.rs, pan.rs, offline.rs are gone.
 
