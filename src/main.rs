@@ -691,7 +691,9 @@ mod packaging_tests {
         }
         let kept = |name: &str| iss.contains(&format!("CompareText(Name, '{name}') = 0"));
         for name in ["Recorded", "Frozen", "Bounced", "Sliced", "Consolidated", "Separated", "SoundFonts", "Showcase", "Core Library", "MCP"] {
-            assert!(src.contains(&format!("app_dir().join(\"{name}\")")), "{name}: no longer a folder AbleCraft writes - update this list");
+            // (directly, or through `App::render_dir`, which writes `app_dir().join(sub)`)
+            let written = src.contains(&format!("app_dir().join(\"{name}\")")) || src.contains(&format!("render_dir(\"{name}\")"));
+            assert!(written, "{name}: no longer a folder AbleCraft writes - update this list");
             assert!(kept(name), "the uninstaller deletes {name}, which Sets may use");
         }
         // (and the settings themselves still go)

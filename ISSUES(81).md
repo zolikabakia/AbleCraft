@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 911 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 58 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 59 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 19 | Nothing to verify yet |
+| Open, not fixed (here) | 18 | Nothing to verify yet |
 | Numbered findings | 992 | 911 fully verified (92 %) |
 
 Separately:
@@ -344,7 +344,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 948 | Code quality | Low | Double-click-to-default for device curve handles is written three times in devview | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:58 |  |
 | 949 | Code quality | Low | The root-note menu and the clip grid menu are each written twice | Open | 2026-12-23 02:55 |  |  |
 | 950 | Code quality | Low | The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:02 |  |
-| 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Open | 2026-12-23 02:55 |  |  |
+| 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:09 |  |
 | 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:00 |  |
 | 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Open | 2026-12-23 02:55 |  |  |
 | 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:05 |  |

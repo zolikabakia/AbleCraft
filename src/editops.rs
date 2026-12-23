@@ -503,6 +503,11 @@ pub(crate) fn warp_pins(song: &Song, at: f64, len: f64, secs: f64) -> Vec<[f64; 
     pins
 }
 
+/// `s` as a part of a file name: letters, digits, spaces and '-' kept, anything else '_'.
+pub(crate) fn safe_file_name(s: &str) -> String {
+    s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect()
+}
+
 impl App {
     /// Consolidate Time to New Scene: what every track plays in the time selection (or the
     /// loop brace) becomes a clip in a new scene at the end - MIDI tracks' notes, audio tracks'
@@ -625,12 +630,8 @@ impl App {
         };
         let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
         starts.truncate(room);
-        let dir = match &self.path {
-            Some(p) => p.parent().map(|d| d.join("Samples").join("Sliced")).unwrap_or_else(|| crate::prefs::app_dir().join("Sliced")),
-            None => crate::prefs::app_dir().join("Sliced"),
-        };
-        let _ = std::fs::create_dir_all(&dir);
-        let safe: String = clip.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let dir = self.render_dir("Sliced");
+        let safe = safe_file_name(&clip.name);
         let stamp = self.file_stamp(&dir);
         let Some(mut kit) = self.song.device("drum_kit") else { return };
         kit.pads = vec![None; crate::fx::KIT_PADS];
@@ -731,12 +732,8 @@ impl App {
             return;
         }
         let stems = crate::stems::separate(data.ch(), data.sr);
-        let dir = match &self.path {
-            Some(p) => p.parent().map(|d| d.join("Samples").join("Separated")).unwrap_or_else(|| crate::prefs::app_dir().join("Separated")),
-            None => crate::prefs::app_dir().join("Separated"),
-        };
-        let _ = std::fs::create_dir_all(&dir);
-        let safe: String = clip.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let dir = self.render_dir("Separated");
+        let safe = safe_file_name(&clip.name);
         let stamp = self.file_stamp(&dir);
         let (slot, arr) = place;
         let mut after = ti;
@@ -890,6 +887,18 @@ impl App {
         }
     }
 
+    /// The folder new audio of kind `sub` (Sliced, Separated, Consolidated, Frozen, Bounced,
+    /// Recorded) is written to: `Samples/<sub>` beside the Set, or `<sub>` in AbleCraft's folder
+    /// before it is saved; made if it isn't there (a failure shows when the file is written).
+    pub(crate) fn render_dir(&self, sub: &str) -> std::path::PathBuf {
+        let dir = match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Samples").join(sub)).unwrap_or_else(|| crate::prefs::app_dir().join(sub)),
+            None => crate::prefs::app_dir().join(sub),
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
     /// A number for new files in `dir` (slices, stems, consolidated audio) that no file there
     /// has yet as a word of its name. The Set's own counter alone (`song.uid`) came round again
     /// after an Undo, which winds it back, and the new files overwrote ones a saved Set still
@@ -943,12 +952,8 @@ impl App {
         // with what was there
         let frames = (secs * sr as f64).round() as usize;
         data.resize(frames * 2, 0.0);
-        let dir = match &self.path {
-            Some(p) => p.parent().map(|d| d.join("Samples").join("Consolidated")).unwrap_or_else(|| crate::prefs::app_dir().join("Consolidated")),
-            None => crate::prefs::app_dir().join("Consolidated"),
-        };
-        let _ = std::fs::create_dir_all(&dir);
-        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let dir = self.render_dir("Consolidated");
+        let safe = safe_file_name(&t.name);
         let stamp = self.file_stamp(&dir);
         let path = dir.join(format!("{} {:.0}-{:.0} {}.wav", safe.trim(), at, at + len, stamp)).to_string_lossy().to_string();
         crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the consolidated audio: {e}"))?;

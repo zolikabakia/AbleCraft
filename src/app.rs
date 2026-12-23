@@ -4902,7 +4902,7 @@ impl App {
     /// A folder gets the Main mix and one file per track (numbered in the Set's order), all the
     /// same length so they line up when put together.
     fn export_stems_to(&mut self, dir: PathBuf, ext: &str) {
-        let safe = |s: &str| -> String { s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect::<String>().trim().to_string() };
+        let safe = |s: &str| -> String { crate::editops::safe_file_name(s).trim().to_string() };
         let mut opts = self.export_opts;
         opts.stems = false;
         // (normalizing each file on its own would change how they add up)
@@ -5371,12 +5371,8 @@ impl App {
             return;
         }
         let sr = (self.engine.lock().sr as u32).max(8000);
-        let dir = match &self.path {
-            Some(p) => p.parent().map(|d| d.join("Samples").join("Frozen")).unwrap_or_else(|| crate::prefs::app_dir().join("Frozen")),
-            None => crate::prefs::app_dir().join("Frozen"),
-        };
-        let _ = std::fs::create_dir_all(&dir);
-        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let dir = self.render_dir("Frozen");
+        let safe = crate::editops::safe_file_name(&t.name);
         let word = if keep { "Freeze" } else { "Bounce" };
         // (each render a file of its own: one written over would change what undo steps and
         // copies of the track - made from an earlier render - play after a reopen)
@@ -5483,12 +5479,8 @@ impl App {
     fn bounced_audio(&mut self, ti: usize, clip: &Clip, data: &[f32], beats: f64, sr: u32) -> Result<Clip, String> {
         let t = self.song.tracks.get(ti).ok_or("No such track")?;
         let uid = t.uid;
-        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-        let dir = match &self.path {
-            Some(p) => p.parent().map(|d| d.join("Samples").join("Bounced")).unwrap_or_else(|| crate::prefs::app_dir().join("Bounced")),
-            None => crate::prefs::app_dir().join("Bounced"),
-        };
-        let _ = std::fs::create_dir_all(&dir);
+        let safe = crate::editops::safe_file_name(&t.name);
+        let dir = self.render_dir("Bounced");
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let path = dir.join(format!("{} Bounce {uid} {stamp}.wav", safe.trim())).to_string_lossy().to_string();
         crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
@@ -6982,14 +6974,10 @@ impl App {
             return None;
         }
         let sr = (sr as u32).max(8000);
-        let dir = match &self.path {
-            Some(p) => p.parent().map(|d| d.join("Samples").join("Recorded")).unwrap_or_else(|| crate::prefs::app_dir().join("Recorded")),
-            None => crate::prefs::app_dir().join("Recorded"),
-        };
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = self.render_dir("Recorded");
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let t = &self.song.tracks[ti];
-        let safe: String = t.name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let safe = crate::editops::safe_file_name(&t.name);
         // (the track's id too: two tracks whose names clean up alike, recorded in one
         // millisecond, wrote one file - #543)
         let path = dir.join(format!("{} Take {} {stamp}.wav", safe.trim(), t.uid)).to_string_lossy().to_string();

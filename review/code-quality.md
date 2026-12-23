@@ -216,10 +216,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn fold_pitches(clip: &Clip, mode: u8, ks: &KeyScale) -> Vec<u8>` (modes 1 and 2) used in fold_rows' 1/2 arms and at 1027-1039. Covered by folding_to_the_scale_copies_no_set and a_horizontal_zoom_only_changes_the_time_scale.
 
-### - [ ] 954. The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command (Low)
+### - [x] 954. The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:09 UTC. One `App::render_dir(sub)` (beside `file_stamp`: Samples/<sub> beside the Set or <sub> in AbleCraft's folder, made if missing) and one `safe_file_name` replace the copies in Slice, Separate Stems, Consolidate, Freeze, Bounce and Record; Collect's name cleaner calls it with its `.trim()` (src/editops.rs, src/app.rs). Folders and file names byte-identical. The packaging test that finds the folders AbleCraft writes now also recognises `render_dir("...")` (src/main.rs).
+- **To verify:** The slice, separate-stems, consolidate and freeze/bounce tests, `packaging_tests::uninstall_keeps_the_audio_sets_may_use` and the full suite pass.
 
 `src/editops.rs:619-625, 729-735, 936-942; src/app.rs:5266-5271, 5378-5383, 6850-6856, 4796`: Slice (Sliced), Separate Stems (Separated), Consolidate (Consolidated), Freeze (Frozen), Bounce (Bounced) and Record (Recorded) each write `match &self.path { Some(p) => p.parent().map(|d| d.join("Samples").join(X)).unwrap_or_else(|| app_dir().join(X)), None => app_dir().join(X) }; let _ = create_dir_all(&dir);` and the same `safe` name map (alphanumeric, space, '-' kept, else '_'). Only the folder name differs; the stamps differ and stay. app.rs:4796 is the same cleaner plus `.trim()`.
 
