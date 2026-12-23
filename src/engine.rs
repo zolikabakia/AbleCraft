@@ -8744,6 +8744,43 @@ mod routing_engine_tests {
         assert!(rt.beat > 66.0, "past the tempo step: {}", rt.beat);
     }
 
+    /// A Looper playing a loop with a long rest in it, with no input, plays on round the loop: the
+    /// engine rested it after three silent blocks and the loop stopped in its rest (#915).
+    #[test]
+    fn a_looper_plays_on_through_a_rest_in_its_loop() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Audio, 0);
+        s.tracks[t].devices = vec![s.device("looper").unwrap()];
+        s.fix();
+        let uid = s.tracks[t].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.threads_here = 1;
+        rt.back_to_arrangement();
+        rt.play();
+        rt.render(512);
+        // a loop recorded straight into the device: a short burst, then 4,000 samples of rest
+        {
+            let d = &mut rt.tracks.get_mut(&uid).unwrap().devs[0];
+            d.plugin.set_param("state", 1.0);
+            let mut io = vec![vec![0.0f32; 4_100]; 2];
+            for c in io.iter_mut() {
+                for v in c[..100].iter_mut() {
+                    *v = 0.5;
+                }
+            }
+            d.plugin.process(&mut io, 4_100);
+            d.plugin.set_param("state", 2.0);
+        }
+        // three times round, with nothing coming in: the burst is heard on each round
+        let mut out = vec![];
+        for _ in 0..24 {
+            rt.render(512);
+            out.extend(rt.out.iter().step_by(2).copied());
+        }
+        let loud: Vec<usize> = out.chunks(4_100).map(|c| c.iter().filter(|v| v.abs() > 0.1).count()).collect();
+        assert!(loud.iter().take(2).all(|&n| n > 50), "each round plays its burst: {loud:?}");
+    }
+
     /// The audio callback asks for no memory and frees none when Main Out 5.1 is switched on,
     /// off and on, when the callback asks for a bigger block, or when a sidechain is taken away:
     /// each is made ready (or let go) on the screen's side, when the Set syncs (#909).

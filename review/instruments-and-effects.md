@@ -88,6 +88,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Open
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Note:** 2026-12-23 04:58 UTC (Fix run 8). Not reproduced on the current code: the engine never rests the Looper (`may_rest` in src/engine.rs leaves out "looper", with the signal generator, Vinyl, external effects, modulators, MIDI effects and hosted plug-ins), so `tail_samples` doesn't come into it. `engine::routing_engine_tests::a_looper_plays_on_through_a_rest_in_its_loop` (a loop with a 4,000-sample rest, no input: each round plays its burst) passes on the unchanged code and is kept as a guard. Nothing changed; for the next review to close or re-check.
 
 `src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
 
