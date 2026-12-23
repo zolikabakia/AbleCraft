@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 886 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 53 | Nothing to verify yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 992 | 886 fully verified (89 %) |
 
 Separately:
@@ -321,7 +321,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 968 | Instruments and effects | Medium | Every render of a craft-libs device starts at craft-libs' defaults and glides to the device's settings (a Gain at -96 dB opens with ~20 ms at full level) (came in with the CraftLibs move) | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 14:30 |  |
 | 976 | Instruments and effects | Medium | During a count-in Auto Filter's synced LFO goes far outside its range | Open | 2026-12-23 13:20 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
-| 969 | Instruments and effects | Low | Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) | Open | 2026-12-23 13:20 |  |  |
+| 969 | Instruments and effects | Low | Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 14:36 |  |
 | 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Open | 2026-12-23 13:50 |  |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open (waits for the person) | 2026-12-22 10:45 |  |  |
 | 851 | Song model and editing | Medium | Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one | Open | 2026-12-22 18:00 |  |  |

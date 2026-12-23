@@ -250,7 +250,9 @@ static GATE_PARAMS: [ParamInfo; 6] = [
     lin("range", "Range", 0.0, 80.0, 80.0, Unit::Db),
     log("attack", "Attack", 0.01, 100.0, 0.5, Unit::Ms),
     lin("hold", "Hold", 0.0, 2000.0, 50.0, Unit::Ms),
-    log("release", "Release", 1.0, 4000.0, 100.0, Unit::Ms),
+    // (to 3 s, what the gate it runs on - craft-libs' - releases over: past it the release was
+    // cut to 3 s without a sign; a Set saved with more is held to 3 s when opened - #969)
+    log("release", "Release", 1.0, 3000.0, 100.0, Unit::Ms),
 ];
 
 pub static GATE_INFO: PluginInfo = PluginInfo {

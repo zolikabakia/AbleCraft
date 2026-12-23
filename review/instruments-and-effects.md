@@ -116,10 +116,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** In `prepare`, after `create_effect`, run `(self.map)(&self.p, fx)` and then `fx.reset()` so the values are snapped; apply a pending map in `reset` before `fx.reset()`. Test: a Gain at -96 dB prepared and rendered offline is silent from the first sample. Also check every re-recorded golden device against this (see #980).
 
-### - [ ] 969. Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) (Low)
+### - [x] 969. Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:36 UTC. The Expander / Gate's Release goes 1 ms - 3 s, what craft-libs' gate releases over (vendor/soundcraft-dsp GATE_PARAMS; a Set saved with more is held to 3 s when opened), so the shown range and the heard release agree; noted in docs/AUDIO-MATHS.md, the Gate's golden sound re-recorded (its controls-moved Release is now 0.9 s).
+- **To verify:** `craftfx::tests::controls_handed_on_as_they_are_fit_the_effects_ranges` (every control a craft device hands on unchanged shows a range its effect takes whole; checked to fail, 1..4000 against 1..3000, with the old range).
 
 `src/craftfx.rs:157`: The device's Release goes 1-4000 ms (GATE_PARAMS) but craft-libs' gate `release` only to 3000 ms, so `set_param` clamps it; a Set with 4000 ms releases 25% sooner than shown.
 

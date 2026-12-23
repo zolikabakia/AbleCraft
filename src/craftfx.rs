@@ -289,6 +289,21 @@ mod tests {
         }
     }
 
+    /// Each control a device hands to its craft effect as it is (same id) shows a range the
+    /// effect takes whole: the Expander / Gate's Release went to 4 s and the gate cut it to 3 s
+    /// without a sign (#969).
+    #[test]
+    fn controls_handed_on_as_they_are_fit_the_effects_ranges() {
+        use soundcraft_dsp::plugins::{dynamics, modulation, utility};
+        for (info, effect) in [(&dynamics::GATE_INFO, "gate"), (&dynamics::MAX_INFO, "maximizer"), (&modulation::RING_INFO, "ring_mod"), (&utility::GEN_INFO, "signal_generator"), (&utility::GAIN_INFO, "amplify"), (&utility::DITHER_INFO, "dither")] {
+            let craft = craft_audio_dsp::effect_info(effect).expect("the craft effect");
+            for p in info.params.iter() {
+                let Some(c) = craft.params.iter().find(|c| c.id == p.id) else { continue };
+                assert!(c.min <= p.min + 1e-6 && p.max <= c.max + 1e-6, "{}'s {} shows {}..{}, {effect} takes {}..{}", info.name, p.id, p.min, p.max, c.min, c.max);
+            }
+        }
+    }
+
     /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first
     /// sample: the craft effect began at its own 0 dB and glided down (#968).
     #[test]
