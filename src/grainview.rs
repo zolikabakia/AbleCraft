@@ -256,13 +256,14 @@ impl App {
         // a click or drag on the waveform sets Position (Start); registered before the flags,
         // so the flags win where they are
         let resp = ui.interact(wave, Id::new(("grain_wave", d.uid)), Sense::click_and_drag());
-        // Ctrl + wheel zooms around the pointer, Shift + wheel scrolls
+        // Ctrl + wheel zooms around the pointer (egui hands a Ctrl + wheel to the zoom, not the
+        // scroll: read from the scroll, it never moved - #928), Shift + wheel scrolls
         if resp.hovered() {
-            let (wheel, ctrl, shift) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers.command, i.modifiers.shift));
-            if ctrl && wheel.y.abs() > 0.1 {
+            let (wheel, zd, shift) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.shift));
+            if (zd - 1.0).abs() > 1e-4 {
                 if let Some(pp) = resp.hover_pos() {
                     let at = x2f(pp.x);
-                    zoom = (zoom * (wheel.y * 0.01).exp()).clamp(1.0, 64.0);
+                    zoom = (zoom * zd).clamp(1.0, 64.0);
                     mid_f = at;
                 }
             } else if shift && (wheel.y + wheel.x).abs() > 0.1 {
@@ -478,5 +479,44 @@ impl App {
             }
             self.hint(&resp, &format!("{tname} from {sname}"), &format!("How much {sname} moves {tname}: {v:.0} % (-100 to 100; 100 % with the source at full travels the control's whole range). Drag up or right to raise it, Shift for fine steps; double-click sets 0. Press on a control below to pick it."));
         }
+    }
+}
+
+/// Ctrl + wheel over the sample of a Grain Stream (and Grain Studio, Drum Sampler: the same
+/// view) zooms in: egui puts a Ctrl + wheel into the zoom, and the view read the scroll (#928).
+#[cfg(test)]
+mod wheel_zoom_tests {
+    use crate::app::App;
+    use egui::{Event, Id, MouseWheelUnit, Rect, pos2, vec2};
+
+    #[test]
+    fn ctrl_and_the_wheel_zoom_the_sample_view() {
+        let mut app = App::for_tests();
+        let mut d = app.song.device("grain_stream").expect("a Grain Stream");
+        let ch: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        d.sample = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![ch.clone(), ch]))) });
+        let uid = d.uid;
+        let mut h = crate::testui::Harness::new(800.0, 400.0);
+        let wr = Rect::from_min_size(pos2(20.0, 20.0), vec2(600.0, 200.0));
+        let mut view = |ui: &mut egui::Ui| {
+            let p = ui.painter().clone();
+            let mut nd = d.clone();
+            let mut changed = false;
+            app.sample_view(ui, &p, wr, &d, &mut nd, &mut changed);
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let zoom = |h: &crate::testui::Harness| h.ctx.data(|m| m.get_temp::<(f32, f32)>(Id::new(("grain_zoom", uid)))).map_or(1.0, |z| z.0);
+        let before = zoom(&h);
+        let at = h.rect_of(Id::new(("grain_wave", uid))).expect("the waveform").center();
+        h.mods = egui::Modifiers::CTRL;
+        h.frame(vec![Event::PointerMoved(at)], &mut view);
+        h.frame(vec![Event::MouseWheel { unit: MouseWheelUnit::Line, delta: vec2(0.0, 1.0), modifiers: egui::Modifiers::CTRL, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }], &mut view);
+        for _ in 0..4 {
+            h.frame(vec![], &mut view);
+        }
+        let after = zoom(&h);
+        drop(view);
+        assert!(after > before, "zoomed in: {before} -> {after}");
     }
 }

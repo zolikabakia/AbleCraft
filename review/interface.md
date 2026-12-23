@@ -127,10 +127,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Give the checkbox `.label(text)` (or make the text toggle it). Test: the AccessKit tree names each Settings check box.
 
-### - [ ] 928. Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view (Low)
+### - [x] 928. Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 10:06 UTC. The sample view reads egui's `zoom_delta()` (where egui puts a Ctrl + wheel) to zoom around the pointer, as the Arrangement does, instead of the scroll delta, which stays 0 with Ctrl held (`App::sample_view`, src/grainview.rs: Grain Stream, Grain Studio, Drum Sampler).
+- **To verify:** `grainview::wheel_zoom_tests::ctrl_and_the_wheel_zoom_the_sample_view` (a Grain Stream with a sample in the harness, Ctrl + one wheel step over the waveform: the zoom grows; checked to fail, 1 -> 1, on the old code).
 
 `src/grainview.rs:261`: With Ctrl held, egui puts the wheel only into `zoom_factor_delta`, so `smooth_scroll_delta` is 0 and the zoom never moves.
 
