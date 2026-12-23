@@ -1,6 +1,6 @@
 ; AbleCraft's Windows installer (Inno Setup 6), made by tools/package-windows.sh when Inno Setup's
 ; ISCC is there (GitHub's Windows runners have it):
-;   ISCC /DAppVersion=0.3.0 /DAppExe=path\to\ablecraft.exe /DOutDir=dist tools\ablecraft-setup.iss
+;   ISCC /DAppVersion=1.0.0 /DAppExe=path\to\ablecraft.exe /DOutDir=dist tools\ablecraft-setup.iss
 ; It finds an AbleCraft it installed before, asks before updating, downgrading or installing the
 ; same version again, installs where the last one went (remembered in HKCU\Software\AbleCraft),
 ; closes a running AbleCraft first, keeps the settings and library, and its uninstaller removes

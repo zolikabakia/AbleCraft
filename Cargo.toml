@@ -2,7 +2,7 @@
 name = "ablecraft"
 # 0.x: a pre-release (alpha) - much works, but it is young and little tried in real use; 1.0
 # is for when it has been used for real music and its Sets' format is settled
-version = "0.3.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 description = "AbleCraft: a clip and timeline based music workstation in pure Rust"

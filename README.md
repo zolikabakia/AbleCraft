@@ -9,7 +9,7 @@ Sets and samples stay on your computer.
 
 ![AbleCraft's Session view with the Feature Showcase Set open](docs/images/session-view.png)
 
-> **Status: alpha (0.3).** Much works, but it is young: keep copies of Sets you care about.
+> **Status: 1.0.** The first full release. Keep copies of Sets you care about, and see the issues list for what is still open.
 
 ## Features
 
