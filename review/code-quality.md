@@ -248,10 +248,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** A cfg(test) `stub_basics!($info)` macro for info/prepare/set_param/param (reset left out so NanUntilReset and BreaksOnReset keep theirs). The same test count passes, including the panic, NaN, reset-retry and latency tests.
 
-### - [ ] 952. single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times (Low)
+### - [x] 952. single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 11:00 UTC. Two test helpers at the foot of src/single.rs: `test_name(prefix)` gives the test's own per-OS socket name (the nine copies of the tag and the Windows/Unix closures are gone) and `wait_for(&intake)` the 3-second wait for the intake (four copies). Test code only.
+- **To verify:** Build, clippy and the full suite pass; the 14 single-instance tests passed three runs in a row (on Windows; Linux and the Macs in CI).
 
 `src/single.rs:595-605, 633-643, 671-675, 696-706, 732-742, 778-788, 815-825, 908-918; loops 714-720, 763-769, 796-802, 840-846`: Every hand-over test writes the same `tag = format!("<prefix>-{pid}-{nanos % 1e9}")` and a #[cfg(windows)] closure (GenericNamespaced `ablecraft-test-{tag}`) plus a #[cfg(not(windows))] one (temp_dir()/ablecraft-test-{tag}.sock, GenericFilePath); copies differ only in the prefix. The 'up to 300 x 10 ms: extend got with intake.take(), stop once non-empty' loop is identical at 714, 763, 796, 840 (615 also tracks `front`, 754-760 never breaks: not the same). Tests only.
 

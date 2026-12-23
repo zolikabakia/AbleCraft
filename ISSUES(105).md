@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 58 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 59 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 41 | Nothing to verify yet |
+| Open, not fixed (here) | 40 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -371,7 +371,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 949 | Code quality | Low | The root-note menu and the clip grid menu are each written twice | Open | 2026-12-23 02:55 |  |  |
 | 950 | Code quality | Low | The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice | Open | 2026-12-23 02:55 |  |  |
 | 951 | Code quality | Low | Nine test-only Plugin stubs repeat the same no-op methods | Open | 2026-12-23 02:55 |  |  |
-| 952 | Code quality | Low | single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times | Open | 2026-12-23 02:55 |  |  |
+| 952 | Code quality | Low | single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 11:00 |  |
 | 953 | Code quality | Low | netsync tests write the same poll-until-true closure three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:54 |  |
 | 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Open | 2026-12-23 02:55 |  |  |
 | 955 | Code quality | Low | save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code | Open | 2026-12-23 02:55 |  |  |

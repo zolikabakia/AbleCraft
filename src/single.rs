@@ -564,6 +564,39 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
     }
 }
 
+/// For the tests: a socket name of the test's own (`prefix`, the process and the time in it),
+/// given afresh on each call, as `claim_at` takes it by value.
+#[cfg(test)]
+fn test_name(prefix: &str) -> impl Fn() -> Name<'static> + Clone + Send + 'static {
+    let tag = format!("{prefix}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+    move || {
+        #[cfg(windows)]
+        {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        }
+        #[cfg(not(windows))]
+        {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        }
+    }
+}
+
+/// For the tests: what reaches `intake` within 3 seconds (asked every 10 ms), once anything does.
+#[cfg(test)]
+fn wait_for(intake: &FileIntake) -> Vec<craft_platform::open::Intake> {
+    let mut got = vec![];
+    for _ in 0..300 {
+        got.extend(intake.take());
+        if !got.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    got
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,17 +637,7 @@ mod tests {
     fn a_second_launch_hands_its_sets_over() {
         // (the window-forward flag is the process's own: tests that set or read it take turns)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("handover");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let set = std::env::temp_dir().join("Song.ablecraft");
         // a script's launch only asks, and runs beside it: nothing arrives, the window stays back
@@ -644,17 +667,7 @@ mod tests {
         // (its launch closes the connection with nothing said, which sets the window-forward flag:
         // it takes turns with the tests that read it)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("nl-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("nl");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let odd = std::env::temp_dir().join("Two\nLines.ablecraft");
         assert!(matches!(claim_at(name(), std::slice::from_ref(&odd), true), Start::Beside), "not handed over");
@@ -678,17 +691,7 @@ mod tests {
         // (its connections can set the window-forward flag: it takes turns with the tests that read it)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         for round in 0..6 {
-            let tag = format!("race-{}-{round}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-            #[cfg(windows)]
-            let name = move || {
-                use interprocess::local_socket::GenericNamespaced;
-                format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-            };
-            #[cfg(not(windows))]
-            let name = move || {
-                use interprocess::local_socket::GenericFilePath;
-                std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-            };
+            let name = test_name(&format!("race-{round}"));
             let set = std::env::temp_dir().join("Race.ablecraft");
             let go = std::sync::Arc::new(std::sync::Barrier::new(2));
             let launches: Vec<_> = (0..2)
@@ -716,11 +719,7 @@ mod tests {
     fn a_pipe_of_another_user_gets_nothing() {
         // (the window-forward flag is the process's own: tests that set or read it take turns)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("owner-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("owner");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let set = std::env::temp_dir().join("Owner.ablecraft");
         // (the System process - another account's - taken as the pipe's server)
@@ -741,17 +740,7 @@ mod tests {
     fn idle_connections_dont_stop_the_hand_overs() {
         // (the window-forward flag is the process's own: tests that set or read it take turns)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("idle-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("idle");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let idle: Vec<Stream> = (0..HANDOVERS_AT_ONCE).filter_map(|_| Stream::connect(name()).ok()).collect();
         assert_eq!(idle.len(), HANDOVERS_AT_ONCE);
@@ -759,13 +748,7 @@ mod tests {
         let set = std::env::temp_dir().join("Idle.ablecraft");
         assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
         let mut got = vec![];
-        for _ in 0..300 {
-            got.extend(intake.take());
-            if !got.is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        got.extend(wait_for(&intake));
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         drop(idle);
         settle_front();
@@ -779,17 +762,7 @@ mod tests {
     fn a_hand_over_cut_off_partway_opens_nothing() {
         // (its connections can set the window-forward flag: it takes turns with the tests that read it)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("cut-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("cut");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let set = std::env::temp_dir().join("Cut Off.ablecraft");
         let mut conn = Stream::connect(name()).expect("connects");
@@ -810,13 +783,7 @@ mod tests {
         conn.write_all(format!("{}\n", old.display()).as_bytes()).and_then(|_| conn.flush()).expect("writes");
         drop(conn);
         let mut got = vec![];
-        for _ in 0..300 {
-            got.extend(intake.take());
-            if !got.is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        got.extend(wait_for(&intake));
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![old.clone()])), "an older launch's hand-over opens: {got:?}");
     }
 
@@ -827,17 +794,7 @@ mod tests {
     fn a_hand_over_of_too_many_sets_is_not_taken() {
         // (its connections can set the window-forward flag: it takes turns with the tests that read it)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("many-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("many");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         let sets = |n: usize| -> Vec<PathBuf> { (0..n).map(|k| std::env::temp_dir().join(format!("Set {k}.ablecraft"))).collect() };
         let many = sets(100);
@@ -845,13 +802,7 @@ mod tests {
         let ok = sets(64);
         assert!(matches!(claim_at(name(), &ok, true), Start::Handed), "64 Sets are handed over");
         let mut got = vec![];
-        for _ in 0..300 {
-            got.extend(intake.take());
-            if !got.is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        got.extend(wait_for(&intake));
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &ok)), "the 64 arrive whole: {} intakes", got.len());
         assert!(!got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p.len() > 64 || p.contains(&many[99]))), "nothing of the 100");
     }
@@ -864,17 +815,7 @@ mod tests {
     fn many_silent_connections_dont_stop_the_hand_overs_for_good() {
         // (the window-forward flag is the process's own: tests that set or read it take turns)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("silent-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("silent");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
         // (8 are read at once: rounds of 8 kept open past the wait, until more readers have
         // been started than HANDOVER_THREADS)
@@ -889,13 +830,7 @@ mod tests {
         // (a launch or two may come while ended readers finish)
         for _ in 0..3 {
             if matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed) {
-                for _ in 0..300 {
-                    got.extend(intake.take());
-                    if !got.is_empty() {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
+                got.extend(wait_for(&intake));
                 break;
             }
         }
@@ -959,17 +894,7 @@ mod ack_tests {
     fn a_hand_over_not_taken_stays_with_the_launch() {
         // (its connections can set the window-forward flag: it takes turns with the tests that read it)
         let _front = super::tests::FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
-        let tag = format!("ack-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
-        #[cfg(windows)]
-        let name = || {
-            use interprocess::local_socket::GenericNamespaced;
-            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
-        };
-        #[cfg(not(windows))]
-        let name = || {
-            use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
-        };
+        let name = test_name("ack");
         // a copy that takes the connection and never answers
         let listener = ListenerOptions::new().name(name()).create_sync().expect("a listener");
         let silent = std::thread::spawn(move || {
