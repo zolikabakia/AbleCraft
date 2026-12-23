@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(105).md).
+progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -35,25 +35,3 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/model.rs:3924`: `insert_time_in` puts a held point at `at`, but `paste_piece` then deletes every point in [at, end), that one too, so the segment from the previous point runs to the piece's first value. Volume (0,0)->(32,1), Copy [24,28), Paste at 16: beat 8 goes from 0.25 to 0.375; on Main's tempo lane timing before the paste changes. (#811's area; held back with #850.)
 
 **Fix:** Keep a point at at-ε holding the old value for existing lanes too, or remove only points strictly after `at`. Test: automation before the paste point is unchanged.
-
-### - [x] 921. Moving a track out of a nested group splits the outer group's run of tracks (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:10 UTC. A track leaving a group goes after the outermost group it leaves (the one just inside where it goes) instead of after the group it was in, so an outer group's members stay in one run (`Song::set_group`, src/model.rs).
-- **To verify:** `model::routing_tests::leaving_a_nested_group_keeps_the_outer_group_in_one_run` (O holding I {A, B} and C: B taken to the top level goes after C, not between A and C; checked to fail with the old anchor).
-
-`src/model.rs:2936`: With gid None (or a far ancestor) `set_group` anchors after the old inner group, still inside the outer group's run: O, I, T(top level), U(in O). Group drawing, folding and `move_track_block` need members in one run.
-
-**Fix:** When leaving, anchor after the outermost group being left. Test: set_group(T, None) puts T after U.
-
-### - [x] 922. After Consolidate a same-sized clip on another track can end up selected (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:15 UTC. Consolidate remembers the tracks it joined and picks the new clip among them only (`App::consolidate`, src/editops.rs).
-- **To verify:** `arrange::time_selection_tests::consolidate_picks_its_own_new_clip` (a clip at 0..8 on track 0, track 1's two clips consolidated over 0..8: track 1's new clip is selected; checked to fail, picking track 0's, with the old search).
-
-`src/editops.rs:875`: The selection takes the first clip anywhere with the same start and length, not only on the consolidated tracks; the next edit hits that clip.
-
-**Fix:** Search only the consolidated tracks. Test: an equal clip on track 0 isn't picked after consolidating track 3.

@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(105).md).
+progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -180,17 +180,6 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
-
-### - [x] 931. The Windows setup can describe the wrong install when both a per-user and an all-users copy may exist (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 10:29 UTC. `InstalledVersion` reads only the setup mode's own key (`IsAdminInstallMode`: HKLM for all users, else HKCU), where `[Registry]` writes it (HKA), instead of HKLM then HKCU whatever the mode (tools/ablecraft-setup.iss).
-- **To verify:** `packaging_tests::the_setup_reads_its_own_modes_install` (one key read, chosen by the mode; checked to fail on the old script); the Windows CI job compiles the setup; a try-out on Windows with an all-users copy installed: a per-user setup says it installs, not that it updates 0.3.x.
-
-`tools/ablecraft-setup.iss:226`: InstalledVersion reads HKLM first, then HKCU, whatever the setup's mode; a per-user setup says it updates the all-users 0.3.900 but installs a second copy, or warns of a newer copy it won't replace.
-
-**Fix:** Read only the current mode's hive (IsAdminInstallMode: HKLM, else HKCU).
 
 ### - [ ] 939. The AppImage's runtime is downloaded unchecked during the build (#100 again: the tool is pinned, its runtime isn't) (Medium)
 

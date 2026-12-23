@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(105).md).
+progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -71,83 +71,6 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
-
-### - [x] 923. Double-clicking a track's lower edge in the Arrangement never resets its height (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:22 UTC. The lane's lower edge senses clicks as well as drags (as the header's own resize area does), so its double-click resets the height as the hint says (`App::arrange_view`, src/arrange.rs).
-- **To verify:** `arrange::menu_delete_tests::double_clicking_a_lanes_lower_edge_resets_its_height` (a 160-point lane, two clicks on its lower edge through the harness: back at its usual height; checked to fail with the drag-only edge).
-
-`src/arrange.rs:1802`: The edge response senses DRAG only; `double_clicked()` needs CLICK sense, so the hint's 'double-click: back to its usual height' does nothing.
-
-**Fix:** Sense::CLICK | Sense::DRAG, as `arrhead_h`. Test through the harness: a double-click resets lane_h.
-
-### - [x] 924. An Arrangement clip made longer by its right edge runs over the next clip and both play (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:34 UTC. Letting go of a clip's right edge lands the clip as a moved clip is landed (`land_arr_clip`): the clips it now lies over are cut where it ends (the `Drag::ArrResize` release in `App::arrange_view`, src/arrange.rs).
-- **To verify:** `arrange::time_selection_tests::a_clip_made_longer_over_the_next_one_takes_its_place` (clip 0-4 dragged by its right edge to beat 10 over clip 8-12 through the harness: no clips over each other; checked to fail, (0, 10) over (8, 4), without the fix).
-
-`src/arrange.rs:1243`: The ArrMove release lands the clip and cuts what is under it; the ArrResize release only clears the drag.
-
-**Fix:** Call `land_arr_clip` on ArrResize release (or cap at the next clip). Test: resizing over the next clip leaves no overlap.
-
-### - [x] 925. The Arrangement time selection keeps raw track numbers when tracks are deleted, moved, inserted, pasted or undone (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:43 UTC. The time selection rides on the once-a-frame selection keeping (`App::keep_selection`, `Selection::keep_arr_sel`, src/selkeep.rs): its first and last track are remembered by id, and after an edit or an Undo that nothing set the selection in, they are found again (deleted, moved, inserted, pasted tracks); the selection goes when one of them is gone.
-- **To verify:** `arrange::time_selection_tests::the_time_selection_follows_its_tracks_when_one_above_is_deleted` (a band on the third and fourth tracks, the first track deleted: next frame the band is on the same two tracks and Delete cuts their clips only; checked to fail, the band left on raw numbers 2-3, without the fix).
-
-`src/app.rs:2639`: Nothing remaps `arr_sel`'s (t0, t1); after deleting track 1 the band covers other tracks and Delete removes clips from a track never selected.
-
-**Fix:** Remap or clear `arr_sel` in delete_track, move_track, insert/paste/duplicate and after_history, by track uid. Test: delete a track above the band: Delete acts on the same tracks.
-
-### - [x] 926. In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:53 UTC. The Session track name plate's click area (`thead`) is registered before the group and Chain Mixer fold buttons drawn on it, as the Arrangement does, so the buttons are on top and take their clicks (`App::track_header`, src/session.rs).
-- **To verify:** `session::menu_delete_tests::the_fold_buttons_on_the_name_plates_take_their_clicks` (harness clicks on a group's fold button and on a drum track's Chain Mixer fold button: the group folds, the chains open; checked to fail, the group not folding, on the code before the fix).
-
-`src/session.rs:893`: The `thead` interact covers the whole header and is registered after the buttons; egui gives the click to the last widget, so `groupfold`/`chainfold` may never fire (the Arrangement registers its header first).
-
-**Fix:** Register `thead` before the fold buttons or leave their rects out; check with a harness click on each.
-
-### - [x] 927. Settings check boxes have no screen-reader name, and clicking their text does nothing (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 10:00 UTC. `toggle` and `toggle_hint` give the craft check box its text as its own label (`Checkbox::label`), drawn after the box as part of its click target, instead of a separate text beside an unnamed box: screen readers name it, and clicking the text toggles it (src/craftdlg.rs; used by Settings and the MCP page).
-- **To verify:** `dialogs::settings_check_tests::a_click_on_a_settings_check_boxs_text_ticks_it` (Settings open in the harness: the check box is found by its text in the accessibility tree, and a click on the text flips Follow; checked to fail with the old helpers).
-
-`src/craftdlg.rs:202`: `toggle`/`toggle_hint` draw an unlabelled `Checkbox::new(Bind)` with a separate Text; Settings uses them 16 times.
-
-**Fix:** Give the checkbox `.label(text)` (or make the text toggle it). Test: the AccessKit tree names each Settings check box.
-
-### - [x] 928. Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 10:06 UTC. The sample view reads egui's `zoom_delta()` (where egui puts a Ctrl + wheel) to zoom around the pointer, as the Arrangement does, instead of the scroll delta, which stays 0 with Ctrl held (`App::sample_view`, src/grainview.rs: Grain Stream, Grain Studio, Drum Sampler).
-- **To verify:** `grainview::wheel_zoom_tests::ctrl_and_the_wheel_zoom_the_sample_view` (a Grain Stream with a sample in the harness, Ctrl + one wheel step over the waveform: the zoom grows; checked to fail, 1 -> 1, on the old code).
-
-`src/grainview.rs:261`: With Ctrl held, egui puts the wheel only into `zoom_factor_delta`, so `smooth_scroll_delta` is 0 and the zoom never moves.
-
-**Fix:** Read `i.zoom_delta()` when Ctrl is held, as arrange.rs:330. Test through the harness: Ctrl+wheel changes the zoom.
-
-### - [x] 929. One wheel notch over the kit's pads doesn't move the bank (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 10:23 UTC. The pads' bank moves one row (4 pads) per wheel notch, counted from the wheel's own events (a line is a notch, 40 points of a pixel-precise wheel or touchpad one) with the rest carried to the next frame, instead of a smoothed-scroll threshold per frame that a notch spread over frames never passed (`App::kit_rack`, src/kitview.rs).
-- **To verify:** `kitview::pad_wheel_tests::one_wheel_notch_moves_the_pads_one_row` (one notch as a smooth-scrolling mouse sends it, 40 points over four frames, over the pads in the harness: the bank moves up one row; checked to fail, the bank staying put, on the old code).
-
-`src/kitview.rs:146`: It wants smooth_scroll_delta.y > 20 in one frame; egui spreads a notch over ~0.1 s (about 13 points a frame at 60 Hz), so only a fast spin moves it, and then by several banks.
-
-**Fix:** Count raw MouseWheel events (as list_first), or add up the smoothed delta and step one row per 40 points. Test: one notch event moves one bank.
 
 ### - [ ] 934. Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) (Low)
 

@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(105).md).
+progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -82,39 +82,6 @@ anything `set_param` does counts as audio-thread work.
 `src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
-
-### - [x] 917. Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 08:54 UTC. When a note expression is matched by pitch (no note id), a voice in its release stage is skipped, so only the held key of that pitch bends, as Granular's note_expression_id does (`DuoSynth::process`, src/inst/duo.rs; `Adsr::releasing`, src/inst.rs).
-- **To verify:** `inst::duo::tests::a_pitch_expression_leaves_a_fading_note_of_that_pitch_alone` (C4 released, struck again, then an expression by pitch: the fading C4 stays unbent, the held one bends; checked to fail with the old matching).
-
-`src/inst/duo.rs:367`: `expr_of` falls back to any id-0 entry with the same note and gives it to every active voice of that pitch, releasing ones too; Granular's `note_expression_id` limits it to held voices.
-
-**Fix:** When matching by pitch skip voices with `env.stage == 4` (or give it to the newest held voice). Test: a re-struck C4 with a bend leaves the old C4's tail unbent.
-
-### - [x] 918. The Dual Reverb can rest before its wet sound arrives with a short Decay and a long Predelay (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 08:59 UTC. `tail_samples` adds the predelay and the last early reflection (scaled by Size, as the sound uses it) to the decay, so the engine keeps the reverb running until a predelayed hit's wet sound has come out and decayed (`DualReverb::tail_samples`, `DualReverb::size`, src/fx4.rs).
-- **To verify:** `engine::routing_engine_tests::a_predelayed_dual_reverb_is_heard_before_it_rests` (Decay 0.2 s, Predelay 250 ms, one hit then silence through the engine: the reverb is heard after 250 ms; checked to fail, peak 0, with the old tail).
-
-`src/fx4.rs:967`: `tail_samples` is decay*1.2 s and ignores Predelay (up to 250 ms) and the early-reflection taps; with Decay 0.2 s and Predelay 250 ms the device rests before the wet starts and a lone hit's reverb is never heard (the #657 failure, in another device).
-
-**Fix:** Add `predelay + ER_TAPS.last().0 * size` to the tail. Test through the engine: a hit after silence with those settings gives wet output after the predelay.
-
-### - [x] 919. On the built-in synths a pitch-bend range change (RPN 0) doesn't reach a bend already held (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 09:04 UTC. When CC 6 sets a new pitch-bend range (RPN 0), the bend already held is rescaled to it (kept as the wheel's position times the range), in the event handling all six built-in synths share (FM, Wavetable, E-Piano, Mallet, String, Duo: the `basics!` macro's `midi`, src/inst.rs).
-- **To verify:** `inst::bend_range_tests::a_new_bend_range_reaches_a_bend_already_held` (FM Synth C4, wheel all the way up, then RPN 0 = 12: the held note sounds an octave up, not 2 semitones up; checked to fail with the old handling).
-
-`src/inst.rs:314`: `ev.1` is worked out only when a bend arrives; CC 6 updates `ev.7` but not `ev.1`. Grain and Cycle Blend recompute it. FM, Wavetable, E-Piano, Mallet, String and Duo keep +2 st until the wheel moves.
-
-**Fix:** Keep the normalised bend in `Events` and recompute `ev.1` when CC 6 sets the range. Test: wheel up, then RPN 0 = 12: the FM Synth jumps to +12.
 
 ### - [ ] 933. A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) (Medium)
 

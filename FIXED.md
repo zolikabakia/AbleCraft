@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(105).md`](ISSUES(105).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(80).md`](ISSUES(80).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 859 findings: 38 High, 438 Medium, 382 Low and 1 Info.
+On 2026-12-22 this list holds 886 findings: 38 High, 443 Medium, 404 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -216,7 +216,7 @@ of the commit that took the finding off the open list (named after it).
 | 845 | Medium | MIDI clock out sends Song Position only at start, so slaved hardware drifts after a loop wrap or a locate | 2026-12-22 20:29 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `midi_clock_follows_a_loop_wrap_and_a_locate` fails with the fix's non-test code taken out at `680a5592` and passes with it in. |
 | 857 | Low | Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) | 2026-12-23 03:07 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `queued_lights_never_reach_a_port_that_is_no_longer_theirs` fails with the fix's non-test code taken out at `de7c6b81` and passes with it in. |
 
-## Interface (224)
+## Interface (231)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -417,6 +417,9 @@ of the commit that took the finding off the open list (named after it).
 | 841 | Medium | An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) | 2026-12-23 02:35 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `set_clip_notes_bars_move_the_end_marker` fails with the fix's non-test code taken out at `a691e2e5` and passes with it in. |
 | 856 | Medium | Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) | 2026-12-23 03:01 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `a_stale_playing_flag_never_sends_a_stopped_playhead_home` fails with the fix's non-test code taken out at `f379bcaa` and passes with it in. |
 | 860 | Medium | The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) | 2026-12-23 03:15 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `chain_row_edits_hit_their_own_chain_after_a_chain_went` fails with the fix's non-test code taken out at `eea5aa71` and passes with it in. |
+| 924 | Medium | An Arrangement clip made longer by its right edge runs over the next clip and both play | 2026-12-23 09:34 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_clip_made_longer_over_the_next_one_takes_its_place` fails with the fix's non-test code taken out at `1c027bc2` and passes with it in. |
+| 925 | Medium | The Arrangement time selection keeps raw track numbers when tracks are deleted, moved, inserted, pasted or undone | 2026-12-23 09:43 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `the_time_selection_follows_its_tracks_when_one_above_is_deleted` fails with the fix's non-test code taken out at `cabf04f9` and passes with it in. |
+| 926 | Medium | In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target | 2026-12-23 09:53 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `the_fold_buttons_on_the_name_plates_take_their_clicks` fails with the fix's non-test code taken out at `572daaee` and passes with it in. |
 | 76 | Low | Show Similar Files freezes the window while it analyses every sample | 2026-12-05 21:59 | 2026-12-16 | Test browser::tag_filter_tests::show_similar_files_looks_on_a_thread_of_its_own: App::start_similar (the menu's action, now a method) returns at once with the work in a job, and the job's answer lists the folder's other samples; done in the call itself, as before the fix, it fails (no job) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 448 | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | 2026-12-17 | 2026-12-18 | Checked by a separate review (the proof checkup of 2026-12-18; worktree at `81db5c7`, `src/` as on main): the tests pass, and each fails with its fix taken out: `mpe::huge_clip_tests::tiny_mpe_notes_draw_no_curves_and_wide_ones_do` (curve_steps always 16) |
@@ -444,6 +447,10 @@ of the commit that took the finding off the open list (named after it).
 | 864 | Low | The browser's tag filter keeps rows that only share a name with a matching row | 2026-12-22 22:22 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `the_tag_filter_judges_each_row_as_itself` passes at `534684f6` and fails with the fix broken by hand (`keep_tagged` also keeping a row whose name passed); taking the fix out whole doesn't compile. |
 | 866 | Low | The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 | 2026-12-22 22:32 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `the_clip_overview_playhead_stays_in_the_loop` passes at `534684f6` and fails with the fix broken by hand (the old elapsed-over-length sum put back into `overview_playhead`); taking the fix out whole doesn't compile. |
 | 861 | Low | Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) | 2026-12-23 03:22 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `favorites_list_tunings_and_template_tracks_by_their_own_key` passes at `81182028` and fails with the fix broken by hand (tunings and template tracks keyed by name again); taking the fix out whole doesn't compile. |
+| 923 | Low | Double-clicking a track's lower edge in the Arrangement never resets its height | 2026-12-23 09:22 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `double_clicking_a_lanes_lower_edge_resets_its_height` fails with the fix's non-test code taken out at `7f45187c` and passes with it in. |
+| 927 | Low | Settings check boxes have no screen-reader name, and clicking their text does nothing | 2026-12-23 10:00 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_click_on_a_settings_check_boxs_text_ticks_it` fails with the fix's non-test code taken out at `ed16888b` and passes with it in. |
+| 928 | Low | Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view | 2026-12-23 10:06 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `ctrl_and_the_wheel_zoom_the_sample_view` fails with the fix's non-test code taken out at `a7a85c5b` and passes with it in. |
+| 929 | Low | One wheel notch over the kit's pads doesn't move the bank | 2026-12-23 10:23 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `one_wheel_notch_moves_the_pads_one_row` fails with the fix's non-test code taken out at `5a5f3036` and passes with it in. |
 
 ## Files (86)
 
@@ -536,7 +543,7 @@ of the commit that took the finding off the open list (named after it).
 | 773 | Low | On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good | 2026-12-21 07:11 | 2026-12-21 21:15 UTC | Test `single::tests::many_silent_connections_dont_stop_the_hand_overs_for_good` (fix `e3e66248`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); the test runs on Windows only in effect (the pipe), checked on Windows |
 | 846 | Low | Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket | 2026-12-22 21:10 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `two_launches_at_once_make_one_first` fails with the fix's non-test code taken out at `2d5a6de0` and passes with it in. |
 
-## Instruments and effects (94)
+## Instruments and effects (97)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -630,12 +637,15 @@ of the commit that took the finding off the open list (named after it).
 | 849 | Medium | Granular: later notes of a chord can go silent once the shared grain pool is full | 2026-12-22 21:24 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `every_note_of_a_dense_chord_gets_grains` fails with the fix's non-test code taken out at `b55877af` and passes with it in. |
 | 916 | Medium | A Duo Synth note's own bend snaps back when it is released | 2026-12-23 04:14 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `a_bent_notes_release_stays_bent` fails with the fix's non-test code taken out at `81182028` and passes with it in. |
 | 914 | Medium | A Multi Sampler zone ending or looping on the sample's last frame plays one frame short, so short loops play sharp | 2026-12-23 04:49 | 2026-12-23 08:50 | Validation 2026-12-23 (separate reviewer): `a_loop_on_the_last_frame_keeps_its_length` fails with the fix's non-test code taken out at `a499150a` and passes with it in. |
+| 918 | Medium | The Dual Reverb can rest before its wet sound arrives with a short Decay and a long Predelay | 2026-12-23 08:59 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_predelayed_dual_reverb_is_heard_before_it_rests` fails with the fix's non-test code taken out at `e67dc3a8` and passes with it in. |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 | 659 | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | 2026-12-20 18:29 | 2026-12-20 21:05 | Test `fx3::tests::a_stutter_starts_on_the_line_playback_starts_on`, checked by a separate validation to fail with the fix's code taken out (commit `d6baa799` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 658 | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | 2026-12-20 18:22 | 2026-12-20 22:45 | Test `inst::tests::a_string_note_on_writes_only_its_pluck` (rewritten in `61699b1c` to count every write), checked by a separate validation to fail with the full buffer clear put back after the note-on and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
 | 831 | Low | Tempo Echo, Grain Delay and Filter Delay read their delay line in f32, so Wobble and glides move in steps at high sample rates | 2026-12-22 14:05 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `a_long_line_reads_between_samples` and `the_echo_line_reads_between_samples_at_192_khz` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
+| 919 | Low | On the built-in synths a pitch-bend range change (RPN 0) doesn't reach a bend already held | 2026-12-23 09:04 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_new_bend_range_reaches_a_bend_already_held` fails with the fix's non-test code taken out at `d6ab1b37` and passes with it in. |
+| 917 | Low | Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out | 2026-12-23 08:54 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_pitch_expression_leaves_a_fading_note_of_that_pitch_alone` passes at `364cf673` and fails with the fix broken by hand (the releasing-voice check off); taking the fix out whole doesn't compile. |
 
-## Song model and editing (97)
+## Song model and editing (99)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -734,8 +744,10 @@ of the commit that took the finding off the open list (named after it).
 | 854 | Medium | sanitize leaves out clip fades, offset, gain, transpose and detune, and never checks a frozen track's kept original | 2026-12-22 22:00 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `a_sets_clip_values_load_held_in_range_frozen_original_too` fails with the fix's non-test code taken out at `152df2a5` and passes with it in. |
 | 850 | Medium | Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) | 2026-12-23 02:49 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `a_pasted_piece_leaves_an_existing_lane_alone_outside_it` fails with the fix's non-test code taken out at `e80c42a9` and passes with it in. |
 | 852 | Medium | Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) | 2026-12-23 02:54 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `insert_midi_clip_checks_the_track_that_gets_it` fails with the fix's non-test code taken out at `122a835e` and passes with it in. |
+| 921 | Medium | Moving a track out of a nested group splits the outer group's run of tracks | 2026-12-23 09:10 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `leaving_a_nested_group_keeps_the_outer_group_in_one_run` fails with the fix's non-test code taken out at `4b94cba4` and passes with it in. |
 | 667 | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | 2026-12-20 19:23 | 2026-12-20 21:20 | Test `consolidated_clips_keep_their_own_grooves`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (the per-clip groove step in Consolidate switched off; fix commit `06e6cab1`) and to pass in CI run 50671274029 (all four platforms) |
 | 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
+| 922 | Low | After Consolidate a same-sized clip on another track can end up selected | 2026-12-23 09:15 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `consolidate_picks_its_own_new_clip` fails with the fix's non-test code taken out at `84665646` and passes with it in. |
 
 ## Tests and startup (67)
 
@@ -809,7 +821,7 @@ of the commit that took the finding off the open list (named after it).
 | 840 | Low | A block quote that crosses a page break in the PDF manual gets a bar down most of the page, or none | 2026-12-22 22:43 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `a_quote_near_a_page_break_has_its_bar_beside_its_lines` fails with the fix's non-test code taken out at `7153d3a0` and passes with it in. |
 | 904 | Low | `arpeggiate_is_bounded` fails on a slow CI runner: a 0.5 s wall-clock limit | 2026-12-23 03:30 | 2026-12-23 08:50 | Validation 2026-12-23 (separate reviewer): `arpeggiate_is_bounded` passes on every CI runner at `d7a83a3e`, the macOS Intel one included (where it failed at 548 ms before); Build run fully green on Windows, Linux and both Macs. |
 
-## Build and release (28)
+## Build and release (29)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -841,8 +853,9 @@ of the commit that took the finding off the open list (named after it).
 | 631 | Low | The Linux install script writes a broken menu entry when the install folder's path holds % | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): installing into a folder named 50%off writes Exec="<path with %%>/ablecraft" %f |
 | 632 | Low | The Linux install script can't find a build made with CARGO_TARGET_DIR | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): the program is found through an absolute and a relative CARGO_TARGET_DIR; the old script stopped with 'No AbleCraft program' |
 | 633 | Low | The Linux install script ignores an option it doesn't know and installs anyway | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/install_try.sh): --uninstall, -h, --dir=FOLDER and --bogus each exit 1 with a usage line and install nothing; the old script took them for an install |
+| 931 | Low | The Windows setup can describe the wrong install when both a per-user and an all-users copy may exist | 2026-12-23 10:29 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `the_setup_reads_its_own_modes_install` fails with the fix's non-test code taken out at `0884d8ef` and passes with it in. |
 
-## CI (18)
+## CI (19)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -864,6 +877,7 @@ of the commit that took the finding off the open list (named after it).
 | 734 | Low | A release can come out without the manual PDF its notes promise | 2026-12-20 19:07 | 2026-12-20 21:05 | Test `packaging_tests::a_release_needs_its_manual`, checked by a separate validation to fail with the fix's code taken out (commit `198319f3` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 434 | Low | Deleting a tag can cancel the review run of a branch with the same name | 2026-12-21 01:19 | 2026-12-21 02:55 UTC | Test `packaging_tests::review_runs_of_different_refs_never_cancel_each_other` (fix `62029a3b`), checked by a separate validation to fail with a targeted mutation of the fix (the ref type taken out of a deletion's group in review.yml) and to pass in CI run 50707713665 at `62029a3b` (all four platforms) |
 | 565 | Low | Deleting a branch can cancel another branch's review run (#434's fix covers only tags) | 2026-12-09 17:45 | 2026-12-21 02:55 UTC | Test `packaging_tests::review_runs_of_different_refs_never_cancel_each_other` (fix `62029a3b`), checked by a separate validation to fail with a targeted mutation of the fix (the push group's `run-` prefix taken out in review.yml) and to pass in CI run 50707713665 at `62029a3b` (all four platforms) |
+| 930 | Low | Re-running the build of a commit that already has a release never updates its Latest mark | 2026-12-23 10:26 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_rebuilt_release_gets_its_latest_mark` fails with the workflow change of `b75fd3e5` taken out and passes with it in. |
 
 ## Tools and check scripts (16)
 
@@ -886,7 +900,7 @@ of the commit that took the finding off the open list (named after it).
 | 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
 | 636 | Low | single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/single_try.sh) with a stand-in AbleCraft: a second launch that never hands over, and a first copy that dies, each end with FAIL and no traceback; the old checker gave tracebacks for both |
 
-## Code quality (41)
+## Code quality (54)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -931,6 +945,19 @@ of the commit that took the finding off the open list (named after it).
 | 898 | Low | Putting a dropped clip in the arrangement or a slot is written twice | 2026-12-23 00:22 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): read-only check of the commit `534684f6` finds the duplicate/dead code gone with no change in behaviour, sound or text; the full test suite and the golden sound tests pass on CI at `534684f6` (Windows and macOS arm64 pass in full; Linux fails only #822's test and macOS Intel only the wall-clock limit in `arpeggiate_is_bounded`, #904 - neither touched by this cleanup). |
 | 899 | Low | Transform and Generate run a note tool with the same 8 lines | 2026-12-23 00:19 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): read-only check of the commit `fa1fa973` finds the duplicate/dead code gone with no change in behaviour, sound or text; the full test suite and the golden sound tests pass on CI at `534684f6` (Windows and macOS arm64 pass in full; Linux fails only #822's test and macOS Intel only the wall-clock limit in `arpeggiate_is_bounded`, #904 - neither touched by this cleanup). |
 | 900 | Low | craftui has a private copy of theme::lerp | 2026-12-23 00:16 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): read-only check of the commit `0f4f2aa8` finds the duplicate/dead code gone with no change in behaviour, sound or text; the full test suite and the golden sound tests pass on CI at `534684f6` (Windows and macOS arm64 pass in full; Linux fails only #822's test and macOS Intel only the wall-clock limit in `arpeggiate_is_bounded`, #904 - neither touched by this cleanup). |
+| 944 | Low | Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test | 2026-12-23 10:31 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `1f198c06` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 946 | Low | Four doc comments sit on the wrong item or hold a leftover fragment | 2026-12-23 10:34 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `720edc7d` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 958 | Low | Five more doc comments sit on the wrong item | 2026-12-23 10:37 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `e72a8b08` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 962 | Low | Three serde default fns in model.rs all return true | 2026-12-23 10:41 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `b19372ae` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 906 | Low | Six more inline xorshift32 copies beside `dsp_common::Rng` | 2026-12-23 10:44 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `af69a136` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 957 | Low | The Drum Sampler's noise() is another inline xorshift32 copy of dsp_common::Rng (missed by #906) | 2026-12-23 10:46 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `279dbce7` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 907 | Low | Leftovers of #870 and #891: convo sizes by the first channel inline; five local imports still name `Relaxed` | 2026-12-23 10:49 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `cc9925bb` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 963 | Low | Three sfz tests write the same test tone WAV by hand | 2026-12-23 10:52 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `89908931` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 953 | Low | netsync tests write the same poll-until-true closure three times | 2026-12-23 10:54 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `0ddd0f00` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 952 | Low | single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times | 2026-12-23 11:00 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `dbc82754` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 951 | Low | Nine test-only Plugin stubs repeat the same no-op methods | 2026-12-23 11:03 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `44358bb8` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 956 | Low | read_sfz_text copies files::read_text_limited apart from its message and its non-UTF-8 handling | 2026-12-23 11:06 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `fded9627` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
+| 955 | Low | save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code | 2026-12-23 11:09 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): read-only check of `cc1bf07e` finds the duplicate/dead code/filler gone with no change in behaviour, sound, text or file names; the full suite and the golden sound tests pass on CI at `364cf673` (Windows, Linux, both Macs). |
 
 ## Dependencies (1)
 
