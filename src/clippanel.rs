@@ -108,6 +108,27 @@ fn label(p: &egui::Painter, at: egui::Pos2, t: &str) {
     p.text(at, Align2::LEFT_CENTER, t, FontId::proportional(12.0), LBL());
 }
 
+/// The clip panel's columns when it is wide: each column's height so far, how many sections are
+/// placed, and the column the last one went in.
+struct Cols {
+    col_y: Vec<f32>,
+    sec_i: usize,
+    cur: usize,
+}
+
+impl Cols {
+    /// The next shown section goes in the next column when the panel is wide: the height `y`
+    /// reached is kept for the column it was in, and `y` becomes the next column's. Its number.
+    fn next(&mut self, y: &mut f32) -> usize {
+        self.col_y[self.cur] = *y;
+        let c = self.sec_i % self.col_y.len();
+        self.sec_i += 1;
+        self.cur = c;
+        *y = self.col_y[c];
+        c
+    }
+}
+
 impl App {
     /// The root-note menu's items (`names` for C .. B): picking one sets the Set's key.
     pub(crate) fn key_menu_items(&mut self, ui: &mut egui::Ui, names: &[&str]) {
@@ -360,18 +381,11 @@ impl App {
             }
             y += 20.0;
         }
-        let mut col_y = vec![y; ncols];
-        let mut sec_i = 0usize;
-        let mut cur_c = 0usize;
-        // (the next shown section goes in the next column when the panel is wide)
+        let mut cols = Cols { col_y: vec![y; ncols], sec_i: 0, cur: 0 };
         let shown = vis(ui, "clip");
         if shown {
-            col_y[cur_c] = y;
-            let c = sec_i % ncols;
-            sec_i += 1;
-            cur_c = c;
+            let c = cols.next(&mut y);
             (x, w, half, lx, rx) = place(c);
-            y = col_y[c];
         }
         if shown && self.section(ui, &p, x, w, &mut y, "clip", "Clip") {
             label(&p, pos2(lx, y + 7.0), "Start");
@@ -706,15 +720,10 @@ impl App {
         }
 
         // ---- Launch
-        // (the next shown section goes in the next column when the panel is wide)
         let shown = vis(ui, "launch");
         if shown {
-            col_y[cur_c] = y;
-            let c = sec_i % ncols;
-            sec_i += 1;
-            cur_c = c;
+            let c = cols.next(&mut y);
             (x, w, half, lx, rx) = place(c);
-            y = col_y[c];
         }
         if shown && self.section(ui, &p, x, w, &mut y, "launch", "Launch") {
             label(&p, pos2(lx, y + 7.0), "Launch");
@@ -821,15 +830,10 @@ impl App {
         }
 
         // ---- Pitch & Time
-        // (the next shown section goes in the next column when the panel is wide)
         let shown = midi && vis(ui, "pitchtime");
         if shown {
-            col_y[cur_c] = y;
-            let c = sec_i % ncols;
-            sec_i += 1;
-            cur_c = c;
+            let c = cols.next(&mut y);
             (x, w, half, lx, rx) = place(c);
-            y = col_y[c];
         }
         if shown && self.section(ui, &p, x, w, &mut y, "pitchtime", "Pitch & Time") {
             let tgt = self.target_notes(nc);
@@ -1013,15 +1017,10 @@ impl App {
         let tf_last: usize = ui.ctx().data(|d| d.get_temp(tf_id).unwrap_or(0));
         let tf_tool: usize = nc.tool_get("tf").and_then(|v| v.first()).map(|&i| i.max(0) as usize).unwrap_or(tf_last).min(crate::transform::TRANSFORMS.len());
         let mut tf_pick: Option<usize> = None;
-        // (the next shown section goes in the next column when the panel is wide)
         let shown = midi && vis(ui, "transform");
         if shown {
-            col_y[cur_c] = y;
-            let c = sec_i % ncols;
-            sec_i += 1;
-            cur_c = c;
+            let c = cols.next(&mut y);
             (x, w, half, lx, rx) = place(c);
-            y = col_y[c];
         }
         let tf_open = shown && self.section(ui, &p, x, w, &mut y, "transform", "Transform");
         if tf_open && tf_tool > 0 {
@@ -1136,15 +1135,10 @@ impl App {
             }
         }
         // ---- Generate: new notes from a few settings
-        // (the next shown section goes in the next column when the panel is wide)
         let shown = midi && vis(ui, "generate");
         if shown {
-            col_y[cur_c] = y;
-            // (the last section: no count kept after it)
-            let c = sec_i % ncols;
-            cur_c = c;
+            let c = cols.next(&mut y);
             (x, w, half, lx, rx) = place(c);
-            y = col_y[c];
         }
         if shown && self.section(ui, &p, x, w, &mut y, "generate", "Generate") {
             let gen_id = Id::new("gen_tool");
@@ -1176,8 +1170,8 @@ impl App {
             }
             y += 4.0;
         }
-        col_y[cur_c] = y;
-        let y = col_y.iter().copied().fold(y, f32::max);
+        cols.col_y[cols.cur] = y;
+        let y = cols.col_y.iter().copied().fold(y, f32::max);
         let total = y + scroll - r.top();
         let max_scroll = (total - r.height() + 10.0).max(0.0);
         ui.ctx().data_mut(|d| d.insert_temp(scroll_id, scroll.min(max_scroll)));

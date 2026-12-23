@@ -134,10 +134,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn append_scene(&mut self) -> usize` on App; `None => self.append_scene()` at the three sites. Covered by a_dropped_clip_keeps_a_filled_slot_and_the_row, capture_measures_a_note_held_across_play_or_stop, captured_clips_have_ids_of_their_own, stop_all_finishes_a_slot_recording.
 
-### - [ ] 941. The clip panel's 'move to the next column' block is pasted five times with the same comment (Low)
+### - [x] 941. The clip panel's 'move to the next column' block is pasted five times with the same comment (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:16 UTC. A small `Cols` (each column's height, how many sections placed, the current column) with `next(&mut y)` - the comment once, as its doc - replaces the five pasted blocks; each site is `let c = cols.next(&mut y); (x, w, half, lx, rx) = place(c);`, and the end keeps the last column's height through `cols` (src/clippanel.rs). The same steps in the same order (`place` doesn't read y); the last section now counts itself too, read by nothing after it.
+- **To verify:** The clip panel tests and the full suite pass; the --screenshot clip panel captures are pixel-identical to before.
 
 `src/clippanel.rs:346, 697, 812, 1011, 1134`: Each section repeats `if shown { col_y[cur_c] = y; let c = sec_i % ncols; sec_i += 1; cur_c = c; (x, w, half, lx, rx) = place(c); y = col_y[c]; }` under the same comment; the last copy leaves out `sec_i += 1`, but sec_i is never read after it, so adding it changes nothing.
 
