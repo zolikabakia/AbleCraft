@@ -306,6 +306,44 @@ fn claim_lock(name: &Name<'static>) -> Option<std::fs::File> {
     }
 }
 
+/// Whether a failed connect means a copy runs but has no free pipe instance just now (Windows'
+/// ERROR_PIPE_BUSY: between two hand-overs, or while it waits out stalled readers), not that
+/// nothing runs.
+fn pipe_busy(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::WouldBlock || (cfg!(windows) && e.raw_os_error() == Some(231))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For a test: this many connects on this thread fail as a busy pipe does.
+    static BUSY_FOR: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The running copy's pipe, connected to - waiting (up to 2 s) while it is busy rather than
+/// taking a busy pipe for "nothing running": that started a second full copy beside the first
+/// when two Sets were opened quickly (#974). Any other failure is said at once.
+fn connect_patiently(name: &Name<'static>) -> std::io::Result<Stream> {
+    let mut tries = 0;
+    loop {
+        #[cfg(test)]
+        let r = if BUSY_FOR.with(|b| b.get()) > 0 {
+            BUSY_FOR.with(|b| b.set(b.get() - 1));
+            Err(if cfg!(windows) { std::io::Error::from_raw_os_error(231) } else { std::io::ErrorKind::WouldBlock.into() })
+        } else {
+            Stream::connect(name.clone())
+        };
+        #[cfg(not(test))]
+        let r = Stream::connect(name.clone());
+        match r {
+            Err(e) if pipe_busy(&e) && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            r => return r,
+        }
+    }
+}
+
 fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
     // (one launch at a time from here to its listener made, or its Sets handed over)
     let _turn = claim_lock(&name);
@@ -324,7 +362,7 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
             }
         }
     }
-    if let Ok(mut conn) = Stream::connect(name.clone()) {
+    if let Ok(mut conn) = connect_patiently(&name) {
         // (only to an AbleCraft run by this user: another account's pipe of the same name gets
         // nothing, and this launch opens beside it - #772)
         if !server_is_ours(&conn) {
@@ -679,6 +717,21 @@ mod tests {
         assert!(matches!(claim_at(name(), std::slice::from_ref(&odd), true), Start::Beside), "not handed over");
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(intake.take().is_empty(), "nothing half-opened on the running copy");
+    }
+
+    /// The running copy's pipe busy for a moment (no free instance: between hand-overs): a launch
+    /// waits and hands its Set over, not taking the busy pipe for "nothing running" and starting
+    /// a second copy (#974).
+    #[test]
+    fn a_launch_waits_out_a_busy_pipe_and_hands_over() {
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let name = test_name("busy");
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let set = std::env::temp_dir().join("Busy.ablecraft");
+        BUSY_FOR.with(|b| b.set(3));
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed), "handed over after the pipe was busy");
+        let got = wait_for(&intake);
+        assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
     }
 
     /// A launch that opens its Sets itself beside the running copy (a path that can't be handed

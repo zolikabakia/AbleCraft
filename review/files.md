@@ -84,10 +84,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** Pass `places` into `rack_pads`; read places with a side-effect-free getter (`with_store(|s| s.get().places.clone())`). Test: loading an .adg leaves a changed thread setting alone.
 
-### - [ ] 974. On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy (Medium)
+### - [x] 974. On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 15:56 UTC. `claim_at` connects through `connect_patiently`: a connect that fails because the pipe is busy (ERROR_PIPE_BUSY on Windows, would-block elsewhere: `pipe_busy`) is tried again every 40 ms for up to 2 s instead of being taken for "nothing running"; any other failure (no such pipe) is taken at once, as before (src/single.rs).
+- **To verify:** `single::tests::a_launch_waits_out_a_busy_pipe_and_hands_over` (a running listener, the first three connects failing as a busy pipe does: the launch hands its Set over; checked to fail, the launch taking over instead, without the retry); a try-out on Windows double-clicking two Sets quickly.
 
 `src/single.rs:312`: `Stream::connect` fails with ERROR_PIPE_BUSY while the running copy has no free instance waiting (between accepts, or in its 20x10 ms wait for stalled readers); any connect error is taken as nobody answered. Two Sets double-clicked quickly can open a second window.
 
