@@ -726,6 +726,19 @@ mod packaging_tests {
         assert!(step[admin..remove].contains("else if"), "RemoveSettings only in the other case: {step}");
     }
 
+    /// The setup tells of the install it will update from its own mode's key only (all users:
+    /// HKLM, this user: HKCU), as its [Registry] section writes it: it read both, and a per-user
+    /// setup spoke of updating the all-users copy, then installed a second (#931).
+    #[test]
+    fn the_setup_reads_its_own_modes_install() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(iss) = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")) else { return };
+        let f = iss.split("function InstalledVersion").nth(1).and_then(|s| s.split("\nend;").next()).expect("InstalledVersion");
+        assert!(f.contains("IsAdminInstallMode()"), "the mode decides: {f}");
+        assert_eq!(f.matches("RegQueryStringValue(").count(), 1, "one key read, the mode's: {f}");
+        assert!(iss.contains("Root: HKA; Subkey: \"Software\\AbleCraft\"; ValueType: string; ValueName: \"Version\""), "written under the mode's own key");
+    }
+
     /// Every vendored crate still has every file its `.cargo-checksum.json` lists. A copy once
     /// lost `vendor/crates/cc/src/target/` (a folder named like build output): Windows kept
     /// building from its cache, but a fresh Linux build stopped on the missing files.

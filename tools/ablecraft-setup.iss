@@ -86,13 +86,17 @@ Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\shell\open\command"; ValueTyp
 Filename: "{app}\ablecraft.exe"; Description: "Start AbleCraft"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// The installed version (from the last install), or '' when there is none.
+// The installed version (from the last install in this setup's mode), or '' when there is none.
+// Only the mode's own key: the all-users install's (HKLM) when installing for all users, this
+// user's (HKCU) otherwise - where [Registry] writes it (HKA). Read both, a per-user setup spoke of
+// updating the all-users copy and then installed a second one beside it (#931).
 function InstalledVersion(): String;
+var
+  Root: Integer;
 begin
-  // (the install for all users first, then this user's)
-  if not RegQueryStringValue(HKLM, 'Software\AbleCraft', 'Version', Result) then
-    if not RegQueryStringValue(HKCU, 'Software\AbleCraft', 'Version', Result) then
-      Result := '';
+  if IsAdminInstallMode() then Root := HKLM else Root := HKCU;
+  if not RegQueryStringValue(Root, 'Software\AbleCraft', 'Version', Result) then
+    Result := '';
 end;
 
 // -1, 0 or 1 as version a is older than, the same as or newer than b (x.y.z, numbers only;
