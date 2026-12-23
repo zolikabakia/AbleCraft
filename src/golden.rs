@@ -321,7 +321,7 @@ fn every_device_sounds_as_recorded() {
 /// move report and the notes in docs/AUDIO-MATHS.md.
 fn moved_devices() -> Vec<(&'static str, Box<dyn soundcraft_dsp::Plugin>)> {
     let old = |k: &str| soundcraft_dsp::create(k).expect("the old device");
-    vec![("phaser", old("phaser")), ("invert", old("invert")), ("dither", old("dither")), ("gain", old("gain")), ("signal_generator", old("signal_generator")), ("ring_mod", old("ring_mod")), ("maximizer", old("maximizer")), ("expander_gate", old("expander_gate")), ("flanger", old("flanger"))]
+    vec![("phaser", old("phaser")), ("eq_1band", old("eq_1band")), ("invert", old("invert")), ("dither", old("dither")), ("gain", old("gain")), ("signal_generator", old("signal_generator")), ("ring_mod", old("ring_mod")), ("maximizer", old("maximizer")), ("expander_gate", old("expander_gate")), ("flanger", old("flanger"))]
 }
 
 /// For each device moved onto craft-libs: the old and new sound of the golden input, at the
@@ -342,8 +342,11 @@ fn move_report() {
             let nan = b.iter().flatten().any(|v| !v.is_finite());
             let diff = a.iter().zip(&b).flat_map(|(x, y)| x.iter().zip(y).map(|(p, q)| (p - q).abs())).fold(0.0f32, f32::max) / peak(&a).max(1e-9);
             let db = 20.0 * (rms(&b).max(1e-12) / rms(&a).max(1e-12)).log10();
+            // the second half alone: a difference only in how a change glides is gone by then
+            let half = |x: &[Vec<f32>; 2]| [x[0][FRAMES / 2..].to_vec(), x[1][FRAMES / 2..].to_vec()];
+            let settled = 20.0 * ((rms(&half(&b)) * 2f64.sqrt()).max(1e-12) / (rms(&half(&a)) * 2f64.sqrt()).max(1e-12)).log10();
             println!(
-                "{kind}{}: level {db:+.2} dB, largest difference {diff:.3} of the old peak, peak {:.3} -> {:.3}, largest step {:.3} -> {:.3}, NaN: {nan}",
+                "{kind}{}: level {db:+.2} dB (second half {settled:+.2} dB), largest difference {diff:.3} of the old peak, peak {:.3} -> {:.3}, largest step {:.3} -> {:.3}, NaN: {nan}",
                 if moved { "@moved" } else { "" },
                 peak(&a), peak(&b), step(&a), step(&b)
             );

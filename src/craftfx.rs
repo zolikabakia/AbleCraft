@@ -223,6 +223,25 @@ pub fn invert() -> CraftFx {
     })
 }
 
+/// The EQ 1-Band on band 1 of craft-libs' parametric EQ (the other seven bands off). The same
+/// controls and ranges; its type list is ordered Peak, Low Shelf, High Shelf, High Pass, Low
+/// Pass, Notch, Band Pass, craft-libs' with Low Pass before High Pass.
+pub fn eq_1band() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::eq::EQ1_INFO, "parametric_eq", |p, fx| {
+        const TYPE: [f32; 7] = [0.0, 1.0, 2.0, 4.0, 3.0, 5.0, 6.0];
+        let ty = p.get("type").unwrap_or(0.0).round().clamp(0.0, 6.0) as usize;
+        fx.set_param("b1.on", 1.0);
+        fx.set_param("b1.type", TYPE[ty]);
+        fx.set_param("b1.freq", p.get("freq").unwrap_or(1000.0));
+        fx.set_param("b1.gain", p.get("gain").unwrap_or(0.0));
+        fx.set_param("b1.q", p.get("q").unwrap_or(1.0));
+        for id in ["b2.on", "b3.on", "b4.on", "b5.on", "b6.on", "b7.on", "b8.on"] {
+            fx.set_param(id, 0.0);
+        }
+        fx.set_param("output", p.get("output_gain").unwrap_or(0.0));
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -118,7 +118,7 @@ effect may sound different where craft-libs' design differs. Each device keeps i
 parameters (ids, names, ranges, defaults, the keys Sets save them under, the screen-reader names);
 `src/craftfx.rs` turns them into the craft effect's settings whenever one changes. One device per
 commit. The numbers come from the golden input (`golden::move_report`, at the defaults and with
-every control moved): level change over the whole run, the largest difference (of the old
+every control moved): level change over the whole run (and over its second half, once a change has glided), the largest difference (of the old
 device's peak), the peaks, the largest step between two samples (a click shows there). The golden
 sound of each moved device is recorded again (approved); no NaN in any.
 
@@ -130,7 +130,7 @@ sound of each moved device is recorded again (approved); no NaN in any.
 | Maximizer (`maximizer`) | `maximizer` | The same three controls under the same ids (Threshold, Ceiling, Release); its look-ahead is the latency reported | 0.00 dB, largest difference 0.000 (the same at the defaults) | -0.11 dB, largest difference 0.09 of the old peak, peaks 0.36 both | The same design (both came from SoundCraft); a slightly different release with the controls moved; no new clicks |
 | Ring Mod (`ring_mod`, kept for older Sets) | `ring_mod` | The same seven controls under the same ids (Effect, Frequency, Resonance, Mod Source, Mod Rate, Mod Depth, Mix) | 0.00 dB, largest difference 0.10 of the old peak, peak 0.52 both, largest step 0.37 -> 0.32 | -0.14 dB, largest difference 1.45, peak 0.56 -> 0.58, largest step 0.52 -> 0.69 | The same level; with the controls moved the carrier's sweep starts at another phase, so the waveform differs sample by sample (a larger largest step, not a click: the peak stays under 0.6) |
 | Signal Generator (`signal_generator`, kept for older Sets) | `signal_generator` | The same three controls, ids and choices (Waveform, Frequency, Level) | 0.00 dB, largest difference 0.000 (the sine is the same) | **-1.58 dB** (noted), largest difference 1.63 of the old peak, peak 0.10 both, largest step 0.13 -> 0.12 | With the controls moved the waveform is the saw: craft-libs' is band-limited (no aliasing), so it carries less high-frequency energy - quieter and rounder; the sine is unchanged |
-| Gain (`gain`, kept for older Sets) | `amplify` | The same control and range (Gain, -96 to +24 dB, the bottom is silence) | 0.00 dB, largest difference 0.000 | **-1.75 dB** (noted), largest difference 0.19 of the old peak, peaks 0.91 both | The settled gain is the same; only a change glides differently: ours used a one-pole glide (a long tail), craft-libs a straight 20 ms ramp, so the test's jump from 0 to -60 dB right after the start arrives sooner and the run is quieter. No clicks (largest step unchanged, 0.98). |
+| Gain (`gain`, kept for older Sets) | `amplify` | The same control and range (Gain, -96 to +24 dB, the bottom is silence) | 0.00 dB, largest difference 0.000 | **-1.75 dB** (noted), largest difference 0.19 of the old peak, peaks 0.91 both | The settled gain is the same; only a change glides differently: ours used a one-pole glide (a long tail), craft-libs a straight 20 ms ramp, so the test's jump from 0 to -60 dB right after the start arrives sooner and the run is quieter (in the second half -14.9 dB: the old glide is still on its way down there, both near -60 dB). No clicks (largest step unchanged, 0.98). |
 | Dither (`dither`) | `dither` | The same controls (Bit Depth 16/20/24, Noise Shaping) | 0.00 dB, largest difference 0.000 | 0.00 dB, largest difference 0.000 | The same: TPDF dither at the chosen depth; only the noise itself (another random source) differs, below 16-bit level. Golden sound not re-recorded (it passes). |
 | Invert (`invert`) | `invert` | No controls; craft-libs' Channels set to All | 0.00 dB, largest difference 0.000 | 0.00 dB, largest difference 0.000 (no controls) | The same: every channel's polarity flipped. Golden sound not re-recorded (it passes). |
 
@@ -139,6 +139,7 @@ Helpers on craft-libs (from 2026-12-23):
 | Helper | craft-libs | Change in sound |
 |---|---|---|
 | The mixer's pan (`engine::pan_gains`: tracks, returns, split pan, the master's) | `pan::gains` with `PanLaw::Zero` (centre 0 dB, the far side fading straight to silence) | None: the same gains at every position (`pan_law_tests`); a NaN pan now sits in the centre instead of passing NaN on |
+| EQ 1-Band (`eq_1band`) | `parametric_eq` | Band 1 only (on), the other seven off; Type, Freq, Gain, Q as they are (the type list reordered: craft-libs has Low Pass before High Pass), Output as craft-libs' Output Gain; all ranges fit inside craft-libs' | 0.00 dB, largest difference 0.000 | +0.25 dB (second half +0.02 dB), largest difference 0.12 of the old peak, peak 6.61 -> 6.68, largest step 8.82 -> 8.92 | The same RBJ filter designs (both from craft-libs); only the glide after a change differs (craft-libs glides frequency, gain and Q, recomputing every 16 samples), so the settled sound is the same; no new clicks |
 
 ## What did not move, and why
 
