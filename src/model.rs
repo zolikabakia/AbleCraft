@@ -645,7 +645,8 @@ pub fn new_clip_id() -> u64 {
 fn default_follow_after() -> u8 {
     1
 }
-fn yes() -> bool {
+/// `true`: the serde default of the settings and Set fields that start on.
+pub(crate) fn yes() -> bool {
     true
 }
 

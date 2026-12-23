@@ -247,10 +247,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Use `crate::dsp_common::Rng` with the same nonzero seeds and the same draw order (`next()`/`bi()` are bit-identical for a nonzero seed); golden sound tests must stay identical.
 
-### - [ ] 966. prefs.rs has a fourth serde default returning true (`def_true`) beside model.rs's `yes` (Low)
+### - [x] 966. prefs.rs has a fourth serde default returning true (`def_true`) beside model.rs's `yes` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 12:30 UTC, commit `364cf673` (Read-only check of fix run 8's cleanups)
+- **Fixed:** 2026-12-23 19:08 UTC. prefs.rs's `def_true` is deleted; its five `#[serde(default = ...)]` attributes name `crate::model::yes` (now pub(crate), with a doc line), the same `-> bool { true }`; setting keys and the file format unchanged (src/prefs.rs, src/model.rs).
+- **To verify:** Build, clippy and the full suite pass (the prefs load tests among them; the MCP restart timing test, flaky under load, passed on its re-runs).
 
 `src/prefs.rs:234, src/model.rs:648`: #962 merged model.rs's three; prefs.rs:234 `def_true() -> bool { true }` is the same function.
 

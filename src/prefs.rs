@@ -120,7 +120,7 @@ pub struct Prefs {
     #[serde(default)]
     pub hidden_tag_groups: Vec<String>,
     /// Browser list extra columns and file-extension display.
-    #[serde(default = "def_true")]
+    #[serde(default = "crate::model::yes")]
     pub col_size: bool,
     #[serde(default)]
     pub col_type: bool,
@@ -132,7 +132,7 @@ pub struct Prefs {
     pub col_rank: bool,
     #[serde(default)]
     pub col_place: bool,
-    #[serde(default = "def_true")]
+    #[serde(default = "crate::model::yes")]
     pub show_ext: bool,
     /// Tags the person added to browser items (item name -> tags).
     #[serde(default)]
@@ -144,11 +144,11 @@ pub struct Prefs {
     #[serde(default)]
     pub click_div: f64,
     /// Control-bar CPU meter options.
-    #[serde(default = "def_true")]
+    #[serde(default = "crate::model::yes")]
     pub cpu_meter: bool,
     #[serde(default)]
     pub cpu_current: bool,
-    #[serde(default = "def_true")]
+    #[serde(default = "crate::model::yes")]
     pub cpu_warn: bool,
     /// Browser reaches all the way down beside the Clip/Device View.
     #[serde(default)]
@@ -176,7 +176,7 @@ pub struct Prefs {
     /// Extra folders scanned for CLAP / VST3 plug-ins, and whether the standard ones are too.
     #[serde(default)]
     pub plugin_dirs: Vec<String>,
-    #[serde(default = "def_true")]
+    #[serde(default = "crate::model::yes")]
     pub plugin_std_dirs: bool,
     /// The clip panel's width (dragged by its right edge; it snaps to whole columns).
     #[serde(default = "def_clip_panel_w")]
@@ -229,10 +229,6 @@ fn def_arr_mixer_h() -> f32 {
 
 fn def_side_w() -> f32 {
     126.0
-}
-
-fn def_true() -> bool {
-    true
 }
 
 fn def_click_vol() -> f32 {
