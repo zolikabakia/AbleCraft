@@ -1011,9 +1011,11 @@ mod long_delay_tests {
     }
 }
 
-/// soundcraft-dsp's filter section runs on craft-libs' (`craft_audio_dsp::biquad`, f64 state):
-/// coefficients written straight into it take effect on the next sample (the widened copy it
-/// keeps for craft-libs never goes stale), and a non-finite sample still resets it to silence.
+/// soundcraft-dsp's filters on craft-libs: the first-order sections, from craft-libs' designer,
+/// keep the coefficients they had; and the filter section, running on craft-libs'
+/// (`craft_audio_dsp::biquad`, f64 state), takes coefficients written straight into it on the
+/// next sample (the widened copy it keeps for craft-libs never goes stale), while a non-finite
+/// sample still resets it to silence.
 #[cfg(test)]
 mod craft_biquad_tests {
     use soundcraft_dsp::biquad::{Biquad, Coeffs, FilterType};

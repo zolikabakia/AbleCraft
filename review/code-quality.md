@@ -346,10 +346,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Comment/doc only: golden.rs says the devices moved onto craft-libs' effects (src/craftfx.rs) were recorded again on purpose (docs/AUDIO-MATHS.md), example `phaser,flanger`; CRAFT-LIBS-REFACTOR.md:94 -> moved where craft-audio-dsp has a matching effect (person, 2026-12-23), the rest kept with reasons in AUDIO-MATHS.md.
 
-### - [ ] 991. craft_biquad_tests' module doc describes only one of its two tests (Low)
+### - [x] 991. craft_biquad_tests' module doc describes only one of its two tests (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:27 UTC. `craft_biquad_tests`' module doc names both its tests: the first-order sections keep their coefficients, and the filter section takes hand-written coefficients at once and resets on a non-finite sample (src/fx3.rs). Comment only.
+- **To verify:** The diff touches only that doc comment; build, clippy and the full suite pass.
 
 `src/fx3.rs:1065-1069`: The doc above `mod craft_biquad_tests` describes the running-state test only; 6f9ef121 added first_order_sections_keep_their_coefficients under it.
 
