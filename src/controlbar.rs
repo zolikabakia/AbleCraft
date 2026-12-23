@@ -697,10 +697,7 @@ impl App {
         self.map_spot(pl, MapTarget::Play);
         play_triangle(&p, pl.center() + vec2(1.6, 0.0), 14.0, if self.rv.playing { GREEN } else if plresp.hovered() { crate::theme::g(255) } else { GLYPH() });
         if plresp.clicked() {
-            if self.rv.playing {
-                self.stop();
-            }
-            self.play();
+            self.play_from_marker();
         }
         self.map_menu(&plresp);
         self.hint(&plresp, "Play", "Starts the transport from the insert marker.\n\nSpace: play / stop\nShift+Space: carry on from where it stopped");
@@ -709,7 +706,7 @@ impl App {
         self.map_spot(st, MapTarget::Stop);
         p.rect_filled(Rect::from_center_size(st.center(), vec2(13.0, 13.0)), crate::theme::rr(1.0), if stresp.hovered() { crate::theme::g(255) } else { GLYPH() });
         if stresp.clicked() {
-            self.stop();
+            self.stop_pressed();
         }
         if stresp.double_clicked() {
             self.set_position(0.0);

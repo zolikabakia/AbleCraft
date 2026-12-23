@@ -627,8 +627,7 @@ impl App {
             self.continue_play();
         }
         if item(ui, "Play From Insert Marker", &crate::commands::keys("playback.play_from_insert"), true) {
-            self.stop();
-            self.play();
+            self.play_from_marker();
         }
         if item(ui, "Return Play Position to 1.1.1", "", true) {
             self.set_position(0.0);

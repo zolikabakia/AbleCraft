@@ -145,12 +145,7 @@ impl App {
                 }
             }
             // Playback
-            "playback.play_from_insert" => {
-                // (stopped, the playhead already waits at the insert marker: a stop then would
-                // send it home and play from the Set's start - #805)
-                self.stop_if_playing();
-                self.play();
-            }
+            "playback.play_from_insert" => self.play_from_marker(),
             "playback.insert_to_playhead" => self.marker_to_playhead(),
             "playback.record_session" => self.session_record(),
             // View
@@ -213,7 +208,8 @@ impl App {
             "playback.play" => self.toggle_play(),
             // (Shift+Space while playing stops, as it always did)
             "playback.continue" => {
-                if self.rv.playing {
+                let playing = self.engine.lock().playing;
+                if playing {
                     self.stop();
                 } else {
                     self.continue_play();

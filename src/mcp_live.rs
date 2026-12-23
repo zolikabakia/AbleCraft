@@ -1739,10 +1739,10 @@ impl App {
                 self.set_position(beat);
             }
             match play {
-                Some(true) if !self.rv.playing => self.play(),
+                Some(true) if !self.engine.lock().playing => self.play(),
                 // (stopping a stopped transport leaves the playhead where it is - at the bar just
                 // given - not sent home as a second press of Stop does: #804)
-                Some(false) => self.stop_if_playing(),
+                Some(false) => self.stop(),
                 _ => {}
             }
         }

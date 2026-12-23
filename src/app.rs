@@ -2120,7 +2120,9 @@ impl App {
     // -------------------------------------------------------------- transport
 
     pub fn toggle_play(&mut self) {
-        if self.rv.playing {
+        // (the engine's own state, not the screen's copy a frame old - #856)
+        let playing = self.engine.lock().playing;
+        if playing {
             self.stop();
         } else {
             self.play();
@@ -2134,10 +2136,14 @@ impl App {
         rt.play();
     }
 
+    /// Makes sure the transport is stopped: a running one stops, back at the insert marker; a
+    /// stopped one stays where it is. Decided on the engine's own state, under its lock - the
+    /// screen's copy (`rv.playing`) is a frame old, and a stop decided on it sent a stopped
+    /// playhead home (#804, #805, #856).
     pub fn stop(&mut self) {
         let mut rt = self.engine.lock();
         if !rt.playing {
-            self.start_marker = 0.0;
+            return;
         }
         rt.stop();
         rt.beat = self.start_marker;
@@ -2146,14 +2152,24 @@ impl App {
         self.take_pass.clear();
     }
 
-    /// Stops the transport if it is running, back to the insert marker; a stopped one stays where
-    /// it is. (`stop` while stopped sends the playhead home - the Stop button pressed again - so
-    /// a caller that only means "make sure it is stopped" uses this: #804, #805.)
-    pub fn stop_if_playing(&mut self) {
-        let playing = self.engine.lock().playing;
-        if playing {
-            self.stop();
+    /// The Stop button (and a control mapped or a surface's key for it): stops, and pressed
+    /// again with the transport stopped sends the playhead home - the one place that does.
+    pub fn stop_pressed(&mut self) {
+        let mut rt = self.engine.lock();
+        if !rt.playing {
+            self.start_marker = 0.0;
         }
+        rt.stop();
+        rt.beat = self.start_marker;
+        self.rec_notes.clear();
+        self.take_pass.clear();
+    }
+
+    /// Plays from the insert marker, stopping first if it runs (Play clicked or mapped, Play
+    /// From Insert Marker): never a stop of a stopped transport, which went home (#856).
+    pub fn play_from_marker(&mut self) {
+        self.stop();
+        self.play();
     }
 
     pub fn set_position(&mut self, beat: f64) {
@@ -6165,13 +6181,8 @@ impl App {
                 }
                 self.changed();
             }
-            MapTarget::Play => {
-                if self.rv.playing {
-                    self.stop();
-                }
-                self.play();
-            }
-            MapTarget::Stop => self.stop(),
+            MapTarget::Play => self.play_from_marker(),
+            MapTarget::Stop => self.stop_pressed(),
             MapTarget::DeviceOn(du) | MapTarget::DeviceParam(du, _) => {
                 let song = &mut self.song;
                 let dev = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).flat_map(|t| t.devices.iter_mut()).find(|d| d.uid == du);
@@ -6216,20 +6227,16 @@ impl App {
             Some(SyncMessage::Start) => {
                 self.clock_follow.reset();
                 self.set_position(0.0);
-                if !self.rv.playing {
+                if !self.engine.lock().playing {
                     self.play();
                 }
             }
             Some(SyncMessage::Continue) => {
-                if !self.rv.playing {
+                if !self.engine.lock().playing {
                     self.play();
                 }
             }
-            Some(SyncMessage::Stop) => {
-                if self.rv.playing {
-                    self.stop();
-                }
-            }
+            Some(SyncMessage::Stop) => self.stop(),
             // song position: sixteenths from the start
             Some(SyncMessage::Position(spp)) => self.set_position(spp as f64 / 4.0),
             None => {}
@@ -6343,7 +6350,7 @@ impl App {
                 }
             }
             Act::Play => self.play(),
-            Act::Stop => self.stop(),
+            Act::Stop => self.stop_pressed(),
             Act::Record => self.toggle_record(),
             Act::Rewind | Act::Forward => {
                 let bar = self.song.bar_len();
@@ -10812,6 +10819,47 @@ mod app_tests {
         // stopped: none
         app.rv.playing = false;
         assert_eq!(app.overview_playhead(&c), None);
+    }
+
+    /// A stopped transport with the screen's copy of "playing" a frame old (still true) stays at
+    /// the insert marker: Space, a mapped Play, a clock Stop and Continue Playback decide on the
+    /// engine itself - each stopped the stopped transport, which sent the playhead home (#856).
+    /// The Stop button pressed with it stopped still goes home.
+    #[test]
+    fn a_stale_playing_flag_never_sends_a_stopped_playhead_home() {
+        let ctx = egui::Context::default();
+        let mut app = App::for_tests();
+        let marker = 8.0 * app.song.bar_len();
+        let fresh = |app: &mut App| {
+            app.stop();
+            app.set_position(marker);
+            assert!(!app.engine.lock().playing);
+            app.rv.playing = true;
+        };
+        // (a) Space: plays from the marker
+        fresh(&mut app);
+        app.toggle_play();
+        assert!(app.engine.lock().playing && app.start_marker == marker, "Space plays from the marker: {}", app.start_marker);
+        // (b) a mapped Play
+        fresh(&mut app);
+        app.run_mapping(MapTarget::Play);
+        assert!(app.engine.lock().playing && app.start_marker == marker, "a mapped Play from the marker: {}", app.start_marker);
+        assert_eq!(app.engine.lock().beat, marker);
+        // (c) a clock Stop
+        fresh(&mut app);
+        app.ext_sync = true;
+        app.follow_clock(0, [0xFC, 0, 0], 0);
+        assert_eq!(app.start_marker, marker, "a clock Stop keeps the marker");
+        // (d) Continue Playback
+        fresh(&mut app);
+        app.run_command(&ctx, "playback.continue");
+        assert_eq!(app.start_marker, marker, "Continue Playback keeps the marker");
+        // (e) the Stop button pressed while stopped goes home, as it should
+        app.stop();
+        app.set_position(marker);
+        app.rv.playing = false;
+        app.run_mapping(MapTarget::Stop);
+        assert_eq!(app.start_marker, 0.0, "a second Stop goes home");
     }
 
     /// A Session clip dragged onto a group track or a frozen track stays where it was, with a

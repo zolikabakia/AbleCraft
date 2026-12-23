@@ -83,10 +83,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** When `bars` is given and the clip doesn't loop, also set `end_marker` (to 0 or the new length); check every path that sets a clip's length from an assistant (grep `length =` in mcp.rs). Test: the clip above plays its notes up to beat 15.
 
-### - [ ] 856. Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) (Medium)
+### - [x] 856. Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 03:01 UTC. As review/solutions.md: "go home" is opt-in by name - `stop_pressed()` (the old `stop`) is used only by the Stop button, `MapTarget::Stop` and a surface's Stop; `stop()` now means "make sure it is stopped" and decides on the engine's state under its lock (`stop_if_playing` is gone); `play_from_marker()` serves a mapped Play, the Play click, Play From Insert Marker (command and menu). `toggle_play`, Continue Playback, the clock's Start/Continue/Stop and the MCP transport read the engine, not the frame-old `rv.playing` (src/app.rs, src/command_run.rs, src/controlbar.rs, src/menus.rs, src/mcp_live.rs).
+- **To verify:** `app::app_tests::a_stale_playing_flag_never_sends_a_stopped_playhead_home` (stopped at bar 8 with `rv.playing` still true: Space, a mapped Play, a clock Stop and Continue Playback keep the marker; a second Stop goes home; the old code went to 0 on Space).
 
 `src/app.rs:6153`: These decide on the one-frame-stale `self.rv.playing` and then call `stop()`, which resets `start_marker` when the engine has already stopped: the mapped Play (`if self.rv.playing { self.stop() }; self.play()`), follow_clock's Stop (line 6213), Network Sync's `Some(false) => self.stop()` (7541) and toggle_play (2131).
 
