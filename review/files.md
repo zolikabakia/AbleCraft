@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,39 +50,6 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
-
-### - [x] 932. Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 13:19 UTC. As the researched solution: `model::played_region(clip, placed)` and `PlayedRegion::shape(midi)` hold the one rule for which part of a clip plays and how a derived clip loops (a looping Session clip counts as looped; an Arrangement clip by how long it is placed); Convert to MIDI (both arms) and Slice to New MIDI Track use it, with no copy left (src/model.rs, src/convert.rs, src/editops.rs).
-- **To verify:** `app::app_tests::converting_a_looping_session_clip_keeps_its_loop` (an 8-beat looping slot clip, (start, loop start) (0, 4) and (6, 4), through Convert to MIDI and Slice: (8, 4, 0) and (4, 0, 2); checked to fail, loop start 0, on the old code).
-
-`src/convert.rs:263`: The Slot branch analyses start_marker..clip_end and leaves loop_start at 0, ignoring the audio's loop_start: an 8-beat clip looping 4..8 becomes MIDI looping 0..8.
-
-**Fix:** As the arrangement branch: convert from min(start_marker, loop_start), set midi.loop_start and start_marker relative to it. One shared helper for both branches.
-
-### - [x] 964. A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 08:50 UTC, commit `d7a83a3e` (Builder's note during the CraftLibs job (#913))
-- **Fixed:** 2026-12-23 13:14 UTC. As the researched solution: `read_handover` also says whether the END line came, and the listener brings the window forward only for a real empty-launch hand-over (END, or an older AbleCraft's line), not for a connection closed with nothing said; `claim_at` checks the paths before connecting, and a launch with a path that can't be handed over only asks (PROBE) and opens beside (src/single.rs). #913's test no longer waits for the flag.
-- **To verify:** `single::tests::a_launch_that_opens_its_sets_beside_leaves_the_window_alone` (a launch with a two-line path and a bare connect-and-close: no window-forward; an empty launch still brings it forward; checked to fail without the listener change).
-
-`src/single.rs:321 (claim_at), the FRONT flag`: Since #913 a launch whose paths can't go as one line of text runs beside the running copy and opens its Sets itself. On the way it connects to the running copy and closes the connection with nothing said, and the running copy treats any closed connection as a plain second launch: it sets the process-wide `FRONT` flag and brings its window forward, over the new copy that is opening the Sets. Found by the builder while fixing the CI clash of #913's test (note in #913's section, 2026-12-23 07:40 UTC).
-
-**Fix:** Decide Beside before connecting (check the paths first, then claim), or have the launch say `BESIDE` before closing so the running copy leaves its window alone; only a launch that hands over (or has no Sets) brings it forward. Test: a launch with a line-break path leaves `FRONT` unset; a plain second launch still sets it.
-
-### - [x] 973. Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:53 UTC. A side-effect-free `prefs::saved_places()` reads the Places folders (no folders set, nothing handed to the engine); `load_als`, `load_preset_device`, opening a Set's audio and `load_rack_preset` use it, and `rack_pads` takes the places from its caller (the .als reader passes its own) (src/prefs.rs, src/als.rs, src/library.rs, src/app.rs).
-- **To verify:** `library::places_tests::loading_a_rack_preset_leaves_the_settings_alone` (a drum rack preset loaded as a kit and as a preset device: the Performance settings aren't applied again; checked to fail when the places are read through `Prefs::load`).
-
-`src/library.rs:368`: `rack_pads`, `load_als` and `load_preset_device` call `Prefs::load()` only to read `places`; it also runs `set_locations` and `apply_performance`, overwriting the library/autosave folders and THREADS/REST/FLUSH_DENORMALS with stored values. `rack_pads` ignores the `places` its caller has (als.rs:899).
-
-**Fix:** Pass `places` into `rack_pads`; read places with a side-effect-free getter (`with_store(|s| s.get().places.clone())`). Test: loading an .adg leaves a changed thread setting alone.
 
 ### - [x] 974. On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy (Medium)
 

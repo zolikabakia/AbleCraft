@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -72,50 +72,6 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [x] 934. Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 13:41 UTC. As the researched solution: `Track::sort_lane` is the one sort (replace_range, comp_take, paste_piece, the .als load and the demo use it), and `App::keep_lanes_in_order`, run at the start of `settle_edits` for every edit, sorts any lane an edit left out of order and keeps the picked clips (clip, note editor, multi-selection) by their ids; `move_arr_range`'s own sort is gone, Split puts its second piece right after the first, and in tests `commit_now` asserts every lane is in order (src/app.rs, src/editops.rs, src/model.rs, src/arrange.rs, src/als.rs, src/demo.rs). #855's test now checks after its edit settles.
-- **To verify:** `arrange::time_selection_tests::every_lane_edit_leaves_the_lane_in_start_order` (a split, a clip let go where nothing lay, a sample dropped on an audio lane: each lane in start order, the picked clip still picked; checked to fail without `keep_lanes_in_order`).
-
-`src/arrange.rs:252`: land_arr_clip's no-overlap return, the copy-drag push (783), the cross-track push (994), split_at_marker (app.rs:5209), place_dropped_clip (app.rs:3085) and record_into (app.rs:206) don't sort.
-
-**Fix:** One rule: every lane insert goes through a helper that sorts by start and re-picks the clip by id.
-
-### - [x] 935. A clip or sample dropped on an Arrangement lane lands on top of what is there (#618/#538 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 13:49 UTC. As the researched solution: `Track::put_clip(ac) -> index` puts a clip on a lane in place of what lies in its time (cut at its edges, as a paste) and is the one way a new or moved clip goes there: the browser drop (`place_dropped_clip`), `land_arr_clip`, a new MIDI clip, Duplicate, clip to Arrangement, paste, recorded takes, Consolidate and the two MCP writes use it; in tests `commit_now` asserts no two clips on a lane overlap (outside a drag) (src/editops.rs, src/app.rs, src/arrange.rs, src/mcp.rs).
-- **To verify:** `app::app_tests::a_dropped_sample_or_clip_takes_the_place_it_lands_on` (a sample on an audio lane and a library MIDI clip on a MIDI lane, dropped at beat 2 into 8-beat clips: no overlap, the old clip ends at 2, the dropped one picked; checked to fail with the old push).
-
-`src/app.rs:3085`: `place_dropped_clip` pushes straight onto the lane; every other path uses replace_range.
-
-**Fix:** Use `replace_range` and pick the clip by id, as arr_new_midi_clip.
-
-### - [x] 936. A browser clip or sample sent to the device chain lands on a frozen track or a group (#669 again: its guard skips DropTarget::Chain) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 13:55 UTC. As the researched solution: `place_dropped_clip`, where every browser clip and sample ends, refuses a track that can't take a clip (`refuse_new_clip`: frozen or a group, the reason said) and returns false, both branches stopping there; a clip or sample sent to the device chain goes to the selected track only when `clip_home` (its kind, and not frozen or a group), else to a new track (src/app.rs).
-- **To verify:** `app::app_tests::frozen_and_group_tracks_take_no_new_clips`, extended (a sample sent to the chain with a frozen audio track and with a group selected, a library clip with a frozen MIDI track: the selected track byte-identical, the clip on a new track; checked to fail on the old code).
-
-`src/app.rs:3618`: add_item's no_clips_here guard checks Track, Slot and ArrLane; the Clip (3744) and Sample (3819) branches turn Chain into the selected track.
-
-**Fix:** Run no_clips_here on the chosen ti inside both branches (the shared rule at the place the track is chosen).
-
-### - [x] 937. Comping, the Clip View, Follow Action Chain and Activate still change a frozen track's clips (#815 again: siblings outside its list) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:05 UTC. A different, stronger way than the solution's type guard (why: one check every edit passes through covers every writer there is or will be - commands, the Clip View's write-back, keys, menus, direct field writes - without converting ~80 call sites): `App::keep_frozen_clips`, run at the start of `settle_edits` for every edit and before the engine gets the Set, puts a frozen track's slots, Arrangement and take lanes back to the last committed state when they changed while its kept original didn't, and says why; the edits that move both in step (time, scenes) pass. `remove_pool_groove` now renumbers the kept original (and take lanes) too, the opposite flaw (src/app.rs). The existing per-command checks stay for their messages.
-- **To verify:** `app::app_tests::nothing_changes_a_frozen_tracks_clips`, extended to the end of each edit (Quantize, Deactivate Notes as the 0 key does, Delete Notes, Snap to Scale, a Clip View write-back through `clip_mut`, Follow Action Chain, Create Fade, a clip's colour: clips unchanged; checked to fail without the guard), and `app::app_tests::removing_a_pool_groove_renumbers_a_frozen_tracks_original_too` (checked to fail without the original's remap).
-
-`src/arrange.rs:1772`: comp_take (1761/1772), clip_view's `*dst = nc` (detail.rs:1088), follow_action_chain (session.rs:1325) and the activate toggle (session.rs:1243) make no clips_locked check.
-
-**Fix:** Call refuse_locked in each, and extend nothing_changes_a_frozen_tracks_clips with them.
-
 ### - [ ] 977. Shift+Left from the insert marker grows the Arrangement time selection one step and then stops (Low)
 
 - **Status:** Open
@@ -134,10 +90,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** Track whether any slot went from Some to None and call `changed()` only then. Test: a block on a frozen track: Delete leaves the undo history and the modified flag alone.
 
-### - [ ] 979. Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off (Low)
+### - [x] 979. Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 16:06 UTC. The Gate and Repeat launch press picks the clip and its track only with "Select on Launch" on, as the Trigger and Toggle click does (src/session.rs).
+- **To verify:** `session::menu_delete_tests::a_gate_clips_launch_keeps_the_selection_with_select_on_launch_off` (a Gate clip's launch button pressed through the harness with the preference off: the selection stays; checked to fail without the check).
 
 `src/session.rs:1081`: The press branch for those modes calls `sel.set_clip`/`set_track` without the preference check the Trigger/Toggle click branch makes.
 

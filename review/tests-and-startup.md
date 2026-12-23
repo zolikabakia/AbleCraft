@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -26,17 +26,6 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
-
-### - [x] 938. The torture run still builds device chains the app can't make (#867 again: its fix covers `edit` only) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:13 UTC. As the researched solution, the app's own rules instead of a copy: every fuzz insert (`edit` case 4, `torture_edit` cases 4 and 7|8 on tracks, returns and Main) goes through `Track::put_device` (refusals ignored, as the app refuses) and device moves (`torture_edit` 2|3) through the new `Track::move_device`, which keeps the chain order `Device::chain_rank` gives; `place_for` is gone, the UI's `can_move` uses the same rank, and `place_device` now calls `put_device` instead of repeating its rules (src/stress.rs, src/model.rs, src/detail.rs, src/app.rs).
-- **To verify:** `stress::tests::the_fuzz_puts_devices_only_where_the_app_lets_them_go`, widened: 400 seeds of `edit` and 400 of `torture_edit`, `assert_chains_the_app_could_make` after every step (tracks, returns, Main; order MIDI effects - instrument - audio effects); checked to fail on the old fuzz (torture seed 0: an audio effect before the instrument).
-
-`src/stress.rs:524`: torture cases 2|3, 4 and 7|8 move or insert devices at any index (instrument after effects, effect before the instrument).
-
-**Fix:** Route torture edits through `place_for` (and an in-chain move check); run the #867 test on torture_edit too.
 
 ### - [ ] 980. A partial golden re-record (ABLECRAFT_WRITE_GOLDEN_ONLY) skips the check that refuses silent or pass-through recordings (Medium)
 

@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -82,50 +82,6 @@ anything `set_param` does counts as audio-thread work.
 `src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
-
-### - [x] 933. A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 13:24 UTC. As the researched solution: one `part_pos(p, len, looped, loop_start)` decides every read past the part's end (inside: as it is; looped: round to the loop's start; else nothing) and the voice's place, each grain's read and the unwarped place all go through it; a non-looped zone's last grains are silent instead of wrapping to the attack (src/multisamp.rs).
-- **To verify:** `multisamp::tests::a_warped_looped_zone_never_replays_its_attack` (a loud attack, silence, a quiet tone from the loop start at 24,000; warped, looped, three passes: after the attack nothing comes near its level; checked to fail on the old code, the attack back at full level).
-
-`src/multisamp.rs:461`: `v.t` wraps with `loop_back(.., z.loop_start)`, but each grain's read position uses `.rem_euclid(len)`, so a grain running past the end plays the attack every pass.
-
-**Fix:** Wrap the grain read position with the same `loop_back` when the zone loops; one helper for every read position.
-
-### - [x] 967. Devices on craft-libs never get offline mode in an export, freeze or bounce (came in with the CraftLibs move) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:23 UTC. `CraftFx` keeps the offline flag (`offline`) and `prepare` passes it to the craft effect it makes, which started live; the effect maker is a field (craft-libs' `create_effect`) so a test can see what the effect is told (src/craftfx.rs). No craft effect acts on offline yet, so nothing is heard to change today.
-- **To verify:** `craftfx::tests::offline_reaches_the_effect_prepare_makes` (set offline, then prepare, as the engine does: the effect made in prepare renders offline; checked to fail without passing the flag on).
-
-`src/craftfx.rs:41`: The engine calls `set_offline` before `prepare` (engine.rs:5554-5555). `CraftFx::set_offline` passes the flag only to `self.fx`, and `prepare` then makes a new effect that starts realtime, so offline renders of a Maximizer, Gate, Dither or any CraftFx device use the realtime paths.
-
-**Fix:** Store the flag in a `CraftFx` field and call `fx.set_offline(self.offline)` on the effect `prepare` makes. Test: an offline-prepared CraftFx reports/behaves offline after prepare.
-
-### - [x] 968. Every render of a craft-libs device starts at craft-libs' defaults and glides to the device's settings (a Gain at -96 dB opens with ~20 ms at full level) (came in with the CraftLibs move) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:30 UTC. `CraftFx::prepare` sets the craft effect from the device's parameters as soon as it is made and snaps them (`reset`), and `reset` takes changed settings first, so a render starts at the device's settings instead of gliding from craft-libs' defaults (src/craftfx.rs). The golden sounds of the Phaser, Flanger and EQ 1-Band, which changed with it, were re-recorded; docs/AUDIO-MATHS.md says by how much (Phaser +3.10 / -0.28 dB against the old device, Flanger +2.85 / +3.17 dB).
-- **To verify:** `craftfx::tests::a_render_starts_at_the_devices_settings` (a Gain at -96 dB, offline, prepared and rendered: silent from the first sample; checked to fail, 0.4995 at the start, on the old prepare), and `golden::every_device_sounds_as_recorded`.
-
-`src/craftfx.rs:84`: `prepare` makes a new effect at its defaults; the device's values arrive on the first `process` through `set_param` -> `apply_params(false)`, a smoothed ramp. Exports, freezes and bounces of Gain, Flanger, EQ 1-Band, Phaser mix and the rest start with a glide.
-
-**Fix:** In `prepare`, after `create_effect`, run `(self.map)(&self.p, fx)` and then `fx.reset()` so the values are snapped; apply a pending map in `reset` before `fx.reset()`. Test: a Gain at -96 dB prepared and rendered offline is silent from the first sample. Also check every re-recorded golden device against this (see #980).
-
-### - [x] 969. Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:36 UTC. The Expander / Gate's Release goes 1 ms - 3 s, what craft-libs' gate releases over (vendor/soundcraft-dsp GATE_PARAMS; a Set saved with more is held to 3 s when opened), so the shown range and the heard release agree; noted in docs/AUDIO-MATHS.md, the Gate's golden sound re-recorded (its controls-moved Release is now 0.9 s).
-- **To verify:** `craftfx::tests::controls_handed_on_as_they_are_fit_the_effects_ranges` (every control a craft device hands on unchanged shows a range its effect takes whole; checked to fail, 1..4000 against 1..3000, with the old range).
-
-`src/craftfx.rs:157`: The device's Release goes 1-4000 ms (GATE_PARAMS) but craft-libs' gate `release` only to 3000 ms, so `set_param` clamps it; a Set with 4000 ms releases 25% sooner than shown.
-
-**Fix:** Map onto the craft range or narrow the device's range to 3000 ms (old Sets clamp on load) and note it in docs/AUDIO-MATHS.md. Test: the shown range and the heard release agree.
 
 ### - [ ] 976. During a count-in Auto Filter's synced LFO goes far outside its range (Medium)
 

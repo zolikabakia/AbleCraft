@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,14 +42,3 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
-
-### - [x] 972. With two Sync inputs both sending MIDI clock, the tempo never follows (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 14:48 UTC. `ClockFollow::tick` follows one port, the first heard: another port's ticks are left out (not a reset) while it runs, and it takes over once the followed port has been quiet for 250 ms (`CLOCK_QUIET`, two of the slowest ticks) (src/midi_in.rs).
-- **To verify:** `app::app_tests::two_clock_inputs_still_set_the_tempo` (clock at 128 and 100 BPM from two ports, interleaved, through `App::follow_clock`: the tempo becomes 128; checked to fail, the tempo left at 90, on the old code).
-
-`src/midi_in.rs:131`: `ClockFollow::tick` resets its history each time the port differs from the last; `follow_clock` (app.rs:6607) feeds it every Sync port's ticks, so alternating ticks clear it each time and it never reaches its 25.
-
-**Fix:** Follow one port (the first heard, until quiet for a timeout) and ignore the others without resetting. Test: interleaved ticks from two ports still give a tempo.
