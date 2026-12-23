@@ -246,16 +246,47 @@ fn device_rms(len: usize) -> impl Iterator<Item = usize> {
     (0..2).flat_map(move |c| (0..bins).map(move |b| c * per + 2 * b + 1))
 }
 
+/// The runs among `runs` that would check nothing: an instrument that stays silent, or a device
+/// with sound of its own that only passes the input along (#89, #181). Refused whenever a
+/// recording is made, of every device or of some only: the partial re-record wrote them unchecked
+/// (#980).
+fn checking_nothing<'a>(runs: impl Iterator<Item = (&'a String, &'a Vec<f32>)>) -> Vec<String> {
+    runs.filter(|(k, v)| {
+        let kind = k.trim_end_matches("@moved");
+        !passes_sound_along(kind) && !MAY_CHECK_NOTHING.contains(&k.as_str()) && (v.iter().all(|x| *x == 0.0) || **v == passed_along())
+    })
+    .map(|(k, _)| k.clone())
+    .collect()
+}
+
+/// The devices named in `only` (comma-separated kinds) recorded again in `old` from `now`, both
+/// runs each - refused, with nothing changed, when one doesn't play or would check nothing.
+fn record_only(old: &mut BTreeMap<String, Vec<f32>>, now: &BTreeMap<String, Vec<f32>>, only: &str) -> Result<(), String> {
+    let mut new = BTreeMap::new();
+    for kind in only.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+        for k in [kind.to_string(), format!("{kind}@moved")] {
+            match now.get(&k) {
+                Some(v) => {
+                    new.insert(k, v.clone());
+                }
+                None => return Err(format!("{k} doesn't play: nothing to record")),
+            }
+        }
+    }
+    let empty = checking_nothing(new.iter());
+    if !empty.is_empty() {
+        return Err(format!("runs that would check nothing (silent, or the input as it came): {empty:?}"));
+    }
+    old.extend(new);
+    Ok(())
+}
+
 #[test]
 fn every_device_sounds_as_recorded() {
     let now = record();
     if writing_golden() {
-        // (nothing recorded that checks nothing: an instrument that stays silent, or a sound
-        // device that only passes the input along - #89, #181)
-        let empty: Vec<&String> = now.iter().filter(|(k, v)| {
-            let kind = k.trim_end_matches("@moved");
-            !passes_sound_along(kind) && !MAY_CHECK_NOTHING.contains(&k.as_str()) && (v.iter().all(|x| *x == 0.0) || **v == passed_along())
-        }).map(|(k, _)| k).collect();
+        // (nothing recorded that checks nothing - `checking_nothing`)
+        let empty = checking_nothing(now.iter());
         assert!(empty.is_empty(), "runs that would check nothing (silent, or the input as it came): {empty:?}");
         let text = serde_json::to_string(&now).unwrap();
         std::fs::create_dir_all(golden_path().parent().unwrap()).unwrap();
@@ -266,16 +297,8 @@ fn every_device_sounds_as_recorded() {
     let mut old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
     // (only the devices named recorded again: a device moved onto craft-libs, the rest as they were)
     if let Some(only) = std::env::var_os("ABLECRAFT_WRITE_GOLDEN_ONLY") {
-        let only = only.to_string_lossy().to_string();
-        for kind in only.split(',').map(str::trim).filter(|k| !k.is_empty()) {
-            for k in [kind.to_string(), format!("{kind}@moved")] {
-                match now.get(&k) {
-                    Some(v) => {
-                        old.insert(k, v.clone());
-                    }
-                    None => panic!("{k} doesn't play: nothing to record"),
-                }
-            }
+        if let Err(e) = record_only(&mut old, &now, &only.to_string_lossy()) {
+            panic!("{e}");
         }
         std::fs::write(golden_path(), serde_json::to_string(&old).unwrap()).unwrap();
         return;
@@ -315,6 +338,32 @@ fn every_device_sounds_as_recorded() {
         }
     }
     assert!(bad.is_empty(), "devices that sound different:\n{}", bad.join("\n"));
+}
+
+/// A partial re-record of a device that comes out silent, or passes its input along unchanged,
+/// is refused and records nothing (#980).
+#[test]
+fn a_partial_recording_refuses_a_run_that_checks_nothing() {
+    let mut old: BTreeMap<String, Vec<f32>> = BTreeMap::new();
+    let mut now = BTreeMap::new();
+    now.insert("phaser".to_string(), vec![0.0; 8]);
+    now.insert("phaser@moved".to_string(), passed_along());
+    assert!(record_only(&mut old, &now, "phaser").is_err(), "a silent or passed-along run is refused");
+    assert!(old.is_empty(), "nothing recorded");
+    now.insert("phaser".to_string(), vec![0.5; 8]);
+    now.insert("phaser@moved".to_string(), vec![0.25; 8]);
+    assert!(record_only(&mut old, &now, "phaser").is_ok() && old.len() == 2, "runs that check something are recorded");
+}
+
+/// The recording as it stands holds no run that checks nothing - the devices re-recorded when
+/// they moved onto craft-libs included (Phaser, Flanger, Expander / Gate, Maximizer, Ring Mod,
+/// Signal Generator, Gain, Dither, Invert, EQ 1-Band; #980).
+#[test]
+fn the_recording_holds_no_run_that_checks_nothing() {
+    let Ok(text) = std::fs::read_to_string(golden_path()) else { panic!("{} is missing", golden_path().display()) };
+    let old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
+    let empty = checking_nothing(old.iter());
+    assert!(empty.is_empty(), "recorded runs that check nothing: {empty:?}");
 }
 
 /// The devices moved onto craft-libs (src/craftfx.rs), each with the device it replaced: for the
