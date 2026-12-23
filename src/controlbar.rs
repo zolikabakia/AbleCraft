@@ -98,10 +98,6 @@ fn sb_toggle_colors(on: bool, hovered: bool) -> (Color32, Color32) {
     }
 }
 
-fn chooser_arrow(p: &egui::Painter, c: egui::Pos2, col: Color32) {
-    crate::widgets::chevron(p, c, col, 1.4);
-}
-
 /// Like the original: a click selects a number field (it turns grey); typing a digit then starts
 /// typing a new value, and Esc or a click elsewhere lets go. Returns (selected, first typed text).
 fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Option<String>) {
@@ -359,7 +355,7 @@ impl App {
         self.hint(&bresp, "Show/Hide Browser", "Shows or hides the browser on the left (Ctrl+Alt+5).");
         let ar = at(30.0, 12.0);
         let aresp = crate::craftpress::press(ui, Id::new("cb_browser_menu"), ar, cb_name("cb_browser_menu"), crate::craftpress::Kind::Button, None, false);
-        chooser_arrow(&p, ar.center(), crate::theme::g(110));
+        crate::widgets::chevron(&p, ar.center(), crate::theme::g(110), 1.4);
         // like the original: the browser's companion panels and its full-height layout
         egui::Popup::menu(&aresp).style(crate::menus::themed_popup).show(|ui| {
             if ui.button("Tuning").clicked() {
@@ -533,7 +529,7 @@ impl App {
         self.hint(&mresp, "Metronome", "Plays a click on every beat while the transport runs (O when the computer keyboard is off).");
         let mar = at(282.0, 12.0);
         let maresp = crate::craftpress::press(ui, Id::new("cb_metro_menu"), mar, cb_name("cb_metro_menu"), crate::craftpress::Kind::Button, None, false);
-        chooser_arrow(&p, mar.center(), GLYPH());
+        crate::widgets::chevron(&p, mar.center(), GLYPH(), 1.4);
         // metronome settings: count-in, click sound, click rhythm, record-only
         egui::Popup::menu(&maresp).style(crate::menus::themed_popup).show(|ui| {
             let mut ch = false;
@@ -592,7 +588,7 @@ impl App {
         field(&p, qf, qresp.hovered());
         let cur_q = quants.iter().find(|q| (q.1 - self.song.quant).abs() < 1e-6).map(|q| q.0).unwrap_or("1 Bar");
         p.text(pos2(qf.left() + 6.0, cy), Align2::LEFT_CENTER, cur_q, font.clone(), FIELD_TXT());
-        chooser_arrow(&p, pos2(qf.right() - 8.0, cy), GLYPH());
+        crate::widgets::chevron(&p, pos2(qf.right() - 8.0, cy), GLYPH(), 1.4);
         egui::Popup::menu(&qresp).style(crate::menus::themed_popup).show(|ui| {
             for (n, v, keys) in quants {
                 let b = egui::Button::selectable((v - self.song.quant).abs() < 1e-6, n).shortcut_text(keys).min_size(vec2(130.0, 0.0));
@@ -640,14 +636,14 @@ impl App {
         // (in a field box like the scale chooser beside it: it was bare text, boxed only on hover)
         field(&p, kr, kresp.hovered());
         p.with_clip_rect(kr).text(pos2(kr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song_key_label(), font.clone(), FIELD_TXT());
-        chooser_arrow(&p, pos2(kr.right() - 8.0, cy), GLYPH());
+        crate::widgets::chevron(&p, pos2(kr.right() - 8.0, cy), GLYPH(), 1.4);
         egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| self.key_menu_items(ui, &NOTE_NAMES_DUAL));
         self.hint(&kresp, "Current Scale Root", "The root note of the Set's scale; new clips use it, and selected clips change to it.");
         let scr = at(468.0, 86.0);
         let scresp = crate::craftpress::press(ui, Id::new("cb_scalename"), scr, cb_name("cb_scalename"), crate::craftpress::Kind::Button, None, false);
         field(&p, scr, scresp.hovered());
         p.with_clip_rect(scr).text(pos2(scr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song.scale_name(), font.clone(), FIELD_TXT());
-        chooser_arrow(&p, pos2(scr.right() - 8.0, cy), GLYPH());
+        crate::widgets::chevron(&p, pos2(scr.right() - 8.0, cy), GLYPH(), 1.4);
         egui::Popup::menu(&scresp).style(crate::menus::themed_popup).show(|ui| {
             egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
                 for si in SCALE_ORDER {
@@ -901,7 +897,7 @@ impl App {
         self.hint(&cresp, "CPU Meter", "How much of the available audio time the engine uses; near or over 100% the sound can drop out. The arrow beside it has the meter's options.");
         let ca = Rect::from_center_size(pos2(cpu.right() - 6.0, cy), vec2(12.0, 18.0));
         let caresp = crate::craftpress::press(ui, Id::new("cb_cpu_menu"), ca, cb_name("cb_cpu_menu"), crate::craftpress::Kind::Button, None, false);
-        chooser_arrow(&p, ca.center(), if caresp.hovered() { crate::theme::g(255) } else { GLYPH() });
+        crate::widgets::chevron(&p, ca.center(), if caresp.hovered() { crate::theme::g(255) } else { GLYPH() }, 1.4);
         egui::Popup::menu(&caresp).style(crate::menus::themed_popup).show(|ui| {
             let mut ch = false;
             ch |= ui.checkbox(&mut self.prefs.cpu_meter, "Enable CPU Meter").changed();

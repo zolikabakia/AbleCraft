@@ -320,7 +320,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
-| 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed in part | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
+| 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 23:51 |  |
 | 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Fixed in part | 2026-12-22 18:00 | 2026-12-23 20:55 |  |
 | 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Fixed in part | 2026-12-22 18:00 | 2026-12-23 19:40 |  |
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Fixed in part | 2026-12-23 01:25 | 2026-12-23 20:36 |  |
