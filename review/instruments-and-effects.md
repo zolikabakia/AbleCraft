@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -63,17 +63,6 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [x] 807. A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered (#510 again: the sample-address check doesn't catch it) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 10:25 UTC, commit `3bf2903a` (Cycle 4 medium review, part 3)
-- **Fixed:** 2026-12-22 19:18 UTC. As review/solutions.md: each voice keeps its sample's address and its zone's part (start, end, loop start, looped); `zone_clear` marks the zones re-sent and `rebind_voices` runs before the next block (or at the next `zone_clear` if one comes first, while the old samples still live): a voice keeps its zone if it still plays that part, else moves to the first zone that does (over its key first), else with as many zones as before and its sample at its number plays on with the edited zone, else stops. The stop loop in `set_sample` is gone (it stopped a voice whose zone had only moved), so `a_replaced_sample_stops_its_notes` now checks the stop after the next block, before anything is heard (src/multisamp.rs).
-- **To verify:** `multisamp::tests::a_held_slice_plays_on_when_other_slices_go_or_move` (three slices of one sample, slice 3 held: slice 1 deleted, and the slices reordered, the output equals an untouched sampler's and the voice is on slice 3's new number; fails on the old code); `a_replaced_sample_stops_its_notes` and the other Multi Sampler tests pass.
-
-`src/multisamp.rs:337`: A voice keeps only its zone's index (`v.zone`) and the sample's address, so after `zone_clear` and a resend with zones removed or reordered, the voice reads whichever zone now sits at that index. The sample-address check added for #510 doesn't catch it when zones share one sample, as slices always do: holding slice 3 and deleting slice 1 makes the held voice play inside old slice 4. Found again after #510's fix: held back from the next fix run.
-
-**Fix:** Keep the zone's start/end/loop/root in the voice, or a zone identity, and stop voices whose zone changed.
-
 ### - [ ] 808. The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left (Medium)
 
 - **Status:** Open
@@ -83,47 +72,3 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
-
-### - [x] 832. The Saturating Limiter hard-clips a slightly smaller peak arriving within the lookahead after a bigger one (#128 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 14:05 UTC, commit `d766ddb8` (Cycle 5 medium review, part 4)
-- **Fixed:** 2026-12-22 19:26 UTC. As review/solutions.md: the single `hold` counter is gone; the gain's target is the lowest any sample still in the lookahead wants (`SatLimiter::window_min`, a running minimum over the last lookahead + 1 samples in a fixed ring sized in `prepare`, emptied in `reset`; no memory asked for on the audio thread). The gain drops to it at once and releases toward it. A lone peak gives the same curve as before (the golden sound test is unchanged); Lookahead off is a window of one sample, as before (src/fx4.rs).
-- **To verify:** `fx4::lookahead_tests::a_second_peak_in_the_lookahead_is_held_down_too` (48 kHz, Release 5 ms, Ceiling 0 dB: a 2.0 click, then 1.98 100 samples later: both under the ceiling, the second at about 0.993, not clipped onto 1.0 as on the old code); `a_peak_seen_ahead_is_held_down` and the golden sound test pass unchanged.
-
-`src/fx4.rs:1619`: A new hold starts only when `want <= self.env`. A peak just above env only counts the old hold down; release starts once the big peak has left the line while the smaller one still needs more reduction, and `.clamp(-ceil, ceil)` clips it flat. Peaks of 2.0 and 1.98 100 samples apart (48 kHz, Release 5 ms): the second comes out at about 1.33 and is clipped to 1.0. #128's fix covers one peak.
-
-**Fix:** Restart the hold for any over-ceiling peak seen while holding, or hold the minimum `want` over the lookahead window. Test: two close peaks both come out at or below the ceiling without a flat-clipped sample.
-
-### - [x] 847. A warped Multi Sampler zone that loops ignores its loop start and loops the whole part (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 21:15 UTC. One rule, `loop_back`: a place past the end of a looped part goes back to the loop's start plus what it went past by (more than once round for a step longer than the loop, #771). The warped branch of `process` now loops by it instead of `v.t -= len`, and the unwarped branch uses the same function instead of its own copy (src/multisamp.rs). The golden sound test is unchanged.
-- **To verify:** `multisamp::tests::a_warped_looped_zone_loops_from_its_loop_start` (a warped looping zone with its loop start halfway, held for one pass and a fifth: after the wrap it reads from frame 24,000 on; on the old code from about frame 128).
-
-`src/multisamp.rs:393`: The warp branch of `process` wraps with `v.t -= len`; the unwarped branch wraps to `z.loop_start` (`v.pos -= len - ls`). A SoundFont/SFZ zone with a sustain loop halfway in, with Warp on, replays its attack every pass.
-
-**Fix:** In the warp branch wrap `v.t` back to `ls = (z.loop_start as f64).min(len - 1.0)` as the unwarped branch does. Test: a warped looping zone with loop_start at half plays the second half only after the first pass.
-
-### - [x] 848. Stacks writes the wrong chords: its ladder starts at Lowest, not the key's root (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 21:20 UTC. As the Fix line: Stacks' chord ladder starts at the first pitch at or above Lowest whose pitch class is the key's root (`ctx.root`, the Set's key), and the `let _ = ctx.root;` line is gone (src/transform.rs).
-- **To verify:** `transform::tests::stacks_builds_its_chords_on_the_key` (C major, Lowest 55, I-IV-V-I: C, F, G and C triads; on the old code G, C, D, G).
-
-`src/transform.rs:499`: The chord ladder is `scale_pitches(ctx, low, 24)` from the Lowest pitch; `ctx.root` is read only by `let _ = ctx.root;` (line 518) to silence a warning. In C major with Lowest G3, I-IV-V-I comes out as G-B-D, C-E-G, D-F-A, G-B-D (V-I-ii-V).
-
-**Fix:** Start the ladder at the first pitch at or above Lowest whose pitch class is `ctx.root`; delete the `let _` line. Test: C major, Lowest 55, I-IV-V-I gives C, F, G, C triads.
-
-### - [x] 849. Granular: later notes of a chord can go silent once the shared grain pool is full (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 21:24 UTC. `Granular::grain_share`: each sounding voice may hold an equal share of the 256 grains; `spawn` makes none for a voice holding its share (no memory asked for; a voice over its share stops adding until its grains run out). The level is normalised by the grains a voice can have, `sqrt(min(rate x size, share))`, so a capped voice isn't made quieter; an uncapped one is as before (the golden sound test is unchanged) (src/grain.rs).
-- **To verify:** `grain::tests::every_note_of_a_dense_chord_gets_grains` (Density 200 Hz, Grain Size 1000 ms, three notes started a second and 0.3 s apart: each holds at least 60 grains and none more than twice another; on the old code 200, 56 and 0).
-
-`src/grain.rs:887`: All voices share 256 grains (`MAX_GRAINS`) and `spawn` drops a grain when no slot is free. Each voice wants about rate x size grains: at Density 200 Hz and Grain Size 1000 ms the first voice holds about 200, the second about 56, the third none, so that note is silent; levels also stop matching the `sqrt(rate * size)` normalisation.
-
-**Fix:** Cap grains per voice at `MAX_GRAINS / active voices` (or steal the oldest grain of the voice with most) and normalise by the grains actually playing. No allocation on the audio thread. Test: a three-note chord at those settings: every voice has grains and similar level.

@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(122).md`](../ISSUES(122).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(66).md`](../ISSUES(66).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(122).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
+As of 2026-12-20 21:10 UTC: the open, partly fixed and fixed-but-unverified findings of `ISSUES(66).md` in their groups (fix run 1 marked most of them fixed; 70 of those verified and removed, see `FIXED.md`).
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -119,17 +119,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #244 (Medium - fixed, not yet verified): One NaN sample in an impulse response makes the Convolution Reverb output NaN for good
 
 
-## 61. Network Sync from outside the local network (1 Medium)
-
-**Shared fix:** a packet from outside the local network changes nothing: no tempo, transport or peer change
-
-- #803 (Medium - fixed, not yet verified): A Network Sync packet from any internet address still changes the tempo and starts or stops the transport
-
-## 62. Hand-over and sampler voices (2 Medium)
+## 62. Hand-over and sampler voices (1 Medium)
 
 **Shared fix:** act only on what is complete and still the same: an acknowledged hand-over, a voice's own zone
 
-- #807 (Medium - fixed, not yet verified): A held Multi Sampler note jumps to another slice when zones sharing one sample are deleted or reordered
 - #808 (Medium - open): The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left
 
 ## 63. Editing commands that leave the Set half-changed (1 Medium)
@@ -137,14 +130,4 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** an edit either finishes whole or puts everything back; new tracks and lanes start neutral; bent tempo keeps its bend
 
 - #810 (Medium - open, waits for the person): Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices
-
-## 64. Multi-clip picks in Session and Arrangement (5 Medium)
-
-**Shared fix:** one pick state per view: cleared by a single click or a view switch, moved as a whole, refused on frozen tracks, and covering folded groups' members
-
-- #813 (Medium - fixed, not yet verified): Moving a picked block of Session clips while one plays hands the play state along the block
-- #814 (Medium - fixed, not yet verified): An old Shift block of Session slots comes back when its last slot is clicked again
-- #815 (Medium - fixed, not yet verified): Session block moves and deletes change clips on frozen tracks
-- #816 (Medium - fixed, not yet verified): Delete in the Arrangement deletes a Session block that is no longer shown
-- #817 (Medium - fixed, not yet verified): A time selection over a folded group shows its members' clips selected, but Delete and moves leave them
 

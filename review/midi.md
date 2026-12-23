@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,17 +42,6 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
-
-### - [x] 845. MIDI clock out sends Song Position only at start, so slaved hardware drifts after a loop wrap or a locate (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 20:29 UTC. `send_clock` now runs once the block's loop wrap is known (moved after the wrap in `render_chunk`, before any sound of the block) and gets `jumped`: the loop wrapped, or a chase is pending (the playhead was moved while playing, `locate`). Then it sends Stop, the new Song Position and Continue before the ticks (src/engine.rs).
-- **To verify:** `engine::routing_engine_tests::midi_clock_follows_a_loop_wrap_and_a_locate` (loop bars 1-4 with clock out: at the wrap Stop, Song Position 0, Continue in that order; a locate to beat 8 while playing sends Stop, Song Position 32, Continue; fails with `jumped` off).
-
-`src/engine.rs:3678`: When the arrangement loop wraps (render_chunk line 3901) or the playhead is moved while playing (`locate`), nothing new is sent; a drum machine slaved to the clock plays on into bar 5, 6 ... while AbleCraft is back at bar 1.
-
-**Fix:** In `send_clock`, when the beat jumped (wrap, or `chase_pending` from a locate), send STOP, the new `song_position` and CONTINUE before the next ticks. Test: loop bars 1-4 with clock out: at the wrap the output holds STOP, SPP 0, CONTINUE in that order.
 
 ### - [ ] 857. Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) (Low)
 

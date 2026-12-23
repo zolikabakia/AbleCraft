@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,36 +50,3 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
-
-### - [x] 846. Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 21:10 UTC. `claim_lock`: a per-user lock file (one per socket name, in AbleCraft's folder) that each launch holds from its connect to its listener made or its Sets handed over (`File::try_lock`, waiting up to 8 s, then going on as before). So the second of two launches at once finds the first and hands over instead of opening a window and, on Linux and macOS, replacing the first one's socket (src/single.rs). The tests that close a connection without a word (which asks for the window) or read that process-wide flag now take turns and let it land before giving up their turn (`FRONT_TURN`, `settle_front`): `a_second_launch_hands_its_sets_over` failed when the Single-instance tests ran on their own.
-- **To verify:** `single::tests::two_launches_at_once_make_one_first` (six rounds of two launches started together: one first, listening; the other hands its Set over; fails every time with the lock off).
-
-`src/single.rs:325`: Both launches fail `Stream::connect` and reach `ListenerOptions::new().name(name).try_overwrite(true).create_sync()`. On Unix the second unlinks the first one's socket, so the first window never gets a hand-over again; on Windows the launch that can't create the pipe goes on as `Start::First(None)`. Selecting two Sets in Explorer/Finder with AbleCraft closed starts two processes together.
-
-**Fix:** Take a per-user lock file around connect-or-create; when creating fails or the lock is held, wait briefly and retry `connect` instead of overwriting. Test: two threads claiming at once: one becomes first, the other hands over.
-
-### - [x] 853. Slicing, Separate Stems or Consolidate after an Undo can overwrite sample files a saved Set still uses (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 21:51 UTC. One rule, `App::file_stamp(dir)`: the number in new slice, stem and consolidated-audio file names is the Set's next number that no file in that folder has as a word of its name (Undo winds the Set's counter back, so it alone came round again). Used by `slice_to_new_midi_track`, `separate_stems` and `render_audio_range` (src/editops.rs). Two stem tests made a stem fail by putting a folder where its file would go, which new files now step round; they use a test-only hook in `write_render` instead (`FAIL_RENDER_WRITE`, src/engine.rs).
-- **To verify:** `app::app_tests::slicing_after_an_undo_leaves_the_first_slices_alone` (slice, Undo, slice another clip of the same name: the first slices' files are unchanged and the second are files of their own; on the old code 'Loop 12 01.wav' was overwritten).
-
-`src/editops.rs:574`: Output names are stamped with `self.song.uid()`; `next_uid` is part of `Song`, so Undo winds it back and the same stamp is handed out again, and `write_render` overwrites the file. Also at line 684 (`separate_stems`) and 836 (`render_audio_range`). Slice 'Loop', save, Undo, slice another 'Loop': the saved Set's slices are overwritten.
-
-**Fix:** Make names unique on disk: skip an existing path (add a counter), or stamp with something Undo doesn't rewind (`new_clip_id()`). Test: slice, Undo, slice again: the first files are unchanged.
-
-### - [x] 865. Export Portable Set says no track uses a plug-in when the plug-in tracks failed to freeze (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:26 UTC. `export_portable_to` keeps the tracks whose freeze failed; with none frozen it says 'froze no track' (not 'no track uses a plug-in'), and it names them: 'Couldn't be frozen, so they still need their plug-ins: ...' (src/missing.rs).
-- **To verify:** `missing::portable_tests::a_portable_export_names_a_track_that_failed_to_freeze` (a plug-in track whose render can't be written, by the test hook `FAIL_RENDER_WRITE`: the export names it as still needing its plug-ins; the old code said 'no track uses a plug-in').
-
-`src/missing.rs:385`: When `todo` was not empty but every `freeze_track` failed (`frozen` empty) and `absent` is empty, the export reports 'no track uses a plug-in' and calls the Set portable; on another computer that track is silent.
-
-**Fix:** When `frozen` is shorter than `todo`, name the tracks whose freeze failed and say they still need their plug-ins. Test: a forced freeze failure is reported by track name.

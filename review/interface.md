@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -72,83 +72,6 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [x] 813. Moving a picked block of Session clips while one plays hands the play state along the block to the wrong clip (came in with #794's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
-- **Fixed:** 2026-12-22 18:30 UTC. As review/solutions.md: one helper, `carry_play_states(moves)`, in three passes - every source's play state read first (the engine synced first only when a destination track is missing), then every source let go, then every destination set (`PlayState { slot: to, .. }`, `arr_off`); called before any slot is written by both `move_slot_block` and `move_session_clip`; `carry_play_state` deleted (`src/app.rs`).
-- **To verify:** `session::slot_block_tests::a_moved_block_keeps_each_clip_playing_where_it_lands` (through `move_slot_block`: a playing block moved down one scene plays slot 1 with the clip's own id; two playing tracks moved right each land on their own clip; fails on the old code: the clip was carried on to slot 3).
-
-`src/app.rs:3005`: `move_slot_block` calls `carry_play_state` move by move, so a clip moved onto a slot a later move reads from is carried again. Clips in scenes 0-2 picked, scene 0 playing, the block dragged down one: playing.slot goes 1, then 2, then 3, and the engine plays the clip that was in scene 2. Sideways moves through the block's tracks cascade the same way. Came in with #794's fix: held back from the next fix run.
-
-**Fix:** Read every source's play state before moving anything, then apply all moves at once.
-
-### - [x] 814. An old Shift block of Session slots comes back when its last slot is clicked again, and Delete removes the whole old block (came in with #795's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
-- **Fixed:** 2026-12-22 18:36 UTC. As review/solutions.md: the block's other corner lives in `Selection` (`slot_anchor`, src/selkeep.rs): `set_clip` clears it, so every way of picking a clip lets an old block go; `set_slot_block(anchor, focus)` sets both; `keep` drops it when the clip is followed elsewhere. Every `App.slot_range` use moved over (`slot_block`, `slot_picked`, `extend_slot_block`, `slot_box_frame`, `move_slot_block`, the keyboard step, `pick_scene`, session.rs, `ActMark`) and the field removed (`src/app.rs`, `src/session.rs`).
-- **To verify:** `session::slot_block_tests::an_old_shift_block_doesnt_come_back` (mouse events through the window: a Shift block, a click elsewhere, a click on its last slot, Delete takes only that clip; fails with `set_clip` keeping the anchor).
-
-`src/session.rs:1076`: A plain click on a filled or empty slot and the right-click pick set `sel.clip` but leave `slot_range`; `slot_block()` only checks that `sel.clip` is the range's end slot. Shift-click A1 to C3, plain-click E5, plain-click C3: the 9-slot block is picked again and Delete empties A1..C3. Came in with #795's fix: held back from the next fix run.
-
-**Fix:** Set `slot_range = None` wherever a plain click or right-click picks a single slot.
-
-### - [x] 815. Session block moves and deletes change clips on frozen tracks, which the Arrangement refuses (#620's rule; came in with #794/#795's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
-- **Fixed:** 2026-12-22 18:54 UTC. As review/solutions.md: one rule, `App::clips_locked` (a frozen track's clips can't be removed, moved away or edited), with `no_clips_here` built on it for adding and `refuse_locked`/`refuse_new_clip` to say why; asked at the top of each primitive that writes clips: `move_slot_block` (a frozen source refuses the move; a copy is fine), the block delete (skips frozen tracks with the Arrangement's notice), the single-slot delete and the clip menu's Delete (both through the new `delete_slot_clip`), Cut, `crop_session_clip`, `move_session_clip`'s source, `new_midi_clip`, `arr_new_midi_clip`, `record_into_slot`, `place_slot_take` and `record_note` (src/app.rs, src/session.rs, src/arrange.rs). `insert_empty_midi_clip` keeps its own check (now on `clips_locked`): a frozen MIDI track has become an audio track the primitives never reach, and its message says it is frozen.
-- **To verify:** `app::app_tests::nothing_changes_a_frozen_tracks_clips` (each command run from the same start on a frozen track; on the old code Delete, block Delete, Cut, a block's Cut, Crop, a dragged clip and a dragged block, Capture MIDI, Session Record, record into a slot, a new MIDI clip, a new Arrangement MIDI clip, a recorded note and an audio take all changed its clips).
-
-`src/app.rs:3098`: `move_slot_block` only checks that the destination isn't frozen; the slot-block Delete and the single-slot delete never check `frozen`. A block over a frozen track deleted or dragged away removes or moves its clips although its render was made from them; Unfreeze then restores a state that disagrees with the Set. Came in with #794/#795's fix: held back from the next fix run.
-
-**Fix:** Skip or refuse frozen source tracks in `move_slot_block`, the block delete and the single-slot delete, with the Arrangement's notice.
-
-### - [x] 816. Delete in the Arrangement deletes a Session block that is no longer shown (came in with #795's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
-- **Fixed:** 2026-12-22 19:01 UTC. As review/solutions.md: `delete_selected` takes the slot-block branch and the single `ClipSel::Slot` branch only in the Session View, and Cut of a Session clip removes it only there (from the Arrangement it is a copy) (src/app.rs).
-- **To verify:** `app::app_tests::arrangement_delete_leaves_a_hidden_session_block` (A1..B4 picked in Session, Tab to the Arrangement: Delete and Cut leave all eight clips, a single picked slot too; back in Session, Delete takes the block; fails with the view check off in either place).
-
-`src/app.rs:3097`: `delete_selected` takes the slot block (and a single `ClipSel::Slot`) without checking the view, and a Session pick survives the switch to the Arrangement. Shift-pick A1..B4, Tab to the Arrangement, Delete with no time selection: the hidden Session block is emptied. Came in with #795's fix: held back from the next fix run.
-
-**Fix:** Take the slot-block and single-slot branches only in the Session view, or clear the Session pick on a view switch.
-
-### - [x] 817. A time selection over a folded group shows its members' clips selected, but Delete and moves leave them and still swallow the key (came in with #797/#798's fix) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 11:00 UTC, commit `5f6a6407` (Cycle 4 medium review, part 6a)
-- **Fixed:** 2026-12-22 19:11 UTC. As review/solutions.md: one helper, `App::arr_sel_tracks` (the visible lanes in range and every track inside a folded group among them, at any depth), used by `delete_arr_range`, `move_arr_range` and editops' `arr_target` (Consolidate and the other time commands). In a move a member keeps its track when only the time changes; to other tracks it is refused with "unfold <group> to move its tracks' clips to other tracks". `delete_arr_range` gives true only when something was in the range, so Delete otherwise goes on to what is selected (src/app.rs, src/arrange.rs, src/editops.rs).
-- **To verify:** `arrange::time_selection_tests::a_time_selection_over_a_folded_group_reaches_its_tracks` (folded group with two members, selection 2..6 on its lane: a move to the next track is refused with the status, a move by 8 beats moves both members' pieces, Delete cuts 2..6 from both, Consolidate joins each; fails on the old code at the move, and with the old track walk in Delete or in `arr_target`).
-
-`src/arrange.rs:1990`: `delete_arr_range` and `move_arr_range` walk only `visible_tracks()`; a folded group's members aren't visible and the group holds no clips, so nothing is removed, yet `delete_arr_range` returns true and Delete does nothing at all. Dragging a clip by its title in that range moves nothing of the group either. Came in with #797/#798's fix: held back from the next fix run.
-
-**Fix:** Include a folded group's `group_members` in the range (and in moves), or return false and say so when nothing could be touched.
-
-### - [x] 826. wait_for_change wakes on an assistant's own launches, transport moves and selections (#497 again) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 13:40 UTC, commit `48c78cde` (Cycle 5 medium review, part 2)
-- **Fixed:** 2026-12-22 18:20 UTC. As review/solutions.md, with one change: what an assistant's call set going is read from the engine's intent before and after the call (`engine_intent`: transport, and each track's clip queued to launch or stop before the one playing) rather than worked out per tool, so every tool that plays, stops or launches is covered. The changes are kept as own targets (`McpState::own_target`, `note_own`); in the wait loop `absorb_own` takes a target that has landed into every waiting snapshot and forgets it, and forgets one given up (no longer queued or playing, or a minute old); a selection the call changed is taken into waiting snapshots at once (`src/mcp_live.rs`; `App::read_engine` opened to the crate for the test).
-- **To verify:** `mcp_live::wait_tests::a_wait_ends_on_the_persons_doings_not_the_assistants` (the assistant's quantized scene launch landing during its wait, and its selection during the wait, wake nothing; the person's launch does; fails with the targets off, and with the selection copy off).
-
-`src/mcp_live.rs:1068`: `live_snapshot` leaves out only the assistants' edit steps (`own_edits`); its `playing`, `clips` and `sel` fields also change for `launch`, `transport`, `select` and `run_command`, and a quantized launch starts after the wait began. An assistant that launches scene 2 (queued) and then waits gets "Drums plays scene 2." as if the person did it; one that selects a track and waits gets "The selection moved." at once.
-
-**Fix:** Record the play state, playing clips and selection after each assistant call (including queued launches when they land) and compare with those, or keep a generation counter for what assistants changed. Test: launch + wait and select + wait do not return on the assistant's own change.
-
-### - [x] 838. Capture MIDI and Session Record put a clip into a frozen MIDI track, lost at Unfreeze (#669/#672 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 14:30 UTC, commit `3871d089` (Cycle 5 medium review, part 6)
-- **Fixed:** 2026-12-22 18:54 UTC, with #815: `capture_midi` and `session_record` ask `no_clips_here` (the shared rule, `App::clips_locked`) before taking a slot or arming; Capture MIDI's fallback skips frozen MIDI tracks, and a refused capture keeps the played notes for the next try (src/app.rs).
-- **To verify:** `app::app_tests::nothing_changes_a_frozen_tracks_clips` (Capture MIDI and Session Record on a frozen track add no clip and arm nothing; both changed it on the old code).
-
-`src/app.rs:2362`: `capture_midi` (around line 2362) and `session_record` (around 2390) check only that the track is MIDI and never call `no_clips_here`, which the drop paths call (lines 3204, 3257, 3542). The clip goes into the frozen track's slots; Unfreeze sets `tt.slots = orig.slots` (line 5772) and it disappears without a message. Recording also arms a track that plays only its rendered audio.
-
-**Fix:** Call `self.no_clips_here(ti)` in both before taking a slot (notify and return on a reason); in `capture_midi`'s fallback skip frozen MIDI tracks. Test: Capture MIDI and Session Record on a frozen track add no clip.
-
 ### - [ ] 841. An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) (Medium)
 
 - **Status:** Open
@@ -158,17 +81,6 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** When `bars` is given and the clip doesn't loop, also set `end_marker` (to 0 or the new length); check every path that sets a clip's length from an assistant (grep `length =` in mcp.rs). Test: the clip above plays its notes up to beat 15.
 
-### - [x] 855. Moving or copying the Arrangement time selection leaves the destination lanes out of start order (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:09 UTC. `move_arr_range` sorts each lane where pieces landed by start once they are all in (src/arrange.rs).
-- **To verify:** `arrange::time_selection_tests::a_moved_time_selection_keeps_the_lane_in_order_and_takes_its_automation` (clips at 0, 4 and 10; 10..12 moved to 0: the lane is [0, 4]; [4, 0] on the old code).
-
-`src/arrange.rs:1966`: `move_arr_range` pushes each landed piece onto the end of `arrangement` and never sorts; `replace_range`, `comp_take`, the als loader and the demos all sort, and index-based selection, drawing order, `lane_span` and next/previous-clip logic expect it.
-
-**Fix:** Sort each destination lane by start after the pieces land (or use `Track::replace_range` per piece). Test: move 0..4 past a later clip: the lane is sorted.
-
 ### - [ ] 856. Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) (Medium)
 
 - **Status:** Open
@@ -177,17 +89,6 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 `src/app.rs:6153`: These decide on the one-frame-stale `self.rv.playing` and then call `stop()`, which resets `start_marker` when the engine has already stopped: the mapped Play (`if self.rv.playing { self.stop() }; self.play()`), follow_clock's Stop (line 6213), Network Sync's `Some(false) => self.stop()` (7541) and toggle_play (2131).
 
 **Fix:** Use `stop_if_playing` in all of them (and take the engine lock once in it so check and stop can't race); grep for other `rv.playing` + `stop()` pairs. Test: with the engine stopped but rv.playing still true, each path leaves the insert marker.
-
-### - [x] 858. Moving the Arrangement time selection moves the clips but leaves their track automation behind (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:09 UTC. In `move_arr_range` (not a copy, Lock Envelopes off) each source track's automation points inside the selection move by the same beats, taking the place of the points where they land. One difference from the Fix line: as a clip drag's automation (#540), they move along their own track only; a move to other tracks leaves them, since a device's lane has no counterpart on another track (src/arrange.rs).
-- **To verify:** `arrange::time_selection_tests::a_moved_time_selection_keeps_the_lane_in_order_and_takes_its_automation` (a Volume ramp at 10-11 under the selection moves to 0-1 and the point that was at 0.5 goes; unchanged on the old code).
-
-`src/arrange.rs:1920`: `move_arr_range`'s doc says everything inside the selection moves, but it never calls `record_clip_automation`/`move_clip_automation`, which clip drags use (#723). A clip with a volume ramp moved from bar 0 to bar 8 plays under the old automation.
-
-**Fix:** Record the selection's automation points per source track and move them by `d` with the clips (to the destination track for dt != 0). Test: the ramp moves with the selection.
 
 ### - [ ] 860. The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) (Medium)
 
@@ -206,47 +107,3 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 `src/browser.rs:971`: Favorites rebuilds its rows only from Drums, Sounds, Instruments, Plug-Ins, All and `file:` keys; none holds `BrowserItem::Tuning` or `TemplateTrack`. A template track's `fav_key` is `Clip:<name>`, the same as a library clip of that name.
 
 **Fix:** Scan Tunings and Templates too and give those items their own key prefix. Test: favorite the Just tuning and a template track: both are listed, and a same-named clip is not marked.
-
-### - [x] 862. The clip panel's Loop Length can show an impossible value such as 0. 3. 4 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:17 UTC. The Loop Length field's text comes from `loop_len_text`, built on `crate::widgets::bbs_parts` as Start, End and Position are, counted from 0 (src/clippanel.rs). One difference from the Fix line's test: 3.9 beats reads 0. 3. 3, since `bbs_parts` counts whole sixteenths as the other fields do; a hair under 4 beats reads 1. 0. 0.
-- **To verify:** `clippanel::loop_len_tests::the_loop_length_never_shows_a_fourth_sixteenth` (3.9 beats in 4/4 reads 0. 3. 3, 3.9999999 and 4 read 1. 0. 0, and 2,000 lengths never show a sixteenth of 4; '0. 3. 4' with the old formula).
-
-`src/clippanel.rs:465`: The field builds its text with `lbt.floor()` and `(lbt.fract() * 4).round()`, which can reach 4; Start, End and Position use `bbs_parts`, which avoids it. A 3.9-beat loop in 4/4 shows 0. 3. 4.
-
-**Fix:** Use `crate::widgets::bbs_parts(span, bar)` and format those parts counted from 0. Test: 3.9 and 3.9999999 beats show 1. 0. 0.
-
-### - [x] 863. Dragging the Pitch box can move a note twice when the selection holds it twice (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:17 UTC. The Pitch box drag transposes `tgt` (`target_notes`, the selection each note once) instead of the raw selection list (src/clippanel.rs).
-- **To verify:** `app::app_tests::the_pitch_box_moves_a_note_picked_twice_once` (the clip panel drawn, its Pitch box dragged up with the selection [1, 0, 1]: both notes move by the same semitones; 4 and 8 with the old loop).
-
-`src/clippanel.rs:837`: The drag loops over `self.sel.notes()` as is, while `target_notes` sorts and de-duplicates the same list because it can hold repeated indices; a note picked twice moves 2 semitones per step.
-
-**Fix:** Iterate `self.target_notes(nc)` (the de-duplicated selection). Test: a selection with index 3 twice moves every note by 1.
-
-### - [x] 864. The browser's tag filter keeps rows that only share a name with a matching row (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:22 UTC. The tag filter is now one function, `keep_tagged` (the browser calls it): a top-level row stays when it itself matches, by its identity (`row_key`: folder, device and item), or when one of its presets matches; a preset stays when it matches or its device does (a preset knows its device by name only, as the list shows it) (src/browser.rs).
-- **To verify:** `browser::tag_filter_tests::the_tag_filter_judges_each_row_as_itself` (two 'Kick 01.wav' in different folders, only one tagged Bass: picking Bass keeps that one only; both with the by-name rule).
-
-`src/browser.rs:1589`: `passed`/`via_child` are sets of names and `retain` checks by name, so a failing row stays when another row of the same name passes, and a preset stays when any device with its parent's name passes (two 'Kick 01.wav' in different folders with different tags).
-
-**Fix:** Collect indices or `row_key`s of passing rows and look parents up by row identity. Test: two same-named samples with different tags: only the tagged one is listed.
-
-### - [x] 866. The status bar's clip overview puts its playhead in the wrong place for a clip whose loop doesn't start at 0 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-22 22:32 UTC. The Clip Overview's playhead comes from `overview_playhead`, which uses `clip_playhead` (the clip panel's, counting the loop and the Start marker) while the transport plays; the old elapsed-over-length sum is gone (src/controlbar.rs).
-- **To verify:** `app::app_tests::the_clip_overview_playhead_stays_in_the_loop` (an 8-beat clip looping 4..8, 10 beats in: 0.75 of the strip, beat 6; 0.25 with the old sum; none when stopped).
-
-`src/controlbar.rs:1140`: Progress is `(clock - origin) / length` wrapped over the whole clip, ignoring `loop_start` and the Start marker, so on the second pass of an 8-beat clip looping 4..8 the line sweeps the whole strip.
-
-**Fix:** Reuse `clip_playhead` (used by the clip panel's Set buttons) or map elapsed time as the engine plays it. Test: the overview position after one pass stays in the loop region.
