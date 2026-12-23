@@ -73,10 +73,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
 
-### - [ ] 914. A Multi Sampler zone ending or looping on the sample's last frame plays one frame short, so short loops play sharp (Medium)
+### - [x] 914. A Multi Sampler zone ending or looping on the sample's last frame plays one frame short, so short loops play sharp (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 04:49 UTC. As the Fix line: a zone's part runs up to the frame past its last (`e0` may be the sample's length; the sample's end by default), and the read's next frame wraps to the loop start for a looped part at its end (held at the sample's last frame otherwise) instead of being capped a frame early (src/multisamp.rs). The golden sound test is unchanged.
+- **To verify:** `multisamp::tests::a_loop_on_the_last_frame_keeps_its_length` (a 100-frame single-cycle loop on the sample's last frames played at its root: 480 cycles a second; 485 on the old code).
 
 `src/multisamp.rs:407`: `e0` caps `z.end` at frames-1; SFZ writes `end = loop_end + 1` and SF2 `le - s`, so both lose a frame. A 100-frame single-cycle loop runs 99 frames, about 17 cents sharp.
 

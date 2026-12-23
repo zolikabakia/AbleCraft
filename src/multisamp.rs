@@ -401,20 +401,30 @@ impl Plugin for MultiSampler {
                 }
                 let ch0 = src.channel(0).unwrap_or(&[]);
                 let ch1 = src.channel(1).unwrap_or(ch0);
-                let last = ch0.len().min(ch1.len()).saturating_sub(1);
-                // the part it plays: from its start to its end (or the sample's end)
+                let frames = ch0.len().min(ch1.len());
+                let last = frames.saturating_sub(1);
+                // the part it plays: from its start up to its end (the frame past its last; the
+                // sample's end by default) - capped at the sample's last frame, a zone ending
+                // there (an SFZ's end = loop end + 1) played one frame short and a short loop
+                // sharp (#914)
                 let s0 = z.start.min(last.saturating_sub(1));
-                let e0 = if z.end == 0 || z.end > last { last } else { z.end.max(s0 + 1) };
+                let e0 = if z.end == 0 || z.end > frames { frames } else { z.end.max(s0 + 1) };
                 let len = (e0 - s0) as f64;
                 if last < 1 || len < 1.0 {
                     v.on = false;
                     continue;
                 }
+                // (where a looped part goes on from after its last frame)
+                let ls_i = s0 + z.loop_start.min(e0 - s0 - 1);
+                let looped = z.looped;
                 let read = |p: f64| -> (f32, f32) {
                     let p = s0 as f64 + p.clamp(0.0, len - 1e-6);
-                    let i0 = (p as usize).min(last - 1);
+                    let i0 = (p as usize).min(e0 - 1);
                     let f = (p - i0 as f64) as f32;
-                    (ch0[i0] + (ch0[i0 + 1] - ch0[i0]) * f, ch1[i0] + (ch1[i0 + 1] - ch1[i0]) * f)
+                    // the frame after: within the sample, or for a looped part past its end, its
+                    // loop start
+                    let i1 = if i0 + 1 >= e0 && looped { ls_i } else { (i0 + 1).min(last) };
+                    (ch0[i0] + (ch0[i1] - ch0[i0]) * f, ch1[i0] + (ch1[i1] - ch1[i0]) * f)
                 };
                 // warped: the place moves at the tempo (the part lasts its beats), the grains
                 // read at the note's pitch, each 60 ms long, half a grain apart
@@ -849,6 +859,32 @@ mod tests {
         }
         assert!(wrapped, "it went round");
         assert!(lowest_after_wrap >= 24_000.0, "from the loop's start on: {lowest_after_wrap}");
+    }
+
+    /// A 100-frame single-cycle loop on the sample's last frames plays a period of 100 frames
+    /// (480 Hz at 48 kHz from its root): it ran 99 and played about 17 cents sharp (#914).
+    #[test]
+    fn a_loop_on_the_last_frame_keeps_its_length() {
+        let mut m = MultiSampler::new();
+        m.prepare(48_000.0, 512, 2);
+        // 900 frames of silence, then one cycle of a sine 100 frames long
+        let data: Vec<f32> = (0..1_000).map(|i| if i < 900 { 0.0 } else { ((i - 900) as f32 / 100.0 * std::f32::consts::TAU).sin() * 0.5 }).collect();
+        let tone: Arc<dyn SampleSource> = Arc::new(Buf(data));
+        m.set_param("zone_clear", 1.0);
+        m.set_param("target_zone", 0.0);
+        m.set_sample(Some(tone));
+        for (id, v) in [("z_root", 60.0), ("z_loop", 1.0), ("z_start_k", 0.0), ("z_start_r", 900.0), ("z_end_k", 0.0), ("z_end_r", 1_000.0)] {
+            m.set_param(id, v);
+        }
+        m.note_on(0, 60, 100);
+        let mut out = vec![];
+        for _ in 0..120 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        let ups = out[4_800..4_800 + 48_000].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((ups as i64 - 480).abs() <= 1, "{ups} cycles a second");
     }
 
     #[test]
