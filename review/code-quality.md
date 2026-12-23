@@ -185,10 +185,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn show_lines(ui, lines: &[(&str, bool)])` used by question_detail and info; info becomes `panel(ui, title, close, |ui| { ui.set_max_width(460.0); Text::new(heading.to_owned()).show(ui); show_lines(ui, lines); })`. Covered by the craft dialog tests in dialogs.rs and the screenshots; the AccessKit tree is the same.
 
-### - [ ] 948. Double-click-to-default for device curve handles is written three times in devview (Low)
+### - [x] 948. Double-click-to-default for device curve handles is written three times in devview (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 19:58 UTC. One `push_defaults(d, names, edits)` beside `pidx` puts curve-handle controls back to their defaults; the EQ band handle, the Auto Filter handle and the dynamics threshold call it in their double-click branches (src/devview.rs).
+- **To verify:** `detail::tests::a_double_click_on_a_curve_handle_resets_it` (a harness double-click on the Compressor's threshold handle resets Threshold), `every_device_panel_draws_with_no_sound` and the full suite pass.
 
 `src/devview.rs:265, 322, 417`: The EQ band handle, the Auto Filter handle and the dynamics threshold each run `if let Some(k) = pidx(d, name) && let Some(def) = d.info().map(|i| i.params[k].default) { edits.push((k, def)); }` over their names.
 

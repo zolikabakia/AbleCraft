@@ -106,6 +106,17 @@ fn pidx(d: &Device, id: &str) -> Option<usize> {
     d.info()?.params.iter().position(|p| p.id == id)
 }
 
+/// The controls `names` of device `d` back to their defaults (a double-click on a curve handle):
+/// an edit each, for the ones it has.
+fn push_defaults(d: &Device, names: &[&str], edits: &mut Vec<(usize, f32)>) {
+    for name in names {
+        if let Some(k) = pidx(d, name)
+            && let Some(def) = d.info().map(|i| i.params[k].default) {
+                edits.push((k, def));
+            }
+    }
+}
+
 fn curve(p: &egui::Painter, r: Rect, db: &[f32], range: f32, color: Color32) {
     let pts: Vec<Pos2> = db
         .iter()
@@ -262,12 +273,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 p.circle_filled(c, if hot { 7.0 } else { 6.0 }, if hot { crate::theme::g(255) } else { shade(col, 0.85) });
                 p.text(c, Align2::CENTER_CENTER, *lab, egui::FontId::proportional(9.0), crate::theme::on_fill(if hot { crate::theme::g(255) } else { shade(col, 0.85) }));
                 if resp.double_clicked() {
-                    for name in [*fi, *gi] {
-                        if let Some(k) = pidx(d, name)
-                            && let Some(def) = d.info().map(|i| i.params[k].default) {
-                                edits.push((k, def));
-                            }
-                    }
+                    push_defaults(d, &[*fi, *gi], &mut edits);
                 } else if resp.dragged()
                     && let Some(pp) = resp.interact_pointer_pos() {
                         if let Some(k) = pidx(d, fi) {
@@ -319,12 +325,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let hr = Rect::from_center_size(hc, vec2(16.0, 16.0));
             let rsp = ui.interact(hr, Id::new(("afh", d.uid)), Sense::click_and_drag());
             if rsp.double_clicked() {
-                for name in ["freq", "res"] {
-                    if let Some(k) = pidx(d, name)
-                        && let Some(def) = d.info().map(|i| i.params[k].default) {
-                            edits.push((k, def));
-                        }
-                }
+                push_defaults(d, &["freq", "res"], &mut edits);
             }
             p.circle_filled(hc, 6.0, if rsp.hovered() || rsp.dragged() { crate::theme::g(255) } else { col });
             if rsp.dragged()
@@ -414,11 +415,9 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let tx = to_pt(th, lo).x;
             p.line_segment([pos2(tx, tr.top()), pos2(tx, tr.bottom())], Stroke::new(1.0, shade(col, 0.5)));
             let rsp = ui.interact(tr, Id::new(("dynh", d.uid)), Sense::click_and_drag());
-            if rsp.double_clicked()
-                && let Some(k) = pidx(d, "threshold")
-                    && let Some(def) = d.info().map(|i| i.params[k].default) {
-                        edits.push((k, def));
-                    }
+            if rsp.double_clicked() {
+                push_defaults(d, &["threshold"], &mut edits);
+            }
             if rsp.dragged()
                 && let Some(k) = pidx(d, "threshold") {
                     let info = d.info().map(|i| &i.params[k]);

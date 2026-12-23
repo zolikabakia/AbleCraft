@@ -3486,6 +3486,34 @@ mod note_press_tests {
 mod empty_device_panel_tests {
     use super::*;
 
+    /// A double-click on the Compressor's threshold handle puts Threshold back to its default
+    /// (`devview::push_defaults`, as the EQ and Auto Filter handles do).
+    #[test]
+    fn a_double_click_on_a_curve_handle_resets_it() {
+        let mut app = App::for_tests();
+        let mut d = app.song.device("compressor").expect("a compressor");
+        let k = d.info().unwrap().params.iter().position(|p| p.id == "threshold").unwrap();
+        let def = d.info().unwrap().params[k].default;
+        d.params[k] = def - 12.0;
+        let uid = d.uid;
+        let t = app.song.add_track(crate::model::TrackKind::Audio, 0);
+        app.song.tracks[t].devices = vec![d];
+        app.song.fix();
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_device(Some(0));
+        let mut h = crate::testui::Harness::new(1400.0, 320.0);
+        let mut view = |ui: &mut egui::Ui| app.device_chain(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let handle = h.rect_of(egui::Id::new(("dynh", uid))).expect("the threshold handle");
+        h.click(handle.center(), false, &mut view);
+        h.click(handle.center(), false, &mut view);
+        drop(view);
+        app.finish_edit();
+        assert_eq!(app.song.tracks[t].devices[0].params[k], def, "Threshold back at its default");
+    }
+
     #[test]
     fn every_device_panel_draws_with_no_sound() {
         let ctx = egui::Context::default();
