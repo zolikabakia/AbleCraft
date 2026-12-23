@@ -248,10 +248,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** tools/control_channel.py with `call(port, token, method, params=None, timeout=10)` and `wait_started(port, token)` returning the last answer or None; each script passes its own timeout and keeps its own FAIL message. Run both against the release build and compare output.
 
-### - [ ] 961. The first plug-in scan and Rescan start their thread with the same body (Low)
+### - [x] 961. The first plug-in scan and Rescan start their thread with the same body (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:05 UTC. One `spawn_scan(st, what, scan, done)` starts the scan thread for both the first scan and Rescan: thread name 'plug-in {what}', the same log text, `done(v.len())` before the list is set (Rescan's count), the flag cleared at the end or on a failed start (src/plugins.rs).
+- **To verify:** `the_first_scan_never_holds_up_the_window`, `a_rescan_never_holds_up_the_window` and the full suite pass.
 
 `src/plugins.rs:572-583, 611-623`: list_in and rescan_in spawn a named thread running `catch_unwind(scan).unwrap_or_default()`, set st.list, clear st.scanning, and on spawn failure log and clear st.scanning. Differences: thread name and log text ('scan'/'rescan'), rescan stores RESCAN_DONE = v.len() before setting the list and returns a bool.
 

@@ -569,19 +569,29 @@ fn list_in(st: &'static PluginList, saved: impl FnOnce() -> Option<Vec<PluginEnt
     if st.scanning.swap(true, Ordering::AcqRel) {
         return vec![];
     }
-    let started = std::thread::Builder::new().name("plug-in scan".into()).spawn(move || {
-        // (a scan that panics leaves an empty list, not one that waits for good)
+    spawn_scan(st, "scan", scan, |_| {});
+    vec![]
+}
+
+/// The scan on a thread of its own, named "plug-in {what}", the scanning flag (already set by
+/// the caller) cleared when it ends: `done` gets how many it found, then the list is its own. A
+/// scan that panics leaves an empty list, not one that waits for good. False, the flag cleared
+/// and the reason logged, when the thread couldn't start.
+fn spawn_scan(st: &'static PluginList, what: &str, scan: fn() -> Vec<PluginEntry>, done: fn(usize)) -> bool {
+    let started = std::thread::Builder::new().name(format!("plug-in {what}")).spawn(move || {
         let v = std::panic::catch_unwind(scan).unwrap_or_default();
+        done(v.len());
         if let Ok(mut g) = st.list.lock() {
             *g = Some(v);
         }
         st.scanning.store(false, Ordering::Release);
     });
     if let Err(e) = started {
-        log::warn!("couldn't start the plug-in scan: {e}");
+        log::warn!("couldn't start the plug-in {what}: {e}");
         st.scanning.store(false, Ordering::Release);
+        return false;
     }
-    vec![]
+    true
 }
 
 /// Rescan Plug-Ins (Settings, a folder added): the scan - which loads every plug-in binary,
@@ -608,21 +618,7 @@ fn rescan_in(st: &'static PluginList, scan: fn() -> Vec<PluginEntry>) -> bool {
     if st.scanning.swap(true, Ordering::AcqRel) {
         return false;
     }
-    let started = std::thread::Builder::new().name("plug-in rescan".into()).spawn(move || {
-        // (a scan that panics leaves an empty list, not one that waits for good)
-        let v = std::panic::catch_unwind(scan).unwrap_or_default();
-        RESCAN_DONE.store(v.len(), Ordering::Release);
-        if let Ok(mut g) = st.list.lock() {
-            *g = Some(v);
-        }
-        st.scanning.store(false, Ordering::Release);
-    });
-    if let Err(e) = started {
-        log::warn!("couldn't start the plug-in rescan: {e}");
-        st.scanning.store(false, Ordering::Release);
-        return false;
-    }
-    true
+    spawn_scan(st, "rescan", scan, |n| RESCAN_DONE.store(n, Ordering::Release))
 }
 
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
