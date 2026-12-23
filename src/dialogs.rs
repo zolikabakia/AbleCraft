@@ -1255,7 +1255,8 @@ mod settings_check_tests {
         let mut r = None;
         for _ in 0..20 {
             h.frame(vec![], &mut view);
-            let now = h.find(text);
+            // (the box and its label are both named by the text: the label is the wide one)
+            let now = h.find_all(text).into_iter().max_by(|a, b| a.width().total_cmp(&b.width()));
             if now.is_some() && now == r {
                 break;
             }
