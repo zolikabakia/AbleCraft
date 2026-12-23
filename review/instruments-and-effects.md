@@ -94,10 +94,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** When matching by pitch skip voices with `env.stage == 4` (or give it to the newest held voice). Test: a re-struck C4 with a bend leaves the old C4's tail unbent.
 
-### - [ ] 918. The Dual Reverb can rest before its wet sound arrives with a short Decay and a long Predelay (Medium)
+### - [x] 918. The Dual Reverb can rest before its wet sound arrives with a short Decay and a long Predelay (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 08:59 UTC. `tail_samples` adds the predelay and the last early reflection (scaled by Size, as the sound uses it) to the decay, so the engine keeps the reverb running until a predelayed hit's wet sound has come out and decayed (`DualReverb::tail_samples`, `DualReverb::size`, src/fx4.rs).
+- **To verify:** `engine::routing_engine_tests::a_predelayed_dual_reverb_is_heard_before_it_rests` (Decay 0.2 s, Predelay 250 ms, one hit then silence through the engine: the reverb is heard after 250 ms; checked to fail, peak 0, with the old tail).
 
 `src/fx4.rs:967`: `tail_samples` is decay*1.2 s and ignores Predelay (up to 250 ms) and the early-reflection taps; with Decay 0.2 s and Predelay 250 ms the device rests before the wet starts and a lone hit's reverb is never heard (the #657 failure, in another device).
 

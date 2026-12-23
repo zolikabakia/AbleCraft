@@ -8782,6 +8782,45 @@ mod routing_engine_tests {
         assert!(loud.iter().take(2).all(|&n| n > 50), "each round plays its burst: {loud:?}");
     }
 
+    /// A Dual Reverb with a short Decay and a long Predelay, given one hit and then silence, is
+    /// still running when the hit's reverb comes out: the engine rested it before, its tail
+    /// counting only the decay, and the reverb was never heard (#918).
+    #[test]
+    fn a_predelayed_dual_reverb_is_heard_before_it_rests() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Audio, 0);
+        s.tracks[t].devices = vec![s.device("dual_reverb").unwrap()];
+        s.fix();
+        let uid = s.tracks[t].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.threads_here = 1;
+        rt.back_to_arrangement();
+        rt.play();
+        rt.render(512);
+        // the hit goes straight into the device; the track itself brings only silence
+        {
+            let d = &mut rt.tracks.get_mut(&uid).unwrap().devs[0];
+            for (id, v) in [("decay", 0.2), ("predelay", 250.0), ("mix", 100.0)] {
+                d.plugin.set_param(id, v);
+            }
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            for c in io.iter_mut() {
+                for v in c[..64].iter_mut() {
+                    *v = 0.5;
+                }
+            }
+            d.plugin.process(&mut io, 512);
+        }
+        // 250 ms is 12,000 samples: the reverb comes out after that
+        let mut out = vec![];
+        for _ in 0..40 {
+            rt.render(512);
+            out.extend(rt.out.iter().step_by(2).copied());
+        }
+        let late = out.iter().skip(11_000).fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(late > 0.01, "the predelayed reverb is heard: peak {late}");
+    }
+
     /// The audio callback asks for no memory and frees none when Main Out 5.1 is switched on,
     /// off and on, when the callback asks for a bigger block, or when a sidechain is taken away:
     /// each is made ready (or let go) on the screen's side, when the Set syncs (#909).

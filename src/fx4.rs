@@ -945,6 +945,10 @@ impl DualReverb {
     pub fn new() -> Self {
         Self { p: Params::new(&DREV_INFO), sr: 48000.0, pre: [Ring::new(8), Ring::new(8)], lines: vec![], damp: [0.0; 8], lfo: 0.0, shim: Ring::new(8), shim_ph: 0.0 }
     }
+    /// The room's scale for the reflections and the lines (the Size control, per algorithm).
+    fn size(&self) -> f32 {
+        0.45 + self.p.g(2) / 100.0 * (if self.p.g(0) as usize == 1 { 0.6 } else { 1.7 })
+    }
 }
 impl Plugin for DualReverb {
     basics!(DREV_INFO);
@@ -964,8 +968,12 @@ impl Plugin for DualReverb {
         self.shim.clear();
         self.damp = [0.0; 8];
     }
+    /// The wet sound still to come after the input goes quiet: it starts after the predelay and
+    /// the last early reflection, then decays. Counting only the decay let the engine rest it
+    /// before a predelayed hit's reverb came out (#918).
     fn tail_samples(&self) -> usize {
-        (self.sr * self.p.g(3).min(30.0) * 1.2) as usize
+        let start = self.p.g(1).clamp(0.0, 250.0) * 0.001 + ER_TAPS[ER_TAPS.len() - 1].0 * self.size() * 1.07;
+        (self.sr * (start + self.p.g(3).min(30.0) * 1.2)) as usize
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
@@ -974,7 +982,7 @@ impl Plugin for DualReverb {
         }
         let algo = self.p.g(0) as usize;
         let pre = (self.p.g(1) * 0.001 * self.sr).max(1.0);
-        let size = 0.45 + self.p.g(2) / 100.0 * (if algo == 1 { 0.6 } else { 1.7 });
+        let size = self.size();
         let decay = self.p.g(3);
         let damp_f = self.p.g(4) * if algo == 0 { 0.5 } else { 1.0 };
         let early = self.p.g(5) / 100.0;
