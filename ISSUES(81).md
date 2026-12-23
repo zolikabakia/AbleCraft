@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 911 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 52 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 53 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 25 | Nothing to verify yet |
+| Open, not fixed (here) | 24 | Nothing to verify yet |
 | Numbered findings | 992 | 911 fully verified (92 %) |
 
 Separately:
@@ -337,7 +337,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Open | 2026-12-23 01:25 |  |  |
 | 940 | Code quality | Low | Adding a scene at the end when a track has no empty slot is written three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:43 |  |
 | 941 | Code quality | Low | The clip panel's 'move to the next column' block is pasted five times with the same comment | Open | 2026-12-23 02:55 |  |  |
-| 942 | Code quality | Low | Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times | Open | 2026-12-23 02:55 |  |  |
+| 942 | Code quality | Low | Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:48 |  |
 | 943 | Code quality | Low | A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice | Open | 2026-12-23 02:55 |  |  |
 | 945 | Code quality | Low | Mixing a stereo pair into the Ext. Out sends is written three times in the engine | Open | 2026-12-23 02:55 |  |  |
 | 947 | Code quality | Low | craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop | Open | 2026-12-23 02:55 |  |  |

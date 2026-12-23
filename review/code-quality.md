@@ -143,10 +143,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** A small local `struct Cols { col_y, sec_i, cur }` with `fn next(&mut self, y: &mut f32) -> usize` (save y, move on, load the new column's y); each site `if shown { let c = cols.next(&mut y); (x, w, half, lx, rx) = place(c); }`; the comment once on `next`; 1173 becomes `cols.col_y[cols.cur] = y`. Covered by the clippanel tests and the --screenshot clip panel captures (must be pixel-identical).
 
-### - [ ] 942. Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times (Low)
+### - [x] 942. Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 19:48 UTC. One `App::pick_for_track_menu(tr)` (the Session's comment as its doc) replaces the three copies: the Arrangement header body, its grey height-drag area and the Session header (src/app.rs, src/arrange.rs, src/session.rs).
+- **To verify:** `session::menu_delete_tests::a_right_click_on_a_picked_track_keeps_the_pick` (two tracks picked through the harness, a right-click on one keeps both, on another picks it alone) and the full suite pass.
 
 `src/arrange.rs:2573, 2600; src/session.rs:953`: Arrangement header body, its grey height-drag area and the Session header each run `if resp.secondary_clicked() { let keep = matches!(tr, TrackRef::Track(ti) if self.selected_tracks().contains(&ti)); if !keep { self.sel.set_track(tr); self.sel_more.clear(); } }`.
 

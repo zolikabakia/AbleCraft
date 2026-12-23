@@ -5705,6 +5705,16 @@ impl App {
         }
     }
 
+    /// A right-click on track `tr`'s header, before its menu opens: one of several picked tracks
+    /// keeps them all picked (the menu acts on them all); another track is picked alone.
+    pub(crate) fn pick_for_track_menu(&mut self, tr: TrackRef) {
+        let keep = matches!(tr, TrackRef::Track(ti) if self.selected_tracks().contains(&ti));
+        if !keep {
+            self.sel.set_track(tr);
+            self.sel_more.clear();
+        }
+    }
+
     pub fn pick_track_header(&mut self, tr: TrackRef, mods: egui::Modifiers) {
         let head_active = self.head_sel_at == Some((self.sel.track(), self.sel.clip()));
         if let (true, true, TrackRef::Track(ti), TrackRef::Track(anchor)) = (mods.command || mods.shift, head_active, tr, self.sel.track()) {

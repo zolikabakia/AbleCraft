@@ -2568,11 +2568,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             self.toggle_track_devices(tr);
         }
         if resp.secondary_clicked() {
-            let keep = matches!(tr, TrackRef::Track(ti) if self.selected_tracks().contains(&ti));
-            if !keep {
-                self.sel.set_track(tr);
-                self.sel_more.clear();
-            }
+            self.pick_for_track_menu(tr);
         }
         egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| self.track_menu(ui, tr, true));
         // the grey part beside the name plate, where no control sits: an up-down cursor, and a
@@ -2595,11 +2591,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 self.pick_track_header(tr, mods);
             }
             if gresp.secondary_clicked() {
-                let keep = matches!(tr, TrackRef::Track(ti) if self.selected_tracks().contains(&ti));
-                if !keep {
-                    self.sel.set_track(tr);
-                    self.sel_more.clear();
-                }
+                self.pick_for_track_menu(tr);
             }
             egui::Popup::context_menu(&gresp).style(crate::menus::dark_menu).show(|ui| self.track_menu(ui, tr, true));
             self.hint(&gresp, &t.name, "Drag up or down to make the track shorter or taller (double-click: back to its usual height). Click to select the track; right-click for its menu.");

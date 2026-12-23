@@ -954,12 +954,7 @@ impl App {
         let info = self.song.track(tr).map(|t| t.info.clone()).unwrap_or_default();
         self.hint(&resp, &name, if info.is_empty() { "Click to select the track; drag sideways to move it; double-click to show or hide its devices; Del deletes it. Ctrl+R renames it. Right-click for the track's menu." } else { &info });
         if resp.secondary_clicked() {
-            // right-clicking one of several picked tracks keeps them all picked
-            let picked = matches!(tr, TrackRef::Track(ti) if self.selected_tracks().contains(&ti));
-            if !picked {
-                self.sel.set_track(tr);
-                self.sel_more.clear();
-            }
+            self.pick_for_track_menu(tr);
         }
         egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| self.track_menu(ui, tr, false));
     }
@@ -2757,6 +2752,36 @@ mod menu_delete_tests {
         drop(view);
         assert_eq!(app.sel.track(), TrackRef::Track(0), "the track selection stays");
         assert_eq!(app.sel.clip(), None, "no clip picked");
+    }
+
+    /// Right-clicking one of two picked tracks' name plates keeps both picked (its menu acts on
+    /// both); right-clicking another track picks that one alone.
+    #[test]
+    fn a_right_click_on_a_picked_track_keeps_the_pick() {
+        let (mut app, mut h) = session(3, 1);
+        let uids: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let plate = h.rect_of(Id::new(("thead", uids[0]))).expect("the first track's name plate");
+        let second = h.rect_of(Id::new(("thead", uids[1]))).expect("the second track's name plate");
+        // the first picked, the second added with Ctrl
+        h.click(plate.center(), false, &mut view);
+        h.mods = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+        h.click(second.center(), false, &mut view);
+        h.mods = egui::Modifiers::default();
+        drop(view);
+        assert_eq!(app.selected_tracks(), vec![0, 1], "two picked");
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.click(plate.center(), true, &mut view);
+        h.frame(vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], &mut view);
+        let other = h.rect_of(Id::new(("thead", uids[2]))).expect("the third track's name plate");
+        drop(view);
+        assert_eq!(app.selected_tracks(), vec![0, 1], "both stay picked");
+        let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+        h.click(other.center(), true, &mut view);
+        drop(view);
+        assert_eq!(app.selected_tracks(), vec![2], "another track picked alone");
     }
 
     #[test]
