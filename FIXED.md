@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(82).md`](ISSUES(82).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(81).md`](ISSUES(81).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 910 findings: 38 High, 459 Medium, 412 Low and 1 Info.
+On 2026-12-22 this list holds 911 findings: 38 High, 460 Medium, 412 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -665,7 +665,7 @@ of the commit that took the finding off the open list (named after it).
 | 917 | Low | Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out | 2026-12-23 08:54 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_pitch_expression_leaves_a_fading_note_of_that_pitch_alone` passes at `364cf673` and fails with the fix broken by hand (the releasing-voice check off); taking the fix out whole doesn't compile. |
 | 969 | Low | Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) | 2026-12-23 14:36 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `controls_handed_on_as_they_are_fit_the_effects_ranges` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the Gate's Release range back to 4000 ms). |
 
-## Song model and editing (100)
+## Song model and editing (101)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -766,6 +766,7 @@ of the commit that took the finding off the open list (named after it).
 | 852 | Medium | Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) | 2026-12-23 02:54 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `insert_midi_clip_checks_the_track_that_gets_it` fails with the fix's non-test code taken out at `122a835e` and passes with it in. |
 | 921 | Medium | Moving a track out of a nested group splits the outer group's run of tracks | 2026-12-23 09:10 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `leaving_a_nested_group_keeps_the_outer_group_in_one_run` fails with the fix's non-test code taken out at `4b94cba4` and passes with it in. |
 | 920 | Medium | Paste Time changes automation before the paste point on a lane with points after it | 2026-12-23 13:07 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `paste_time_keeps_the_automation_before_the_paste_point` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the framing point before the paste point left out). |
+| 851 | Medium | Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one |  | 2026-12-23 18:40 | Not a bug, closed at the person's request (2026-12-23): `insert_track` has selected each new track since 0.3.0 (`0d02913e`), so each part goes after the one before and `first_new` names the first; the builder could not reproduce it twice, and `app::app_tests::a_multi_part_midi_import_keeps_the_files_order` and `a_multi_part_import_after_the_first_track_keeps_the_order` (the review's exact case) pass on the unchanged import code. |
 | 667 | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | 2026-12-20 19:23 | 2026-12-20 21:20 | Test `consolidated_clips_keep_their_own_grooves`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (the per-clip groove step in Consolidate switched off; fix commit `06e6cab1`) and to pass in CI run 50671274029 (all four platforms) |
 | 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 | 922 | Low | After Consolidate a same-sized clip on another track can end up selected | 2026-12-23 09:15 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `consolidate_picks_its_own_new_clip` fails with the fix's non-test code taken out at `84665646` and passes with it in. |
