@@ -367,8 +367,11 @@ impl Plugin for DuoSynth {
         let expr_of = |id: u32, note: u8| nexpr.iter().find(|e| id != 0 && e.0 == id).or_else(|| nexpr.iter().find(|e| e.0 == 0 && e.1 == note)).map(|e| e.2);
         for x in self.v.iter_mut().filter(|x| x.env.active()) {
             // (only this block's own expression replaces a note's, as Granular keeps its voices'
-            // bend: a released note is sent none, and its bend fell back mid-tail - #916)
-            if let Some(e) = expr_of(x.id, x.note) {
+            // bend: a released note is sent none, and its bend fell back mid-tail - #916; one
+            // sent by pitch alone is the held key's, not an older note of that pitch fading out,
+            // which it bent too - #917)
+            let e = if x.id == 0 && x.env.releasing() { None } else { expr_of(x.id, x.note) };
+            if let Some(e) = e {
                 x.ex = Some(e);
             }
         }
@@ -740,6 +743,31 @@ mod tests {
         // (A3 is 220 Hz; bent an octave, 440 - counted over a quarter second of the release)
         let hz = crossings(&tail[2_400..2_400 + 12_000]) as f32 * 4.0;
         assert!((hz - 440.0).abs() < 12.0, "the release plays at {hz} Hz");
+    }
+
+    /// C4 struck again while its first note fades: an expression sent by pitch bends the held
+    /// note, not the old one's tail (#917).
+    #[test]
+    fn a_pitch_expression_leaves_a_fading_note_of_that_pitch_alone() {
+        let mut d = DuoSynth::new();
+        d.prepare(48_000.0, 512, 2);
+        d.set_param("release", 2000.0);
+        let block = |d: &mut DuoSynth| {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            d.process(&mut io, 512);
+        };
+        d.note_on(0, 60, 100);
+        block(&mut d);
+        d.note_off(0, 60);
+        block(&mut d);
+        d.note_on(0, 60, 100);
+        block(&mut d);
+        d.note_expression(60, 12.0, 0.5, 0.0);
+        block(&mut d);
+        let fading: Vec<_> = d.v.iter().filter(|x| x.env.active() && x.env.releasing()).map(|x| x.ex).collect();
+        let held: Vec<_> = d.v.iter().filter(|x| x.env.active() && !x.env.releasing()).map(|x| x.ex).collect();
+        assert_eq!(fading, vec![None], "the fading C4 stays unbent");
+        assert_eq!(held, vec![Some([12.0, 0.5, 0.0])], "the held C4 bends");
     }
 
     #[test]

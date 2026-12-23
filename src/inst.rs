@@ -201,6 +201,10 @@ impl Adsr {
     fn active(&self) -> bool {
         self.stage != 0
     }
+    /// Let go and fading out (the release stage).
+    fn releasing(&self) -> bool {
+        self.stage == 4
+    }
     fn next(&mut self, k: &AdsrK) -> f32 {
         let s = k.s;
         match self.stage {

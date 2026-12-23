@@ -83,10 +83,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
-### - [ ] 917. Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out (Low)
+### - [x] 917. Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 08:54 UTC. When a note expression is matched by pitch (no note id), a voice in its release stage is skipped, so only the held key of that pitch bends, as Granular's note_expression_id does (`DuoSynth::process`, src/inst/duo.rs; `Adsr::releasing`, src/inst.rs).
+- **To verify:** `inst::duo::tests::a_pitch_expression_leaves_a_fading_note_of_that_pitch_alone` (C4 released, struck again, then an expression by pitch: the fading C4 stays unbent, the held one bends; checked to fail with the old matching).
 
 `src/inst/duo.rs:367`: `expr_of` falls back to any id-0 entry with the same note and gives it to every active voice of that pitch, releasing ones too; Granular's `note_expression_id` limits it to held voices.
 
