@@ -5396,8 +5396,6 @@ fn prepare_devices(song: &Song, have: &HashMap<u64, (String, bool)>, sr: f32, of
     out
 }
 
-/// Every device the engine has (in racks' and kits' chains too): its kind and whether it runs
-/// Hi-Quality, by id.
 /// The devices this engine has switched off after a panic in their code, and the blocks a
 /// track's devices panicked in: what the edit fuzz checks after each render (#550).
 pub(crate) fn faults(rt: &Rt) -> (Vec<String>, usize) {
@@ -5420,6 +5418,8 @@ pub(crate) fn faults(rt: &Rt) -> (Vec<String>, usize) {
     (out, panics)
 }
 
+/// Every device the engine has (in racks' and kits' chains too): its kind and whether it runs
+/// Hi-Quality, by id.
 fn device_ids(rt: &Rt) -> HashMap<u64, (String, bool)> {
     fn walk(ds: &[DevRt], out: &mut HashMap<u64, (String, bool)>) {
         for d in ds {

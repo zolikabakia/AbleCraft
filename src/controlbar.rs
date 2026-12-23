@@ -135,9 +135,6 @@ fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Optio
     (focused, start)
 }
 
-/// A "bar . beat . sixteenth" field whose three numbers change separately, like the original:
-/// drag a number up or down to step just that part, or click it and type a new number (Enter).
-/// Returns the new value in beats when something changed, and the response under the pointer.
 /// The most bars a position or length field goes to (four digits fit its first part).
 const MAX_BARS: f64 = 9999.0;
 
@@ -151,6 +148,9 @@ fn field_parts(beat: f64, bl: f64, length: bool) -> [i64; 3] {
     [bars + off, beats + off, six + off]
 }
 
+/// A "bar . beat . sixteenth" field whose three numbers change separately, like the original:
+/// drag a number up or down to step just that part, or click it and type a new number (Enter).
+/// Returns the new value in beats when something changed, and the response under the pointer.
 /// `reset` is what a double-click on any part sets (position and loop start: bar 1; loop
 /// length: 4 bars).
 #[allow(clippy::too_many_arguments)]

@@ -622,9 +622,9 @@ pub struct App {
     /// a selection rectangle being dragged in the note editor: where it started
     /// (beat, row) and the selection it adds to
     pub pr_marquee: Option<(f64, f32, Vec<usize>)>,
-    /// held open while this copy runs, so other copies know its autosave is not a crash
     /// The autosave folder as craft-libs' recovery store (`craft_platform::autosave`): this run's
     /// copy of the Set, and the copies runs that ended badly left (none when taking pictures).
+    /// Held open while this copy runs, so other copies know its autosave is not a crash.
     pub recovery: Option<std::sync::Arc<craft_platform::autosave::RecoveryStore>>,
     /// AI assistants connected over MCP (Settings > MCP; src/mcp_live.rs).
     pub mcp: crate::mcp_live::McpState,

@@ -14,12 +14,12 @@ const KEYS_W: f32 = 70.0;
 const DRUM_ROW_H: f32 = 24.0;
 const DRUM_ROW_MIN: f32 = 11.0;
 
-/// `y` moved to the nearest whole screen pixel (`ppp` screen pixels per point).
 /// A device control column's narrowest and widest width (points): wider when a name, value or
 /// choice needs it, so neighbours never overlap.
 const CTRL_COL_W: f32 = 60.0;
 const CTRL_COL_MAX: f32 = 120.0;
 
+/// `y` moved to the nearest whole screen pixel (`ppp` screen pixels per point).
 pub(crate) fn snap_px(y: f32, ppp: f32) -> f32 {
     (y * ppp).round() / ppp
 }

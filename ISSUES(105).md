@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 50 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 50 | Nothing to verify yet |
+| Open, not fixed (here) | 49 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -365,7 +365,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 943 | Code quality | Low | A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice | Open | 2026-12-23 02:55 |  |  |
 | 944 | Code quality | Low | Engine::has_stream duplicates Engine::is_open; Engine::nudge is only called by a test | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:31 |  |
 | 945 | Code quality | Low | Mixing a stereo pair into the Ext. Out sends is written three times in the engine | Open | 2026-12-23 02:55 |  |  |
-| 946 | Code quality | Low | Four doc comments sit on the wrong item or hold a leftover fragment | Open | 2026-12-23 02:55 |  |  |
+| 946 | Code quality | Low | Four doc comments sit on the wrong item or hold a leftover fragment | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:34 |  |
 | 947 | Code quality | Low | craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop | Open | 2026-12-23 02:55 |  |  |
 | 948 | Code quality | Low | Double-click-to-default for device curve handles is written three times in devview | Open | 2026-12-23 02:55 |  |  |
 | 949 | Code quality | Low | The root-note menu and the clip grid menu are each written twice | Open | 2026-12-23 02:55 |  |  |

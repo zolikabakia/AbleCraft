@@ -188,10 +188,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `fn add_to_ext_pair(ext_send: &mut [Vec<f32>], pair: usize, src: &[Vec<f32>], n: usize)` (clamps the pair) beside mix_out, called at the three sites. Covered by the_external_effect_sends_out_and_returns_from_the_card, the Ext. Out checks in return_and_main_tests, the golden tests and a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread.
 
-### - [ ] 946. Four doc comments sit on the wrong item or hold a leftover fragment (Low)
+### - [x] 946. Four doc comments sit on the wrong item or hold a leftover fragment (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:34 UTC. Each paragraph moved onto its own item: `bbs_field` (controlbar.rs), `snap_px` (detail.rs), `device_ids` (engine.rs); the lowercase fragment before `recovery`'s doc became its last sentence (app.rs). Comments only.
+- **To verify:** The diff shows only /// lines; build, clippy and the full suite pass.
 
 `src/controlbar.rs:137, src/detail.rs:17, src/engine.rs:5279, src/app.rs:625`: (1) controlbar.rs:137-139 bbs_field's doc is glued onto `const MAX_BARS`; bbs_field (156) keeps only its `reset` line. (2) detail.rs:17 snap_px's doc sits on CTRL_COL_W; snap_px (23) has none. (3) engine.rs:5279-5280 device_ids' doc starts faults' doc; device_ids (5303) has none. (4) app.rs:625 a lowercase fragment 'held open while this copy runs, so other copies know its autosave is not a crash' before `recovery`'s doc.
 
