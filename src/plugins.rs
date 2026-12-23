@@ -631,14 +631,36 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
     if let Some(i) = STAND_IN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|i| i.id == id) {
         return Some(*i);
     }
-    // (nor while the first scan holds the hosts' registry: see `create` - #708)
-    if !is_hosted(id) || first_scan_running() || allow_hosting().is_err() {
+    if !is_hosted(id) {
         return None;
     }
-    if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
-        return soundcraft_clap_host::plugin_info(id);
+    // (a table read before - with hosting allowed - answers at once, a scan running or not:
+    // during a Rescan every loaded plug-in read as missing and its controls stopped working - #912)
+    if let Some(i) = info_seen(id) {
+        return Some(i);
     }
-    soundcraft_vst3_host::plugin_info(id)
+    // (the host isn't asked while a scan holds its registry: see `create` - #708)
+    if first_scan_running() || allow_hosting().is_err() {
+        return None;
+    }
+    let i = if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) }?;
+    remember_info(i);
+    Some(i)
+}
+
+/// The hosted plug-ins' parameter tables read so far (each read once from its host; they live
+/// for the whole run).
+static INFO_SEEN: std::sync::Mutex<Vec<&'static PluginInfo>> = std::sync::Mutex::new(Vec::new());
+
+fn info_seen(id: &str) -> Option<&'static PluginInfo> {
+    INFO_SEEN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|i| i.id == id).copied()
+}
+
+fn remember_info(i: &'static PluginInfo) {
+    let mut seen = INFO_SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    if !seen.iter().any(|x| x.id == i.id) {
+        seen.push(i);
+    }
 }
 
 /// Stand-in hosted plug-ins' parameter tables for the tests, which load no real plug-in.
@@ -954,6 +976,29 @@ mod tests {
         }
         assert_eq!(ST.list.lock().unwrap().as_ref().map(|v| v.len()), Some(1), "its list");
         assert_eq!(take_rescan_done(), Some(1), "its count to say");
+    }
+
+    /// A plug-in whose table was read before answers while a scan runs (a Rescan): its info is
+    /// there and its controls turn; one never read waits for the scan (#912: every loaded
+    /// plug-in read as missing during a Rescan).
+    #[test]
+    fn a_read_plug_in_answers_during_a_scan() {
+        let base = crate::fx::info("gain").unwrap();
+        let id: &'static str = "clap:test.read-before-the-rescan";
+        let info: &'static PluginInfo = Box::leak(Box::new(PluginInfo { id, ..base.clone() }));
+        remember_info(info);
+        SCAN_RUNNING_HERE.with(|r| r.set(true));
+        let got = super::info(id).map(|i| i.id);
+        let other = super::info("clap:test.never-read").map(|i| i.id);
+        let mut d = crate::model::Device::new(1, "gain").unwrap();
+        d.kind = id.into();
+        let pid = base.params[0].id;
+        d.set(pid, base.params[0].max);
+        let now = d.get(pid);
+        SCAN_RUNNING_HERE.with(|r| r.set(false));
+        assert_eq!(got, Some(id), "its table answers during the scan");
+        assert_eq!(other, None, "one never read waits for the scan");
+        assert_eq!(now, Some(base.params[0].max), "its control turns");
     }
 
     /// An orderly quit during a scan: the bundle being loaded moments ago isn't left out of the

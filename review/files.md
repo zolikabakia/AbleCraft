@@ -51,10 +51,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
 
-### - [ ] 912. While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working (Medium)
+### - [x] 912. While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 04:38 UTC. `plugins::info` answers from the tables already read (`INFO_SEEN`, filled the first time each plug-in's table comes from its host - a plug-in in use has been asked) before it looks at the scan; only a table never read waits for the scan, so a Rescan no longer makes loaded plug-ins read as missing, and `Device::set/get` and MCP controls keep working. `create` still waits for any scan, as the host's registry is held then (src/plugins.rs). `list()` already answered from its kept list during a rescan.
+- **To verify:** `plugins::tests::a_read_plug_in_answers_during_a_scan` (a plug-in table read before answers with a scan running and its control turns; one never read waits; with the scan checked first, as before, it answered None).
 
 `src/plugins.rs:635`: `rescan_in` sets the same `scanning` flag as the first scan, so `first_scan_running()` is true: `info()` returns None for every hosted id and `list()` is empty. The rack shows a loaded synth as 'not installed', `Device::set/get` do nothing and MCP set_device_control fails.
 
