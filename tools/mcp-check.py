@@ -2,29 +2,17 @@
 on, then talks to it the way an assistant does, through `ablecraft --mcp-stdio`, and prints each
 answer. Nothing of the person's own settings is touched.
     python tools/mcp-check.py path/to/ablecraft[.exe] [level 0-3] [confirm 0/1]"""
-import json, os, shutil, socket, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ablecraft_home import started  # noqa: E402
 
 exe = os.path.abspath(sys.argv[1])
 # (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
 run = [sys.executable, exe] if exe.endswith(".py") else [exe]
 level = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 confirm = (sys.argv[3] == "1") if len(sys.argv) > 3 else False
-home = tempfile.mkdtemp(prefix="ablecraft-mcp-")
-port = 48000 + os.getpid() % 900
-token = os.urandom(32).hex()
-with open(os.path.join(home, "config.toml"), "w") as f:
-    f.write(f'schema_version = 1\nmcp_enabled = true\nmcp_port = {port}\nmcp_token = "{token}"\nmcp_level = {level}\nmcp_confirm = {"true" if confirm else "false"}\nmcp_rate_per_min = 60\n')
-env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_MULTI="1")
-app = subprocess.Popen(run, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-try:
-    for _ in range(60):
-        try:
-            socket.create_connection(("127.0.0.1", port), timeout=1).close()
-            break
-        except OSError:
-            time.sleep(0.5)
-    else:
-        sys.exit("FAIL: AbleCraft did not start (no MCP server on its port)")
+with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 60) as (home, token, env):
     failures = []
     bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     n = 0
@@ -162,12 +150,4 @@ try:
     if escaped:
         failures.append("save_set ../escape (a file was written outside the MCP folder)")
     print("FAIL: " + ", ".join(failures) if failures else "PASS")
-finally:
-    app.kill()
-    # (the separate AbleCraft home made for this check goes with it - #112)
-    try:
-        app.wait(timeout=10)
-    except Exception:
-        pass
-    shutil.rmtree(home, ignore_errors=True)
 sys.exit(1 if failures else 0)

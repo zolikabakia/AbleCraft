@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 911 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 64 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 13 | Nothing to verify yet |
+| Open, not fixed (here) | 12 | Nothing to verify yet |
 | Numbered findings | 992 | 911 fully verified (92 %) |
 
 Separately:
@@ -332,7 +332,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
 | 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
 | 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:20 |  |
-| 902 | Code quality | Low | Two MCP check scripts repeat the same start-AbleCraft code | Open | 2026-12-22 18:00 |  |  |
+| 902 | Code quality | Low | Two MCP check scripts repeat the same start-AbleCraft code | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:31 |  |
 | 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:40 |  |
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Open | 2026-12-23 01:25 |  |  |
 | 940 | Code quality | Low | Adding a scene at the end when a track has no empty slot is written three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:43 |  |

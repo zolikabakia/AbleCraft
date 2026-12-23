@@ -98,10 +98,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** tools/show-build-errors.sh (extra pattern as $1) and tools/install-linux-deps.sh called from the steps; drop the matrix.arch term. Check: same job names and groups, all four platforms green.
 
-### - [ ] 902. Two MCP check scripts repeat the same start-AbleCraft code (Low)
+### - [x] 902. Two MCP check scripts repeat the same start-AbleCraft code (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 20:31 UTC. 2026-12-23: tools/ablecraft_home.py's started(run, prefix, port, level, confirm, rate) writes the config, starts AbleCraft in its own home, waits for its port and ends it and removes the home; mcp-check.py and mcp-batch-undo-check.py use it with today's values
+- **To verify:** python tools/mcp-check-test.py prints PASS (it does); mcp-batch-undo-check.py passes against the release build (it does); mcp-check.py prints the same lines as before (the same as the old script on 2026-12-23, both ending FAIL on wait_for_change: since #826 a playback start by an assistant wakes no wait, which the check still expects - not this change)
 
 `tools/mcp-batch-undo-check.py:7`: tools/mcp-check.py:7-27 and tools/mcp-batch-undo-check.py:7-35 write the same config, start the exe, poll the port and clean up the same way (59-66 and the matching finally).
 
