@@ -1783,7 +1783,7 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     craft-libs has no equivalent, keep AbleCraft's own and say why here. Done so far (one device
     per commit; numbers and character in `docs/AUDIO-MATHS.md`, "Devices on craft-libs'
     effects"): the shared adapter `src/craftfx.rs` (a device keeps its own parameters and saved
-    keys, a mapping sets the craft effect) and the golden test's `move_report` and
+    keys, a mapping sets the craft effect) and the golden test's move report (taken out with the old implementations, #983) and
     `ABLECRAFT_WRITE_GOLDEN_ONLY`; **Phaser** on craft-libs' `phaser`; **Flanger**; **Expander / Gate**; **Maximizer**; **Ring Mod**; **Signal Generator**; **Gain**; **Dither**; **Invert**; the helper **mixer pan** (craft-libs' `pan::gains`, `PanLaw::Zero`, the same gains); the **first-order filter sections** (craft-libs' `design` module, a Butterworth of order 1: the same coefficients; the 2026-12-22 note that craft-libs has none was wrong); **EQ 1-Band**; **Trim**; **Pitch Shifter**; **Channel EQ** (#992).
   - 2026-12-23, **done:** every device and helper craft-libs covers runs on it (above). Checked
     against all 59 effects of craft-libs `511f4e8` and its public modules; AbleCraft keeps its own

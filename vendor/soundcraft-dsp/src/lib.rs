@@ -429,7 +429,8 @@ mod trait_default_tests {
     #[test]
     fn built_ins_have_no_state_or_editor() {
         for info in plugins() {
-            let mut p = create(info.id).unwrap();
+            // (the devices that play on craft-libs keep only their descriptions here - #983)
+            let Some(mut p) = create(info.id) else { continue };
             assert!(p.save_state().is_none(), "{}", info.id);
             assert!(!p.load_state(b"anything"), "{}", info.id);
             assert!(p.open_editor().is_err(), "{}", info.id);
@@ -441,7 +442,8 @@ mod trait_default_tests {
     #[test]
     fn only_the_sampler_takes_samples() {
         for info in plugins() {
-            let mut p = create(info.id).unwrap();
+            // (the devices that play on craft-libs keep only their descriptions here - #983)
+            let Some(mut p) = create(info.id) else { continue };
             let s: Arc<dyn SampleSource> = Arc::new(SampleBuffer { sample_rate: 48_000.0, channels: vec![vec![0.0; 16]] });
             assert_eq!(p.set_sample(Some(s)), info.id == "sampler", "{}", info.id);
             assert_eq!(p.set_sample(None), info.id == "sampler", "{}", info.id);

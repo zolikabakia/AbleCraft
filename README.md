@@ -105,9 +105,9 @@ More in [BUILDING.md](BUILDING.md), including the Linux and macOS packages.
 AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored whole in
 `vendor/craft-libs`, pinned at commit `511f4e8` of 23 December 2026, with the egui and winit
 forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
-(FFT, filter designs and the filters' processing, the mixer's pan law, and the effects of ten
-devices: Phaser, Flanger, Expander / Gate, Maximizer, Ring Mod, Signal Generator, Gain, Dither,
-Invert, EQ 1-Band), audio, MIDI and SoundFont files, MIDI input
+(FFT, filter designs and the filters' processing, the mixer's pan law, and the effects of
+thirteen devices: Phaser, Flanger, Expander / Gate, Maximizer, Ring Mod, Signal Generator, Gain,
+Dither, Invert, EQ 1-Band, Trim, Pitch Shifter, Channel EQ), audio, MIDI and SoundFont files, MIDI input
 and clock, crash-safe saving, settings, file dialogs, dialogs and tool windows, the browser's
 search field, the menu and shortcut commands and the macOS menu bar. Its controls are CraftLibs
 components drawn in AbleCraft's own look: the volume faders and every knob (CraftLibs runs their

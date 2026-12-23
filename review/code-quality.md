@@ -252,10 +252,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Point prefs' attributes at one shared fn (e.g. `crate::model::yes`, made pub(crate)) and delete `def_true`; preference keys unchanged; prefs load tests cover it.
 
-### - [ ] 983. The ten devices now on craft-libs still have their old implementations in soundcraft-dsp, which the app can never reach (about 900 lines) (Low)
+### - [x] 983. The ten devices now on craft-libs still have their old implementations in soundcraft-dsp, which the app can never reach (about 900 lines) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 18:55 UTC. The old implementations of the thirteen devices now on craft-libs are taken out (about 1,100 lines): ModFx (Chorus/Flanger), Phaser, RingMod, Gain, Trim, Invert, SignalGenerator, Dither, Maximizer (with its window_min test), the Eq1 alias, PitchShifter (soundcraft-dsp), and AbleCraft's own ToneEq (fx3), their instantiate arms, and golden.rs's moved_devices/move_report with the sentences naming it; every *_INFO/*_PARAMS static, ExpanderGate, design_eq1 and channel_phase stay; soundcraft-dsp's trait tests skip the ids it no longer makes; what became unused went too (soundcraft-dsp lints clean with -D warnings).
+- **To verify:** `golden::every_device_sounds_as_recorded` and `craftfx::tests::a_key_drives_a_craft_device` pass, the full suite (1,105) and `cargo test -p soundcraft-dsp` (31) pass, `cargo clippy -p soundcraft-dsp --all-targets -- -D warnings` is clean.
 
 `vendor/soundcraft-dsp/src/plugins.rs:54-80; plugins/modulation.rs:195-330 (ModFx), 357-462 (Phaser), 506-679 (RingMod); plugins/utility.rs:157-197 (Gain), 262-291 (Invert), 374-443 (SignalGenerator), 460-512 (Dither); plugins/dynamics.rs:562-736 (Maximizer) + 737-776 (its window_min test); plugins/eq.rs:145, 159-169 (Eq1); src/golden.rs:320-358 (moved_devices, move_report)`: Each CraftLibs move commit (624be855 ... 3902d657) added a craftfx arm in front of src/fx.rs:1429-1438 but deleted nothing; fx::create matches those ids before falling back to soundcraft_dsp::create (fx.rs:1538), so these structs are unreachable. Only the #[ignore] golden::move_report and soundcraft-dsp's own trait_default_tests (lib.rs:425-447, not run by CI) use them. docs/CRAFT-LIBS-REFACTOR.md rule 3: no old code stays beside the new. Must stay: every *_INFO / *_PARAMS static, ExpanderGate (strip.rs:75 ChannelStrip uses it), design_eq1 (the EQ 1-Band curve, devview.rs:247), channel_phase (ModDelay).
 

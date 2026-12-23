@@ -7,9 +7,9 @@
 //! Record again (only on purpose, after checking the differences):
 //! `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden`; only some devices (a device moved onto craft-libs,
 //! the rest kept as recorded): `ABLECRAFT_WRITE_GOLDEN_ONLY=phaser,chorus cargo test golden`. Print
-//! every device's difference: `ABLECRAFT_GOLDEN_REPORT=1 cargo test golden -- --nocapture`. Compare
-//! a device moved onto craft-libs with the one it replaced (level, largest difference, peaks, steps,
-//! NaN): `cargo test move_report -- --ignored --nocapture` (`move_report` names the pairs).
+//! every device's difference: `ABLECRAFT_GOLDEN_REPORT=1 cargo test golden -- --nocapture`. (The
+//! comparisons of each device moved onto craft-libs with the one it replaced are in
+//! `docs/AUDIO-MATHS.md`; the old implementations were taken out - #983.)
 
 use soundcraft_dsp::Transport;
 use std::collections::BTreeMap;
@@ -364,43 +364,6 @@ fn the_recording_holds_no_run_that_checks_nothing() {
     let old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
     let empty = checking_nothing(old.iter());
     assert!(empty.is_empty(), "recorded runs that check nothing: {empty:?}");
-}
-
-/// The devices moved onto craft-libs (src/craftfx.rs), each with the device it replaced: for the
-/// move report and the notes in docs/AUDIO-MATHS.md.
-fn moved_devices() -> Vec<(&'static str, Box<dyn soundcraft_dsp::Plugin>)> {
-    let old = |k: &str| soundcraft_dsp::create(k).expect("the old device");
-    vec![("phaser", old("phaser")), ("channel_eq", Box::new(crate::fx3::ToneEq::new())), ("pitch_shifter", old("pitch_shifter")), ("trim", old("trim")), ("eq_1band", old("eq_1band")), ("invert", old("invert")), ("dither", old("dither")), ("gain", old("gain")), ("signal_generator", old("signal_generator")), ("ring_mod", old("ring_mod")), ("maximizer", old("maximizer")), ("expander_gate", old("expander_gate")), ("flanger", old("flanger"))]
-}
-
-/// For each device moved onto craft-libs: the old and new sound of the golden input, at the
-/// defaults and with every control moved - the level change (dB, whole run), the largest
-/// difference (of the old peak), both peaks, the largest step between two samples (a click shows
-/// there), and whether a sample isn't a number. Run by hand: `cargo test move_report -- --ignored
-/// --nocapture`.
-#[test]
-#[ignore]
-fn move_report() {
-    let rms = |x: &[Vec<f32>; 2]| (x.iter().flatten().map(|v| (*v as f64).powi(2)).sum::<f64>() / (2 * FRAMES) as f64).sqrt();
-    let peak = |x: &[Vec<f32>; 2]| x.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
-    let step = |x: &[Vec<f32>; 2]| x.iter().map(|c| c.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()))).fold(0.0f32, f32::max);
-    for (kind, _) in moved_devices() {
-        for moved in [false, true] {
-            let old = moved_devices().into_iter().find(|(k, _)| *k == kind).map(|(_, p)| p).unwrap();
-            let (Some(a), Some(b)) = (render_with(old, kind, moved), render(kind, moved)) else { continue };
-            let nan = b.iter().flatten().any(|v| !v.is_finite());
-            let diff = a.iter().zip(&b).flat_map(|(x, y)| x.iter().zip(y).map(|(p, q)| (p - q).abs())).fold(0.0f32, f32::max) / peak(&a).max(1e-9);
-            let db = 20.0 * (rms(&b).max(1e-12) / rms(&a).max(1e-12)).log10();
-            // the second half alone: a difference only in how a change glides is gone by then
-            let half = |x: &[Vec<f32>; 2]| [x[0][FRAMES / 2..].to_vec(), x[1][FRAMES / 2..].to_vec()];
-            let settled = 20.0 * ((rms(&half(&b)) * 2f64.sqrt()).max(1e-12) / (rms(&half(&a)) * 2f64.sqrt()).max(1e-12)).log10();
-            println!(
-                "{kind}{}: level {db:+.2} dB (second half {settled:+.2} dB), largest difference {diff:.3} of the old peak, peak {:.3} -> {:.3}, largest step {:.3} -> {:.3}, NaN: {nan}",
-                if moved { "@moved" } else { "" },
-                peak(&a), peak(&b), step(&a), step(&b)
-            );
-        }
-    }
 }
 
 /// A whole Set rendered the way File > Export Audio does it (the demo Set, 48 kHz, 32-bit float

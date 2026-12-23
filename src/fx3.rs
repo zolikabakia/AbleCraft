@@ -201,56 +201,6 @@ static TONE_PARAMS: [ParamInfo; 6] = [
 ];
 pub static TONE_INFO: PluginInfo = PluginInfo { id: "channel_eq", name: "Tone EQ", short_name: "ToneEQ", category: Category::Eq, params: &TONE_PARAMS, is_instrument: false, audiosuite: true };
 
-/// A simple console-style EQ: an optional low cut, a low shelf, a sweepable mid and a high shelf.
-pub struct ToneEq {
-    p: Params,
-    sr: f32,
-    f: [[Biquad; 4]; 2],
-}
-impl ToneEq {
-    pub fn new() -> Self {
-        let b = bq(PK, 1000.0, 0.7, 0.0, 48000.0);
-        let set = [b, b, b, b];
-        Self { p: Params::new(&TONE_INFO), sr: 48000.0, f: [set, set] }
-    }
-}
-impl Plugin for ToneEq {
-    plugin_basics!(TONE_INFO);
-    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
-        self.sr = sr;
-    }
-    fn reset(&mut self) {
-        for ch in self.f.iter_mut() {
-            ch.iter_mut().for_each(Biquad::reset);
-        }
-    }
-    fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let (nc, n) = io_size(io, frames);
-        let cut = self.p.g(0) >= 0.5;
-        let (lo, mid, mf, hi) = (self.p.g(1), self.p.g(2), self.p.g(3), self.p.g(4));
-        let out = db_to_gain(self.p.g(5));
-        for ch in self.f.iter_mut() {
-            ch[0].set(HP, 80.0, 0.707, 0.0, self.sr);
-            ch[1].set(LS, 100.0, 0.7, lo, self.sr);
-            // the mid widens as it is boosted or cut harder, like a console band
-            ch[2].set(PK, mf, 0.7 + mid.abs() / 24.0, mid, self.sr);
-            ch[3].set(HS, 7000.0, 0.7, hi, self.sr);
-        }
-        for c in 0..nc {
-            for i in 0..n {
-                let mut y = io[c][i];
-                if cut {
-                    y = self.f[c][0].process_sample(y);
-                }
-                for b in self.f[c][1..].iter_mut() {
-                    y = b.process_sample(y);
-                }
-                io[c][i] = y * out;
-            }
-        }
-    }
-}
-
 // ------------------------------------------------------------------ Triple Filter Delay
 
 const FD_STEPS: &[&str] = &["1", "2", "3", "4", "5", "6", "8", "16"];
@@ -869,7 +819,6 @@ mod tests {
         let input: Vec<f32> = (0..48000).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
         let mut fx: Vec<Box<dyn Plugin>> = vec![
             Box::new(SpeakerCab::new()),
-            Box::new(ToneEq::new()),
             Box::new(FilterDelay::new()),
             Box::new(GrainDelay::new()),
             Box::new(BusComp::new()),

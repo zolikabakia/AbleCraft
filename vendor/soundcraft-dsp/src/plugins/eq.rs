@@ -1,4 +1,6 @@
-//! Parametric equalizers: EQ 1-Band and EQ 7-Band (HPF, low shelf, three peaks, high shelf, LPF).
+//! Parametric equalizers: EQ 7-Band (HPF, low shelf, three peaks, high shelf, LPF), and EQ
+//! 1-Band's parameters and curve (it plays on craft-libs; its old implementation was taken out -
+//! #983).
 
 use crate::biquad::{Biquad, Coeffs, FilterType, butterworth_qs};
 use crate::params::{Params, choice, lin, log, toggle};
@@ -141,8 +143,6 @@ pub struct Eq<const S: usize> {
 
 /// EQ 7-Band.
 pub type Eq7 = Eq<9>;
-/// EQ 1-Band.
-pub type Eq1 = Eq<1>;
 
 impl Eq7 {
     pub fn new() -> Self {
@@ -151,18 +151,6 @@ impl Eq7 {
 }
 
 impl Default for Eq7 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Eq1 {
-    pub fn new() -> Self {
-        Eq::build(&EQ1_INFO, design_eq1, &[4])
-    }
-}
-
-impl Default for Eq1 {
     fn default() -> Self {
         Self::new()
     }

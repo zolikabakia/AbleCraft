@@ -117,7 +117,7 @@ The person's decision (2026-12-23): the effects craft-audio-dsp covers run on it
 effect may sound different where craft-libs' design differs. Each device keeps its own
 parameters (ids, names, ranges, defaults, the keys Sets save them under, the screen-reader names);
 `src/craftfx.rs` turns them into the craft effect's settings whenever one changes. One device per
-commit. The numbers come from the golden input (`golden::move_report`, at the defaults and with
+commit. The numbers come from the golden input (the golden test's move report, at the defaults and with
 every control moved): level change over the whole run (and over its second half, once a change has glided), the largest difference (of the old
 device's peak), the peaks, the largest step between two samples (a click shows there). The golden
 sound of each moved device is recorded again (approved); no NaN in any.
