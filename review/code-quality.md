@@ -15,13 +15,15 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 876. Effect test helpers copied between test modules (Low)
+### - [x] 876. Effect test helpers copied between test modules (Low)
 - **Status:** Validation 2026-12-23: the shared `test_util` helpers match the old copies, but an identical `crossings` copy is left at src/drumsamp.rs:351; switch it to `dsp_common::test_util::crossings`.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
 - **Fixed:** 2026-12-22 23:13 UTC. A test-only `dsp_common::test_util` holds `run_at(p, sr, input)` (blocks of 512), `run_once(p, input)` (one block at 48 kHz), `sine` and `crossings`. fx4's `tests` and `timing_tests` use `run_at` and `sine` (their copies gone); fx3's and fx5's `run` are `run_once`; duo's and cycleblend's `crossings` are the shared one. Tests only (the seven fx4 test modules left as separate modules).
 - **To verify:** the same test count passes (1042, as before), with clippy.
+- **Fixed:** 2026-12-23 19:31 UTC. The last copy, drumsamp's test `crossings`, uses `dsp_common::test_util::crossings` too (src/drumsamp.rs), as the validation asked. Tests only.
+- **To verify:** The same test count passes (1,106), with clippy; no `fn crossings` left outside dsp_common::test_util.
 
 `src/fx4.rs:2139`: In fx4, `timing_tests::run(p, sr, input)` (2139) is `tests::run(p, input)` (1810) with a rate argument, and `sine` is identical at 1806 and 2150; `fx3::tests::run` (src/fx3.rs:865) equals `fx5::tests::run` (src/fx5.rs:571); `crossings` is identical at src/inst/duo.rs:515 and src/cycleblend.rs:999. fx4 has seven separate test modules.
 

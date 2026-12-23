@@ -342,9 +342,7 @@ mod tests {
         out
     }
 
-    fn crossings(x: &[f32]) -> usize {
-        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
-    }
+    use crate::dsp_common::test_util::crossings;
 
     #[test]
     fn a_hit_plays_through_pitched_from_the_root_key() {
