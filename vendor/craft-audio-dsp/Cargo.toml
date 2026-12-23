@@ -1,7 +1,8 @@
-# A copy of craft-libs' crates/audio-dsp (see VENDORED.md): the workspace-inherited fields are
-# written out, because this copy sits outside the craft-libs workspace.
+# A copy of craft-libs' crates/audio-dsp (see VENDORED.md), kept only for its FFT (upstream's is
+# private): renamed, so it can sit beside the upstream crate AbleCraft uses for everything else,
+# and the workspace-inherited fields are written out, as it sits outside the craft-libs workspace.
 [package]
-name = "craft-audio-dsp"
+name = "craft-audio-dsp-fft"
 description = "Real-time and offline audio DSP for the Craft apps: BS.1770 / EBU R128 loudness metering, audio effects with a common effect trait, panning, test signals and resampling"
 version = "0.1.0"
 edition = "2024"

@@ -44,6 +44,7 @@ impl Fft {
     pub const MAX_SIZE: usize = 1 << 24;
 
     /// The transform size.
+    #[cfg(test)]
     pub fn size(&self) -> usize {
         self.n
     }

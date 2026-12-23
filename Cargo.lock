@@ -28,6 +28,7 @@ dependencies = [
  "craft-atomic",
  "craft-audio",
  "craft-audio-dsp",
+ "craft-audio-dsp-fft",
  "craft-automation",
  "craft-behavior",
  "craft-browse",
@@ -1094,6 +1095,10 @@ dependencies = [
 
 [[package]]
 name = "craft-audio-dsp"
+version = "0.1.0"
+
+[[package]]
+name = "craft-audio-dsp-fft"
 version = "0.1.0"
 
 [[package]]

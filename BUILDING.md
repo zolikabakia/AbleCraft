@@ -10,7 +10,7 @@ comes from another project's folder, from the internet or from a shared Cargo ca
 | The borrowed SoundCraft sound engine and plug-in hosts (MIT / Apache-2.0) | `vendor/soundcraft-dsp`, `vendor/soundcraft-clap-host`, `vendor/soundcraft-vst3-host` |
 | Every third-party library, for Windows, Linux and macOS (about 600 crates, including storytold's egui, winit and VectorCraft crates from git) | `vendor/crates/` |
 | craft-libs (storytold, MIT / Apache-2.0): about 20 of its crates are linked in as path dependencies - see `docs/CRAFT-LIBS-REFACTOR.md` | `vendor/craft-libs` (keep the folder whole: its crates take their version and licence from its root `Cargo.toml`) |
-| craft-libs' audio maths crate, with a small change (`VENDORED.md`) | `vendor/craft-audio-dsp` |
+| craft-libs' audio maths crate, a copy kept only for its FFT, with a one-line change (`VENDORED.md`) | `vendor/craft-audio-dsp` |
 | The exact versions | `Cargo.lock` |
 | "Use `vendor/crates`, not the internet" (also for the three git sources) | `.cargo/config.toml` |
 

@@ -1752,6 +1752,17 @@ craft-libs'.
     unblock it: craft-libs making `fft` public (a pull request to storytold/craft-libs - outward,
     so only with the person's OK), then depend on `vendor/craft-libs/crates/audio-dsp` and delete
     the copy.
+  - 2026-12-23 (craft-libs `511f4e8`): everything but the FFT is on the upstream crate.
+    AbleCraft's `Cargo.toml` and `vendor/soundcraft-dsp`'s take `craft-audio-dsp` from
+    `vendor/craft-libs/crates/audio-dsp` (the filters, and the effects and helpers as devices move
+    onto them); the copy is renamed `craft-audio-dsp-fft` (two path packages of one name can't
+    sit in one build) and only `src/fft.rs` uses it. AbleCraft now keeps the transform size
+    itself, so the copy differs from upstream by one line. **The upstream change that would end
+    the copy, exactly:** in `crates/audio-dsp/src/lib.rs`, line 41, `pub(crate) mod fft;` becomes
+    `pub mod fft;` (nothing else: `Fft::new`, `forward`, `inverse` and `MAX_SIZE` are already
+    `pub` inside it). Not asked upstream: a pull request to storytold/craft-libs needs the person's
+    OK, asked separately. Build, clippy and all tests pass, the golden sounds unchanged (the
+    filter code is the same). Stays open until the FFT is public upstream.
 - [ ] The filter designs and DSP in `vendor/soundcraft-dsp` onto `craft-audio-dsp`.
   - 2026-12-22: the filters' running state too: `soundcraft_dsp::biquad::Biquad` now runs on
     `craft_audio_dsp::biquad::Biquad` (TDF-II, f64 state), its f32 coefficients widened once when

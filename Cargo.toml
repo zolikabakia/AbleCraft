@@ -40,10 +40,12 @@ serde = { version = "1.0", features = ["derive"] }
 # serde_json's faster reader could be one step off in the last digit, so values drifted a hair
 # with every save and open - found by `ablecraft --stress`)
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
-# craft-libs (storytold/craft-libs, MIT OR Apache-2.0): the audio maths - the FFT (src/fft.rs) and,
-# through vendor/soundcraft-dsp, the filter designs. A copy with its FFT made public:
-# vendor/craft-audio-dsp/VENDORED.md. The plan: docs/CRAFT-LIBS-REFACTOR.md
-craft-audio-dsp = { path = "vendor/craft-audio-dsp" }
+# craft-libs (storytold/craft-libs, MIT OR Apache-2.0): the audio maths, used as it is from
+# vendor/craft-libs (the effects, filters and helpers, here and through vendor/soundcraft-dsp)...
+craft-audio-dsp = { path = "vendor/craft-libs/crates/audio-dsp" }
+# ...but for the FFT (src/fft.rs), which upstream keeps private: a copy with `fft` made public,
+# renamed to sit beside it (vendor/craft-audio-dsp/VENDORED.md). The plan: docs/CRAFT-LIBS-REFACTOR.md
+craft-audio-dsp-fft = { path = "vendor/craft-audio-dsp" }
 # complex numbers for the FFT code (the FFT itself is craft-audio-dsp's)
 num-complex = "0.4"
 # craft-libs, used as they are from vendor/craft-libs (keep that folder whole: its crates inherit

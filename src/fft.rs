@@ -9,7 +9,9 @@ pub use num_complex::Complex32;
 use std::sync::{Arc, Mutex};
 
 pub struct Fft {
-    plan: craft_audio_dsp::fft::Fft,
+    plan: craft_audio_dsp_fft::fft::Fft,
+    /// The transform's size (as craft-audio-dsp plans it: `n` rounded up to a power of two).
+    n: usize,
     inverse: bool,
     /// Working space for `process` (kept, so it does not allocate).
     scratch: Mutex<Scratch>,
@@ -24,9 +26,9 @@ pub struct Scratch {
 
 fn plan(n: usize, inverse: bool) -> Arc<Fft> {
     debug_assert!(n.is_power_of_two(), "FFT size {n} is not a power of two");
-    let plan = craft_audio_dsp::fft::Fft::new(n);
-    let size = plan.size();
-    Arc::new(Fft { plan, inverse, scratch: Mutex::new(Scratch { re: vec![0.0; size], im: vec![0.0; size] }) })
+    let plan = craft_audio_dsp_fft::fft::Fft::new(n);
+    let size = n.clamp(2, craft_audio_dsp_fft::fft::Fft::MAX_SIZE).next_power_of_two();
+    Arc::new(Fft { plan, n: size, inverse, scratch: Mutex::new(Scratch { re: vec![0.0; size], im: vec![0.0; size] }) })
 }
 
 /// A forward transform of `n` points (a power of two).
@@ -54,10 +56,10 @@ impl Fft {
     /// As [`Fft::process`], with the caller's [`Scratch`] (from [`Fft::scratch`]): no lock and
     /// no allocation, for the audio thread.
     pub fn process_with_scratch(&self, buf: &mut [Complex32], scratch: &mut Scratch) {
-        if scratch.re.len() < self.plan.size() || scratch.im.len() < self.plan.size() {
+        if scratch.re.len() < self.n || scratch.im.len() < self.n {
             // (a scratch too small is a mistake in the caller: it shows in tests and debug
             // builds; a release build still transforms, through the locked scratch - #25)
-            debug_assert!(false, "the scratch holds {} of the {} the FFT needs: make it with `Fft::scratch`", scratch.re.len().min(scratch.im.len()), self.plan.size());
+            debug_assert!(false, "the scratch holds {} of the {} the FFT needs: make it with `Fft::scratch`", scratch.re.len().min(scratch.im.len()), self.n);
             return self.process(buf);
         }
         self.run(buf, &mut scratch.re, &mut scratch.im);
@@ -65,12 +67,12 @@ impl Fft {
 
     /// A scratch for [`Fft::process_with_scratch`].
     pub fn scratch(&self) -> Scratch {
-        let n = self.plan.size();
+        let n = self.n;
         Scratch { re: vec![0.0; n], im: vec![0.0; n] }
     }
 
     fn run(&self, buf: &mut [Complex32], re: &mut [f32], im: &mut [f32]) {
-        let n = self.plan.size();
+        let n = self.n;
         if buf.len() < n {
             // (not the input handed back as if it were its spectrum: an assertion in tests and
             // debug builds, silence in a release build - #25)

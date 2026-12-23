@@ -8,5 +8,5 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
 log = "0.4"
-# the RBJ filter designs (craft-libs, the copy in ../craft-audio-dsp)
-craft-audio-dsp = { path = "../craft-audio-dsp" }
+# the RBJ filter designs and the filter sections (craft-libs, used as it is from ../craft-libs)
+craft-audio-dsp = { path = "../craft-libs/crates/audio-dsp" }
