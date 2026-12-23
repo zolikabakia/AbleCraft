@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -127,3 +127,12 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:358`: The resync sets `self.phase = (self.beats / beats).fract()`, and quarters are negative during a count-in, so the phase is negative; `lfo_value`'s `fract()` and `inst::fr` keep it negative: Triangle reaches -3.8 (cutoff pinned at 20 Hz), Saw Down 2.4, Random never redraws.
 
 **Fix:** `rem_euclid(1.0)` in the resync, in `lfo_value` and the phase advance. Test: quarters from -4 to 0 keep the LFO value in -1..1. Check the other synced LFOs (Auto Pan, Chorus, etc.) for the same `fract()` on a negative position.
+
+### - [ ] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`src/fx*.rs (trim, pitch_shifter, channel_eq), src/craftfx.rs`: Read-only comparison of all 56 effects not on craft-libs (2026-12-23): 45 have no craft-libs equivalent; of 11 partial matches, only these lose nothing a Set uses: trim = craft `amplify` + `invert` (gain -96..+12 fits -96..+24; needs craftfx to chain two effects); pitch_shifter = craft `voice_pitch` with Keep Formants off (semitones, cents; keep AbleCraft's Mix, with the dry signal delayed by its reported 10 ms latency); channel_eq = craft `simple_eq` (low/mid/high gains and mid_freq fit; keep AbleCraft's Low Cut high-pass in front; shelf shapes differ). The others stay (Room/Plate Reverb lack Diffusion; 7-band EQ lacks 6/18 dB slopes; Saturator lacks Medium/Digital Clip; Lo-Fi lacks noise and non-divider rates; Bus Comp lacks Auto release and Soft Clip; Multiband Dynamics lacks Amount; DC offset's 5 Hz is below craft's 20 Hz; Compressor, De-Esser, Convolution (no user impulse files), delays, Chorus and the rest lack controls). The person's rule (2026-12-23): every effect craft-libs covers moves; keep ours where it doesn't.
+
+**Fix:** Move the three as the CraftLibs job did (one per commit, same parameters, names, ranges, Set keys and screen-reader names; re-record the golden sound and note what changed in docs/AUDIO-MATHS.md; latency reported correctly for Pitch Shifter). Add the 'what stays and why' list above to AUDIO-MATHS.md's 'What did not move' with the better matches named (surround_reverb, parametric_eq_full, voice_pitch). Tests: golden, a parameter-mapping test per device, the latency test for Pitch Shifter.

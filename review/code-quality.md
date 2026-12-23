@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 ### - [ ] 329. The fix commits reached `main` without a pull request (Info)
 
@@ -251,3 +251,84 @@ progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(9
 `src/prefs.rs:234, src/model.rs:648`: #962 merged model.rs's three; prefs.rs:234 `def_true() -> bool { true }` is the same function.
 
 **Fix:** Point prefs' attributes at one shared fn (e.g. `crate::model::yes`, made pub(crate)) and delete `def_true`; preference keys unchanged; prefs load tests cover it.
+
+### - [ ] 983. The ten devices now on craft-libs still have their old implementations in soundcraft-dsp, which the app can never reach (about 900 lines) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`vendor/soundcraft-dsp/src/plugins.rs:54-80; plugins/modulation.rs:195-330 (ModFx), 357-462 (Phaser), 506-679 (RingMod); plugins/utility.rs:157-197 (Gain), 262-291 (Invert), 374-443 (SignalGenerator), 460-512 (Dither); plugins/dynamics.rs:562-736 (Maximizer) + 737-776 (its window_min test); plugins/eq.rs:145, 159-169 (Eq1); src/golden.rs:320-358 (moved_devices, move_report)`: Each CraftLibs move commit (624be855 ... 3902d657) added a craftfx arm in front of src/fx.rs:1429-1438 but deleted nothing; fx::create matches those ids before falling back to soundcraft_dsp::create (fx.rs:1538), so these structs are unreachable. Only the #[ignore] golden::move_report and soundcraft-dsp's own trait_default_tests (lib.rs:425-447, not run by CI) use them. docs/CRAFT-LIBS-REFACTOR.md rule 3: no old code stays beside the new. Must stay: every *_INFO / *_PARAMS static, ExpanderGate (strip.rs:75 ChannelStrip uses it), design_eq1 (the EQ 1-Band curve, devview.rs:247), channel_phase (ModDelay).
+
+**Fix:** Delete them, their instantiate arms, the Maximizer window_min test, the Eq1 alias/impls, and moved_devices/move_report in golden.rs (plus the move_report sentences in golden.rs:10-12 and AUDIO-MATHS.md; its numbers are in the table already). Make trait_default_tests skip ids create() returns None for. Fix what clippy --all-targets -D warnings reports newly unused. Tests: golden every_device_sounds_as_recorded, a_key_drives_a_craft_device, the full suite, `cargo test -p soundcraft-dsp`.
+
+### - [ ] 984. Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`src/craftfx.rs:157-159, 169-171, 181-183, 194-196, 205, 213-215, 122, 141, 90`: gate, maximizer, ring_mod, signal_generator, dither and gain each run `for id in [..] { fx.set_param(id, p.get(id).unwrap_or(0.0)) }` with exactly the device INFO's ids in order (checked against GATE_PARAMS, MAX_PARAMS, RING_PARAMS, GEN_PARAMS, DITHER_PARAMS, GAIN_PARAMS); phaser and flanger each define the same `let g = |id| p.get(id).unwrap_or(0.0)`.
+
+**Fix:** `fn same_ids(p: &Params, fx: &mut dyn AudioEffect)` iterating `p.info.params` passed as the map for the six; optionally `fn get(p, id)` for phaser, flanger, eq_1band; compute `kn` once at craftfx.rs:90. Tests: golden every_device_sounds_as_recorded, a_key_drives_a_craft_device.
+
+### - [ ] 985. The list of moved devices is written twice (fx::create and golden::moved_devices) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`src/fx.rs:1428-1438; src/golden.rs:320-324, 338-340`: The ten kinds on craft-libs are match arms in fx::create and again in golden::moved_devices, so an 11th move edits both; move_report rebuilds all ten old devices 21 times to find one.
+
+**Fix:** `pub const KINDS` and `pub fn create(kind) -> Option<CraftFx>` in craftfx; fx::create checks it once before its match (ids disjoint). If golden keeps any per-kind loop, iterate craftfx::KINDS. (Goes with the deletion of move_report above.) Tests: golden every_device_sounds_as_recorded, a_key_drives_a_craft_device.
+
+### - [ ] 986. Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`src/fx.rs:601-602; src/engine.rs:4955-4959`: Utility computes `((1.0 - bal).min(1.0), (1.0 + bal).min(1.0))`; bal is clamped to [-1, 1] and finite (Params::set). engine::pan_gains is craft_audio_dsp::pan::gains(PanLaw::Zero), and engine::pan_law_tests asserts it is bit-equal to this formula for -1.2..1.2: an exact swap. (multisamp.rs:65-66 takes a raw value that could be NaN: left out.)
+
+**Fix:** Make engine::pan_gains pub(crate) and use it at fx.rs:602. Tests: engine::pan_law_tests::the_mixer_pan_keeps_its_gains, golden every_device_sounds_as_recorded (stereo_utility).
+
+### - [ ] 987. Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`vendor/soundcraft-dsp/src/biquad.rs:68-72, 77-80`: The second-order and the first-order branch (6f9ef121) each end by building `Coeffs { b0: r.b0 as f32, ... }` from a craft `Rbj` and returning it if finite, else IDENTITY; only how `r` is obtained differs.
+
+**Fix:** `let r = match shape { Some(s) => Rbj::design(...), None => craft_audio_dsp::design::design(&spec, sr).as_slice().first().copied().unwrap_or(Rbj::IDENTITY) };` then narrow and check once. Tests: fx3::craft_biquad_tests, golden every_device_sounds_as_recorded (bit-identical), `cargo test -p soundcraft-dsp`.
+
+### - [ ] 988. soundcraft_dsp::is_generator has no caller (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`vendor/soundcraft-dsp/src/lib.rs:395-398`: `pub fn is_generator(id) -> bool { id == "signal_generator" }`: nothing calls it (AbleCraft decides at engine.rs:6110); pub in a library, so dead_code never flags it.
+
+**Fix:** Delete it and its doc line. Build, clippy --all-targets, the full suite.
+
+### - [ ] 989. docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`docs/AUDIO-MATHS.md:51, 17-24, 172-175`: (1) Row 51 says the first-order sections are SoundCraft's own (craft-libs has none); since 6f9ef121 they come from craft_audio_dsp::design, as the same file's helpers table says. (2) 'Result after the move: every other device 0 (bit for bit)' is out of date (Pedal 1.2e-4 from the biquad-state move; ten devices re-recorded). (3) 'The files are still on disk... can be deleted by hand': meter.rs, spectrum.rs, pitch_detect.rs, pan.rs, offline.rs are gone.
+
+**Fix:** Doc only: row 51 -> craft-libs' design::design, Butterworth order 1 (same coefficients within 2e-6, 2026-12-23); head the first table 'Result after the FFT and filter-design move (2026-11-29)' with a pointer to the later sections; delete the parenthesis.
+
+### - [ ] 990. golden.rs's header and CRAFT-LIBS-REFACTOR.md section 2.2 still describe the plan from before 2026-12-23 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`src/golden.rs:3-5, 9; docs/CRAFT-LIBS-REFACTOR.md:94`: golden.rs says devices.json was recorded before the maths moved, but the devices moved onto craft effects were re-recorded; its example ABLECRAFT_WRITE_GOLDEN_ONLY=phaser,chorus names chorus, which never moved. CRAFT-LIBS-REFACTOR.md:94 still says built-in effects are 'keep (person: keep the sound)', against the person's 2026-12-23 decision recorded in the task list.
+
+**Fix:** Comment/doc only: golden.rs says the devices moved onto craft-libs' effects (src/craftfx.rs) were recorded again on purpose (docs/AUDIO-MATHS.md), example `phaser,flanger`; CRAFT-LIBS-REFACTOR.md:94 -> moved where craft-audio-dsp has a matching effect (person, 2026-12-23), the rest kept with reasons in AUDIO-MATHS.md.
+
+### - [ ] 991. craft_biquad_tests' module doc describes only one of its two tests (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+
+`src/fx3.rs:1065-1069`: The doc above `mod craft_biquad_tests` describes the running-state test only; 6f9ef121 added first_order_sections_keep_their_coefficients under it.
+
+**Fix:** Widen the module doc to name both (first-order designs keep their coefficients; the filter section takes hand-written coefficients at once and resets on a non-finite sample). Comment only.
