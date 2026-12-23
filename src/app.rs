@@ -1788,14 +1788,6 @@ impl App {
         self.history_go(true, 1);
     }
 
-    /// Keeps an edit not yet kept as a step of its own - unless a drag is still making it
-    /// (then false: the step isn't finished). Every path through the history (Undo, Redo, the
-    /// History panel, the Undo History window, assistants) comes here first, so each sees the
-    /// same steps and none throws a change away or splits a drag.
-    pub fn settle_pending(&mut self) -> bool {
-        self.settle_pending_as(true)
-    }
-
     /// An edit drag going on now: a button held while a change waits to be kept (any drag that
     /// edits - a knob, a fader, an envelope point, a warp marker, a sample bracket, notes, a
     /// clip), or the app's own clip drag, or a session clip being carried. One broad rule rather
@@ -1877,7 +1869,9 @@ impl App {
 
     /// The history's door, for the person or an assistant: during an edit drag nothing moves
     /// (false) - Undo, Redo and Save wait until the mouse is released, so no drag is cut, split
-    /// or saved half-way. Otherwise a change not yet kept becomes its step first.
+    /// or saved half-way. Otherwise a change not yet kept becomes its step first. Every path
+    /// through the history (Undo, Redo, the History panel, the Undo History window, assistants)
+    /// comes here first, so each sees the same steps and none throws a change away.
     fn settle_pending_as(&mut self, person: bool) -> bool {
         if self.edit_drag_active() {
             return false;
@@ -2312,10 +2306,6 @@ impl App {
         self.midi_held.iter().map(|&(_, n)| n).chain(self.held_keys.values().copied()).collect()
     }
 
-    pub fn held_keys_empty(&self) -> bool {
-        self.held_keys.is_empty()
-    }
-
     /// True for a moment after a tap on Tap Tempo, so the button flashes.
     pub fn tap_flash(&self, now: f64) -> bool {
         self.tap_times.last().map(|t| now - t < 0.12).unwrap_or(false)
@@ -2466,11 +2456,6 @@ impl App {
     /// Label on the key & scale chip.
     pub fn song_key_label(&self) -> String {
         NOTE_NAMES[(self.song.key % 12) as usize].to_string()
-    }
-
-    /// "C Major" style name of the song's key.
-    pub fn song_scale_label(&self) -> String {
-        format!("{} {}", NOTE_NAMES[(self.song.key % 12) as usize], self.song.scale_name())
     }
 
     /// Moves selected (or all) notes of the selected MIDI clip onto the song's scale.
@@ -3922,13 +3907,6 @@ impl App {
         files.sort();
         self.sample_files = files;
         self.sample_dir = Some(d);
-    }
-
-    pub fn preview_sample(&mut self, p: &std::path::Path) {
-        match load_audio(&p.to_string_lossy()) {
-            Ok(d) => self.engine.lock().preview = Some((d, 0.0)),
-            Err(e) => self.status = e,
-        }
     }
 
     /// A keyboard's other messages (pitch bend, mod wheel, sustain pedal, pressure) go to the
@@ -5479,17 +5457,6 @@ impl App {
         if let Some(c) = self.clip_mut(sel)
             && !c.is_audio() {
                 c.groove = g;
-                self.changed();
-            }
-    }
-
-    /// Commit: the clip's notes take on its groove for good, and the groove comes off it.
-    pub fn commit_groove(&mut self, sel: ClipSel) {
-        let (pool, amt) = (self.song.groove_pool.clone(), self.song.groove_amount);
-        if let Some(c) = self.clip_mut(sel)
-            && let Some(pg) = c.groove.and_then(|g| pool.get(g)) {
-                c.notes = crate::model::groove_notes(&c.notes, pg, amt);
-                c.groove = None;
                 self.changed();
             }
     }

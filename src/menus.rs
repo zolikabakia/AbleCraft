@@ -4,11 +4,6 @@ use crate::app::{App, ClipSel, Clipboard, DetailMode, Pending2, View};
 use crate::model::*;
 use egui::{Align2, Color32, FontId, Id, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
-/// The drop-down menus' text, in the theme's text colour.
-#[allow(non_snake_case)]
-fn MENU_TXT() -> Color32 {
-    crate::theme::g(212)
-}
 #[allow(non_snake_case)]
 pub fn HOVER() -> Color32 {
     crate::theme::g(62)

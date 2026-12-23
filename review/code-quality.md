@@ -301,10 +301,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `fn editable_track(a) -> Result<usize, String>` beside track(), used at the six sites (same errors, same order). Check: a_frozen_track_takes_no_clips_or_notes, an_assistant_builds_and_exports_a_song.
 
-### - [ ] 893. Crate-wide allow(dead_code) hides 12 functions nothing calls (Low)
+### - [x] 893. Crate-wide allow(dead_code) hides 12 functions nothing calls (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:09 UTC. The twelve are deleted: `widgets::setup_style`, `KNOB`, `SLOT`, `stop_square`, `menus::MENU_TXT`, `controlbar::pos_digits`, `App::held_keys_empty`, `song_scale_label`, `preview_sample`, `commit_groove`, `pr_zoom_at` and `settle_pending` (its doc's point added to `settle_pending_as`'s). Fixed in part: the crate-wide `allow(dead_code)` stays for now - turning it off needs `cargo check` on Linux and macOS to find their cfg-only items, which this Windows run can't do, and a guess would turn CI red.
+- **To verify:** the build, clippy and the full suite pass; for the rest, a run that can check Linux and macOS drops the lint and lists what is left.
 
 `src/main.rs:6`: Only definitions found for widgets::setup_style (src/widgets.rs:283-317), widgets::KNOB (193), widgets::SLOT (147), widgets::stop_square (767), menus::MENU_TXT (src/menus.rs:9), controlbar::pos_digits (src/controlbar.rs:1246-1254), App::held_keys_empty (src/app.rs:2317), App::song_scale_label (2466), App::preview_sample (3858), App::commit_groove (5417-5425), App::pr_zoom_at (src/detail.rs:1595) and App::settle_pending (src/app.rs:1797; callers use settle_pending_as).
 

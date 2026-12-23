@@ -1590,13 +1590,6 @@ impl App {
         self.pr_scroll = new_scroll;
     }
 
-    /// Applies a zoom factor to both axes at once, for the keyboard +/-. Each
-    /// axis keeps its own point anchored.
-    pub fn pr_zoom_at(&mut self, f: f32, anchor: egui::Pos2) {
-        self.pr_zoom_v_at(f, anchor);
-        self.pr_zoom_h_at(f, anchor);
-    }
-
     /// The note editor. Returns true when notes changed.
     /// The note editor's right-click menu on its empty grid (`grid`: with Paste and Select All)
     /// or on its keys: the fold views.

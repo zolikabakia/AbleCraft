@@ -144,10 +144,6 @@ pub fn PANEL3() -> Color32 {
     crate::theme::g(72)
 }
 #[allow(non_snake_case)]
-pub fn SLOT() -> Color32 {
-    crate::theme::g(54)
-}
-#[allow(non_snake_case)]
 pub fn LINE() -> Color32 {
     crate::theme::g(38)
 }
@@ -188,10 +184,6 @@ pub const RED: Color32 = Color32::from_rgb(255, 85, 89);
 #[allow(non_snake_case)]
 pub fn SOLO() -> Color32 {
     crate::theme::solo()
-}
-#[allow(non_snake_case)]
-pub fn KNOB() -> Color32 {
-    crate::theme::knob()
 }
 #[allow(non_snake_case)]
 pub fn MAIN_ORANGE() -> Color32 {
@@ -278,43 +270,6 @@ pub fn small() -> FontId {
 }
 pub fn tiny() -> FontId {
     FontId::proportional(9.5)
-}
-
-pub fn setup_style(ctx: &egui::Context) {
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = PANEL();
-    v.window_fill = PANEL();
-    v.extreme_bg_color = FIELD();
-    v.faint_bg_color = PANEL2();
-    v.selection.bg_fill = shade(SEL(), 0.55);
-    v.selection.stroke = Stroke::new(1.0, SEL());
-    v.widgets.noninteractive.bg_fill = PANEL();
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT());
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE());
-    v.widgets.inactive.bg_fill = PANEL2();
-    v.widgets.inactive.weak_bg_fill = PANEL2();
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT());
-    v.widgets.hovered.bg_fill = PANEL3();
-    v.widgets.hovered.weak_bg_fill = PANEL3();
-    v.widgets.active.bg_fill = shade(ACCENT(), 0.7);
-    v.widgets.active.weak_bg_fill = shade(ACCENT(), 0.7);
-    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = egui::CornerRadius::same(2);
-    }
-    v.window_corner_radius = egui::CornerRadius::same(3);
-    v.menu_corner_radius = egui::CornerRadius::same(2);
-    ctx.set_visuals(v);
-    ctx.global_style_mut(|s| {
-        s.spacing.item_spacing = vec2(4.0, 3.0);
-        s.spacing.button_padding = vec2(5.0, 1.0);
-        s.spacing.interact_size.y = 18.0;
-        use egui::TextStyle::*;
-        s.text_styles.insert(Body, FontId::proportional(12.0));
-        s.text_styles.insert(Button, FontId::proportional(12.0));
-        s.text_styles.insert(Small, FontId::proportional(10.0));
-        s.text_styles.insert(Monospace, FontId::monospace(12.0));
-        s.text_styles.insert(Heading, FontId::proportional(15.0));
-    });
 }
 
 /// A preview (listen) switch: lit in the theme's accent with a dark headphones icon when on;
@@ -762,10 +717,6 @@ pub fn play_triangle(p: &egui::Painter, c: Pos2, s: f32, col: Color32) {
 /// A small right-pointing chooser arrow, like the original's drop-down arrows.
 pub fn arrow_right(p: &egui::Painter, c: Pos2, col: Color32) {
     p.add(Shape::convex_polygon(vec![pos2(c.x - 3.0, c.y - 3.0), pos2(c.x + 3.0, c.y), pos2(c.x - 3.0, c.y + 3.0)], col, Stroke::NONE));
-}
-
-pub fn stop_square(p: &egui::Painter, c: Pos2, s: f32, col: Color32) {
-    p.rect_filled(Rect::from_center_size(c, Vec2::splat(s)), 0.0, col);
 }
 
 pub fn note_name(p: u8) -> String {

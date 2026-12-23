@@ -1251,16 +1251,6 @@ pub(crate) fn bbs_text(beat: f64, bl: f64, length: bool) -> String {
     format!("{}.{}.{}", bar + o, bt + o, six + o)
 }
 
-fn pos_digits(p: &egui::Painter, r: Rect, beat: f64, bl: f64, length: bool) {
-    let (bar, bt, six) = crate::widgets::bbs_parts(beat, bl);
-    let parts = if length { [bar, bt, six] } else { [bar + 1, bt + 1, six + 1] };
-    let w = r.width() / 3.0;
-    for (k, v) in parts.iter().enumerate() {
-        let x = r.left() + w * (k as f32 + 1.0) - 8.0;
-        p.text(pos2(x, r.center().y), Align2::RIGHT_CENTER, format!("{v}{}", if k < 2 { "." } else { "" }), FontId::proportional(12.5), FIELD_TXT());
-    }
-}
-
 
 #[cfg(test)]
 mod typing_tests {
