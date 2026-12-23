@@ -54,10 +54,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Clear `became` in `DevRt::notes_off`/`forget_notes` for midi_chord/midi_scale and when the device is switched off. Test: play through Chord, Stop mid-chord, change the chord, play and release: nothing hangs; 200 stops leave the record empty.
 
-### - [ ] 908. Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize (Medium)
+### - [x] 908. Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 03:42 UTC. As the Fix line, by engine kind rather than in the callback: Main, the cue mix and the 5.1 channels are held to -1..1 only in a live engine, on the way to the sound card; an offline engine (exports, freezes, bounces, Consolidate - `Rt::new_offline`) keeps what is past 0 dB, for a float file or Normalize. Integer files are still held to full scale as craft-audio writes them (src/engine.rs). The sound played live is unchanged.
+- **To verify:** `engine::routing_engine_tests::an_offline_render_keeps_what_is_past_0_db` (a track peaking at +6 dB: `render_track` keeps peaks above 1.5 - the old code gave exactly 1 - while a live render stays at or under 1.0).
 
 `src/engine.rs:4823`: `render_chunk` clamps Main (and the 5.1 channels) to -1..1 every block, and `render_until`/`take_rendered`/`render_track` save that clamped `rt.out`. A track peaking at +6 dB played with its fader at -10 dB is clean live, but Freeze renders it at 0 dB and the float WAV is flat-topped; a float export with Normalize is clipped first, then scaled.
 

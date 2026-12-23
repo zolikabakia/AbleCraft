@@ -4877,15 +4877,23 @@ impl Rt {
                 self.master_peak[0] = self.master_peak[0].max(self.master_buf[0][i].abs());
                 self.master_peak[1] = self.master_peak[1].max(self.master_buf[1][i].abs());
             }
-            for c in self.sur_buf.iter_mut() {
-                for v in c[..n].iter_mut() {
-                    *v = v.clamp(-1.0, 1.0);
+            if !self.offline {
+                for c in self.sur_buf.iter_mut() {
+                    for v in c[..n].iter_mut() {
+                        *v = v.clamp(-1.0, 1.0);
+                    }
                 }
             }
         }
-        for c in self.master_buf.iter_mut().chain(self.cue_buf.iter_mut()) {
-            for v in c[..n].iter_mut() {
-                *v = v.clamp(-1.0, 1.0);
+        // (held to -1..1 only on the way to the sound card: an offline render - an export, a
+        // freeze, a bounce - keeps what is past 0 dB, for a float file or Normalize to scale; it
+        // was flat-topped there too - #908. An integer file is held to full scale as it is
+        // written.)
+        if !self.offline {
+            for c in self.master_buf.iter_mut().chain(self.cue_buf.iter_mut()) {
+                for v in c[..n].iter_mut() {
+                    *v = v.clamp(-1.0, 1.0);
+                }
             }
         }
         self.frame += n as u64;
@@ -8651,6 +8659,29 @@ mod routing_engine_tests {
         let (data, _) = render_track(&s, ai, 48_000).expect("a render");
         let peak = data.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.01, "the grouped track's sound is in the render: {peak}");
+    }
+
+    /// A track peaking at +6 dB rendered offline (Freeze, Consolidate, an export) keeps its peaks
+    /// past 0 dB for a float file or Normalize; played live it is still held to -1..1 on the way to
+    /// the sound card (#908: renders were flat-topped at 0 dB).
+    #[test]
+    fn an_offline_render_keeps_what_is_past_0_db() {
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Audio, 0);
+        let data = Arc::new(crate::model::AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.05).sin() * 2.0).collect()]));
+        let mut c = Clip::midi("loud", [0, 0, 0], 4.0);
+        c.audio = Some(crate::model::AudioRef { path: "loud.wav".into(), data: Some(data) });
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        let (out, _) = render_track(&s, t, 48_000).expect("a render");
+        let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 1.5, "the render keeps its +6 dB peaks: {peak}");
+        // live: held to full scale for the sound card
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.back_to_arrangement();
+        rt.play();
+        rt.render(8_192);
+        let live = rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(live > 0.9 && live <= 1.0, "live, held to 0 dB: {live}");
     }
 
     /// A track rendered on its own (Consolidate, Freeze) comes out without Track Delay - its

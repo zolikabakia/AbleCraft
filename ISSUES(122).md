@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 841 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 72 | Nothing to verify yet |
+| Open, not fixed (here) | 71 | Nothing to verify yet |
 | Numbered findings | 963 | 841 fully verified (87 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 69 Low findings
-and 1 Info: 72 open, 6 fixed in part and 44 fixed and not yet verified
+and 1 Info: 71 open, 6 fixed in part and 45 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -283,7 +283,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 822 | Audio engine | Medium | A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) | Fixed, not yet verified | 2026-12-22 13:25 | 2026-12-23 02:28 |  |
 | 843 | Audio engine | Medium | Chord and Scale's record of held keys is never cleared, so the #824 fix wears out and can end the wrong notes (came in with #824's fix) | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 02:44 |  |
-| 908 | Audio engine | Medium | Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize | Open | 2026-12-23 02:10 |  |  |
+| 908 | Audio engine | Medium | Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 03:42 |  |
 | 909 | Audio engine | Medium | The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs | Open | 2026-12-23 02:10 |  |  |
 | 910 | Audio engine | Medium | The sample position given to devices jumps when tempo, Tempo Nudge or Network Sync trim changes | Open | 2026-12-23 02:10 |  |  |
 | 911 | Security and network | Medium | An MCP change can still run after the assistant was told the call timed out (504), so a retry runs it twice | Open | 2026-12-23 02:10 |  |  |
