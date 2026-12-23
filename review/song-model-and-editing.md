@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -17,6 +17,7 @@ No finding in this category is open or waiting to be verified (every one is in `
 **Fix:** Use `insert_plain_track(TrackKind::Midi)`, as stems do (#779), if the person agrees.
 
 ### - [ ] 851. Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one (Medium)
+- **Status:** Cycle 8 review 2026-12-23 found the cause (src/editops.rs:1015): each part goes in through `insert_track`, which places the new track after the selected track, and nothing moves the selection, so every part lands at the same index and pushes the earlier ones down; `first_new` ends up on the last part. Reproduce with track 1 selected and a 3-part file (Piano, Bass, Drums): Drums, Bass, Piano. Fix as `separate_stems` does: `self.sel.set_track(TrackRef::Track(ti))` after each insert, and select the first part by uid at the end.
 
 - **Status:** Open
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
@@ -35,3 +36,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/model.rs:3924`: `insert_time_in` puts a held point at `at`, but `paste_piece` then deletes every point in [at, end), that one too, so the segment from the previous point runs to the piece's first value. Volume (0,0)->(32,1), Copy [24,28), Paste at 16: beat 8 goes from 0.25 to 0.375; on Main's tempo lane timing before the paste changes. (#811's area; held back with #850.)
 
 **Fix:** Keep a point at at-ε holding the old value for existing lanes too, or remove only points strictly after `at`. Test: automation before the paste point is unchanged.
+
+### - [ ] 981. Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/model.rs:2075`: Duplicate Loop cuts the envelope at `e` but leaves the last kept point's `curve`, and the copied points keep theirs; the bend now covers a shorter span, so the shape changes in both halves.
+
+**Fix:** Set the kept point's curve to `l.piece_curve(p.beat, e)` before pushing the point at `e`, and the same for the last copied point; one helper shared with the time edits.

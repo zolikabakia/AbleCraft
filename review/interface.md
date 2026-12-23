@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -107,3 +107,39 @@ progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(8
 `src/arrange.rs:1772`: comp_take (1761/1772), clip_view's `*dst = nc` (detail.rs:1088), follow_action_chain (session.rs:1325) and the activate toggle (session.rs:1243) make no clips_locked check.
 
 **Fix:** Call refuse_locked in each, and extend nothing_changes_a_frozen_tracks_clips with them.
+
+### - [ ] 977. Shift+Left from the insert marker grows the Arrangement time selection one step and then stops (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/app.rs:6081`: The first Shift+Left makes (a+d, a); each later one goes to the `Some(..) if shift` arm, which only moves the end: `(b + d).max(a + g)` stays at `a`.
+
+**Fix:** Remember the anchor (the side the selection grew from) and move the start edge when the selection lies left of it. Test: three Shift+Left presses give a three-step selection.
+
+### - [ ] 978. Delete on a Shift-picked slot block makes an undo step even when nothing is deleted (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/app.rs:3189`: `delete_selected` calls `self.changed()` without checking that any slot changed (a block only on frozen tracks, or of empty slots): the Set is marked modified and an empty step goes into History.
+
+**Fix:** Track whether any slot went from Some to None and call `changed()` only then. Test: a block on a frozen track: Delete leaves the undo history and the modified flag alone.
+
+### - [ ] 979. Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/session.rs:1081`: The press branch for those modes calls `sel.set_clip`/`set_track` without the preference check the Trigger/Toggle click branch makes.
+
+**Fix:** Wrap the two calls in `if self.prefs.select_on_launch`. Test: with it off, a Gate clip's launch leaves the selection.
+
+### - [ ] 982. A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/detail.rs:1381`: In `clip_envelopes` the `resp.clicked()` branch sets `changed = true` even when `near(pos)` finds an existing point and nothing is added; `commit_now` keeps the step.
+
+**Fix:** Set `changed` only when a point or envelope was added; leave real moves to the drag. Look for every `changed = true` in the clip panel/detail editors set on a click that changes nothing.

@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -35,3 +35,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/stress.rs:524`: torture cases 2|3, 4 and 7|8 move or insert devices at any index (instrument after effects, effect before the instrument).
 
 **Fix:** Route torture edits through `place_for` (and an in-chain move check); run the #867 test on torture_edit too.
+
+### - [ ] 980. A partial golden re-record (ABLECRAFT_WRITE_GOLDEN_ONLY) skips the check that refuses silent or pass-through recordings (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/golden.rs:268`: Only the full ABLECRAFT_WRITE_GOLDEN=1 path runs the 'silent, or the input as it came' guard (#89, #181); the ONLY path writes `now[k]` unchecked. A device moved onto craft-libs that came out silent from a wrong mapping would be recorded as golden and pass forever.
+
+**Fix:** Apply the same empty/passed_along check (honouring MAY_CHECK_NOTHING and passes_sound_along) per key in the ONLY branch. And check the devices re-recorded in the CraftLibs job (Phaser, Flanger, Expander/Gate, Maximizer, Ring Mod, Signal Generator, Gain, Dither, Invert, EQ 1-Band) against the guard now. Test: an ONLY run of a silent device fails.

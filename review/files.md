@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(80).md).
+progress and the Work list of every finding are in [`ISSUES(96).md`](../ISSUES(96).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -68,3 +68,30 @@ progress and the Work list of every finding are in [`ISSUES(80).md`](../ISSUES(8
 `src/single.rs:321 (claim_at), the FRONT flag`: Since #913 a launch whose paths can't go as one line of text runs beside the running copy and opens its Sets itself. On the way it connects to the running copy and closes the connection with nothing said, and the running copy treats any closed connection as a plain second launch: it sets the process-wide `FRONT` flag and brings its window forward, over the new copy that is opening the Sets. Found by the builder while fixing the CI clash of #913's test (note in #913's section, 2026-12-23 07:40 UTC).
 
 **Fix:** Decide Beside before connecting (check the paths first, then claim), or have the launch say `BESIDE` before closing so the running copy leaves its window alone; only a launch that hands over (or has no Sets) brings it forward. Test: a launch with a line-break path leaves `FRONT` unset; a plain second launch still sets it.
+
+### - [ ] 973. Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/library.rs:368`: `rack_pads`, `load_als` and `load_preset_device` call `Prefs::load()` only to read `places`; it also runs `set_locations` and `apply_performance`, overwriting the library/autosave folders and THREADS/REST/FLUSH_DENORMALS with stored values. `rack_pads` ignores the `places` its caller has (als.rs:899).
+
+**Fix:** Pass `places` into `rack_pads`; read places with a side-effect-free getter (`with_store(|s| s.get().places.clone())`). Test: loading an .adg leaves a changed thread setting alone.
+
+### - [ ] 974. On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/single.rs:312`: `Stream::connect` fails with ERROR_PIPE_BUSY while the running copy has no free instance waiting (between accepts, or in its 20x10 ms wait for stalled readers); any connect error is taken as nobody answered. Two Sets double-clicked quickly can open a second window.
+
+**Fix:** On a busy/temporary connect error wait and retry briefly (WaitNamedPipe semantics); take over only when the pipe doesn't exist. Test: a listener busy with one client; a second launch retries and hands over.
+
+### - [ ] 975. An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+
+`src/sfz.rs:166`: `parse` drops every `#` line other than `#define`, so `#include "mapping.sfz"` is lost; many free SFZ instruments (the SFZ Instruments library in FREE_LIBRARIES) split their regions this way.
+
+**Fix:** Resolve `#include` relative to the .sfz's folder with a depth limit and the same size limit as the main file (and no escaping the instrument folder); at least report skipped includes. Test: a main file with only `#include` loads its regions.
