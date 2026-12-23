@@ -1124,10 +1124,10 @@ pub struct Device {
     pub pads_by_note: bool,
     #[serde(default)]
     pub show_chains: bool,
-    #[serde(default = "shown")]
+    #[serde(default = "yes")]
     pub show_pad_panel: bool,
     /// The title bar shows the preset's name (on) or the device's own name (off).
-    #[serde(default = "shown")]
+    #[serde(default = "yes")]
     pub show_preset_name: bool,
     /// Hi-Quality (its menu): the effect runs at twice the sample rate, so distortion's new
     /// high partials don't fold back as harsh tones (aliasing)
@@ -1345,10 +1345,6 @@ pub enum DeviceRole {
     Instrument,
     MidiEffect,
     Other,
-}
-
-fn shown() -> bool {
-    true
 }
 
 /// The furthest frame a zone's start, end or loop start may name (2^40: some 290 days at
@@ -2548,12 +2544,8 @@ pub struct Song {
     #[serde(default)]
     pub scale: u8,
     /// Scale awareness on/off (the purple control-bar toggle).
-    #[serde(default = "def_scale_on")]
+    #[serde(default = "yes")]
     pub scale_on: bool,
-}
-
-fn def_scale_on() -> bool {
-    true
 }
 
 /// Which track a UI action means.

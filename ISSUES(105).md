@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 52 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 53 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 47 | Nothing to verify yet |
+| Open, not fixed (here) | 46 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -381,7 +381,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:39 |  |
 | 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Open | 2026-12-23 02:55 |  |  |
 | 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Open | 2026-12-23 02:55 |  |  |
-| 962 | Code quality | Low | Three serde default fns in model.rs all return true | Open | 2026-12-23 02:55 |  |  |
+| 962 | Code quality | Low | Three serde default fns in model.rs all return true | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:41 |  |
 | 963 | Code quality | Low | Three sfz tests write the same test tone WAV by hand | Open | 2026-12-23 02:55 |  |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 

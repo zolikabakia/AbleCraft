@@ -338,10 +338,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `fn spawn_scan(st, what: &str, scan, done: fn(usize)) -> bool` naming the thread 'plug-in {what}', logging 'couldn't start the plug-in {what}: {e}', calling done(v.len()) before setting the list. Same order and texts. Covered by the_first_scan_never_holds_up_the_window and a_rescan_never_holds_up_the_window. (Touches the code #912 changes: do #912 first.)
 
-### - [ ] 962. Three serde default fns in model.rs all return true (Low)
+### - [x] 962. Three serde default fns in model.rs all return true (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:41 UTC. `shown` and `def_scale_on` are deleted; their three `#[serde(default = ...)]` attributes name `yes`, the same `-> bool { true }` (src/model.rs). The file format is unchanged (the fn name isn't in it).
+- **To verify:** Build, clippy and the full suite pass (`bad_values_from_a_file_are_repaired`, `reopening_loads_takes_racks_and_frozen_tracks`).
 
 `src/model.rs:648 (yes), 1343 (shown), 2537 (def_scale_on); used at 629, 1120, 1123, 2465, 2533`: `yes`, `shown` and `def_scale_on` are the same `-> bool { true }`, used only as #[serde(default = ...)]; the fn name is not part of the file format.
 
