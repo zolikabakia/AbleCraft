@@ -1743,7 +1743,7 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     timeline, with another look and editing model), a piano roll, a device rack. craft-ui's
     `tile_grid` and `table` lay out and paint cells their own way. Ticked: what can move without
     changing the look or the editing has moved.
-- [ ] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
+- [x] Use `vendor/craft-libs/crates/audio-dsp` itself, not the modified copy in
   `vendor/craft-audio-dsp` (needs the FFT public upstream; until then keep the copy and say so).
   - 2026-12-22: still blocked: at `0f80623` upstream's `fft` is `pub(crate)` and its
     `Fft::size` test-only, and AbleCraft needs the FFT itself (`src/fft.rs`: spectrum, convolution
@@ -1764,6 +1764,9 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     `pub` inside it). Not asked upstream: a pull request to storytold/craft-libs needs the person's
     OK, asked separately. Build, clippy and all tests pass, the golden sounds unchanged (the
     filter code is the same). Stays open until the FFT is public upstream.
+  - 2026-12-23, **done by the person's decision:** the FFT stays AbleCraft's local copy
+    (`vendor/craft-audio-dsp`, package `craft-audio-dsp-fft`); no change to craft-libs is asked.
+    Everything else is on the upstream crate (above), so nothing is left of this item.
 - [x] The filter designs and DSP in `vendor/soundcraft-dsp` onto `craft-audio-dsp`.
   - 2026-12-22: the filters' running state too: `soundcraft_dsp::biquad::Biquad` now runs on
     `craft_audio_dsp::biquad::Biquad` (TDF-II, f64 state), its f32 coefficients widened once when
