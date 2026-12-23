@@ -31,10 +31,12 @@ count a busy lock as an input underrun.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [ ] 970. Deleting a device can stall the audio while its plug-in shuts down under the engine lock (Medium)
+### - [x] 970. Deleting a device can stall the audio while its plug-in shuts down under the engine lock (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 15:50 UTC. Devices a sync finds the new Set no longer uses (left over in a track's chain, in a rack's or kit's chains, or on a deleted track) are put aside in a thread-local list (`LET_GO`, beside `PREPARED`) instead of being dropped under the engine's lock, and `let_go_now` drops them once it is released: in `sync_song_counted` after its lock, in `Rt::sync` and the stress run's syncs (src/engine.rs, src/stress.rs).
+- **To verify:** `engine::routing_engine_tests::removed_devices_are_let_go_after_the_lock` (a device taken out and a track deleted: under the lock both are put aside, not dropped, and `sync_song` leaves none behind; checked to fail when they are dropped at once).
 
 `src/engine.rs:3075`: In `sync_with`, under the engine lock, `sync_devices(std::mem::take(&mut tr.devs), ...)` drops every old device the new Set no longer uses when it returns; a hosted plug-in's destructor and editor close run while the audio callback waits on `rt.lock()`. Only unused PREPARED devices are let go after the lock.
 

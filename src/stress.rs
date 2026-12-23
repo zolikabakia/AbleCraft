@@ -900,6 +900,7 @@ fn sync_wait_seen(s: &Song, mut seen: impl FnMut(f32, f32)) -> (f64, f64) {
         now = now.min(t0.elapsed().as_secs_f64());
         seen(prev, rt.song.tracks[0].volume_db);
         drop(old);
+        crate::engine::let_go_now();
     }
     (before, now)
 }

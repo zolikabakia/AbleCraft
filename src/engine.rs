@@ -3041,6 +3041,7 @@ impl Rt {
     pub fn sync(&mut self, song: &Song) {
         let old = self.sync_with(song, Arc::new(crate::model::grooved(song)));
         drop(old);
+        let_go_now();
     }
 
     /// `sync` with the engine's copy of the Set (`grooved`: the Set with its Groove Pool applied)
@@ -3130,6 +3131,13 @@ impl Rt {
                 }
         }
         let before = self.tracks.len();
+        // (a deleted track's devices are let go after the lock too - #970)
+        alive.sort_unstable();
+        for (uid, tr) in self.tracks.iter_mut() {
+            if alive.binary_search(uid).is_err() {
+                put_aside(std::mem::take(&mut tr.devs));
+            }
+        }
         keep_only(&mut self.tracks, &mut alive);
         if changed || self.tracks.len() != before {
             self.readout.tracks_gen.fetch_add(1, std::sync::atomic::Ordering::Release);
@@ -5360,6 +5368,21 @@ thread_local! {
     /// How many devices syncs on this thread took ready-made (for the tests: counted per thread,
     /// so a test running alongside, syncing its own Set, doesn't add to it - #84).
     static PREPARED_USED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Running devices a sync found the new Set no longer uses, kept to be let go after the
+    /// engine's lock is (`let_go_now`): a hosted plug-in shuts down and closes its window when
+    /// dropped, and under the lock the audio waited for it (#970).
+    static LET_GO: std::cell::RefCell<Vec<DevRt>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Devices to let go of once the engine's lock is released (see `LET_GO`).
+fn put_aside(devs: impl IntoIterator<Item = DevRt>) {
+    LET_GO.with(|v| v.borrow_mut().extend(devs));
+}
+
+/// Lets go of the devices syncs on this thread put aside: called with the engine's lock released.
+pub(crate) fn let_go_now() {
+    let gone = LET_GO.with(|v| std::mem::take(&mut *v.borrow_mut()));
+    drop(gone);
 }
 
 /// How many devices syncs on this thread have taken ready-made.
@@ -5474,6 +5497,7 @@ pub fn sync_song_counted(engine: &std::sync::Mutex<Rt>, song: &Song, n: Option<u
     drop(old);
     let left = PREPARED.with(|m| std::mem::take(&mut *m.borrow_mut()));
     drop(left);
+    let_go_now();
 }
 
 /// A track's MIDI going out to an external port on channel `ch` (MIDI To a port, or the
@@ -5530,7 +5554,10 @@ fn chain_rt(pool: &mut Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainR
 /// state; new ones are made and prepared; every one gets the model's settings. Racks get their
 /// chains the same way.
 fn sync_devices(mut old: Vec<DevRt>, devices: &[Device], sr: f32, offline: bool) -> Vec<DevRt> {
-    sync_devices_from(&mut old, devices, sr, offline)
+    let out = sync_devices_from(&mut old, devices, sr, offline);
+    // (the ones no longer used are let go after the lock - #970)
+    put_aside(old);
+    out
 }
 
 /// As `sync_devices`, taking the running devices from `old` and leaving the ones not used there.
@@ -5747,6 +5774,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         pool.extend(c.devs);
                     }
                     dr.chains = d.chains.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
+                    put_aside(pool);
                     for (c, l) in dr.chains.iter_mut().zip(lags) {
                         (c.lag, c.lag_pos) = l;
                     }
@@ -5779,6 +5807,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         pool.extend(c.devs);
                     }
                     dr.returns = d.kit_returns.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
+                    put_aside(pool);
                     for (c, l) in dr.returns.iter_mut().zip(lags) {
                         (c.lag, c.lag_pos) = l;
                     }
@@ -8781,6 +8810,39 @@ mod routing_engine_tests {
         }
         let loud: Vec<usize> = out.chunks(4_100).map(|c| c.iter().filter(|v| v.abs() > 0.1).count()).collect();
         assert!(loud.iter().take(2).all(|&n| n > 50), "each round plays its burst: {loud:?}");
+    }
+
+    /// A device taken out of the Set, and a deleted track's devices, aren't dropped while the
+    /// engine's lock is held - a hosted plug-in shuts down when dropped, and the audio waited -
+    /// but put aside and let go once the lock is released (#970).
+    #[test]
+    fn removed_devices_are_let_go_after_the_lock() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        s.tracks[a].devices = vec![s.device("gain").unwrap(), s.device("chorus").unwrap()];
+        s.tracks[b].devices = vec![s.device("gain").unwrap()];
+        s.fix();
+        let (chorus, gone_track) = (s.tracks[a].devices[1].uid, s.tracks[b].devices[0].uid);
+        let engine = std::sync::Mutex::new(Rt::new(&s, 48_000.0));
+        sync_song(&engine, &s);
+        let mut s2 = s.clone();
+        s2.tracks[a].devices.truncate(1);
+        s2.tracks.remove(b);
+        // what the sync does under the lock
+        {
+            let mut rt = engine.lock().unwrap();
+            let old = rt.sync_with(&s2, Arc::new(crate::model::grooved(&s2)));
+            drop(old);
+            let held: Vec<u64> = LET_GO.with(|v| v.borrow().iter().map(|d| d.uid).collect());
+            assert!(held.contains(&chorus) && held.contains(&gone_track), "put aside, not dropped under the lock: {held:?}");
+        }
+        let_go_now();
+        assert!(LET_GO.with(|v| v.borrow().is_empty()), "let go once the lock is released");
+        // and sync_song itself leaves nothing put aside
+        sync_song(&engine, &s);
+        sync_song(&engine, &s2);
+        assert!(LET_GO.with(|v| v.borrow().is_empty()), "sync_song lets go after its lock");
     }
 
     /// A Dual Reverb with a short Decay and a long Predelay, given one hit and then silence, is
