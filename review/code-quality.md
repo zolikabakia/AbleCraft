@@ -253,10 +253,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** Delete both lines. Comments only.
 
-### - [ ] 960. capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll (Low)
+### - [x] 960. capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:32 UTC. 2026-12-23: tools/control_channel.py holds call(port, token, method, params, timeout) and wait_started(port, token, timeout) (the ok answer, else the last one or None); capture-popups.py (20 s) and single-instance-check.py (10 s, its FAIL text with the last answer) use them
+- **To verify:** both scripts run against the release build print the same lines as before (done 2026-12-23: single-instance-check PASS, capture-popups with a cmd step saved 0.png and 1.png, outputs equal apart from the temporary folder name)
 
 `tools/capture-popups.py:24-34, 50-58; tools/single-instance-check.py:25-35, 42-54`: Both define `call(method, params)` (connect to 127.0.0.1:port, `auth {token}` and the request, return the auth error or the second line) and poll `call("app.state")` 60 x 0.5 s. Differences: socket timeout 20 s vs 10 s; single-instance-check keeps the last answer for its FAIL text. (#902 is the separate MCP pair.)
 

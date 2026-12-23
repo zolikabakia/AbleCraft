@@ -3,7 +3,10 @@ starts AbleCraft with its control channel, launches it a second time with a Set,
 first copy (over the control channel) which Set it has open; then quits it.
     python tools/single-instance-check.py path/to/ablecraft[.exe]
 A window opens for a few seconds."""
-import json, os, shutil, socket, subprocess, sys, tempfile, time
+import os, shutil, subprocess, sys, tempfile, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import control_channel  # noqa: E402
 
 exe = os.path.abspath(sys.argv[1])
 home = tempfile.mkdtemp(prefix="ablecraft-single-")
@@ -24,15 +27,7 @@ def state_of():
 
 def call(method, params=None):
     """One request on a new connection, after the control channel's `auth {token}`."""
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
-        f = s.makefile("rwb")
-        f.write((json.dumps({"id": 0, "method": "auth", "params": {"token": token}}) + "\n").encode())
-        f.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
-        f.flush()
-        auth = json.loads(f.readline())
-        if not auth.get("ok"):
-            return auth
-        return json.loads(f.readline())
+    return control_channel.call(port, token, method, params, timeout=10)
 
 
 # (the copy under test runs with a separate home: its hand-over pipe is its own, never the one
@@ -40,16 +35,8 @@ def call(method, params=None):
 first = subprocess.Popen([exe, "--control", str(port)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 ok = False
 try:
-    state = None
-    for _ in range(60):
-        try:
-            state = call("app.state")
-            if state.get("ok"):
-                break
-        except (OSError, ValueError):
-            pass
-        time.sleep(0.5)
-    else:
+    state = control_channel.wait_started(port, token, timeout=10)
+    if not (state or {}).get("ok"):
         sys.exit(f"FAIL: AbleCraft did not start (last answer: {state})")
     print("first copy running:", state)
     demo = os.path.join(home, "demo")

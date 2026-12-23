@@ -8,7 +8,10 @@ A step is one of:
   "hold:KEY" / "release" (a key held down, let go), "cmd:<command id>".
 With no steps only the window is pictured. A step it doesn't know stops the run.
 Pictures are saved as OUTDIR/<n>.png."""
-import base64, json, os, shutil, socket, subprocess, sys, tempfile, time
+import base64, os, shutil, subprocess, sys, tempfile, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import control_channel  # noqa: E402
 
 exe, theme, out = os.path.abspath(sys.argv[1]), sys.argv[2], os.path.abspath(sys.argv[3])
 steps = sys.argv[4:]
@@ -22,15 +25,7 @@ if os.environ.get("CAPTURE_DEMO"):
 
 
 def call(method, params=None):
-    with socket.create_connection(("127.0.0.1", port), timeout=20) as s:
-        f = s.makefile("rwb")
-        f.write((json.dumps({"id": 0, "method": "auth", "params": {"token": token}}) + "\n").encode())
-        f.write((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
-        f.flush()
-        auth = json.loads(f.readline())
-        if not auth.get("ok"):
-            return auth
-        return json.loads(f.readline())
+    return control_channel.call(port, token, method, params, timeout=20)
 
 
 def shot(name):
@@ -49,14 +44,7 @@ def shot(name):
 args = [exe] + ([os.environ["CAPTURE_SET"]] if os.environ.get("CAPTURE_SET") else []) + ["--control", str(port)]
 app = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
-    for _ in range(60):
-        try:
-            if call("app.state").get("ok"):
-                break
-        except (OSError, ValueError):
-            pass
-        time.sleep(0.5)
-    else:
+    if not (control_channel.wait_started(port, token, timeout=20) or {}).get("ok"):
         sys.exit("FAIL: AbleCraft did not start")
     time.sleep(1.0)
     shot("0.png")
