@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 
@@ -30,14 +30,3 @@ count a busy lock as an input underrun.
 `src/engine.rs:4845`: `start_input` reads the output rate once and builds the input format and the `Resample` step from it (the fix for #204). `open()` rebuilds `Rt` at a new rate but keeps the running input stream and its queue. Input at 48 kHz, output switched from 48 to 44.1 kHz: takes play about 8.8 % slow and low, and the input queue overflows.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
-
-### - [x] 970. Deleting a device can stall the audio while its plug-in shuts down under the engine lock (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 15:50 UTC. Devices a sync finds the new Set no longer uses (left over in a track's chain, in a rack's or kit's chains, or on a deleted track) are put aside in a thread-local list (`LET_GO`, beside `PREPARED`) instead of being dropped under the engine's lock, and `let_go_now` drops them once it is released: in `sync_song_counted` after its lock, in `Rt::sync` and the stress run's syncs (src/engine.rs, src/stress.rs).
-- **To verify:** `engine::routing_engine_tests::removed_devices_are_let_go_after_the_lock` (a device taken out and a track deleted: under the lock both are put aside, not dropped, and `sync_song` leaves none behind; checked to fail when they are dropped at once).
-
-`src/engine.rs:3075`: In `sync_with`, under the engine lock, `sync_devices(std::mem::take(&mut tr.devs), ...)` drops every old device the new Set no longer uses when it returns; a hosted plug-in's destructor and editor close run while the audio callback waits on `rt.lock()`. Only unused PREPARED devices are let go after the lock.
-
-**Fix:** Return the unused `DevRt`s from `sync_with` (as it returns the old Song) and drop them after the lock is released. Test: a device whose Drop records whether the engine lock is held is dropped outside it.

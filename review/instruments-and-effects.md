@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -82,17 +82,6 @@ anything `set_param` does counts as audio-thread work.
 `src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
-
-### - [x] 976. During a count-in Auto Filter's synced LFO goes far outside its range (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 16:25 UTC. Auto Filter's synced LFO phase wraps with `rem_euclid(1.0)` in the resync, in `lfo_value` and in the phase advance, so a count-in's negative position lands in 0..1 (src/fx.rs); the other synced LFOs (Auto Pan, Pump, the Chorus's) already wrap that way.
-- **To verify:** `fx::count_in_lfo_tests::a_count_in_keeps_the_synced_lfo_in_range` (every shape, quarters -4 to 0: the phase in 0..1, the value in -1..1; checked to fail, phase -0.61, on the old code).
-
-`src/fx.rs:358`: The resync sets `self.phase = (self.beats / beats).fract()`, and quarters are negative during a count-in, so the phase is negative; `lfo_value`'s `fract()` and `inst::fr` keep it negative: Triangle reaches -3.8 (cutoff pinned at 20 Hz), Saw Down 2.4, Random never redraws.
-
-**Fix:** `rem_euclid(1.0)` in the resync, in `lfo_value` and the phase advance. Test: quarters from -4 to 0 keep the LFO value in -1..1. Check the other synced LFOs (Auto Pan, Chorus, etc.) for the same `fract()` on a negative position.
 
 ### - [ ] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
 

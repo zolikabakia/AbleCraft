@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -26,14 +26,3 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
-
-### - [x] 980. A partial golden re-record (ABLECRAFT_WRITE_GOLDEN_ONLY) skips the check that refuses silent or pass-through recordings (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 16:30 UTC. One guard, `checking_nothing`, refuses runs that would check nothing (silent, or the input as it came, honouring MAY_CHECK_NOTHING and passes_sound_along) in the full re-record and now in the partial one too: `record_only` checks the named devices' runs first and records nothing if one fails (src/golden.rs). The devices re-recorded in the CraftLibs job all pass it (`the_recording_holds_no_run_that_checks_nothing`).
-- **To verify:** `golden::a_partial_recording_refuses_a_run_that_checks_nothing` (a silent and a passed-along run named for a partial re-record: refused, nothing recorded; checked to fail without the guard) and `golden::the_recording_holds_no_run_that_checks_nothing` (the recording, the ten re-recorded CraftLibs devices included).
-
-`src/golden.rs:268`: Only the full ABLECRAFT_WRITE_GOLDEN=1 path runs the 'silent, or the input as it came' guard (#89, #181); the ONLY path writes `now[k]` unchecked. A device moved onto craft-libs that came out silent from a wrong mapping would be recorded as golden and pass forever.
-
-**Fix:** Apply the same empty/passed_along check (honouring MAY_CHECK_NOTHING and passes_sound_along) per key in the ONLY branch. And check the devices re-recorded in the CraftLibs job (Phaser, Flanger, Expander/Gate, Maximizer, Ring Mod, Signal Generator, Gain, Dither, Invert, EQ 1-Band) against the guard now. Test: an ONLY run of a silent device fails.

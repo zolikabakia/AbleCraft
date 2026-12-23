@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(90).md`](ISSUES(90).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(82).md`](ISSUES(82).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,12 +9,12 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 902 findings: 38 High, 454 Medium, 409 Low and 1 Info.
+On 2026-12-22 this list holds 910 findings: 38 High, 459 Medium, 412 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
 
-## Audio engine (112)
+## Audio engine (113)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -125,6 +125,7 @@ of the commit that took the finding off the open list (named after it).
 | 909 | Medium | The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs | 2026-12-23 03:50 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `render_asks_for_no_memory_across_layout_changes` fails with the fix's non-test code taken out at `6d5ad631` and passes with it in. |
 | 822 | Medium | A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) | 2026-12-23 02:28 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `render_never_asks_how_many_cores` passes at `81182028` and fails with the fix broken by hand (`auto_threads` looking the cores up again on every call); taking the fix out whole doesn't compile. `a_long_recording_asks_for_no_memory_in_render`, which failed on Linux CI before, passes on ubuntu-22.04 and 24.04 at `81182028`. |
 | 910 | Medium | The sample position given to devices jumps when tempo, Tempo Nudge or Network Sync trim changes | 2026-12-23 03:59 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `the_transport_counts_samples_on_whatever_the_rate` passes at `81182028` and fails with the fix broken by hand (the sample position worked out afresh every block); taking the fix out whole doesn't compile. |
+| 970 | Medium | Deleting a device can stall the audio while its plug-in shuts down under the engine lock | 2026-12-23 15:50 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `removed_devices_are_let_go_after_the_lock` passes at `38f5d500` and fails with the fix broken by hand (`put_aside` dropping the devices at once); CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 574 | Low | After a device panics on a worker thread, its track's controller list is lost and grown again on the audio thread | 2026-12-11 09:30 | 2026-12-16 | Test engine::parallel_tests::a_panicking_job_keeps_its_tracks_controller_room: a test-only hook (engine::PANIC_JOB_TR, by the track state's address) makes one worker job panic outside the devices' own guard; the track's controller list keeps its 64 entries of room. Putting the list back inside the guarded part, as before the fix, fails it (0 of 64) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 646 | Low | A quick key tap can hang a note when 64 or more live events wait in one callback | 2026-12-20 17:22 | 2026-12-20 21:05 | Test `engine::routing_engine_tests::a_tap_behind_a_flood_of_live_events_ends`, checked by a separate validation to fail with the fix's code taken out (commit `d4b3facf` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 699 | Low | Syncing the engine still compares every track with every other when it drops removed tracks (#338's fix doesn't cover it) | 2026-12-20 17:18 | 2026-12-20 21:20 | Test `dropping_removed_tracks_compares_little`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (`keep_only` searching the list per track again; fix commit `e9ab265d`) and to pass in CI run 50671274029 (all four platforms) |
@@ -218,7 +219,7 @@ of the commit that took the finding off the open list (named after it).
 | 857 | Low | Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) | 2026-12-23 03:07 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `queued_lights_never_reach_a_port_that_is_no_longer_theirs` fails with the fix's non-test code taken out at `de7c6b81` and passes with it in. |
 | 972 | Low | With two Sync inputs both sending MIDI clock, the tempo never follows | 2026-12-23 14:48 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `two_clock_inputs_still_set_the_tempo` fails with the fix's non-test code (`065b27f6`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 
-## Interface (235)
+## Interface (238)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -457,8 +458,11 @@ of the commit that took the finding off the open list (named after it).
 | 928 | Low | Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view | 2026-12-23 10:06 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `ctrl_and_the_wheel_zoom_the_sample_view` fails with the fix's non-test code taken out at `a7a85c5b` and passes with it in. |
 | 929 | Low | One wheel notch over the kit's pads doesn't move the bank | 2026-12-23 10:23 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `one_wheel_notch_moves_the_pads_one_row` fails with the fix's non-test code taken out at `5a5f3036` and passes with it in. |
 | 934 | Low | Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) | 2026-12-23 13:41 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `every_lane_edit_leaves_the_lane_in_start_order` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (`keep_lanes_in_order` not called in `settle_edits`). |
+| 977 | Low | Shift+Left from the insert marker grows the Arrangement time selection one step and then stops | 2026-12-23 16:19 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `shift_left_keeps_growing_the_time_selection` fails with the fix's non-test code (`5aafcde2`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
+| 978 | Low | Delete on a Shift-picked slot block makes an undo step even when nothing is deleted | 2026-12-23 16:12 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `deleting_a_block_with_nothing_to_delete_makes_no_step` fails with the fix's non-test code (`ffd9c4db`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
+| 979 | Low | Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off | 2026-12-23 16:06 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_gate_clips_launch_keeps_the_selection_with_select_on_launch_off` fails with the fix's non-test code (`5bf6c223`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 
-## Files (89)
+## Files (91)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -547,12 +551,14 @@ of the commit that took the finding off the open list (named after it).
 | 912 | Medium | While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working | 2026-12-23 04:38 | 2026-12-23 08:50 | Validation 2026-12-23 (separate reviewer): `a_read_plug_in_answers_during_a_scan` passes at `a76a8435` and fails with the fix broken by hand (the scan checked before the tables already read, as before); taking the fix out whole doesn't compile. |
 | 932 | Medium | Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) | 2026-12-23 13:19 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `converting_a_looping_session_clip_keeps_its_loop` fails with the fix's non-test code (`974964d1`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 973 | Medium | Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine | 2026-12-23 14:53 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `loading_a_rack_preset_leaves_the_settings_alone` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the places read through `Prefs::load` again). |
+| 975 | Medium | An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' | 2026-12-23 16:01 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `an_instrument_with_its_regions_in_an_include_loads_them` fails with the fix's non-test code (`f50e7825`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
+| 974 | Medium | On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy | 2026-12-23 15:56 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_launch_waits_out_a_busy_pipe_and_hands_over` passes at `38f5d500` and fails with the fix broken by hand (the busy-pipe retry taken out); CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 716 | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | 2026-12-20 18:34 | 2026-12-20 21:05 | Test `library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad`, checked by a separate validation to fail with the fix's code taken out (commit `ffd1d292` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 773 | Low | On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good | 2026-12-21 07:11 | 2026-12-21 21:15 UTC | Test `single::tests::many_silent_connections_dont_stop_the_hand_overs_for_good` (fix `e3e66248`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); the test runs on Windows only in effect (the pipe), checked on Windows |
 | 846 | Low | Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket | 2026-12-22 21:10 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `two_launches_at_once_make_one_first` fails with the fix's non-test code taken out at `2d5a6de0` and passes with it in. |
 | 964 | Low | A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) | 2026-12-23 13:14 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_launch_that_opens_its_sets_beside_leaves_the_window_alone` fails with the fix's non-test code (`3ba1d248`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 
-## Instruments and effects (101)
+## Instruments and effects (102)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -650,6 +656,7 @@ of the commit that took the finding off the open list (named after it).
 | 933 | Medium | A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) | 2026-12-23 13:24 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_warped_looped_zone_never_replays_its_attack` fails with the fix's non-test code (`fb4d386e`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 967 | Medium | Devices on craft-libs never get offline mode in an export, freeze or bounce (came in with the CraftLibs move) | 2026-12-23 14:23 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `offline_reaches_the_effect_prepare_makes` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (`prepare` not handing the offline flag on). |
 | 968 | Medium | Every render of a craft-libs device starts at craft-libs' defaults and glides to the device's settings (a Gain at -96 dB opens with ~20 ms at full level) (came in with the CraftLibs move) | 2026-12-23 14:30 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_render_starts_at_the_devices_settings` fails with the fix's non-test code (`d119ddff`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
+| 976 | Medium | During a count-in Auto Filter's synced LFO goes far outside its range | 2026-12-23 16:25 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_count_in_keeps_the_synced_lfo_in_range` fails with the fix's non-test code (`aa887afd`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 | 659 | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | 2026-12-20 18:29 | 2026-12-20 21:05 | Test `fx3::tests::a_stutter_starts_on_the_line_playback_starts_on`, checked by a separate validation to fail with the fix's code taken out (commit `d6baa799` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 658 | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | 2026-12-20 18:22 | 2026-12-20 22:45 | Test `inst::tests::a_string_note_on_writes_only_its_pluck` (rewritten in `61699b1c` to count every write), checked by a separate validation to fail with the full buffer clear put back after the note-on and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
@@ -763,7 +770,7 @@ of the commit that took the finding off the open list (named after it).
 | 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 | 922 | Low | After Consolidate a same-sized clip on another track can end up selected | 2026-12-23 09:15 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `consolidate_picks_its_own_new_clip` fails with the fix's non-test code taken out at `84665646` and passes with it in. |
 
-## Tests and startup (68)
+## Tests and startup (69)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -815,6 +822,7 @@ of the commit that took the finding off the open list (named after it).
 | 687 | High | `--bench`, `--profile` or `--stress` followed by a Set name writes the report over the Set | 2026-12-18 07:46 | 2026-12-20 11:12 | Test `cli_tests::options_that_dont_apply_are_refused`, checked by a separate validation to fail with the fix's code taken out (commit `b11606a8` reversed but its test) and to pass in CI run 50269405516 |
 | 439 | Medium | The command-line modes can hang on exit after loading a hosted plug-in | 2026-12-05 21:13 | 2026-12-20 11:12 | Try-out 439 on Windows, 2026-12-20: a copy of the Feature Showcase with the Raum VST3 on its first track exported with `--export` and the program ended by itself in 13 s (exit 0); the export differs from the same Set without Raum, which exports the same twice, so the plug-in ran |
 | 820 | Medium | The stress and torture runs remove and move devices without the app's cleanup, so they test Sets the app can't make | 2026-12-22 12:08 | 2026-12-22 13:10 | Validation 2026-12-22 (separate reviewer): `the_runs_device_edits_leave_nothing_aimed_at_a_device_gone` fails with the fix's non-test code taken out at `e128ca58` and passes with it in. |
+| 980 | Medium | A partial golden re-record (ABLECRAFT_WRITE_GOLDEN_ONLY) skips the check that refuses silent or pass-through recordings | 2026-12-23 16:30 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_partial_recording_refuses_a_run_that_checks_nothing` passes at `38f5d500` and fails with the fix broken by hand (`record_only` without the check-nothing guard); CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 229 | Low | Any window error switches the Graphics setting back to OpenGL | 2026-12-06 18:24 | 2026-12-11 16:41 | Test `report_tests::only_a_failed_directx_start_by_the_setting_resets_it`, checked to fail with the renderer-error condition taken out ('another window error') and with the setting check taken out ('ABLECRAFT_GRAPHICS=wgpu chose it, not the setting') |
 | 552 | Low | `--mcp` exits 0 when the MCP server stops on an error | 2026-12-09 13:10 | 2026-12-11 16:41 | A try-out (2026-12-11) of `--mcp` with the release build: input ended normally exits 0; with the reader of its output gone it exits 1 with 'the MCP server stopped: The pipe is being closed. (os error 232)' |
 | 588 | Low | `only_one_rewrites_the_golden_data` changes ABLECRAFT_WRITE_GOLDEN while the golden tests run, breaking a re-record (from #91's fix) | 2026-12-11 19:40 | 2026-12-11 19:45 | Test golden::only_one_rewrites_the_golden_data now checks write_flag without touching the environment (fails if any value but 1 re-records); the documented re-record, ABLECRAFT_WRITE_GOLDEN=1 cargo test golden, then ran with every recording test writing and all 7 passing |

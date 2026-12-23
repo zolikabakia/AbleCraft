@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(90).md).
+progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(82).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -50,25 +50,3 @@ progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(9
 
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
-
-### - [x] 974. On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 15:56 UTC. `claim_at` connects through `connect_patiently`: a connect that fails because the pipe is busy (ERROR_PIPE_BUSY on Windows, would-block elsewhere: `pipe_busy`) is tried again every 40 ms for up to 2 s instead of being taken for "nothing running"; any other failure (no such pipe) is taken at once, as before (src/single.rs).
-- **To verify:** `single::tests::a_launch_waits_out_a_busy_pipe_and_hands_over` (a running listener, the first three connects failing as a busy pipe does: the launch hands its Set over; checked to fail, the launch taking over instead, without the retry); a try-out on Windows double-clicking two Sets quickly.
-
-`src/single.rs:312`: `Stream::connect` fails with ERROR_PIPE_BUSY while the running copy has no free instance waiting (between accepts, or in its 20x10 ms wait for stalled readers); any connect error is taken as nobody answered. Two Sets double-clicked quickly can open a second window.
-
-**Fix:** On a busy/temporary connect error wait and retry briefly (WaitNamedPipe semantics); take over only when the pipe doesn't exist. Test: a listener busy with one client; a second launch retries and hands over.
-
-### - [x] 975. An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 16:01 UTC. Before parsing, `sfz::load` puts each `#include "file"` line's file in its place (`with_includes`): named relative to the instrument's folder, a plain relative path inside it (no `..`, drive or link out: `files::inside_without_links`), at most 8 deep, all of it within the main file's size limit; an include that can't be used is left out and said with the missing samples (src/sfz.rs).
-- **To verify:** `sfz::tests::an_instrument_with_its_regions_in_an_include_loads_them` (a main file holding only #include lines: the included region loads, the include out of the folder is said; checked to fail, "no samples in it", without the expansion).
-
-`src/sfz.rs:166`: `parse` drops every `#` line other than `#define`, so `#include "mapping.sfz"` is lost; many free SFZ instruments (the SFZ Instruments library in FREE_LIBRARIES) split their regions this way.
-
-**Fix:** Resolve `#include` relative to the .sfz's folder with a depth limit and the same size limit as the main file (and no escaping the instrument folder); at least report skipped includes. Test: a main file with only `#include` loads its regions.
