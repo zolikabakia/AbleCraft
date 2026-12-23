@@ -134,6 +134,12 @@ sound of each moved device is recorded again (approved); no NaN in any.
 | Dither (`dither`) | `dither` | The same controls (Bit Depth 16/20/24, Noise Shaping) | 0.00 dB, largest difference 0.000 | 0.00 dB, largest difference 0.000 | The same: TPDF dither at the chosen depth; only the noise itself (another random source) differs, below 16-bit level. Golden sound not re-recorded (it passes). |
 | Invert (`invert`) | `invert` | No controls; craft-libs' Channels set to All | 0.00 dB, largest difference 0.000 | 0.00 dB, largest difference 0.000 (no controls) | The same: every channel's polarity flipped. Golden sound not re-recorded (it passes). |
 
+Helpers on craft-libs (from 2026-12-23):
+
+| Helper | craft-libs | Change in sound |
+|---|---|---|
+| The mixer's pan (`engine::pan_gains`: tracks, returns, split pan, the master's) | `pan::gains` with `PanLaw::Zero` (centre 0 dB, the far side fading straight to silence) | None: the same gains at every position (`pan_law_tests`); a NaN pan now sits in the centre instead of passing NaN on |
+
 ## What did not move, and why
 
 | AbleCraft maths | Why it stays |

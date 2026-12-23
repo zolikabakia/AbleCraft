@@ -4952,9 +4952,10 @@ impl Rt {
     }
 }
 
+/// The mixer's balance pan (centre 0 dB, the far side fading to silence): craft-libs' pan law
+/// `PanLaw::Zero`, the same sum as before, and a NaN pan now sits in the centre.
 fn pan_gains(pan: f32) -> (f32, f32) {
-    let p = pan.clamp(-1.0, 1.0);
-    ((1.0 - p).min(1.0), (1.0 + p).min(1.0))
+    craft_audio_dsp::pan::gains(pan, craft_audio_dsp::pan::PanLaw::Zero)
 }
 
 /// Equal-power gain for a crossfader assignment (0 = A, 1 = B) at position `xf`.
@@ -13652,5 +13653,21 @@ mod engine_panic_tests {
         let beat = rt.beat;
         assert!(rt.render_safely(512), "the next one plays");
         assert!(rt.beat > beat, "time goes on");
+    }
+}
+
+#[cfg(test)]
+mod pan_law_tests {
+    /// The mixer's pan on craft-libs' `PanLaw::Zero` gives the gains it always gave (centre 0 dB,
+    /// the far side fading straight to silence), so a Set's mix sounds as before.
+    #[test]
+    fn the_mixer_pan_keeps_its_gains() {
+        for k in -12..=12 {
+            let pan = k as f32 / 10.0; // also past both ends
+            let p = pan.clamp(-1.0, 1.0);
+            let old = ((1.0 - p).min(1.0), (1.0 + p).min(1.0));
+            assert_eq!(super::pan_gains(pan), old, "pan {pan}");
+        }
+        assert_eq!(super::pan_gains(f32::NAN), (1.0, 1.0));
     }
 }
