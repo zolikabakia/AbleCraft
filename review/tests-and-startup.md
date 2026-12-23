@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(81).md).
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 ### - [x] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 
@@ -26,3 +26,21 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
+
+### - [ ] 993. The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 21:50 UTC, commit `53102911` (Fix run 9, found by the builder and recorded by the reviewer)
+
+`tools/mcp-check.py:94-131`: The check starts a second assistant whose `wait_for_change` waits while the first starts playback, and fails with 'wait_for_change (no answer or no change seen)'. Since #826 an assistant's own changes (and playback it starts) no longer wake other waits the way the check assumes, so the check fails on main with or without later changes (found by the builder in fix run 9, checked against the unchanged script). A check that always fails hides real failures.
+
+**Fix:** Make the second assistant's wait see a change that should wake it after #826 (for example a change made through the app's own UI path or a Set edit, per the rule #826 set), or assert the new rule outright: playback started by another assistant does not end the wait early. Run the check on the release build; it must pass on main and fail when the wake is broken.
+
+### - [ ] 994. Two tests fail now and then under load: the shared theme-cache test and the MCP restart test (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 21:50 UTC, commit `53102911` (Fix run 9, found by the builder and recorded by the reviewer)
+
+`src/mcp_live.rs:1970 (a_restarted_server_gets_its_port_back); the theme-cache test in src/theme.rs`: Seen by the builder in fix run 9: under a loaded machine the theme-cache test (it shares a process-wide cache with other tests running in parallel) and the MCP restart test (timing: the port is taken back while the old listener lets go) fail now and then and pass when run again. A test that fails at random gets re-run until green and stops guarding anything.
+
+**Fix:** Give the theme-cache test its own cache (or a lock the other users of the cache take), and have the restart test wait for the old listener to close (a bounded retry on the port) instead of a fixed time; run each 200 times in parallel with the suite to show neither fails.

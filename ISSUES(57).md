@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(81).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(57).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 911 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 10 | Nothing to verify yet |
-| Numbered findings | 992 | 911 fully verified (92 %) |
+| Fixed and verified (in `FIXED.md`) | 939 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 9 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 14 | Nothing to verify yet |
+| Numbered findings | 996 | 939 fully verified (94 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 20 Medium and 55 Low findings
-and 1 Info: 28 open, 6 fixed in part and 47 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 21 Medium and 30 Low findings
+and 1 Info: 14 open, 9 fixed in part and 34 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -301,12 +301,15 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
 | 915 | Instruments and effects | Medium | The Looper stops in Play when its input and output are silent for three blocks | Open | 2026-12-23 02:10 |  |  |
+| 996 | Instruments and effects | Medium | Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) | Open | 2026-12-23 22:05 |  |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
-| 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 18:51 |  |
+| 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Fixed in part | 2026-12-23 13:50 | 2026-12-23 18:51 |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open (waits for the person) | 2026-12-22 10:45 |  |  |
 | 981 | Song model and editing | Medium | Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) | Open (held back: #665 again) | 2026-12-23 13:20 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
+| 993 | Tests and startup | Low | The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) | Open | 2026-12-23 21:50 |  |  |
+| 994 | Tests and startup | Low | Two tests fail now and then under load: the shared theme-cache test and the MCP restart test | Open | 2026-12-23 21:50 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -325,40 +328,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 876 | Code quality | Low | Effect test helpers copied between test modules | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:31 |  |
-| 882 | Code quality | Low | Delay Compensation key is unpacked into pdc_compute three times | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:33 |  |
-| 893 | Code quality | Low | Crate-wide allow(dead_code) hides 12 functions nothing calls | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:52 |  |
-| 895 | Code quality | Low | The same drag-to-change, double-click-to-reset field logic is written 10 times | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:25 |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
-| 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
-| 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:55 |  |
-| 902 | Code quality | Low | Two MCP check scripts repeat the same start-AbleCraft code | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 20:31 |  |
-| 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:40 |  |
-| 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Fixed, not yet verified | 2026-12-23 01:25 | 2026-12-23 20:36 |  |
-| 940 | Code quality | Low | Adding a scene at the end when a track has no empty slot is written three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:43 |  |
-| 941 | Code quality | Low | The clip panel's 'move to the next column' block is pasted five times with the same comment | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:16 |  |
-| 942 | Code quality | Low | Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:48 |  |
-| 943 | Code quality | Low | A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:51 |  |
-| 945 | Code quality | Low | Mixing a stereo pair into the Ext. Out sends is written three times in the engine | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:53 |  |
-| 947 | Code quality | Low | craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:11 |  |
-| 948 | Code quality | Low | Double-click-to-default for device curve handles is written three times in devview | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:58 |  |
-| 949 | Code quality | Low | The root-note menu and the clip grid menu are each written twice | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:14 |  |
-| 950 | Code quality | Low | The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:02 |  |
-| 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:09 |  |
-| 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 19:00 |  |
-| 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:32 |  |
-| 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 20:05 |  |
-| 965 | Code quality | Low | Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` | Fixed, not yet verified | 2026-12-23 12:30 | 2026-12-23 19:06 |  |
-| 966 | Code quality | Low | prefs.rs has a fourth serde default returning true (`def_true`) beside model.rs's `yes` | Fixed, not yet verified | 2026-12-23 12:30 | 2026-12-23 19:08 |  |
-| 983 | Code quality | Low | The ten devices now on craft-libs still have their old implementations in soundcraft-dsp, which the app can never reach (about 900 lines) | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 18:55 |  |
-| 984 | Code quality | Low | Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:11 |  |
-| 985 | Code quality | Low | The list of moved devices is written twice (fx::create and golden::moved_devices) | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:13 |  |
-| 986 | Code quality | Low | Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:15 |  |
-| 987 | Code quality | Low | Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:20 |  |
-| 988 | Code quality | Low | soundcraft_dsp::is_generator has no caller | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:18 |  |
-| 989 | Code quality | Low | docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:23 |  |
-| 990 | Code quality | Low | golden.rs's header and CRAFT-LIBS-REFACTOR.md section 2.2 still describe the plan from before 2026-12-23 | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:25 |  |
-| 991 | Code quality | Low | craft_biquad_tests' module doc describes only one of its two tests | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:27 |  |
+| 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Fixed in part | 2026-12-22 18:00 | 2026-12-23 19:37 |  |
+| 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Fixed in part | 2026-12-22 18:00 | 2026-12-23 20:55 |  |
+| 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Fixed in part | 2026-12-22 18:00 | 2026-12-23 19:40 |  |
+| 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Fixed in part | 2026-12-23 01:25 | 2026-12-23 20:36 |  |
+| 989 | Code quality | Low | docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move | Fixed in part | 2026-12-23 13:50 | 2026-12-23 19:23 |  |
+| 995 | Code quality | Low | chevron's doc comment now sits on drag_or_reset, and chevron has none | Open | 2026-12-23 22:05 |  |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
@@ -368,10 +344,10 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (6)
 - [Files](review/files.md) (4)
-- [Instruments and effects](review/instruments-and-effects.md) (7)
+- [Instruments and effects](review/instruments-and-effects.md) (8)
 - [Song model and editing](review/song-model-and-editing.md) (2)
-- [Tests and startup](review/tests-and-startup.md) (2)
+- [Tests and startup](review/tests-and-startup.md) (4)
 - [Build and release](review/build-and-release.md) (13)
 - [CI](review/ci.md) (5)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
-- [Code quality](review/code-quality.md) (35)
+- [Code quality](review/code-quality.md) (8)

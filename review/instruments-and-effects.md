@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(81).md).
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -83,7 +83,8 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
-### - [x] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
+### - [ ] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
+- **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `53102911`): the moves themselves check out (controls map into craft-libs' ranges, ids unchanged, moved golden runs re-recorded and not silent, docs updated), but docs/CRAFT-LIBS-REFACTOR.md:1795-1797 still lists Pitch Shifter and Trim among the effects kept for lack of an equivalent; and the move dropped Pitch Shifter's Mix smoothing (#996).
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
@@ -93,3 +94,12 @@ anything `set_param` does counts as audio-thread work.
 `src/fx*.rs (trim, pitch_shifter, channel_eq), src/craftfx.rs`: Read-only comparison of all 56 effects not on craft-libs (2026-12-23): 45 have no craft-libs equivalent; of 11 partial matches, only these lose nothing a Set uses: trim = craft `amplify` + `invert` (gain -96..+12 fits -96..+24; needs craftfx to chain two effects); pitch_shifter = craft `voice_pitch` with Keep Formants off (semitones, cents; keep AbleCraft's Mix, with the dry signal delayed by its reported 10 ms latency); channel_eq = craft `simple_eq` (low/mid/high gains and mid_freq fit; keep AbleCraft's Low Cut high-pass in front; shelf shapes differ). The others stay (Room/Plate Reverb lack Diffusion; 7-band EQ lacks 6/18 dB slopes; Saturator lacks Medium/Digital Clip; Lo-Fi lacks noise and non-divider rates; Bus Comp lacks Auto release and Soft Clip; Multiband Dynamics lacks Amount; DC offset's 5 Hz is below craft's 20 Hz; Compressor, De-Esser, Convolution (no user impulse files), delays, Chorus and the rest lack controls). The person's rule (2026-12-23): every effect craft-libs covers moves; keep ours where it doesn't.
 
 **Fix:** Move the three as the CraftLibs job did (one per commit, same parameters, names, ranges, Set keys and screen-reader names; re-record the golden sound and note what changed in docs/AUDIO-MATHS.md; latency reported correctly for Pitch Shifter). Add the 'what stays and why' list above to AUDIO-MATHS.md's 'What did not move' with the better matches named (surround_reverb, parametric_eq_full, voice_pitch). Tests: golden, a parameter-mapping test per device, the latency test for Pitch Shifter.
+
+### - [ ] 996. Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-23 22:05 UTC, commit `53102911` (Fix run 9 validation (separate reviewers))
+
+`src/craftfx.rs:312,337 (DryWet, added in bcbb8c26, used by the Pitch Shifter since 72c63eb9)`: The old Pitch Shifter ran Mix through a 20 ms Smoother. The adapter's DryWet reads `wet` once per block and applies it as a constant, so every Mix change is a hard jump at the block edge; dry and wet are pitch-shifted against each other, so the jump is audible.
+
+**Fix:** Keep the current wet in DryWet and ramp it per sample toward the target over about 20 ms (snapped in prepare/reset, as #968 does). Test: a Mix jump from 0 to 100 within a block gives no step larger than the signal's own.
