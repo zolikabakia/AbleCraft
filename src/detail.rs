@@ -728,7 +728,7 @@ impl App {
                     let mresp = crate::craftpress::press_sense(ui, Id::new(("modmap", d.uid)), mr, "Map", Sense::CLICK);
                     let fill = if mapped { shade(ACCENT(), 0.85) } else { crate::theme::g(if mresp.hovered() { 70 } else { 52 }) };
                     p.rect_filled(mr, crate::theme::rr(2.0), fill);
-                    p.with_clip_rect(mr).text(pos2(mr.left() + 6.0, mr.center().y), Align2::LEFT_CENTER, cur.unwrap_or_else(|| "Map".into()), tiny(), if mapped { text_on(fill) } else { TEXT() });
+                    p.with_clip_rect(mr).text(pos2(mr.left() + 6.0, mr.center().y), Align2::LEFT_CENTER, cur.unwrap_or_else(|| "Map".into()), tiny(), if mapped { crate::theme::on_fill(fill) } else { TEXT() });
                     egui::Popup::menu(&mresp).style(crate::menus::themed_popup).show(|ui| {
                         if mapped && ui.button("Unmap All").clicked() {
                             nd.mod_target = None;

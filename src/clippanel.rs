@@ -289,8 +289,8 @@ impl App {
         let tr = Rect::from_min_size(pos2(x, y), vec2(full_w, 20.0));
         let col = rgb(nc.color);
         p.rect_filled(tr, 0.0, col);
-        p.rect_stroke(Rect::from_min_size(pos2(tr.left() + 6.0, tr.center().y - 4.0), vec2(8.0, 8.0)), crate::theme::rr(1.0), Stroke::new(1.0, text_on(col)), egui::StrokeKind::Inside);
-        p.text(pos2(tr.left() + 20.0, tr.center().y), Align2::LEFT_CENTER, &nc.name, FontId::proportional(12.5), text_on(col));
+        p.rect_stroke(Rect::from_min_size(pos2(tr.left() + 6.0, tr.center().y - 4.0), vec2(8.0, 8.0)), crate::theme::rr(1.0), Stroke::new(1.0, crate::theme::on_fill(col)), egui::StrokeKind::Inside);
+        p.text(pos2(tr.left() + 20.0, tr.center().y), Align2::LEFT_CENTER, &nc.name, FontId::proportional(12.5), crate::theme::on_fill(col));
         let tresp = crate::craftpress::press_sense(ui, Id::new("clipname"), tr.intersect(r), "Clip", Sense::CLICK);
         // a double-click on the clip's name renames it (like Ctrl+R)
         if tresp.double_clicked()

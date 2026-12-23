@@ -650,7 +650,7 @@ impl App {
                 let hr = Rect::from_min_max(r.min, pos2(r.right(), r.top() + 14.0));
                 let top_round = egui::CornerRadius { nw: rad as u8, ne: rad as u8, sw: 0, se: 0 };
                 lp.rect_filled(hr, top_round, head_c);
-                lp.with_clip_rect(hr.intersect(lanes_rect)).text(pos2(hr.left() + 5.0, hr.center().y), Align2::LEFT_CENTER, &ac.clip.name, tiny(), text_on(head_c));
+                lp.with_clip_rect(hr.intersect(lanes_rect)).text(pos2(hr.left() + 5.0, hr.center().y), Align2::LEFT_CENTER, &ac.clip.name, tiny(), crate::theme::on_fill(head_c));
                 // the notes / waveform keep clear of the clip's rounded corners (a note drawn
                 // into a corner made it look square, unlike the rounded top ones)
                 let inset = (rad * 0.6).max(1.0);
@@ -2555,7 +2555,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let is_main = t.kind == TrackKind::Master;
         let fill = if picked { Color32::from_rgb(176, 221, 235) } else { rgb(t.color) };
         p.rect_filled(plate, 0.0, fill);
-        let ink = text_on(fill);
+        let ink = crate::theme::on_fill(fill);
         // the whole header selects the track and opens its menu; the buttons sit on top
         let resp = crate::craftpress::press_sense(ui, Id::new(("arrhead", t.uid)), vis, "Track Header", Sense::CLICK);
         if resp.clicked() {
@@ -2718,10 +2718,10 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 if let Some((cc, cn)) = shown_clip {
                     fp.rect_filled(fr, crate::theme::rr(1.0), rgb(cc));
                     play_triangle(&fp, pos2(fr.left() + 7.0, fr.center().y), 7.0, GREEN);
-                    fp.text(pos2(fr.left() + 14.0, fr.center().y), Align2::LEFT_CENTER, &cn, tiny(), text_on(rgb(cc)));
+                    fp.text(pos2(fr.left() + 14.0, fr.center().y), Align2::LEFT_CENTER, &cn, tiny(), crate::theme::on_fill(rgb(cc)));
                 } else {
                     fp.rect_filled(fr, crate::theme::rr(1.0), shade(ACCENT(), 0.55));
-                    fp.text(fr.center(), Align2::CENTER_CENTER, "Back to Arr.", tiny(), text_on(shade(ACCENT(), 0.55)));
+                    fp.text(fr.center(), Align2::CENTER_CENTER, "Back to Arr.", tiny(), crate::theme::on_fill(shade(ACCENT(), 0.55)));
                 }
                 fp.rect_stroke(fr, crate::theme::rr(1.0), Stroke::new(1.0, ACCENT()), egui::StrokeKind::Inside);
                 let bresp = crate::craftpress::press_sense(ui, Id::new(("arrback", uid)), fr.intersect(clip), "Back to Arrangement", Sense::CLICK);
@@ -2948,7 +2948,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     if tk.intersects(clip) {
                         let tresp = crate::craftpress::press_sense(ui, Id::new(("atakes", uid)), tk, "Show/Hide Take Lanes", Sense::CLICK);
                         let c = tk.center();
-                        let ink = text_on(fill);
+                        let ink = crate::theme::on_fill(fill);
                         if tresp.hovered() || t.show_takes {
                             p.circle_stroke(c, 7.0, Stroke::new(1.2, ink));
                         }
@@ -3055,7 +3055,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         p.rect_filled(Rect::from_min_size(r.min, vec2(r.width() * f, r.height())), crate::theme::rr(1.0), col);
         // the value reads on whatever lies under it: the bar's colour or the empty field
         let under = if r.left() + r.width() * f >= r.center().x { col } else { crate::theme::g(26) };
-        p.text(r.center(), Align2::CENTER_CENTER, header_db(*db), tiny(), text_on(under));
+        p.text(r.center(), Align2::CENTER_CENTER, header_db(*db), tiny(), crate::theme::on_fill(under));
         self.hint(&resp, hint.0, hint.1);
         changed
     }
@@ -3123,7 +3123,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             let (x0, x1) = if mx < r.center().x { (mx, r.center().x) } else { (r.center().x, mx) };
             p.rect_filled(Rect::from_min_max(pos2(x0, r.top()), pos2(x1, r.bottom())), 0.0, blue);
         }
-        p.text(r.center(), Align2::CENTER_CENTER, fmt_pan(*pan), tiny(), text_on(bg));
+        p.text(r.center(), Align2::CENTER_CENTER, fmt_pan(*pan), tiny(), crate::theme::on_fill(bg));
         self.hint(&resp, "Track Panorama", "Drag sideways to pan the track left or right; double-click to centre it.");
         changed
     }
@@ -3151,7 +3151,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         p.rect_filled(r, crate::theme::rr(1.0), bg);
         p.rect_filled(Rect::from_min_size(r.min, vec2(fillw, r.height())), crate::theme::rr(1.0), fillc);
         let db = if *v <= 0.0 { -70.0 } else { soundcraft_dsp::gain_to_db(*v) };
-        p.text(r.center(), Align2::CENTER_CENTER, header_db(db), tiny(), text_on(if fillw >= r.width() * 0.5 { fillc } else { bg }));
+        p.text(r.center(), Align2::CENTER_CENTER, header_db(db), tiny(), crate::theme::on_fill(if fillw >= r.width() * 0.5 { fillc } else { bg }));
         self.hint(&resp, &format!("Send {letter}: {}", header_db(db)), "How much of the track goes to this return track. Drag to change; double-click for none.");
         changed
     }

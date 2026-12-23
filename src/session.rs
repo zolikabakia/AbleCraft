@@ -480,9 +480,9 @@ impl App {
                 lp.rect_stroke(gr, rad, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 160)), StrokeKind::Inside);
                 let pill = Rect::from_min_max(gr.min + vec2(2.0, 2.0), pos2(gr.left() + 17.0, gr.bottom() - 2.0));
                 lp.rect_filled(pill, crate::theme::rr(2.0), see(shade(fill, 0.7)));
-                play_triangle(&lp, pill.center() + vec2(0.5, 0.0), 8.0, see(text_on(shade(fill, 0.7))));
+                play_triangle(&lp, pill.center() + vec2(0.5, 0.0), 8.0, see(crate::theme::on_fill(shade(fill, 0.7))));
                 lp.with_clip_rect(Rect::from_min_max(pos2(pill.right(), gr.top()), pos2(gr.right() - 3.0, gr.bottom())))
-                    .text(pos2(pill.right() + 5.0, gr.center().y), Align2::LEFT_CENTER, &c.name, small(), see(text_on(fill)));
+                    .text(pos2(pill.right() + 5.0, gr.center().y), Align2::LEFT_CENTER, &c.name, small(), see(crate::theme::on_fill(fill)));
                 if ui.input(|i| i.modifiers.ctrl || i.modifiers.alt) {
                     // copying: a small plus at the end
                     lp.text(pos2(gr.right() - 6.0, gr.center().y), Align2::CENTER_CENTER, "+", small(), Color32::WHITE);
@@ -731,7 +731,7 @@ impl App {
         let fill = shade(base, 0.82);
         p.rect_filled(head, 0.0, fill);
         p.rect_stroke(head, 0.0, Stroke::new(1.0, shade(base, 0.55)), StrokeKind::Inside);
-        p.with_clip_rect(head.intersect(clip)).text(pos2(head.left() + 4.0, head.center().y), Align2::LEFT_CENTER, &name, small(), text_on(fill));
+        p.with_clip_rect(head.intersect(clip)).text(pos2(head.left() + 4.0, head.center().y), Align2::LEFT_CENTER, &name, small(), crate::theme::on_fill(fill));
         let hresp = crate::craftpress::press_sense(ui, Id::new(("chainhead", uid, k)), head.intersect(clip), "Chain", Sense::CLICK);
         self.hint(&hresp, &name, "A chain of this track's instrument, shown by the Chain Mixer. Its strip below sets the chain's volume, pan, on/off and Solo.");
         // (chains hold no clips: their part of the grid is plain)
@@ -759,7 +759,7 @@ impl App {
         let fr = Rect::from_min_max(pos2(mr.right() - 22.0, mr.top() + 46.0), pos2(mr.right() - 8.0, mr.bottom() - 10.0));
         if fr.intersects(clip) && fr.height() > 20.0 {
             let before = vol;
-            let fresp = fader(ui, Id::new(("chainvol", uid, k)), fr, &mut vol, [0.0; 2]);
+            let fresp = fader(ui, Id::new(("chainvol", uid, k)), fr, &mut vol, [0.0; 2], None);
             if (vol - before).abs() > 1e-6 {
                 changed = true;
             }
@@ -844,7 +844,7 @@ impl App {
         // (the name stops short of the chain button when there is one: a long name ran under it)
         let chains_btn = matches!(tr, TrackRef::Track(_)) && crate::model::chain_mixer(t).is_some();
         let name_r = Rect::from_min_max(r.min, pos2(r.right() - if chains_btn { 20.0 } else { 2.0 }, r.bottom())).intersect(clip);
-        p.with_clip_rect(name_r).text(pos2(text_x, r.center().y), Align2::LEFT_CENTER, &shown, small(), text_on(fill));
+        p.with_clip_rect(name_r).text(pos2(text_x, r.center().y), Align2::LEFT_CENTER, &shown, small(), crate::theme::on_fill(fill));
         for (k, gc) in groups_in.iter().enumerate() {
             // a member: a stripe in each group's colour along its left edge, one per level
             p.rect_filled(Rect::from_min_size(r.min + vec2(k as f32 * 3.0, 0.0), vec2(3.0, r.height())), 0.0, shade(rgb(*gc), 0.75));
@@ -861,7 +861,7 @@ impl App {
             } else {
                 vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.0)]
             };
-            p.add(egui::Shape::convex_polygon(tri, text_on(fill), Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(tri, crate::theme::on_fill(fill), Stroke::NONE));
             let fr = Rect::from_center_size(c, vec2(16.0, r.height()));
             let fresp = crate::craftpress::press_sense(ui, Id::new(("groupfold", t.uid)), fr, "Fold Group", Sense::CLICK);
             // (a sweep across group fold buttons folds - or opens - every group it passes)
@@ -879,7 +879,7 @@ impl App {
         let has_chains = matches!(tr, TrackRef::Track(_)) && crate::model::chain_mixer(t).is_some();
         if has_chains {
             let c = pos2(r.right() - 11.0, r.center().y);
-            let ink = text_on(fill);
+            let ink = crate::theme::on_fill(fill);
             p.circle_stroke(c, 6.0, Stroke::new(1.2, ink));
             let s = 3.0;
             let tri = if t.chains_open {
@@ -996,16 +996,16 @@ impl App {
                 let pill = Rect::from_min_max(tile.min + vec2(2.0, 2.0), pos2(tile.left() + 17.0, tile.bottom() - 2.0));
                 p.rect_filled(pill, crate::theme::rr(2.0), shade(fill, 0.7));
                 // green while playing, and blinking green on the beat while waiting to start
-                let tc = if is_playing || is_ready || (is_queued && blink) { GREEN } else { text_on(shade(fill, 0.7)) };
+                let tc = if is_playing || is_ready || (is_queued && blink) { GREEN } else { crate::theme::on_fill(shade(fill, 0.7)) };
                 play_triangle(p, pill.center() + vec2(0.5, 0.0), 8.0, tc);
                 if is_playing || is_ready {
                     p.rect_stroke(pill, crate::theme::rr(2.0), Stroke::new(1.0, GREEN), StrokeKind::Inside);
                 }
                 let name_right = if c.is_audio() { tile.right() - 16.0 } else { tile.right() - 3.0 };
                 p.with_clip_rect(Rect::from_min_max(pos2(pill.right(), tile.top()), pos2(name_right, tile.bottom())).intersect(vis))
-                    .text(pos2(pill.right() + 5.0, tile.center().y), Align2::LEFT_CENTER, &c.name, small(), text_on(fill));
+                    .text(pos2(pill.right() + 5.0, tile.center().y), Align2::LEFT_CENTER, &c.name, small(), crate::theme::on_fill(fill));
                 if c.is_audio() {
-                    crate::icons::draw(p, Rect::from_center_size(pos2(tile.right() - 9.0, tile.center().y), vec2(11.0, 11.0)), &crate::icons::BARS, shade(text_on(fill), 0.9));
+                    crate::icons::draw(p, Rect::from_center_size(pos2(tile.right() - 9.0, tile.center().y), vec2(11.0, 11.0)), &crate::icons::BARS, shade(crate::theme::on_fill(fill), 0.9));
                 }
                 if is_playing
                     && let Some(ps) = tv.playing {
@@ -1177,7 +1177,7 @@ impl App {
         let pill = Rect::from_min_max(tile.min + vec2(2.0, 2.0), pos2(tile.left() + 17.0, tile.bottom() - 2.0));
         p.rect_filled(pill, crate::theme::rr(2.0), shade(fill, 0.7));
         let lit = playing || (queued && self.beat_blink());
-        play_triangle(p, pill.center() + vec2(0.5, 0.0), 8.0, if lit { GREEN } else { text_on(shade(fill, 0.7)) });
+        play_triangle(p, pill.center() + vec2(0.5, 0.0), 8.0, if lit { GREEN } else { crate::theme::on_fill(shade(fill, 0.7)) });
         if playing {
             p.rect_stroke(pill, crate::theme::rr(2.0), Stroke::new(1.0, GREEN), StrokeKind::Inside);
         }
@@ -1356,13 +1356,13 @@ impl App {
             let fr = Rect::from_min_max(r.min + vec2(1.0, 1.0), r.max - vec2(1.0, 2.0));
             p.rect_filled(fr, crate::theme::rr(1.0), SLOT_SEL());
             p.rect_stroke(fr, crate::theme::rr(1.0), Stroke::new(1.0, crate::theme::g(36)), StrokeKind::Inside);
-            text_on(SLOT_SEL())
+            crate::theme::on_fill(SLOT_SEL())
         } else {
             TEXT()
         };
         let tri = Rect::from_min_size(r.min + vec2(4.0, 0.0), vec2(18.0, r.height()));
         let tresp = crate::craftpress::press_sense(ui, Id::new(("scenego", s)), tri.intersect(vis), "Launch scene", Sense::CLICK);
-        play_triangle(p, tri.center(), 9.0, if tresp.hovered() { GREEN } else if picked { text_on(SLOT_SEL()) } else { crate::theme::g(80) });
+        play_triangle(p, tri.center(), 9.0, if tresp.hovered() { GREEN } else if picked { crate::theme::on_fill(SLOT_SEL()) } else { crate::theme::g(80) });
         let num = format!("{}", s + 1);
         p.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &num, small(), tc);
         let mut label = if sc.name == num { String::new() } else { sc.name.clone() };
@@ -1578,7 +1578,7 @@ impl App {
         if fr.height() > 20.0 && fr.intersects(clip) {
             // (the meter shows the peak and, solid under it, the RMS level - as the original's)
             let rms = if t.kind == TrackKind::Master { None } else { self.meters_rms.get(&t.uid).copied() };
-            let resp = crate::widgets::fader_levels(ui, Id::new(("vol", t.uid)), fr.intersect(clip), &mut nt.volume_db, meter, rms);
+            let resp = crate::widgets::fader(ui, Id::new(("vol", t.uid)), fr.intersect(clip), &mut nt.volume_db, meter, rms);
             self.map_spot(fr.intersect(clip), MapTarget::Volume(t.uid));
             if resp.changed() {
                 changed = true;
@@ -2497,7 +2497,7 @@ impl App {
                     let (l, c) = if nt.xfade == 1 { ("A", SEL()) } else { ("B", MAIN_ORANGE()) };
                     let xr = Rect::from_min_size(pos2(r.right() - 18.0, ay), vec2(aw, ah));
                     p.rect_filled(xr, crate::theme::rr(2.0), c);
-                    p.text(xr.center(), Align2::CENTER_CENTER, l, tiny(), text_on(c));
+                    p.text(xr.center(), Align2::CENTER_CENTER, l, tiny(), crate::theme::on_fill(c));
                 }
             }
         } else {
@@ -2509,7 +2509,7 @@ impl App {
             let sfill = crate::theme::g(if resp.hovered() { 84 } else { 70 });
             p.rect_filled(sr, 1.5, sfill);
             p.rect_stroke(sr, 1.5, Stroke::new(1.0, crate::theme::g(30)), StrokeKind::Inside);
-            p.text(sr.center(), Align2::CENTER_CENTER, if cue { "Cue" } else { "Solo" }, tiny(), text_on(sfill));
+            p.text(sr.center(), Align2::CENTER_CENTER, if cue { "Cue" } else { "Solo" }, tiny(), crate::theme::on_fill(sfill));
             if resp.clicked() {
                 self.song.cue_mode = !self.song.cue_mode;
                 *changed = true;
@@ -2553,7 +2553,7 @@ fn strip_btn(ui: &mut egui::Ui, p: &egui::Painter, id: Id, name: &str, r: Rect, 
         p.rect_stroke(r, rad, Stroke::new(1.0, crate::theme::g(if resp.hovered() { 110 } else { 66 })), StrokeKind::Inside);
     }
     // the symbol always reads on its button: dark or light, whichever the fill needs
-    let col = if on { text_on(bg) } else { crate::theme::ink(crate::theme::g(200), bg) };
+    let col = if on { crate::theme::on_fill(bg) } else { crate::theme::ink(crate::theme::g(200), bg) };
     glyph(p, r.center(), col);
     resp
 }

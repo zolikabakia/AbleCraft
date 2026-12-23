@@ -103,10 +103,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** tools/ablecraft_home.py with a `started(..)` context manager used by both with today's values. Check: python tools/mcp-check-test.py prints PASS; both scripts pass against the release build.
 
-### - [ ] 903. Forwarding-only wrappers and local aliases in widgets.rs (Low)
+### - [x] 903. Forwarding-only wrappers and local aliases in widgets.rs (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 19:40 UTC. One `widgets::fader` with the `rms` parameter (the plain callers pass None; `fader_levels` became it); `text_on` is gone, its callers use `theme::on_fill` as 21 places already did; the local `to_t`/`from_t` aliases are gone (src/widgets.rs and its callers). The look is unchanged.
+- **To verify:** `a_fader_with_no_travel_stays_put`, `every_button_label_reads_in_every_theme` and the full suite pass, with clippy.
 
 `src/widgets.rs:674`: widgets::fader (src/widgets.rs:674-676) only calls fader_levels(.., None) (callers session.rs:762 and a test); text_on (219-221) only returns theme::on_fill(bg) (27 callers, while 21 places call on_fill directly); `let to_t = meter_t; let from_t = meter_db;` (682-683) only rename.
 

@@ -206,12 +206,6 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
-/// Text on a coloured surface: the theme's text colour, or its opposite when that reads better
-/// (always at least 4.5:1; see theme::on_fill).
-pub fn text_on(bg: Color32) -> Color32 {
-    crate::theme::on_fill(bg)
-}
-
 /// A list longer than its space (a rack's chains, a sampler's zones): the item it starts at,
 /// kept under `id`. The wheel over `area` scrolls it a row a notch, a newly selected item
 /// (`sel`) is brought into view, and it never scrolls past its end (#790).
@@ -625,17 +619,10 @@ pub fn stereo_meter_clear_clips(ctx: &egui::Context, id: egui::Id) {
     });
 }
 
-/// Vertical volume fader in dB (-70..+6) with a stereo meter beside it.
-pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2]) -> Response {
-    fader_levels(ui, id, rect, db, meter, None)
-}
-
-/// `fader` with the meter showing both levels: the peak (the loudest sample) as a dimmer bar and
-/// the RMS (the average loudness, `rms`) as the solid bar under it, with peak-hold lines and clip
-/// lights (`stereo_meter`).
-pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
-    let to_t = meter_t;
-    let from_t = meter_db;
+/// Vertical volume fader in dB (-70..+6) with a stereo meter beside it: the peak (the loudest
+/// sample), and with `rms` the RMS (the average loudness) as the solid bar under a dimmer peak
+/// bar, with peak-hold lines and clip lights (`stereo_meter`).
+pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
     let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
     // the drag is CraftLibs' (craft-ui's press and gesture, craft-behavior's ValueDrag, a slider's
     // AccessKit node), on the fader's place along its track: the track's height for the whole
@@ -643,9 +630,9 @@ pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: 
     // (a fader squeezed to nothing has no travel: pressing it moves nothing - it divided by zero
     // and jumped to +6 dB)
     let mut resp = if track.height() > 1.0 {
-        let mut t = to_t(*db);
+        let mut t = meter_t(*db);
         let resp = crate::craftdrag::drag_value(ui, id, rect, "Volume", &mut t, track.height(), 0.2);
-        let nv = from_t(t).min(6.0);
+        let nv = meter_db(t).min(6.0);
         if resp.changed() && nv.is_finite() {
             *db = nv;
         }
@@ -664,12 +651,12 @@ pub fn fader_levels(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: 
     stereo_meter(ui, clip, "Level", id.with("meter"), mrect, meter, rms, true);
     let p = ui.painter();
     // 0 dB mark
-    let y0 = track.bottom() - to_t(0.0) * track.height();
+    let y0 = track.bottom() - meter_t(0.0) * track.height();
     p.line_segment([pos2(mrect.left(), y0), pos2(mrect.right(), y0)], Stroke::new(1.0, crate::theme::g(90)));
     // fader track + cap
     p.rect_filled(track.shrink2(vec2(2.5, 0.0)), crate::theme::rr(1.0), crate::theme::g(18));
     // (no coloured fill under the cap: the original shows only the triangle beside the meter)
-    let y = track.bottom() - to_t(*db) * track.height();
+    let y = track.bottom() - meter_t(*db) * track.height();
     if resp.hovered() || resp.dragged() {
         focus_brackets(p, Rect::from_min_max(pos2(rect.left() - 2.0, rect.top()), pos2(rect.right() + 2.0, rect.bottom())));
     }
@@ -987,7 +974,7 @@ mod short_fader_tests {
         let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(30.0, 8.0));
         let mut db = -10.0f32;
         let mut view = |ui: &mut egui::Ui| {
-            let _ = fader(ui, egui::Id::new("short"), rect, &mut db, [0.0, 0.0]);
+            let _ = fader(ui, egui::Id::new("short"), rect, &mut db, [0.0, 0.0], None);
         };
         let at = rect.center();
         let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
