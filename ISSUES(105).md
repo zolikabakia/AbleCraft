@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 53 | Nothing to verify yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -346,7 +346,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 930 | CI | Low | Re-running the build of a commit that already has a release never updates its Latest mark | Open | 2026-12-23 02:10 |  |  |
+| 930 | CI | Low | Re-running the build of a commit that already has a release never updates its Latest mark | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 10:26 |  |
 | 876 | Code quality | Low | Effect test helpers copied between test modules | Fixed in part | 2026-12-22 18:00 | 2026-12-22 23:13 |  |
 | 882 | Code quality | Low | Delay Compensation key is unpacked into pdc_compute three times | Fixed in part | 2026-12-22 18:00 | 2026-12-22 23:32 |  |
 | 893 | Code quality | Low | Crate-wide allow(dead_code) hides 12 functions nothing calls | Fixed in part | 2026-12-22 18:00 | 2026-12-23 00:09 |  |

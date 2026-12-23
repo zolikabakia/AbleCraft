@@ -798,6 +798,20 @@ mod packaging_tests {
         }
     }
 
+    /// The build of a commit that already has a release, run again, sets the release's Latest
+    /// mark by the same rule as a new release (Latest only while the commit is the branch's
+    /// newest): only `gh release create` got it (#930).
+    #[test]
+    fn a_rebuilt_release_gets_its_latest_mark() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/build.yml")) else { return };
+        let publish = yml.split("- name: Publish release").nth(1).expect("the publish step");
+        let again = publish.split("gh release upload").nth(1).and_then(|r| r.split("else").next()).expect("the branch for a release that exists");
+        assert!(again.contains("gh release edit \"$T\" \"$LATEST\""), "its Latest mark is set: {again}");
+        let new = publish.split("gh release create").nth(1).expect("the branch for a new release");
+        assert!(new.lines().next().is_some_and(|l| l.contains("\"$LATEST\"")), "a new release's mark too");
+    }
+
     /// The fix list never calls a failed clippy clean: with errors only outside this project's
     /// code (a vendored crate that stopped compiling) it says clippy failed, not "0 lint
     /// findings" (#691). (Skipped where no Python runs.)

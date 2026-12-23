@@ -234,8 +234,10 @@ jobs:
           HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
           if [ "$HEAD_SHA" = "$GITHUB_SHA" ]; then LATEST=--latest; else LATEST=--latest=false; fi
           if gh release view "$T" >/dev/null 2>&1; then
-            # the same commit built again (run by hand): its files replace the earlier ones
+            # the same commit built again (run by hand): its files replace the earlier ones, and
+            # its Latest mark follows the same rule as a new release's (#930)
             gh release upload "$T" out/* --clobber
+            gh release edit "$T" "$LATEST"
           else
             gh release create "$T" out/* --target "$GITHUB_SHA" "$LATEST" --title "AbleCraft $V ($S)" \
               --notes "Windows: the setup installs or updates an earlier install in place (the install folder can be chosen); the plain .exe runs on its own. macOS (Apple silicon and Intel): open the .dmg and drag AbleCraft onto Applications (Replace updates the earlier one). Linux: unpack the .tar.gz and run sh install.sh (updates an earlier install; --dir chooses the folder), or run the AppImage. The manual is the PDF. Builds of commit $S."

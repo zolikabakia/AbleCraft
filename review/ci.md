@@ -62,10 +62,12 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Make `tests` a matrix over windows-latest, macos-15 and macos-15-intel (plus the 22.04 build image), keep `release` waiting on all of them, and run clippy per target.
 
-### - [ ] 930. Re-running the build of a commit that already has a release never updates its Latest mark (Low)
+### - [x] 930. Re-running the build of a commit that already has a release never updates its Latest mark (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 10:26 UTC. The publish step's branch for a release that already exists runs `gh release edit "$T" "$LATEST"` after the upload, so a rebuilt commit's Latest mark follows the same rule as a new release's (.github/workflows/build.yml).
+- **To verify:** `packaging_tests::a_rebuilt_release_gets_its_latest_mark` (the upload branch sets $LATEST, as the create branch does; checked to fail on the old workflow), and on GitHub: re-running the Build of main's newest commit leaves its release marked Latest.
 
 `.github/workflows/build.yml:238`: Only `gh release create` gets `$LATEST`; the `upload --clobber` branch ignores it.
 
