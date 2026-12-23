@@ -1427,6 +1427,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
         "auto_filter" => Box::new(AutoFilter::new()),
         // (on craft-libs' effects: src/craftfx.rs)
         "phaser" => Box::new(crate::craftfx::phaser()),
+        "invert" => Box::new(crate::craftfx::invert()),
         "dither" => Box::new(crate::craftfx::dither()),
         "gain" => Box::new(crate::craftfx::gain()),
         "signal_generator" => Box::new(crate::craftfx::signal_generator()),

@@ -216,6 +216,13 @@ pub fn dither() -> CraftFx {
     })
 }
 
+/// The Invert (no controls) on craft-libs' invert, flipping all channels.
+pub fn invert() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::utility::INVERT_INFO, "invert", |_, fx| {
+        fx.set_param("channels", 0.0); // All
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
