@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(108).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(105).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 855 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 64 | Nothing to verify yet |
-| Numbered findings | 963 | 855 fully verified (89 %) |
+| Open, not fixed (here) | 65 | Nothing to verify yet |
+| Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 35 Medium and 67 Low findings
-and 1 Info: 64 open, 6 fixed in part and 38 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 32 Medium and 67 Low findings
+and 1 Info: 65 open, 6 fixed in part and 34 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -304,16 +304,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 934 | Interface | Low | Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) | Open (held back: #855 again) | 2026-12-23 02:10 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
-| 912 | Files | Medium | While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 04:38 |  |
-| 913 | Files | Medium | A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 04:44 |  |
 | 932 | Files | Medium | Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) | Open (held back: #829 again) | 2026-12-23 02:10 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed in part, not yet verified (held back) | 2026-12-21 04:05 | 2026-12-21 22:20 |  |
+| 964 | Files | Low | A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) | Open (held back: came in with #913\'s fix) | 2026-12-23 08:50 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 394 | Instruments and effects | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | Fixed, not yet verified | 2026-12-05 13:13 | 2026-12-08 00:13 |  |
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
-| 914 | Instruments and effects | Medium | A Multi Sampler zone ending or looping on the sample's last frame plays one frame short, so short loops play sharp | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 04:49 |  |
 | 915 | Instruments and effects | Medium | The Looper stops in Play when its input and output are silent for three blocks | Open | 2026-12-23 02:10 |  |  |
 | 918 | Instruments and effects | Medium | The Dual Reverb can rest before its wet sound arrives with a short Decay and a long Predelay | Open | 2026-12-23 02:10 |  |  |
 | 933 | Instruments and effects | Medium | A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) | Open (held back: #847 again) | 2026-12-23 02:10 |  |  |
@@ -327,7 +325,6 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 922 | Song model and editing | Low | After Consolidate a same-sized clip on another track can end up selected | Open | 2026-12-23 02:10 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed, not yet verified | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 904 | Tests and startup | Low | `arpeggiate_is_bounded` fails on a slow CI runner: a 0.5 s wall-clock limit | Fixed, not yet verified | 2026-12-23 01:25 | 2026-12-23 03:30 |  |
 | 938 | Tests and startup | Low | The torture run still builds device chains the app can't make (#867 again: its fix covers `edit` only) | Open (held back: #867 again) | 2026-12-23 02:10 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
@@ -394,10 +391,10 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Security and network](review/security-and-network.md) (1)
 - [MIDI](review/midi.md) (4)
 - [Interface](review/interface.md) (16)
-- [Files](review/files.md) (7)
-- [Instruments and effects](review/instruments-and-effects.md) (11)
+- [Files](review/files.md) (6)
+- [Instruments and effects](review/instruments-and-effects.md) (10)
 - [Song model and editing](review/song-model-and-editing.md) (5)
-- [Tests and startup](review/tests-and-startup.md) (4)
+- [Tests and startup](review/tests-and-startup.md) (3)
 - [Build and release](review/build-and-release.md) (15)
 - [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)

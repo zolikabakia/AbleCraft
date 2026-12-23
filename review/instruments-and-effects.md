@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(108).md`](../ISSUES(108).md).
+progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(105).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -72,17 +72,6 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
 
 **Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
-
-### - [x] 914. A Multi Sampler zone ending or looping on the sample's last frame plays one frame short, so short loops play sharp (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 04:49 UTC. As the Fix line: a zone's part runs up to the frame past its last (`e0` may be the sample's length; the sample's end by default), and the read's next frame wraps to the loop start for a looped part at its end (held at the sample's last frame otherwise) instead of being capped a frame early (src/multisamp.rs). The golden sound test is unchanged.
-- **To verify:** `multisamp::tests::a_loop_on_the_last_frame_keeps_its_length` (a 100-frame single-cycle loop on the sample's last frames played at its root: 480 cycles a second; 485 on the old code).
-
-`src/multisamp.rs:407`: `e0` caps `z.end` at frames-1; SFZ writes `end = loop_end + 1` and SF2 `le - s`, so both lose a frame. A 100-frame single-cycle loop runs 99 frames, about 17 cents sharp.
-
-**Fix:** Allow `e0 == frames` and wrap the interpolation's `i0 + 1` to the loop start for looped voices instead of capping. Test: a 100-frame loop on the last frame plays at the right pitch (period 100).
 
 ### - [ ] 915. The Looper stops in Play when its input and output are silent for three blocks (Medium)
 

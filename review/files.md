@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(108).md`](../ISSUES(108).md).
+progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(105).md).
 
 ### - [x] 506. A launch whose hand-over write fails takes the single-instance socket from the copy still running (Low)
 
@@ -51,29 +51,6 @@ progress and the Work list of every finding are in [`ISSUES(108).md`](../ISSUES(
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
 
-### - [x] 912. While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 04:38 UTC. `plugins::info` answers from the tables already read (`INFO_SEEN`, filled the first time each plug-in's table comes from its host - a plug-in in use has been asked) before it looks at the scan; only a table never read waits for the scan, so a Rescan no longer makes loaded plug-ins read as missing, and `Device::set/get` and MCP controls keep working. `create` still waits for any scan, as the host's registry is held then (src/plugins.rs). `list()` already answered from its kept list during a rescan.
-- **To verify:** `plugins::tests::a_read_plug_in_answers_during_a_scan` (a plug-in table read before answers with a scan running and its control turns; one never read waits; with the scan checked first, as before, it answered None).
-
-`src/plugins.rs:635`: `rescan_in` sets the same `scanning` flag as the first scan, so `first_scan_running()` is true: `info()` returns None for every hosted id and `list()` is empty. The rack shows a loaded synth as 'not installed', `Device::set/get` do nothing and MCP set_device_control fails.
-
-**Fix:** Keep a separate first-scan flag for `info()`/`listed()`, or answer from the loaded registry and last list during a rescan; block only `create()` of unloaded ids. Test: during a rescan a loaded plug-in's info and controls answer.
-
-### - [x] 913. A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 04:44 UTC. As the Fix line's second way: a launch hands its Sets over only when every path goes as one line of text (valid text, no line break); otherwise it runs beside the running copy and opens its Sets itself (`claim_at`, src/single.rs).
-- **To verify:** `single::tests::a_path_that_cant_go_as_one_line_isnt_handed_over` (a path holding a line break: the launch runs beside the running copy and nothing reaches the running copy's intake; the old code handed it over).
-- **Note:** 2026-12-23 07:40 UTC (CraftLibs job). The fix's test broke `single::tests::a_second_launch_hands_its_sets_over` on Linux and both Macs in CI run of `9ca83d80`: the launch that runs beside closes its connection with nothing said, which brings the running copy's window forward (the process-wide `FRONT` flag), and the test didn't take `FRONT_TURN`. The test now takes it and waits for its own closed connection to set the flag before handing the turn on; the four other tests whose connections can set it (`two_launches_at_once_make_one_first`, `a_hand_over_cut_off_partway_opens_nothing`, `a_hand_over_of_too_many_sets_is_not_taken`, `ack_tests::a_hand_over_not_taken_stays_with_the_launch`) take it too (test-only changes; the single-instance tests passed 8 runs in a row on Windows after it, one in three or six failed before). For the next fix run: the launch that runs beside could send `PROBE` before closing, so the running copy's window doesn't jump forward.
-
-`src/single.rs:327`: The launch writes `abs.to_string_lossy()` one per line: invalid bytes become U+FFFD and a newline splits a path in two. The running copy still sends ACK, so the second launch exits as Handed and the Set never opens.
-
-**Fix:** Send the path as raw OS bytes with a length prefix (or escaped), or refuse to hand over (`Beside`) when `to_str()` fails or the path holds '\n'. Test: a path with a newline is not handed over (or arrives whole).
-
 ### - [ ] 932. Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) (Medium)
 
 - **Status:** Open
@@ -82,3 +59,12 @@ progress and the Work list of every finding are in [`ISSUES(108).md`](../ISSUES(
 `src/convert.rs:263`: The Slot branch analyses start_marker..clip_end and leaves loop_start at 0, ignoring the audio's loop_start: an 8-beat clip looping 4..8 becomes MIDI looping 0..8.
 
 **Fix:** As the arrangement branch: convert from min(start_marker, loop_start), set midi.loop_start and start_marker relative to it. One shared helper for both branches.
+
+### - [ ] 964. A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-23 08:50 UTC, commit `d7a83a3e` (Builder's note during the CraftLibs job (#913))
+
+`src/single.rs:321 (claim_at), the FRONT flag`: Since #913 a launch whose paths can't go as one line of text runs beside the running copy and opens its Sets itself. On the way it connects to the running copy and closes the connection with nothing said, and the running copy treats any closed connection as a plain second launch: it sets the process-wide `FRONT` flag and brings its window forward, over the new copy that is opening the Sets. Found by the builder while fixing the CI clash of #913's test (note in #913's section, 2026-12-23 07:40 UTC).
+
+**Fix:** Decide Beside before connecting (check the paths first, then claim), or have the launch say `BESIDE` before closing so the running copy leaves its window alone; only a launch that hands over (or has no Sets) brings it forward. Test: a launch with a line-break path leaves `FRONT` unset; a plain second launch still sets it.
