@@ -303,7 +303,7 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 ### - [x] 893. Crate-wide allow(dead_code) hides 12 functions nothing calls (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part (the twelve deleted; the crate-wide allow stays)
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
 - **Fixed:** 2026-12-23 00:09 UTC. The twelve are deleted: `widgets::setup_style`, `KNOB`, `SLOT`, `stop_square`, `menus::MENU_TXT`, `controlbar::pos_digits`, `App::held_keys_empty`, `song_scale_label`, `preview_sample`, `commit_groove`, `pr_zoom_at` and `settle_pending` (its doc's point added to `settle_pending_as`'s). Fixed in part: the crate-wide `allow(dead_code)` stays for now - turning it off needs `cargo check` on Linux and macOS to find their cfg-only items, which this Windows run can't do, and a guess would turn CI red.
 - **To verify:** the build, clippy and the full suite pass; for the rest, a run that can check Linux and macOS drops the lint and lists what is left.
