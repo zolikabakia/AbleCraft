@@ -290,10 +290,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Import `Ordering::Relaxed` at line 9, use `Relaxed`, delete the four local imports; leave the other orderings. Check: build and clippy.
 
-### - [ ] 892. 'track then not_frozen' pair repeated in six MCP tools (Low)
+### - [x] 892. 'track then not_frozen' pair repeated in six MCP tools (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:06 UTC. As the Fix line: `editable_track(a)` beside `track()` gives the track and refuses a frozen one (the same errors, in the same order); the six tools use it, their comments kept, and `not_frozen` (with no caller left) is folded into it (src/mcp.rs). Pure cleanup.
+- **To verify:** `a_frozen_track_takes_no_clips_or_notes` and `an_assistant_builds_and_exports_a_song` pass unchanged, with clippy and the full suite.
 
 `src/mcp.rs:381`: `let ti = self.track(a)?; self.not_frozen(ti)?;` at src/mcp.rs:381/384, 397/398, 413/417, 543/544, 562/563, 614/616.
 

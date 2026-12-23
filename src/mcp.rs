@@ -211,12 +211,14 @@ impl Studio {
         Self { song: Song::empty(), undo: vec![], dir, live: true, changed: false, transport: None, replaced: false }
     }
 
-    /// Refuses a frozen track (its devices come back as they were at Unfreeze).
-    fn not_frozen(&self, ti: usize) -> Result<(), String> {
+    /// `track`, refusing a frozen one (its devices come back as they were at Unfreeze): for the
+    /// tools that change a track's devices or clips.
+    fn editable_track(&self, args: &Value) -> Result<usize, String> {
+        let ti = self.track(args)?;
         if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
             return Err(format!("track {ti} is frozen: unfreeze it first (its devices come back as they were, and a change made now would be lost)"));
         }
-        Ok(())
+        Ok(ti)
     }
 
     fn track(&self, args: &Value) -> Result<usize, String> {
@@ -386,10 +388,9 @@ impl Studio {
                 })
             }
             "add_device" => {
-                let ti = self.track(a)?;
+                let ti = self.editable_track(a)?;
                 // (a frozen track's devices come back at Unfreeze as they were: an edit to
                 // them now would be lost)
-                self.not_frozen(ti)?;
                 let what = text("device").unwrap_or_default();
                 self.edit(|s| {
                     if s.tracks[ti].devices.len() >= MAX_TRACK_DEVICES {
@@ -402,8 +403,7 @@ impl Studio {
                 })
             }
             "set_device_control" => {
-                let ti = self.track(a)?;
-                self.not_frozen(ti)?;
+                let ti = self.editable_track(a)?;
                 let di = a.get("device").and_then(Value::as_u64).unwrap_or(0) as usize;
                 let id = text("control").unwrap_or_default();
                 let v = f("value").ok_or("give a value")? as f32;
@@ -418,11 +418,10 @@ impl Studio {
                 })
             }
             "add_clip" => {
-                let ti = self.track(a)?;
+                let ti = self.editable_track(a)?;
                 // (not on a frozen track, which plays its render: as the Arrangement refuses it -
                 // the notes weren't heard, and Unfreeze lost them or left the render out of date -
                 // #709)
-                self.not_frozen(ti)?;
                 // (MIDI clips only: set_clip_notes refuses audio clips, so add_clip doesn't make them)
                 let t = &self.song.tracks[ti];
                 if t.kind == TrackKind::Audio {
@@ -539,8 +538,7 @@ impl Studio {
                 job.run(&self.song)
             }
             "reset_device" => {
-                let ti = self.track(a)?;
-                self.not_frozen(ti)?;
+                let ti = self.editable_track(a)?;
                 let di = a.get("device").and_then(Value::as_u64).ok_or("give the device's number on the track")? as usize;
                 // (a look first: a device with nothing to reset, or at its defaults already, is
                 // not an edit and adds no undo step)
@@ -558,8 +556,7 @@ impl Studio {
                 })
             }
             "map_modulator" => {
-                let ti = self.track(a)?;
-                self.not_frozen(ti)?;
+                let ti = self.editable_track(a)?;
                 let mi = a.get("modulator").and_then(Value::as_u64).ok_or("give the modulator's device number on the track")? as usize;
                 let di = a.get("device").and_then(Value::as_u64).map(|v| v as usize);
                 let ctl = text("control");
@@ -610,9 +607,8 @@ impl Studio {
                 })
             }
             "set_clip_notes" => {
-                let ti = self.track(a)?;
+                let ti = self.editable_track(a)?;
                 // (nor its notes changed: #709)
-                self.not_frozen(ti)?;
                 let new = parse_notes(a)?;
                 let add = text("mode").is_some_and(|m| m.eq_ignore_ascii_case("add"));
                 let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
