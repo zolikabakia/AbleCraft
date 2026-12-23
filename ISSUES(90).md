@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 902 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 44 | Nothing to verify yet |
+| Open, not fixed (here) | 43 | Nothing to verify yet |
 | Numbered findings | 992 | 902 fully verified (91 %) |
 
 Separately:
@@ -292,7 +292,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 977 | Interface | Low | Shift+Left from the insert marker grows the Arrangement time selection one step and then stops | Open | 2026-12-23 13:20 |  |  |
+| 977 | Interface | Low | Shift+Left from the insert marker grows the Arrangement time selection one step and then stops | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 16:19 |  |
 | 978 | Interface | Low | Delete on a Shift-picked slot block makes an undo step even when nothing is deleted | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 16:12 |  |
 | 979 | Interface | Low | Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 16:06 |  |
 | 982 | Interface | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | Open (held back: #541 again) | 2026-12-23 13:20 |  |  |

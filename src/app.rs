@@ -6169,10 +6169,17 @@ impl App {
                 if dx != 0 {
                     let d = dx as f64 * g;
                     match self.arr_sel {
-                        // Shift: the selection's end moves (it grows or shrinks by a grid step)
+                        // Shift: the edge away from where it grew moves (it grows or shrinks by a
+                        // grid step): its start when it grew leftwards from the insert marker -
+                        // only its end moved, so a second Shift+Left did nothing (#977)
                         Some((a, b, t0, t1)) if shift => {
-                            let nb = (b + d).max(a + g);
-                            self.arr_sel = Some((a, nb, t0, t1));
+                            if (b - self.start_marker).abs() < 1e-9 && a < b {
+                                let na = (a + d).min(b - g).max(0.0);
+                                self.arr_sel = Some((na, b, t0, t1));
+                            } else {
+                                let nb = (b + d).max(a + g);
+                                self.arr_sel = Some((a, nb, t0, t1));
+                            }
                         }
                         // a time selection moves along
                         Some((a, b, t0, t1)) => {
@@ -10155,6 +10162,25 @@ mod app_tests {
         app.sel.set_slot_block((t1, 0), (t2, 3));
         app.delete_selection();
         assert_eq!(full(&app), 0, "{}", app.status);
+    }
+
+    /// Shift+Left from the insert marker, three times, selects three grid steps left of it, and
+    /// Shift+Right then takes one back: the selection grew once and then stood still (#977).
+    #[test]
+    fn shift_left_keeps_growing_the_time_selection() {
+        let mut app = App::for_tests();
+        app.view = View::Arrange;
+        app.main_focus = true;
+        app.start_marker = 8.0;
+        let g = app.arr_grid();
+        for _ in 0..3 {
+            assert!(app.arrow_key(egui::Key::ArrowLeft, true));
+        }
+        let (a, b, _, _) = app.arr_sel.expect("a time selection");
+        assert!((a - (8.0 - 3.0 * g)).abs() < 1e-9 && (b - 8.0).abs() < 1e-9, "three steps left of the marker: {a}..{b}");
+        app.arrow_key(egui::Key::ArrowRight, true);
+        let (a, b, _, _) = app.arr_sel.unwrap();
+        assert!((a - (8.0 - 2.0 * g)).abs() < 1e-9 && (b - 8.0).abs() < 1e-9, "one taken back: {a}..{b}");
     }
 
     /// Delete on a Shift-picked block of slots that are all on a frozen track, or all empty,

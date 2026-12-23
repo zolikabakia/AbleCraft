@@ -72,10 +72,12 @@ progress and the Work list of every finding are in [`ISSUES(90).md`](../ISSUES(9
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 977. Shift+Left from the insert marker grows the Arrangement time selection one step and then stops (Low)
+### - [x] 977. Shift+Left from the insert marker grows the Arrangement time selection one step and then stops (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 16:19 UTC. Shift+Left/Right moves the edge away from where the time selection grew: when it grew leftwards from the insert marker (its end at the marker), its start moves (stopping a grid step short of the end, as the end does on the right); otherwise its end, as before (`App::arrow_key`, src/app.rs).
+- **To verify:** `app::app_tests::shift_left_keeps_growing_the_time_selection` (three Shift+Left from the marker at 8: three grid steps left of it; Shift+Right takes one back; checked to fail, 7..8 after three presses, on the old code).
 
 `src/app.rs:6081`: The first Shift+Left makes (a+d, a); each later one goes to the `Some(..) if shift` arm, which only moves the end: `(b + d).max(a + g)` stays at `a`.
 
