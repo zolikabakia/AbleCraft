@@ -138,10 +138,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Read `i.zoom_delta()` when Ctrl is held, as arrange.rs:330. Test through the harness: Ctrl+wheel changes the zoom.
 
-### - [ ] 929. One wheel notch over the kit's pads doesn't move the bank (Low)
+### - [x] 929. One wheel notch over the kit's pads doesn't move the bank (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 10:23 UTC. The pads' bank moves one row (4 pads) per wheel notch, counted from the wheel's own events (a line is a notch, 40 points of a pixel-precise wheel or touchpad one) with the rest carried to the next frame, instead of a smoothed-scroll threshold per frame that a notch spread over frames never passed (`App::kit_rack`, src/kitview.rs).
+- **To verify:** `kitview::pad_wheel_tests::one_wheel_notch_moves_the_pads_one_row` (one notch as a smooth-scrolling mouse sends it, 40 points over four frames, over the pads in the harness: the bank moves up one row; checked to fail, the bank staying put, on the old code).
 
 `src/kitview.rs:146`: It wants smooth_scroll_delta.y > 20 in one frame; egui spreads a notch over ~0.1 s (about 13 points a frame at 60 Hz), so only a fast spin moves it, and then by several banks.
 

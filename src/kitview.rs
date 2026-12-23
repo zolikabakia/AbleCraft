@@ -140,12 +140,28 @@ impl App {
         let drop_item = egui::DragAndDrop::payload::<BrowserItem>(ui.ctx()).map(|a| (*a).clone());
         let released = ui.input(|i| i.pointer.any_released());
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        // scrolling over the pads moves the shown bank a row (4 pads) at a time
+        // scrolling over the pads moves the shown bank a row (4 pads) a notch: counted from the
+        // wheel's own events (a line is a notch, 40 points of a touchpad one), the rest carried to
+        // the next. The smoothed scroll spreads a notch over several frames, under the threshold
+        // it was held to in each - only a fast spin moved it, by several rows (#929).
         let grid_r = Rect::from_min_size(pos2(gx, body.top()), vec2(4.0 * PAD_W, body.height()));
         if pointer.is_some_and(|pp| grid_r.contains(pp)) {
-            let dy = ui.input(|i| i.smooth_scroll_delta.y);
-            if dy.abs() > 20.0 {
-                let v = (view as i32 + if dy > 0.0 { 4 } else { -4 }).clamp(0, crate::fx::KIT_PADS as i32 - 16) as u8;
+            let notches: f32 = ui.input(|i| {
+                i.events.iter().map(|e| match e {
+                    egui::Event::MouseWheel { unit, delta, .. } => match unit {
+                        egui::MouseWheelUnit::Point => delta.y / 40.0,
+                        egui::MouseWheelUnit::Line => delta.y,
+                        egui::MouseWheelUnit::Page => delta.y * 4.0,
+                    },
+                    _ => 0.0,
+                }).sum()
+            });
+            let acc_id = Id::new(("kit_wheel", d.uid));
+            let acc = ui.ctx().data(|m| m.get_temp::<f32>(acc_id)).unwrap_or(0.0) + notches;
+            let steps = acc.trunc();
+            ui.ctx().data_mut(|m| m.insert_temp(acc_id, acc - steps));
+            if steps != 0.0 {
+                let v = (view as i32 + 4 * steps as i32).clamp(0, crate::fx::KIT_PADS as i32 - 16) as u8;
                 if v != nd.pad_view {
                     nd.pad_view = v;
                     *changed = true;
@@ -779,6 +795,41 @@ mod pad_volume_tests {
             let v = mix_of(&nd, 0).vol;
             assert!(v > -50.0 && v < -40.0, "nudged up a little from -50 dB (macro: {with_macro}): {v}");
         }
+    }
+}
+
+/// One wheel notch over the kit's pads moves the bank one row (4 pads): a notch spread over
+/// frames by the smoothed scroll never passed the threshold (#929).
+#[cfg(test)]
+mod pad_wheel_tests {
+    use super::*;
+
+    #[test]
+    fn one_wheel_notch_moves_the_pads_one_row() {
+        let mut app = App::for_tests();
+        let t = app.song.tracks[0].uid;
+        let kit = app.song.device("drum_kit").unwrap();
+        let start = kit.pad_view;
+        let d = kit.clone();
+        let mut nd = kit;
+        let mut h = crate::testui::Harness::new(1200.0, 400.0);
+        let body = h.area;
+        let mut changed = false;
+        let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let pad = h.rect_of(Id::new(("kitpad", d.uid, start as usize))).expect("the first shown pad").center();
+        // one notch as a smooth-scrolling mouse sends it, eased over four frames: 40 points
+        let part = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, 10.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+        h.frame(vec![egui::Event::PointerMoved(pad)], &mut view);
+        for _ in 0..4 {
+            h.frame(vec![part.clone()], &mut view);
+        }
+        for _ in 0..6 {
+            h.frame(vec![], &mut view);
+        }
+        drop(view);
+        assert_eq!(nd.pad_view, start + 4, "one notch: one row up");
     }
 }
 
