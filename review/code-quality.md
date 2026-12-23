@@ -335,10 +335,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Doc only: row 51 -> craft-libs' design::design, Butterworth order 1 (same coefficients within 2e-6, 2026-12-23); head the first table 'Result after the FFT and filter-design move (2026-11-29)' with a pointer to the later sections; delete the parenthesis.
 
-### - [ ] 990. golden.rs's header and CRAFT-LIBS-REFACTOR.md section 2.2 still describe the plan from before 2026-12-23 (Low)
+### - [x] 990. golden.rs's header and CRAFT-LIBS-REFACTOR.md section 2.2 still describe the plan from before 2026-12-23 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:25 UTC. golden.rs's header says the devices moved onto craft-libs' effects were recorded again on purpose and its example names `phaser,flanger`; CRAFT-LIBS-REFACTOR.md section 2.2's built-in effects row says they moved where craft-audio-dsp has a matching effect (the person, 2026-12-23), the rest kept with reasons in AUDIO-MATHS.md. Comment and doc only.
+- **To verify:** The diff touches a comment in src/golden.rs and one row in docs/CRAFT-LIBS-REFACTOR.md; build, clippy and the full suite pass.
 
 `src/golden.rs:3-5, 9; docs/CRAFT-LIBS-REFACTOR.md:94`: golden.rs says devices.json was recorded before the maths moved, but the devices moved onto craft effects were re-recorded; its example ABLECRAFT_WRITE_GOLDEN_ONLY=phaser,chorus names chorus, which never moved. CRAFT-LIBS-REFACTOR.md:94 still says built-in effects are 'keep (person: keep the sound)', against the person's 2026-12-23 decision recorded in the task list.
 

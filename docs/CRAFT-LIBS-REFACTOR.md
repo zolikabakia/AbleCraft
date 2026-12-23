@@ -91,7 +91,7 @@ Size in agent tool calls: S < 40, M < 100, L < 150.
 
 | AbleCraft part | Today | craft-libs | Fit | Size |
 |---|---|---|---|---|
-| Built-in effects `fx.rs`..`fx5.rs`, `oversample.rs`, `devview.rs` curves | own + `soundcraft-dsp` | `craft-audio-dsp` (59 effects, other designs and ids) | **keep** (person: keep the sound). Optional extra: list the craft effects as an "Craft Effects" folder in the browser, never replacing a saved device (AudioCraft `craftfx.rs` pattern, borrowed code) | M (optional) |
+| Built-in effects `fx.rs`..`fx5.rs`, `oversample.rs`, `devview.rs` curves | own + `soundcraft-dsp` | `craft-audio-dsp` (59 effects, other designs and ids) | **moved** where craft-audio-dsp has a matching effect (the person, 2026-12-23: `src/craftfx.rs`, the device keeping its own controls and saved keys); the rest kept, each with its reason in `docs/AUDIO-MATHS.md`, "What did not move" | M |
 | Biquad design inside `vendor/soundcraft-dsp` | own RBJ | `craft_audio_dsp::biquad::Coeffs::design` | adapt (AudioCraft step 2: same formulas, golden outputs unchanged); golden test of every device first | M |
 | Unused parts of `vendor/soundcraft-dsp` (`offline`, `meter`, `spectrum`, `pitch_detect`, `pan`) | vendored | - | remove what AbleCraft never calls, as AudioCraft did (check each with a grep) | S |
 | FFT (`rustfft` in `convert.rs`, `convo.rs`, `devview.rs`, `fx4.rs`, `stems.rs`) | `rustfft` | `craft-audio-dsp`'s `fft` is `pub(crate)` | keep `rustfft`, **or** borrow AudioCraft's `vendor/craft-audio-dsp` (fft made public, `VENDORED.md`) + its `src/fft.rs` wrapper, with a test that the transforms match. Decide in phase 3 | M |
