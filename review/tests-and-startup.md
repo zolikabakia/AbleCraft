@@ -37,10 +37,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Make the second assistant's wait see a change that should wake it after #826 (for example a change made through the app's own UI path or a Set edit, per the rule #826 set), or assert the new rule outright: playback started by another assistant does not end the wait early. Run the check on the release build; it must pass on main and fail when the wake is broken.
 
-### - [ ] 994. Two tests fail now and then under load: the shared theme-cache test and the MCP restart test (Low)
+### - [x] 994. Two tests fail now and then under load: the shared theme-cache test and the MCP restart test (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 21:50 UTC, commit `53102911` (Fix run 9, found by the builder and recorded by the reviewer)
+- **Fixed:** 2026-12-23 23:40 UTC. Theme cache: craft_theme builds through craft_theme_in(cache, key); the test uses a cache and a key of its own, so another test switching the theme and back between its two calls can't rebuild it (no retry loop). MCP: the restart test waits (up to 30 s) for its request to be queued - a test-only record of the ports whose server queued a request (QUEUED_ON) - instead of sleeping 400 ms; the port test tries the port again for up to 10 s, in case a test asking for any free port was given it
+- **To verify:** craftui::theme_cache_tests::the_craft_theme_is_not_rebuilt_every_frame (fails with the cache never hit: 284 allocations), mcp_live::restart_tests::queued_requests_are_refused_when_the_server_restarts and mcp_live::tests::a_restarted_server_gets_its_port_back pass; 200 rounds of the theme tests and of mcp_live, each in one process, beside the full suite running again and again: no failure (done 2026-12-24)
 
 `src/mcp_live.rs:1970 (a_restarted_server_gets_its_port_back); the theme-cache test in src/theme.rs`: Seen by the builder in fix run 9: under a loaded machine the theme-cache test (it shares a process-wide cache with other tests running in parallel) and the MCP restart test (timing: the port is taken back while the old listener lets go) fail now and then and pass when run again. A test that fails at random gets re-run until green and stops guarding anything.
 

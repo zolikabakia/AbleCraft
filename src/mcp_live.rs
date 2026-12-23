@@ -335,6 +335,11 @@ fn local_name(v: &str, port: u16, origin: bool) -> bool {
 }
 
 /// Answer one HTTP connection: checks, then hand the JSON-RPC message to the app and wait.
+/// For tests: the ports whose server has queued a request for the app, one entry a request, so a
+/// test can wait for its request to be queued instead of guessing a time (#994).
+#[cfg(test)]
+pub(crate) static QUEUED_ON: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+
 fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpRequest>, ctx: Option<&egui::Context>, sessions: &Sessions) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -466,6 +471,8 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
     if tx.send(McpRequest { msg, reply: rtx, at: Instant::now() }).is_err() {
         return respond(&mut stream, "503 Service Unavailable", "text/plain", "", "");
     }
+    #[cfg(test)]
+    QUEUED_ON.lock().unwrap_or_else(|e| e.into_inner()).push(port);
     if let Some(ctx) = ctx {
         ctx.request_repaint();
     }
@@ -1965,13 +1972,21 @@ mod tests {
     }
 
     /// "New token": the old server is dropped and a new one starts on the same port in the
-    /// same frame - the drop frees the port first, so the new one listens.
+    /// same frame - the drop frees the port first, so the new one listens. (Tried again for a
+    /// while: another test asking for any free port at that moment can be given this one and
+    /// hold it briefly - #994.)
     #[test]
     fn a_restarted_server_gets_its_port_back() {
         let first = McpServer::start(0, "a".repeat(32), None).expect("listens");
         let port = first.port;
         drop(first);
-        let second = McpServer::start(port, "b".repeat(32), None);
+        let since = Instant::now();
+        let second = loop {
+            match McpServer::start(port, "b".repeat(32), None) {
+                Err(_) if since.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(20)),
+                r => break r,
+            }
+        };
         assert!(second.is_ok(), "{:?}", second.err());
     }
 
@@ -2148,8 +2163,13 @@ mod restart_tests {
             let _ = s.read_to_string(&mut out);
             out
         });
-        // (the request is queued for the app, which doesn't look before the restart)
-        std::thread::sleep(std::time::Duration::from_millis(400));
+        // (the request is queued for the app, which doesn't look before the restart: waited
+        // for, not a fixed time that a loaded machine overran - #994)
+        let since = Instant::now();
+        while !QUEUED_ON.lock().unwrap_or_else(|e| e.into_inner()).contains(&port) {
+            assert!(since.elapsed() < Duration::from_secs(30), "the request was never queued");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         app.prefs.mcp_token = new_token();
         app.mcp_logic(&ctx);
         let out = client.join().unwrap();

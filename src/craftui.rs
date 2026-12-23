@@ -119,13 +119,22 @@ pub fn craft_theme_json() -> String {
 /// The craft theme of the AbleCraft theme shown now, for the runtime's root values; built again
 /// only when the theme or the Look trims change. `None` (craft-ui's own look) if it would not parse.
 pub fn craft_theme() -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
-    type Cached = Option<((usize, u32, u32), Option<std::sync::Arc<craft_theme::ThemeDef>>)>;
-    static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
+    static CACHE: std::sync::Mutex<ThemeCache> = std::sync::Mutex::new(None);
     // (keyed on what the colours come from - the theme and the Look trims, as the theme's id
     // is - so the JSON is only written when one of them changed, not before every frame - #537)
     let (b, s) = crate::theme::adjust_now();
-    let now = (crate::theme::current(), b.to_bits(), s.to_bits());
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    craft_theme_in(&CACHE, (crate::theme::current(), b.to_bits(), s.to_bits()))
+}
+
+/// The theme and Look trims a craft theme was built for: the theme's number and the trims' bits.
+type ThemeKey = (usize, u32, u32);
+/// The last craft theme built, with the key it was built for.
+type ThemeCache = Option<(ThemeKey, Option<std::sync::Arc<craft_theme::ThemeDef>>)>;
+
+/// The craft theme from `cache` while it was built for `now`; otherwise built (its JSON written
+/// and parsed) and kept there.
+fn craft_theme_in(cache: &std::sync::Mutex<ThemeCache>, now: ThemeKey) -> Option<std::sync::Arc<craft_theme::ThemeDef>> {
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((key, theme)) = cache.as_ref()
         && *key == now {
             return theme.clone();
@@ -190,20 +199,15 @@ mod tests {
 /// writes no JSON - it allocates nothing (#537).
 #[cfg(test)]
 mod theme_cache_tests {
+    // (a cache and a key of the test's own: other tests switch the theme at the same time, and a
+    // switch and back between the two calls rebuilt the shared one - #994)
     #[test]
     fn the_craft_theme_is_not_rebuilt_every_frame() {
-        // (other tests switch themes at the same time: a round where the theme changed under it
-        // is tried again)
-        for _ in 0..20 {
-            let before = (crate::theme::current(), crate::theme::adjust_now());
-            let _ = super::craft_theme();
-            let (allocs, _, _) = crate::alloc_count::count(super::craft_theme);
-            if (crate::theme::current(), crate::theme::adjust_now()) != before {
-                continue;
-            }
-            assert_eq!(allocs, 0, "the cached theme is handed back without building its JSON again");
-            return;
-        }
-        panic!("the theme never stayed put for a round");
+        static MINE: std::sync::Mutex<super::ThemeCache> = std::sync::Mutex::new(None);
+        let key = (0, 0f32.to_bits(), 1f32.to_bits());
+        let built = super::craft_theme_in(&MINE, key);
+        let (allocs, _, _) = crate::alloc_count::count(|| super::craft_theme_in(&MINE, key));
+        assert_eq!(allocs, 0, "the cached theme is handed back without building its JSON again");
+        assert!(built.is_some(), "a theme was built");
     }
 }
