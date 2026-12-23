@@ -134,6 +134,24 @@ pub(crate) fn split_wheel_zoom(delta: egui::Vec2, shift: bool) -> (f32, f32) {
     }
 }
 
+/// The piano roll's rows when folded to the clip's notes: its pitches, lowest first, each once.
+fn clip_pitches(clip: &Clip) -> Vec<u8> {
+    let mut ps: Vec<u8> = clip.notes.iter().map(|n| n.pitch).collect();
+    ps.sort_unstable();
+    ps.dedup();
+    ps
+}
+
+/// The piano roll's rows when folded to the scale: the pitches in it (`has`) from 13 below the
+/// clip's lowest note to 13 above its highest (41..89 for an empty clip).
+fn scale_fold_pitches(clip: &Clip, has: impl Fn(u8) -> bool) -> Vec<u8> {
+    let (lo, hi) = match (clip.notes.iter().map(|n| n.pitch).min(), clip.notes.iter().map(|n| n.pitch).max()) {
+        (Some(a), Some(b)) => (a.saturating_sub(13), (b + 13).min(127)),
+        _ => (41u8, 89u8),
+    };
+    (lo..=hi).filter(|&p| has(p)).collect()
+}
+
 impl App {
     pub fn detail_view(&mut self, ui: &mut egui::Ui) {
         self.detail_view_mode(ui, self.detail);
@@ -1026,17 +1044,11 @@ impl App {
             self.pr_zoom = 1.0;
             if self.pr_fold == 2 {
                 let ks = self.song.key_scale(); // (the key and scale only: not a copy of the whole Set)
-                let (lo, hi) = match (clip.notes.iter().map(|n| n.pitch).min(), clip.notes.iter().map(|n| n.pitch).max()) {
-                    (Some(a), Some(b)) => (a.saturating_sub(13), (b + 13).min(127)),
-                    _ => (41u8, 89u8),
-                };
-                let n = (lo..=hi).filter(|&p| ks.has(p)).count();
+                let n = scale_fold_pitches(&clip, |p| ks.has(p)).len();
                 self.pr_top = if n == 0 { 78.0 } else { (n - 1) as f32 };
             } else if self.pr_fold == 1 {
-                let mut ps: Vec<u8> = clip.notes.iter().map(|n| n.pitch).collect();
-                ps.sort_unstable();
-                ps.dedup();
-                self.pr_top = if ps.is_empty() { 78.0 } else { (ps.len() - 1) as f32 };
+                let n = clip_pitches(&clip).len();
+                self.pr_top = if n == 0 { 78.0 } else { (n - 1) as f32 };
             } else {
                 let top = clip.notes.iter().map(|n| n.pitch).max().map(|p| p as f32 + 4.0).unwrap_or(78.0);
                 self.pr_top = top.clamp(20.0, 127.0);
@@ -1677,20 +1689,11 @@ impl App {
                 ps.dedup();
                 ps
             }
-            1 => {
-                // Fold: the clip's pitches
-                let mut ps: Vec<u8> = clip.notes.iter().map(|n| n.pitch).collect();
-                ps.sort_unstable();
-                ps.dedup();
-                ps
-            }
+            // Fold: the clip's pitches
+            1 => clip_pitches(clip),
             2 => {
                 let ks = self.song.key_scale(); // (the key and scale only: not a copy of the whole Set)
-                let (lo, hi) = match (clip.notes.iter().map(|n| n.pitch).min(), clip.notes.iter().map(|n| n.pitch).max()) {
-                    (Some(a), Some(b)) => (a.saturating_sub(13), (b + 13).min(127)),
-                    _ => (41u8, 89u8),
-                };
-                (lo..=hi).filter(|&p| ks.has(p)).collect()
+                scale_fold_pitches(clip, |p| ks.has(p))
             }
             _ => vec![],
         };

@@ -205,10 +205,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn key_menu_items(&mut self, ui, names: &[&str])` and `fn grid_menu_items(&mut self, ui)` on App, called inside the existing Popup closures; each site keeps its own chooser, id and hint. Covered by the_control_bars_targets_are_named_and_answer_clicks_and_drags, the clip panel tests, the screenshots.
 
-### - [ ] 950. The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice (Low)
+### - [x] 950. The piano roll's fold-to-scale and fold-to-clip-pitches row lists are worked out twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:02 UTC. Two functions hold the fold rules, `clip_pitches` (fold to the clip's notes) and `scale_fold_pitches` (fold to the scale, 13 around the notes, 41..89 when empty); the clip-switch `pr_top` and `fold_rows`' 1/2 arms use them (the drum-map arm stays) (src/detail.rs).
+- **To verify:** `folding_to_the_scale_copies_no_set`, `a_horizontal_zoom_only_changes_the_time_scale` and the full suite pass, with clippy.
 
 `src/detail.rs:1027, 1680`: On a clip switch (1027-1039) pr_top is set from the count of fold rows, built by the same rules (mode 2: lowest..highest pitch ±13, default 41..89, filtered by ks.has; mode 1: sorted dedup pitches) as fold_rows (1680-1693, which also has a drum-map arm that stays).
 
