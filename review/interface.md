@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(108).md`](../ISSUES(108).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 
@@ -71,50 +71,6 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
-
-### - [x] 841. An assistant's set_clip_notes with bars on a non-looping clip with an End marker still stops at the old marker (#740 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 17:20 UTC, commit `8b236911` (Cycle 6 medium review, part 2)
-- **Fixed:** 2026-12-23 02:35 UTC. As review/solutions.md, with one difference: `model::set_clip_len(c, len)` sets the length and, for a clip that doesn't loop and has an End marker, moves the marker there; it doesn't also clamp the Start marker and loop start, since every reader clamps them already and a clip shrunk and grown back keeps them. Used by set_clip_notes' bars (src/mcp.rs), the Arrangement clip's right-edge resize (src/arrange.rs) and `record_into` growing a clip (src/app.rs). The Arrangement span is now what plays from the Start marker and offset to `clip_end`, and set_info reports a session clip's bars from `clip_end`.
-- **To verify:** `mcp::tests::set_clip_notes_bars_move_the_end_marker` (a non-looping 1-bar clip with an End marker, given bars 4 and notes on beats 4-15: `clip_end` is 16 and all 12 notes are heard, in the Arrangement and in a slot; 4 with the marker left).
-
-`src/mcp.rs:643`: `bars` sets only `c.length` (and the Arrangement span); `clip_end` returns `end_marker` for a non-looping clip whenever it is above 0. A 1-bar clip whose End marker sits at beat 4, given bars 4 and notes up to beat 15: the reply says it plays 4 bars, but only the first bar sounds.
-
-**Fix:** When `bars` is given and the clip doesn't loop, also set `end_marker` (to 0 or the new length); check every path that sets a clip's length from an assistant (grep `length =` in mcp.rs). Test: the clip above plays its notes up to beat 15.
-
-### - [x] 856. Mapped Play, clock Stop, Network Sync stop and toggle_play still stop on a stale 'playing' and send the playhead home (#804/#805 again) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-23 03:01 UTC. As review/solutions.md: "go home" is opt-in by name - `stop_pressed()` (the old `stop`) is used only by the Stop button, `MapTarget::Stop` and a surface's Stop; `stop()` now means "make sure it is stopped" and decides on the engine's state under its lock (`stop_if_playing` is gone); `play_from_marker()` serves a mapped Play, the Play click, Play From Insert Marker (command and menu). `toggle_play`, Continue Playback, the clock's Start/Continue/Stop and the MCP transport read the engine, not the frame-old `rv.playing` (src/app.rs, src/command_run.rs, src/controlbar.rs, src/menus.rs, src/mcp_live.rs).
-- **To verify:** `app::app_tests::a_stale_playing_flag_never_sends_a_stopped_playhead_home` (stopped at bar 8 with `rv.playing` still true: Space, a mapped Play, a clock Stop and Continue Playback keep the marker; a second Stop goes home; the old code went to 0 on Space).
-
-`src/app.rs:6153`: These decide on the one-frame-stale `self.rv.playing` and then call `stop()`, which resets `start_marker` when the engine has already stopped: the mapped Play (`if self.rv.playing { self.stop() }; self.play()`), follow_clock's Stop (line 6213), Network Sync's `Some(false) => self.stop()` (7541) and toggle_play (2131).
-
-**Fix:** Use `stop_if_playing` in all of them (and take the engine lock once in it so check and stop can't race); grep for other `rv.playing` + `stop()` pairs. Test: with the engine stopped but rv.playing still true, each path leaves the insert marker.
-
-### - [x] 860. The rack's chain list can edit the wrong chain or crash after an earlier edit in the same pass (#726 again: its fix covers device tabs) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-23 03:15 UTC. As review/solutions.md, with one difference: one chain resolver, `chain_in(d, nd, ci)` beside `dev_place` (the drawn place while the chains are as drawn, else the chain holding the same devices; None for an empty chain); every chain-row edit, Duplicate, Extract and Delete goes through it, and Duplicate uses `get(..).cloned()` (no panic). The device section is not cut off when the shapes differ - the #726 test needs its device edits by id to work then - instead its two index-keyed adds (Add Device, a browser drop) go through `chain_in` and the macro-range sliders find their mappings by `dev_place`; an Extract now counts as a reshape too. The zone view's Slice takes its zone by `get` (src/rackview.rs, src/zoneview.rs; the zone view change has no test of its own).
-- **To verify:** `rackview::reshaped_rack_tests::chain_row_edits_hit_their_own_chain_after_a_chain_went` (chain A gone from the rack being edited: C's Solo solos C, not B; its Duplicate Chain makes 'C Copy' after C without a panic; on the old code nothing was soloed), with `a_device_click_edits_its_own_device_after_a_chain_went` (#726) unchanged.
-
-`src/rackview.rs:297`: Every chain-row edit looks the chain up in `nd` by its drawn index `ci`: Duplicate (`nd.chains[ci].clone()`, a panic when `nd` is shorter), Delete, On/Solo/Volume/Pan/zone/fade and the macro-range sliders (line 677).
-
-**Fix:** Find the chain in `nd` by a stable identity (a chain id or its first device's uid), or skip the chain-row edits when `nd.chains.len() != d.chains.len()`, as `reshaped` does for devices. Test: with chain 0 removed earlier in the pass, Duplicate on the last chain doesn't panic and Solo hits the right chain.
-
-### - [x] 861. Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-23 03:22 UTC. As review/solutions.md, with one difference: `fav_key` is an exhaustive match with no catch-all (tuning:, template:, template_track:, clip:, groove:, effect_preset:, and file: for device presets too, via `item_file`); Favorites gathers from the named lists and then every library list except Samples (a sample favorite is found by its path, and listing every sample each frame would read every file's size); `is_fav` matches the key only; favorites kept the older ways (by name, or by kind and name) become the key of the first row they named, once at start (`App::migrate_favorites`, only when there are any) (src/browser.rs, src/app.rs).
-- **To verify:** `browser::tag_and_key_tests::favorites_list_tunings_and_template_tracks_by_their_own_key` (a favorited tuning and template track are listed under Favorites by keys starting tuning: / template_track:, a clip of the track's name isn't marked, an old Tuning:name favorite is brought up to date; on the old code neither was listed), with `favorites_are_kept_by_identity_from_every_list` (#683) unchanged.
-
-`src/browser.rs:971`: Favorites rebuilds its rows only from Drums, Sounds, Instruments, Plug-Ins, All and `file:` keys; none holds `BrowserItem::Tuning` or `TemplateTrack`. A template track's `fav_key` is `Clip:<name>`, the same as a library clip of that name.
-
-**Fix:** Scan Tunings and Templates too and give those items their own key prefix. Test: favorite the Just tuning and a template track: both are listed, and a same-named clip is not marked.
 
 ### - [ ] 923. Double-clicking a track's lower edge in the Arrangement never resets its height (Low)
 

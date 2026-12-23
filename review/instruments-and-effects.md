@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(122).md).
+progress and the Work list of every finding are in [`ISSUES(108).md`](../ISSUES(108).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -93,17 +93,6 @@ anything `set_param` does counts as audio-thread work.
 `src/fx4.rs:588`: The Looper has no `tail_samples` (0), so the engine rests it after three silent blocks and `pos` stops. A loop with rests goes silent until input arrives; Play on a stopped Looper with no input never starts.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
-
-### - [x] 916. A Duo Synth note's own bend snaps back when it is released (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Fixed:** 2026-12-23 04:14 UTC. As the Fix line: each block's expression replaces a Duo Synth voice's only when the block has one for it (`if let Some(e) = expr_of(..)`), as Granular keeps its voices' bend; a released note, sent none, keeps the bend it ended with (src/inst/duo.rs). The sound changes only there, as the finding says it should.
-- **To verify:** `inst::duo::tests::a_bent_notes_release_stays_bent` (A3 bent up an octave by its own expression, then let go with a 2 s release: the tail plays at 440 Hz; 220 Hz with the old line), with `each_note_bends_on_its_own` and the golden sound test unchanged.
-
-`src/inst/duo.rs:368`: Each block sets `x.ex = expr_of(...)` for every active voice; a releasing voice gets no expression, so `ex` becomes None and the bend falls back mid-tail. A +12 bent note with 2 s release drops an octave at note-off.
-
-**Fix:** Overwrite `x.ex` only when `expr_of` returns Some (as Granular keeps `v.bend`). Test: a bent note's release stays at the bent pitch.
 
 ### - [ ] 917. Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out (Low)
 
