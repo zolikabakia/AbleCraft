@@ -290,10 +290,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `fn free_path(dir: &Path, name: &str, fallback: &str, ext: &str) -> Result<(PathBuf, String), String>` called by both with today's word and extension. Covered by the library save tests; add a two-saves-give-'X'-and-'X 2' unit test if none exists.
 
-### - [ ] 956. read_sfz_text copies files::read_text_limited apart from its message and its non-UTF-8 handling (Low)
+### - [x] 956. read_sfz_text copies files::read_text_limited apart from its message and its non-UTF-8 handling (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 11:06 UTC. `files::read_bytes_limited(path, limit, too_big)` holds the byte reading (refused past the limit before and after reading, "{path}: {too_big} (more than N MB)"); `read_text_limited` adds its UTF-8 check and `read_sfz_text` its Latin-1 fallback, messages unchanged (src/files.rs, src/sfz.rs).
+- **To verify:** Build, clippy and the full suite pass (`files::text_past_the_limit_is_refused`, `sfz::a_huge_sfz_is_refused_before_it_is_read`).
 
 `src/sfz.rs:306-322, src/files.rs:11-23`: Both refuse a metadata length over the limit, read at most limit+1 bytes with take(), and refuse again if more came. Differences: the too-big message ('too big to be an SFZ file' vs 'too big to open'), and sfz reads non-UTF-8 as Latin-1 where files errors 'not a text file'. Sharing only the byte-reading part keeps both.
 

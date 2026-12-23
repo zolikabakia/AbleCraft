@@ -303,16 +303,8 @@ const SFZ_LIMIT: u64 = 64 << 20;
 
 /// An SFZ file's text, refused past `SFZ_LIMIT` before it is read.
 fn read_sfz_text(path: &Path) -> Result<String, String> {
-    use std::io::Read;
-    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if f.metadata().map(|m| m.len()).unwrap_or(0) > SFZ_LIMIT {
-        return Err(format!("{}: too big to be an SFZ file (more than {} MB)", path.display(), SFZ_LIMIT >> 20));
-    }
-    let mut raw = Vec::new();
-    f.take(SFZ_LIMIT + 1).read_to_end(&mut raw).map_err(|e| format!("{}: {e}", path.display()))?;
-    if raw.len() as u64 > SFZ_LIMIT {
-        return Err(format!("{}: too big to be an SFZ file (more than {} MB)", path.display(), SFZ_LIMIT >> 20));
-    }
+    let raw = crate::files::read_bytes_limited(path, SFZ_LIMIT, "too big to be an SFZ file")?;
+    // (not UTF-8: read as Latin-1, as older SFZ files are)
     Ok(match String::from_utf8(raw) {
         Ok(s) => s,
         Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),

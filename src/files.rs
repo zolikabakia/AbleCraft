@@ -6,19 +6,27 @@
 
 use std::path::Path;
 
-/// A text file read whole, but never past `limit` bytes: a larger one (a huge or hostile file
-/// in a downloaded pack) is refused before it is read, with a message saying so.
-pub fn read_text_limited(path: &Path, limit: u64) -> Result<String, String> {
+/// A file's bytes read whole, but never past `limit`: a larger one (a huge or hostile file in a
+/// downloaded pack) is refused before it is read, as "{path}: {too_big} (more than N MB)".
+pub fn read_bytes_limited(path: &Path, limit: u64, too_big: &str) -> Result<Vec<u8>, String> {
     use std::io::Read;
+    let refuse = || format!("{}: {too_big} (more than {} MB)", path.display(), limit >> 20);
     let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if f.metadata().map(|m| m.len()).unwrap_or(0) > limit {
-        return Err(format!("{}: too big to open (more than {} MB)", path.display(), limit >> 20));
+        return Err(refuse());
     }
     let mut raw = Vec::new();
     f.take(limit + 1).read_to_end(&mut raw).map_err(|e| format!("{}: {e}", path.display()))?;
     if raw.len() as u64 > limit {
-        return Err(format!("{}: too big to open (more than {} MB)", path.display(), limit >> 20));
+        return Err(refuse());
     }
+    Ok(raw)
+}
+
+/// A text file read whole, but never past `limit` bytes: a larger one (a huge or hostile file
+/// in a downloaded pack) is refused before it is read, with a message saying so.
+pub fn read_text_limited(path: &Path, limit: u64) -> Result<String, String> {
+    let raw = read_bytes_limited(path, limit, "too big to open")?;
     String::from_utf8(raw).map_err(|_| format!("{}: not a text file", path.display()))
 }
 
