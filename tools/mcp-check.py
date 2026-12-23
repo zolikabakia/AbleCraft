@@ -1,18 +1,22 @@
 """Checks MCP in the running AbleCraft (Settings > MCP): starts AbleCraft in a separate home with MCP
 on, then talks to it the way an assistant does, through `ablecraft --mcp-stdio`, and prints each
-answer. Nothing of the person's own settings is touched.
+answer. Nothing of the person's own settings is touched. The person's own doings (playback
+started as if by hand) go through AbleCraft's control channel.
     python tools/mcp-check.py path/to/ablecraft[.exe] [level 0-3] [confirm 0/1]"""
 import json, os, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ablecraft_home import started  # noqa: E402
+import control_channel  # noqa: E402
 
 exe = os.path.abspath(sys.argv[1])
 # (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
 run = [sys.executable, exe] if exe.endswith(".py") else [exe]
 level = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 confirm = (sys.argv[3] == "1") if len(sys.argv) > 3 else False
-with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 60) as (home, token, env):
+control_port = 47000 + os.getpid() % 900
+control_token = os.urandom(32).hex()
+with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 60, args=["--control", str(control_port)], env_extra={"ABLECRAFT_CONTROL_TOKEN": control_token}) as (home, token, env):
     failures = []
     bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     n = 0
@@ -84,51 +88,70 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
     tool("live_state")
     tool("set_clip_notes", {"track": 0, "scene": 0, "notes": [{"pitch": 36, "start": 0}, {"pitch": 38, "start": 1}], "mode": "add"})
     import threading
-    waited = {}
-    asked = threading.Event()
 
-    def waiter():
-        # a second assistant, through plain --mcp, waits for the next change
-        other = subprocess.Popen(run + ["--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        waited["other"] = other
-        steps = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "w", "version": "1"}}), ("tools/call", {"name": "wait_for_change", "arguments": {"seconds": 20}})]
-        for i, (m, p) in enumerate(steps):
-            other.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i + 1, "method": m, "params": p}) + "\n")
-            other.stdin.flush()
-            t0 = time.time()
-            if m == "tools/call":
-                # (the change is made only now that the wait has been asked for - #590)
-                asked.set()
-            waited[m] = (json.loads(other.stdout.readline()), time.time() - t0)
-        other.stdin.close()
+    def wait_while(seconds, change):
+        """A second assistant, through plain --mcp, waits up to `seconds` for the next change while
+        `change()` is made (only once the wait has been asked for - #590): its answer and how long
+        it took. (A daemon thread, and the second process ended after: a wait that never answers
+        can't keep the check from finishing - and counts as a failure - #560.)"""
+        waited, asked = {}, threading.Event()
 
-    # (a daemon thread, and the second process ended after the wait: a wait_for_change that
-    # never answers can't keep the check from finishing - and counts as a failure - #560)
-    # (stopped first: the change the wait is to see is playback starting, made through the first
-    # assistant - edits by assistants don't end a wait, which waits for the person's or the
-    # Set's playing changes (#497), so a tempo set by an assistant was never seen - #590)
+        def waiter():
+            other = subprocess.Popen(run + ["--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            waited["other"] = other
+            steps = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "w", "version": "1"}}), ("tools/call", {"name": "wait_for_change", "arguments": {"seconds": seconds}})]
+            for i, (m, p) in enumerate(steps):
+                other.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i + 1, "method": m, "params": p}) + "\n")
+                other.stdin.flush()
+                t0 = time.time()
+                if m == "tools/call":
+                    asked.set()
+                waited[m] = (json.loads(other.stdout.readline()), time.time() - t0)
+            other.stdin.close()
+
+        th = threading.Thread(target=waiter, daemon=True)
+        th.start()
+        if not asked.wait(20):
+            return None, 0.0
+        # (a moment for the request to reach AbleCraft through the second bridge)
+        time.sleep(1.0)
+        change()
+        th.join(seconds + 10)
+        if waited.get("other"):
+            try:
+                waited["other"].kill()
+            except Exception:
+                pass
+        r, secs = waited.get("tools/call", ({}, 0.0))
+        res = r.get("result") or {}
+        if res.get("isError") or r.get("error") or "structuredContent" not in res:
+            return None, secs
+        return res["structuredContent"], secs
+
+    def person_plays():
+        """Playback started by the person (the control channel runs the command as a click would)."""
+        try:
+            print("the person plays:", control_channel.call(control_port, control_token, "app.command", {"id": "playback.play"}))
+        except (OSError, ValueError) as e:
+            print("the person plays: no answer from the control channel:", e)
+
+    # (nothing playing first: the waits are to see playback starting, nothing else)
+    tool("launch", {"action": "stop_all"})
     tool("transport", {"action": "stop"})
     time.sleep(0.5)
-    th = threading.Thread(target=waiter, daemon=True)
-    th.start()
-    if not asked.wait(20):
-        failures.append("wait_for_change (the second assistant never asked)")
-    # (a moment for the request to reach AbleCraft through the second bridge)
-    time.sleep(1.0)
-    tool("transport", {"action": "play", "bar": 0})
-    th.join(30)
-    if waited.get("other"):
-        try:
-            waited["other"].kill()
-        except Exception:
-            pass
-    r, secs = waited.get("tools/call", ({}, 0))
-    what = ((r.get("result") or {}).get("structuredContent") or {}).get("what")
-    print(f"wait_for_change answered after {secs:.1f} s:", what)
-    # (an answer that nothing changed is a wait that missed the change - #590)
-    changed = ((r.get("result") or {}).get("structuredContent") or {}).get("changed")
-    if not what or changed is not True or (r.get("result") or {}).get("isError") or r.get("error"):
-        failures.append("wait_for_change (no answer or no change seen)")
+    # another assistant's playback doesn't end a wait (#826: an assistant's own doings never
+    # wake one; edits by assistants never did - #497)
+    seen, secs = wait_while(4, lambda: tool("transport", {"action": "play", "bar": 0}))
+    print(f"wait_for_change while another assistant played, answered after {secs:.1f} s:", seen and seen.get("what"))
+    if seen is None or seen.get("changed") is not False:
+        failures.append("wait_for_change (woken by another assistant's playback, or no answer)")
+    tool("transport", {"action": "stop"})
+    time.sleep(0.5)
+    # the person's playback does (an answer that nothing changed is a wait that missed it - #590)
+    seen, secs = wait_while(20, person_plays)
+    print(f"wait_for_change while the person played, answered after {secs:.1f} s:", seen and seen.get("what"))
+    if seen is None or seen.get("changed") is not True or not seen.get("what"):
+        failures.append("wait_for_change (the person's playback not seen)")
     tool("launch", {"action": "stop_all"})
     # every action: list them, pick a clip, run one, and one that needs the person is refused
     cmds = tool("list_commands")

@@ -28,10 +28,12 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 993. The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) (Low)
+### - [x] 993. The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 21:50 UTC, commit `53102911` (Fix run 9, found by the builder and recorded by the reviewer)
+- **Fixed:** 2026-12-23 23:48 UTC. tools/mcp-check.py's wait step follows #826: (A) a second assistant waits 4 s while the first starts playback - the wait must end with nothing changed; (B) it waits 20 s while the person starts playback through AbleCraft's control channel (app.command playback.play, as a click) - the wait must end saying so. ablecraft_home.started gives AbleCraft --control and its token. tools/mcp-check-test.py's stand-in answers the control channel and models #826, with two new broken modes
+- **To verify:** python tools/mcp-check.py target/release/ablecraft.exe prints PASS on main (A: 4.0 s, nothing changed; B: 1.0 s, Playback started); with absorb_own taken out it prints FAIL (woken by another assistant's playback), with the playing change ignored FAIL (the person's playback not seen) (both tried 2026-12-24); python tools/mcp-check-test.py prints PASS (five modes)
 
 `tools/mcp-check.py:94-131`: The check starts a second assistant whose `wait_for_change` waits while the first starts playback, and fails with 'wait_for_change (no answer or no change seen)'. Since #826 an assistant's own changes (and playback it starts) no longer wake other waits the way the check assumes, so the check fails on main with or without later changes (found by the builder in fix run 9, checked against the unchanged script). A check that always fails hides real failures.
 
