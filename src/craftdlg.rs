@@ -72,15 +72,20 @@ pub fn question_detail(ui: &mut egui::Ui, title: &str, heading: &str, detail: Op
                     craft_ui::display::Text::new(d.to_owned()).show(ui);
                 });
             }
-            for (text, muted) in lines {
-                let t = craft_ui::display::Text::new((*text).to_owned());
-                if *muted {
-                    t.shade(craft_ui::display::Shade::Muted).show(ui);
-                } else {
-                    t.show(ui);
-                }
-            }
+            show_lines(ui, lines);
         });
+}
+
+/// Lines of text, one under another (`muted` ones in the quiet text colour).
+fn show_lines(ui: &mut egui::Ui, lines: &[(&str, bool)]) {
+    for (text, muted) in lines {
+        let t = craft_ui::display::Text::new((*text).to_owned());
+        if *muted {
+            t.shade(craft_ui::display::Shade::Muted).show(ui);
+        } else {
+            t.show(ui);
+        }
+    }
 }
 
 /// A craft form dialog titled `title`: `body`'s fields in one shared label column, and a footer
@@ -118,24 +123,11 @@ pub fn name_field(ui: &mut egui::Ui, label: &str, value: &mut String, sink: egui
 /// A craft information dialog titled `title`: a heading, then lines of text (`muted` ones in the
 /// quiet text colour), and a footer with Close (sets `close`).
 pub fn info(ui: &mut egui::Ui, title: &str, heading: &str, lines: &[(&str, bool)], close: &mut bool) {
-    DialogFrame::new(title.to_owned())
-        .footer(|ui, _| {
-            if Button::new("Close").variant(craft_theme::variant::Variant::PRIMARY).show(ui).clicked() {
-                *close = true;
-            }
-        })
-        .show(ui, |ui, _| {
-            ui.set_max_width(460.0);
-            craft_ui::display::Text::new(heading.to_owned()).show(ui);
-            for (text, muted) in lines {
-                let t = craft_ui::display::Text::new((*text).to_owned());
-                if *muted {
-                    t.shade(craft_ui::display::Shade::Muted).show(ui);
-                } else {
-                    t.show(ui);
-                }
-            }
-        });
+    panel(ui, title, close, |ui| {
+        ui.set_max_width(460.0);
+        craft_ui::display::Text::new(heading.to_owned()).show(ui);
+        show_lines(ui, lines);
+    });
 }
 
 /// A craft panel dialog titled `title` around `body` (laid out by the caller), with Close in the

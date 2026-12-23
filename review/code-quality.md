@@ -176,10 +176,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn add_to_ext_pair(ext_send: &mut [Vec<f32>], pair: usize, src: &[Vec<f32>], n: usize)` (clamps the pair) beside mix_out, called at the three sites. Covered by the_external_effect_sends_out_and_returns_from_the_card, the Ext. Out checks in return_and_main_tests, the golden tests and a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread.
 
-### - [ ] 947. craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop (Low)
+### - [x] 947. craftdlg::info rebuilds panel()'s frame and question_detail's muted-lines loop (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:11 UTC. `craftdlg::info` is `panel` around its heading and lines (the same DialogFrame and Close footer), and one `show_lines` draws the muted/plain lines for it and `question_detail` (src/craftdlg.rs). Text, widths (460/440) and footer unchanged.
+- **To verify:** The craft dialog tests in dialogs.rs and the full suite pass, with clippy.
 
 `src/craftdlg.rs:120, 143, 75, 130`: info (120-139) is the same DialogFrame + Close footer that panel (143-151) builds, and its `for (text, muted) in lines` loop (130-137) copies question_detail's (75-82). Text, widths (460/440) and footer unchanged.
 
