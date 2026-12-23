@@ -3913,6 +3913,22 @@ fn piece_of(t: &Track, uid: u64, a: f64, len: f64) -> ChunkTrack {
     (uid, clips_in(&t.arrangement, a, b), pts)
 }
 
+/// A piece pasted into lane `l` from `at` to `end` framed by the lane's own values either side
+/// of it (`v_in` up to it, `v_out` from its end): the lane outside the piece stays as it was.
+/// One rule for every lane: a lane made for the paste held only its two flat end points and
+/// ramped to the piece (#811); an existing lane with no point after the piece ramped from its
+/// end (#850); and the held point `insert_time` put at the piece's start was taken out with the
+/// gap, so a ramp before it changed (#920).
+fn frame_piece(l: &mut AutoLane, at: f64, end: f64, v_in: f32, v_out: f32) {
+    if at > 1e-6 && !l.points.iter().any(|p| p.beat > at - 2e-6 && p.beat < at) {
+        l.points.push(AutoPoint { beat: at - 1e-6, value: v_in, curve: 0.0 });
+    }
+    if !l.points.iter().any(|p| (p.beat - end).abs() < 1e-9) {
+        l.points.push(AutoPoint { beat: end, value: v_out, curve: 0.0 });
+    }
+    l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+}
+
 /// A `TimeChunk` piece pasted into track `t` at `at` (up to `end`), into the gap `insert_time`
 /// opened.
 fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
@@ -3928,25 +3944,15 @@ fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
         if pts.is_empty() {
             continue;
         }
-        let new_lane = t.auto_lane(*target).is_none();
         let held = target.current_norm(t).unwrap_or(0.5);
         let l = t.ensure_auto(*target, end);
-        // (the pasted piece replaces the held gap `insert_time` left)
+        // (the lane's values at both edges of the gap `insert_time` left, before the piece takes
+        // its place; a lane with no points holds the control's own value)
+        let (v_in, v_out) = if l.points.is_empty() { (held, held) } else { (l.value_at(at), l.value_after(end)) };
+        // (the pasted piece replaces the held gap)
         l.points.retain(|p| !(p.beat >= at && p.beat < end));
         l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, ..*p }));
-        // (a lane made for the paste had no held gap: it holds the control's own value up to the
-        // piece and goes back to it right after, as the gap of an existing lane does - its two
-        // flat end points made a ramp from the piece's end to beat 16, and from beat 0 to its
-        // start - #811)
-        if new_lane {
-            if at > 1e-6 {
-                l.points.push(AutoPoint { beat: at - 1e-6, value: held, curve: 0.0 });
-            }
-            if !l.points.iter().any(|p| (p.beat - end).abs() < 1e-9) {
-                l.points.push(AutoPoint { beat: end, value: held, curve: 0.0 });
-            }
-        }
-        l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+        frame_piece(l, at, end, v_in, v_out);
     }
     t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
 }
@@ -4123,6 +4129,43 @@ mod time_tests {
         assert!((l.value_at(6.0) - 0.5).abs() < 1e-3, "in the piece, its own ramp: {}", l.value_at(6.0));
         for b in [8.5, 10.0, 15.0] {
             assert!((l.value_at(b) - held).abs() < 1e-3, "after the piece, back at the fader's value at {b}: {} vs {held} {:?}", l.value_at(b), l.points);
+        }
+    }
+
+    /// A pasted or duplicated piece leaves an existing lane as it was outside the piece: with
+    /// no point after the paste point it doesn't ramp from the piece's end (#850), and a ramp
+    /// running through the paste point keeps its values before it (#920).
+    #[test]
+    fn a_pasted_piece_leaves_an_existing_lane_alone_outside_it() {
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        let lane = |pts: Vec<AutoPoint>| vec![AutoLane { target: AutoTarget::Volume, points: pts, unlinked: 0.0 }];
+        let at = |s: &Song, b: f64| s.tracks[0].auto_lane(AutoTarget::Volume).unwrap().value_at(b);
+        // (1) a flat lane with nothing after beat 8; a piece ending at 0.9 pasted at 16
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Audio, 0);
+        s.tracks[0].auto = lane(vec![pt(0.0, 0.1), pt(4.0, 0.9)]);
+        let chunk = s.copy_time(0.0, 4.0);
+        s.tracks[0].auto = lane(vec![pt(0.0, 0.5), pt(8.0, 0.5)]);
+        s.paste_time(16.0, &chunk);
+        for b in [12.0, 16.0 - 1e-3, 20.5, 70.0] {
+            assert!((at(&s, b) - 0.5).abs() < 1e-3, "outside the piece at {b}: {} {:?}", at(&s, b), s.tracks[0].auto[0].points);
+        }
+        // (2) a ramp from 0 at beat 0 to 1 at beat 32; [24, 28) pasted at 16
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Audio, 0);
+        s.tracks[0].auto = lane(vec![pt(0.0, 0.0), pt(32.0, 1.0)]);
+        let chunk = s.copy_time(24.0, 4.0);
+        s.paste_time(16.0, &chunk);
+        assert!((at(&s, 8.0) - 0.25).abs() < 1e-3, "before the piece the ramp is as it was: {}", at(&s, 8.0));
+        assert!((at(&s, 16.0 - 1e-3) - 0.5).abs() < 1e-2, "up to the piece: {}", at(&s, 16.0 - 1e-3));
+        assert!((at(&s, 20.0) - 0.5).abs() < 1e-3, "after it, where the ramp was moved on to: {}", at(&s, 20.0));
+        // (3) Duplicate Time of [8, 12) on a lane that rose to 1 by beat 4
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Audio, 0);
+        s.tracks[0].auto = lane(vec![pt(0.0, 0.0), pt(4.0, 1.0)]);
+        s.duplicate_time(8.0, 4.0);
+        for b in [13.0, 17.0, 40.0] {
+            assert!((at(&s, b) - 1.0).abs() < 1e-3, "after the copy at {b}: {}", at(&s, b));
         }
     }
 

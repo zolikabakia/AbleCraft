@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 841 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 38 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 79 | Nothing to verify yet |
+| Open, not fixed (here) | 78 | Nothing to verify yet |
 | Numbered findings | 963 | 841 fully verified (87 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 69 Low findings
-and 1 Info: 79 open, 6 fixed in part and 37 fixed and not yet verified
+and 1 Info: 78 open, 6 fixed in part and 38 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -333,7 +333,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 917 | Instruments and effects | Low | Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out | Open | 2026-12-23 02:10 |  |  |
 | 919 | Instruments and effects | Low | On the built-in synths a pitch-bend range change (RPN 0) doesn't reach a bend already held | Open | 2026-12-23 02:10 |  |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open (waits for the person) | 2026-12-22 10:45 |  |  |
-| 850 | Song model and editing | Medium | Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) | Open (held back: #811 again) | 2026-12-22 18:00 |  |  |
+| 850 | Song model and editing | Medium | Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 02:49 |  |
 | 851 | Song model and editing | Medium | Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one | Open | 2026-12-22 18:00 |  |  |
 | 852 | Song model and editing | Medium | Insert MIDI Clip's frozen-track check can look at another track than the one that gets the clip (#780 again) | Open (held back: #780 again) | 2026-12-22 18:00 |  |  |
 | 920 | Song model and editing | Medium | Paste Time changes automation before the paste point on a lane with points after it | Open (held back: #811 again) | 2026-12-23 02:10 |  |  |

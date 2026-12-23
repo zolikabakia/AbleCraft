@@ -16,10 +16,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Use `insert_plain_track(TrackKind::Midi)`, as stems do (#779), if the person agrees.
 
-### - [ ] 850. Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) (Medium)
+### - [x] 850. Paste Time and Duplicate Time change automation outside the range when the lane has no point after the paste point (#811 again: its fix covers new lanes) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 02:49 UTC. As review/solutions.md: one framing rule for every lane in `paste_piece` (`frame_piece`): the lane's values either side of the gap are read before the piece takes its place (`value_at(at)`, `value_after(end)`; the control's own value for an empty lane), and the piece is framed by a point just before it and one at its end, unless one is there - the `new_lane`-only branch is gone (src/model.rs). Covers Paste Time and Duplicate Time on live tracks and frozen originals (both go through `paste_piece`); it also fixes #920 (held back this run).
+- **To verify:** `model::time_tests::a_pasted_piece_leaves_an_existing_lane_alone_outside_it` (a flat lane with nothing after the paste point stays 0.5 around the piece; a ramp through the paste point keeps 0.25 at beat 8; Duplicate Time keeps 1 after the copy; the old code ramped to 0.3 at beat 12), and `a_pasted_piece_in_a_new_lane_returns_to_the_controls_value` (#811) still passes.
 
 `src/model.rs:3892`: `insert_time_in` holds the gap only when `after` is true, and `paste_piece` adds held end points only for a lane it creates (#811). A Volume lane with points at 0 and 8 holding 0.5; Paste Time at 16 of a piece ending at 0.9: beats 8-16 ramp, and after 24 the lane holds 0.9 forever.
 
@@ -48,6 +50,7 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 - **Status:** Open
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Note:** 2026-12-23 02:55 UTC (Fix run 8). Held back this run, but the shared framing rule that fixed #850 (\`frame_piece\` in \`paste_piece\`) covers it too: \`model::time_tests::a_pasted_piece_leaves_an_existing_lane_alone_outside_it\` checks its case (part 2). Left open for the next review to check and close.
 
 `src/model.rs:3924`: `insert_time_in` puts a held point at `at`, but `paste_piece` then deletes every point in [at, end), that one too, so the segment from the previous point runs to the piece's first value. Volume (0,0)->(32,1), Copy [24,28), Paste at 16: beat 8 goes from 0.25 to 0.375; on Main's tempo lane timing before the paste changes. (#811's area; held back with #850.)
 
