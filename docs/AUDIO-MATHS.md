@@ -8,8 +8,10 @@ the manual). The plan this is part of: `CRAFT-LIBS-REFACTOR.md`.
 
 `src/golden.rs` plays every built-in device (113 of them: effects get a fixed test signal of a
 click, a tone, a sweep and noise; instruments a held note) at its default settings and with
-every control moved, and compares what comes out with `tests/golden/devices.json`, which was
-recorded from the code **before** anything moved (226 runs). The tolerance is 2 parts in 10,000 of
+every control moved, and compares what comes out with `tests/golden/devices.json` (226 runs),
+first recorded from the code **before** anything moved; a device whose sound changed with its move
+onto craft-libs had its runs recorded again with that move (each named in the sections below), and
+every other run is still that first recording. The tolerance is 2 parts in 10,000 of
 a device's level; a test proves a smaller change is caught. A few devices that use chance on
 purpose (random LFOs, humanize and the like) play differently each time and are left out of the
 recording by the test itself.
@@ -50,12 +52,14 @@ rustfft stays as a test-only dependency, to keep that comparison.
 | | Before | Now |
 |---|---|---|
 | Second-order filters (low/high/band-pass, notch, all-pass, peak, low and high shelf) | SoundCraft's own RBJ "Audio EQ Cookbook" formulas | `craft_audio_dsp::biquad::Coeffs::design` (craft-libs) |
-| First-order 6 dB/oct low and high-pass | craft-libs' `design::design`, a Butterworth of order 1 (from 2026-12-23) | the same coefficients within 2e-6 (see the helpers table below) |
+| First-order 6 dB/oct low and high-pass | SoundCraft's own first-order formula | craft-libs' `design::design`, a Butterworth of order 1 (from 2026-12-23): the same coefficients within 2e-6 (see the helpers table below) |
 | Running the filter (its state, sample by sample) | SoundCraft's own transposed direct form II, state in 32-bit floats | `craft_audio_dsp::biquad::Biquad` (craft-libs, 2026-12-22): the same transposed direct form II, state in 64-bit floats |
 
-**Difference (designs): none.** Both are the same published cookbook formulas computed in 64-bit floats,
-then rounded to 32 bits the same way, so every EQ, filter, shelf and crossover in AbleCraft gives
-bit-identical output (the golden test shows 0 difference for all of them). AbleCraft keeps its
+**Difference (designs): none that can be heard.** The second-order designs are the same published
+cookbook formulas computed in 64-bit floats, then rounded to 32 bits the same way, so every
+second-order EQ, filter, shelf and crossover in AbleCraft gives bit-identical output (the golden
+test shows 0 difference for all of them). The first-order low and high-pass coefficients differ
+from SoundCraft's own by at most 2e-6, in their last bits, and their golden sounds pass unchanged. AbleCraft keeps its
 own input checks (frequency 1 Hz to 0.49 × the sample rate, Q 0.025 to 100, gain ±48 dB), which
 are tighter than craft-libs' own (it allows ±240 dB), so no setting reaches a range where the two
 would disagree.
