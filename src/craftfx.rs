@@ -103,3 +103,21 @@ pub fn phaser() -> CraftFx {
         fx.set_param("mix", g("mix"));
     })
 }
+
+// ------------------------------------------------------------------ Flanger
+
+/// The Flanger on craft-libs' flanger. The old one swept from (1 - Depth) x Delay up to Delay;
+/// craft-libs' sweeps from an initial to a final delay, so those are Delay x (1 - Depth) (at least
+/// 0.1 ms) and Delay. Rate, Feedback and Mix go across as they are; the sides 90 degrees apart,
+/// a sine sweep.
+pub fn flanger() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::modulation::FLANGER_INFO, "flanger", |p, fx| {
+        let g = |id: &str| p.get(id).unwrap_or(0.0);
+        let delay = g("delay");
+        fx.set_param("final_delay", delay);
+        fx.set_param("initial_delay", (delay * (1.0 - g("depth") / 100.0)).max(0.1));
+        fx.set_param("rate", g("rate"));
+        fx.set_param("feedback", g("feedback"));
+        fx.set_param("mix", g("mix"));
+    })
+}

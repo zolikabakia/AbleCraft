@@ -1427,6 +1427,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
         "auto_filter" => Box::new(AutoFilter::new()),
         // (on craft-libs' effects: src/craftfx.rs)
         "phaser" => Box::new(crate::craftfx::phaser()),
+        "flanger" => Box::new(crate::craftfx::flanger()),
         "stereo_utility" => Box::new(Utility { p: Params::new(&UTILITY_INFO), sr: 48000.0, lp: flat }),
         "tempo_echo" => Box::new(Echo {
             p: Params::new(&ECHO_INFO),
