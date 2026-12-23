@@ -207,6 +207,15 @@ pub fn gain() -> CraftFx {
     })
 }
 
+/// The Dither on craft-libs' dither: the same controls (Bit Depth 16/20/24, Noise Shaping).
+pub fn dither() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::utility::DITHER_INFO, "dither", |p, fx| {
+        for id in ["bits", "noise_shaping"] {
+            fx.set_param(id, p.get(id).unwrap_or(0.0));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
