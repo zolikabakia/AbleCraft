@@ -1069,6 +1069,31 @@ mod long_delay_tests {
 mod craft_biquad_tests {
     use soundcraft_dsp::biquad::{Biquad, Coeffs, FilterType};
 
+    /// The first-order sections, now from craft-libs' designer, have the coefficients this module
+    /// computed itself before (the bilinear transform of 1/(s+1), prewarped), so the 7-band EQ's
+    /// 6 and 18 dB/oct cuts sound as before.
+    #[test]
+    fn first_order_sections_keep_their_coefficients() {
+        for sr in [44_100.0f32, 48_000.0, 96_000.0, 192_000.0] {
+            for f in [1.0f32, 20.0, 80.0, 1000.0, 5000.0, 15_000.0, 0.49 * sr, sr] {
+                let srd = f64::from(sr);
+                let k = (std::f64::consts::PI * f64::from(f).clamp(1.0, srd * 0.49) / srd).tan();
+                let norm = 1.0 / (1.0 + k);
+                let a1 = ((k - 1.0) * norm) as f32;
+                let old = [
+                    [(k * norm) as f32, (k * norm) as f32, 0.0, a1, 0.0],
+                    [norm as f32, -norm as f32, 0.0, a1, 0.0],
+                ];
+                for (kind, want) in [FilterType::LowPass1, FilterType::HighPass1].into_iter().zip(old) {
+                    let c = Coeffs::design(kind, f, 0.707, 0.0, sr);
+                    for (got, want) in [c.b0, c.b1, c.b2, c.a1, c.a2].into_iter().zip(want) {
+                        assert!((got - want).abs() < 2e-6, "{kind:?} {f} Hz at {sr}: {got} vs {want}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn coefficients_written_directly_take_effect_and_nan_resets() {
         let mut b = Biquad::design(FilterType::LowPass, 1000.0, 0.707, 0.0, 48_000.0);

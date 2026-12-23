@@ -139,6 +139,7 @@ Helpers on craft-libs (from 2026-12-23):
 | Helper | craft-libs | Change in sound |
 |---|---|---|
 | The mixer's pan (`engine::pan_gains`: tracks, returns, split pan, the master's) | `pan::gains` with `PanLaw::Zero` (centre 0 dB, the far side fading straight to silence) | None: the same gains at every position (`pan_law_tests`); a NaN pan now sits in the centre instead of passing NaN on |
+| The first-order sections (`soundcraft_dsp::biquad`, `LowPass1`/`HighPass1`: the 7-band EQ's 6 and 18 dB/oct cuts) | `design::design`, a Butterworth of order 1 (one section: the bilinear transform of 1/(s+1), prewarped, the cutoff held under 0.49 of the sample rate as before) | None: the same coefficients within 2e-6 at 44.1 to 192 kHz from 1 Hz to the top (`fx3::craft_biquad_tests::first_order_sections_keep_their_coefficients`); the golden sounds pass unchanged |
 | EQ 1-Band (`eq_1band`) | `parametric_eq` | Band 1 only (on), the other seven off; Type, Freq, Gain, Q as they are (the type list reordered: craft-libs has Low Pass before High Pass), Output as craft-libs' Output Gain; all ranges fit inside craft-libs' | 0.00 dB, largest difference 0.000 | +0.25 dB (second half +0.02 dB), largest difference 0.12 of the old peak, peak 6.61 -> 6.68, largest step 8.82 -> 8.92 | The same RBJ filter designs (both from craft-libs); only the glide after a change differs (craft-libs glides frequency, gain and Q, recomputing every 16 samples), so the settled sound is the same; no new clicks |
 
 ## What did not move, and why

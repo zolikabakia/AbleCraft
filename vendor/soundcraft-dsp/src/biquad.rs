@@ -51,7 +51,8 @@ impl Coeffs {
         let g = if gain_db.is_finite() { f64::from(gain_db).clamp(-48.0, 48.0) } else { 0.0 };
         // AbleCraft: the second-order designs come from craft-libs (`craft_audio_dsp::biquad`, the
         // same RBJ cookbook formulas in f64), fed the inputs as this module has always sanitized
-        // them; the first-order sections, the f32 coefficients and the filter state stay here.
+        // them (the first-order sections from craft-libs' designer, below); the f32 coefficients
+        // stay here.
         use craft_audio_dsp::biquad::{Coeffs as Rbj, FilterType as Shape};
         let shape = match kind {
             FilterType::LowPass => Some(Shape::LowPass),
@@ -69,15 +70,13 @@ impl Coeffs {
             let c = Coeffs { b0: r.b0 as f32, b1: r.b1 as f32, b2: r.b2 as f32, a1: r.a1 as f32, a2: r.a2 as f32 };
             return if [c.b0, c.b1, c.b2, c.a1, c.a2].iter().all(|v| v.is_finite()) { c } else { Coeffs::IDENTITY };
         }
-        // first order (6 dB/oct): bilinear transform of 1/(s+1) with a prewarped cutoff
-        let k = (PI * f / sr).tan();
-        let norm = 1.0 / (1.0 + k);
-        let a1 = (k - 1.0) * norm;
-        let c = if kind == FilterType::LowPass1 {
-            Coeffs { b0: (k * norm) as f32, b1: (k * norm) as f32, b2: 0.0, a1: a1 as f32, a2: 0.0 }
-        } else {
-            Coeffs { b0: norm as f32, b1: -norm as f32, b2: 0.0, a1: a1 as f32, a2: 0.0 }
-        };
+        // first order (6 dB/oct): craft-libs' Butterworth of order 1, one section (the bilinear
+        // transform of 1/(s+1) with a prewarped cutoff, as this module computed it before)
+        use craft_audio_dsp::design::{Band, Family, Spec};
+        let band = if kind == FilterType::LowPass1 { Band::LowPass } else { Band::HighPass };
+        let spec = Spec { family: Family::Butterworth, band, order: 1, f1: f, f2: f, ripple_db: 0.0, stop_db: 0.0 };
+        let r = craft_audio_dsp::design::design(&spec, sr).as_slice().first().copied().unwrap_or(Rbj::IDENTITY);
+        let c = Coeffs { b0: r.b0 as f32, b1: r.b1 as f32, b2: r.b2 as f32, a1: r.a1 as f32, a2: r.a2 as f32 };
         if [c.b0, c.b1, c.b2, c.a1, c.a2].iter().all(|v| v.is_finite()) { c } else { Coeffs::IDENTITY }
     }
 
