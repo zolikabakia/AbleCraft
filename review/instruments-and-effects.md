@@ -91,10 +91,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
-### - [ ] 916. A Duo Synth note's own bend snaps back when it is released (Medium)
+### - [x] 916. A Duo Synth note's own bend snaps back when it is released (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 04:14 UTC. As the Fix line: each block's expression replaces a Duo Synth voice's only when the block has one for it (`if let Some(e) = expr_of(..)`), as Granular keeps its voices' bend; a released note, sent none, keeps the bend it ended with (src/inst/duo.rs). The sound changes only there, as the finding says it should.
+- **To verify:** `inst::duo::tests::a_bent_notes_release_stays_bent` (A3 bent up an octave by its own expression, then let go with a 2 s release: the tail plays at 440 Hz; 220 Hz with the old line), with `each_note_bends_on_its_own` and the golden sound test unchanged.
 
 `src/inst/duo.rs:368`: Each block sets `x.ex = expr_of(...)` for every active voice; a releasing voice gets no expression, so `ex` becomes None and the bend falls back mid-tail. A +12 bent note with 2 s release drops an octave at note-off.
 

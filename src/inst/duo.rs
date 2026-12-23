@@ -366,7 +366,11 @@ impl Plugin for DuoSynth {
         let nexpr = std::mem::take(&mut self.nexpr);
         let expr_of = |id: u32, note: u8| nexpr.iter().find(|e| id != 0 && e.0 == id).or_else(|| nexpr.iter().find(|e| e.0 == 0 && e.1 == note)).map(|e| e.2);
         for x in self.v.iter_mut().filter(|x| x.env.active()) {
-            x.ex = expr_of(x.id, x.note);
+            // (only this block's own expression replaces a note's, as Granular keeps its voices'
+            // bend: a released note is sent none, and its bend fell back mid-tail - #916)
+            if let Some(e) = expr_of(x.id, x.note) {
+                x.ex = Some(e);
+            }
         }
         let mut rng = self.rng;
         let mut prng = self.prng;
@@ -707,6 +711,35 @@ mod tests {
         assert!((freq(None) - 220.0).abs() < 8.0, "{}", freq(None));
         assert!((freq(Some((57, 12.0))) - 440.0).abs() < 12.0, "{}", freq(Some((57, 12.0))));
         assert!((freq(Some((64, 12.0))) - 220.0).abs() < 8.0, "{}", freq(Some((64, 12.0))));
+    }
+
+    /// A note bent up an octave by its own expression keeps that pitch through its release: the
+    /// bend fell back to the note's own pitch as soon as the key was let go (#916).
+    #[test]
+    fn a_bent_notes_release_stays_bent() {
+        let mut d = DuoSynth::new();
+        d.prepare(48_000.0, 512, 2);
+        for (k, v) in [("a_shape", 0.0), ("b_level", 0.0), ("cutoff", 18000.0), ("f_env", 0.0), ("m1_amt", 0.0), ("m2_amt", 0.0), ("release", 2000.0)] {
+            d.set_param(k, v);
+        }
+        d.note_on(0, 57, 110);
+        let block = |d: &mut DuoSynth| {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            d.process(&mut io, 512);
+            io[0].clone()
+        };
+        for _ in 0..20 {
+            d.note_expression(57, 12.0, 0.5, 0.0);
+            block(&mut d);
+        }
+        d.note_off(0, 57);
+        let mut tail = vec![];
+        for _ in 0..30 {
+            tail.extend(block(&mut d));
+        }
+        // (A3 is 220 Hz; bent an octave, 440 - counted over a quarter second of the release)
+        let hz = crossings(&tail[2_400..2_400 + 12_000]) as f32 * 4.0;
+        assert!((hz - 440.0).abs() < 12.0, "the release plays at {hz} Hz");
     }
 
     #[test]
