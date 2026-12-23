@@ -127,25 +127,41 @@ struct MidiFxState {
 }
 
 impl MidiFxState {
-    /// Remembers what the note-on of `key` (with `id`) became, if there is room.
+    /// Remembers what the note-on of `key` (with `id`) became: in place of a record of the same
+    /// key and id, else in the room kept, the oldest record making way when it is full - it
+    /// can't wear out and stop recording (#843). No memory asked for.
     fn keep_became(&mut self, key: u8, id: u32, out: &[u8]) {
-        if self.became.len() < self.became.capacity() {
-            let mut a = [0u8; 8];
-            let n = out.len().min(8);
-            a[..n].copy_from_slice(&out[..n]);
-            self.became.push((key, id, n as u8, a));
+        let mut a = [0u8; 8];
+        let n = out.len().min(8);
+        a[..n].copy_from_slice(&out[..n]);
+        let rec = (key, id, n as u8, a);
+        if let Some(b) = self.became.iter_mut().find(|b| b.0 == key && b.1 == id) {
+            *b = rec;
+            return;
         }
+        if self.became.capacity() == 0 {
+            return;
+        }
+        if self.became.len() == self.became.capacity() {
+            self.became.remove(0);
+        }
+        self.became.push(rec);
     }
     /// What the note-on of `key` (by `id`, or by the key for a note without one) became, taken
     /// off the record.
     fn take_became(&mut self, key: u8, id: u32) -> Option<(u8, [u8; 8])> {
         let i = self.became.iter().position(|b| if id != 0 { b.1 == id && b.0 == key } else { b.1 == 0 && b.0 == key })?;
-        let b = self.became.swap_remove(i);
+        // (in order: the oldest record is the first to make way)
+        let b = self.became.remove(i);
         Some((b.2, b.3))
     }
-    /// Everything a timed MIDI effect holds or waits to play, gone without sending anything
-    /// (at Stop, where every instrument lets its notes go anyway). Keeps the lists' memory.
+    /// Everything a MIDI effect holds or waits to play, gone without sending anything (at Stop,
+    /// where every instrument lets its notes go anyway): the one reset of this state, every
+    /// field of notes held cleared here. Keeps the lists' memory.
     fn forget_notes(&mut self) {
+        // (Chord's and Scale's record of held keys too: left after a Stop, an old record took
+        // a later note-off, and the record filled up - #843)
+        self.became.clear();
         self.pending.clear();
         self.held.clear();
         self.latched.clear();
@@ -1876,8 +1892,10 @@ fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx,
             }
         } else if crate::fx::is_midi_fx(&dv.kind) {
             // a plain MIDI effect (Chord...) makes its note-offs as it made its notes: one per
-            // chord tone, not one for the key alone (#577)
-            if dv.on && !evs.is_empty() {
+            // chord tone, not one for the key alone (#577); switched off, it lets go of them
+            if !dv.on {
+                let_go(dv, &mut evs);
+            } else if !evs.is_empty() {
                 midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs, &mut dv.mfx);
             }
         } else if dv.instrument && (!evs.is_empty() || !ctl.is_empty()) {
@@ -1926,6 +1944,8 @@ fn sidechains_deep(devs: &[crate::model::Device]) -> Vec<u64> {
 /// (`let_go_timed`), a rack every timed effect in its chains, at any depth (#888: written out
 /// at each place a device is skipped).
 fn let_go(dv: &mut DevRt, evs: &mut Vec<Ev>) {
+    // (Chord and Scale: the notes each held key became - #843)
+    let_go_became(&mut dv.mfx, evs);
     if midi_fx_timed(&dv.kind) {
         let_go_timed(&mut dv.mfx, evs);
     } else {
@@ -1935,6 +1955,19 @@ fn let_go(dv: &mut DevRt, evs: &mut Vec<Ev>) {
             }
         }
     }
+}
+
+/// A switched-off Chord or Scale lets go of what each held key became: note-offs at the
+/// block's start, in front, as `let_go_timed` puts them, and the record emptied.
+fn let_go_became(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
+    let mut at = 0;
+    for &(_, id, n, out) in &st.became {
+        for &pitch in &out[..n as usize] {
+            evs.insert(at, Ev { offset: 0, on: false, pitch, vel: 0, id });
+            at += 1;
+        }
+    }
+    st.became.clear();
 }
 
 fn midi_fx_timed(kind: &str) -> bool {
@@ -4395,7 +4428,8 @@ impl Rt {
                     apply_midi_rack(d, &mut tr.events, &song, self.sr, frame0, n);
                     continue;
                 }
-                if !d.on && (midi_fx_timed(&d.kind) || !d.chains.is_empty()) {
+                // (every switched-off device lets go of what it holds: a no-op for most)
+                if !d.on {
                     let_go(d, &mut tr.events);
                     continue;
                 }
@@ -6165,12 +6199,10 @@ impl DevRt {
         }
         // (every note it had is let go: none is left to hold a note-off back)
         self.sounding.clear();
-        // a timed MIDI effect forgets the keys it holds and the notes it was to play: the
-        // instruments after it let every note go here too, so its note-offs aren't needed, but
-        // its steps ran on with the transport stopped (#641)
-        if midi_fx_timed(&self.kind) {
-            self.mfx.forget_notes();
-        }
+        // a MIDI effect forgets the keys it holds and the notes it was to play: the instruments
+        // after it let every note go here too, so its note-offs aren't needed, but its steps ran
+        // on with the transport stopped (#641), and Chord's record of held keys stayed (#843)
+        self.mfx.forget_notes();
         for c in &mut self.chains {
             for d in &mut c.devs {
                 d.notes_off();
@@ -11382,6 +11414,58 @@ mod midi_rack_tests {
         assert!(left.is_empty(), "the 4-tone chord ended whole after a switch to 3 tones: {left:?} still sound");
         let left = run("midi_scale", &[("own", 1.0), ("root", 0.0), ("scale", 0.0)], ("root", 2.0), 0);
         assert!(left.is_empty(), "the scaled note without an id ended on its own key: {left:?} still sound");
+    }
+
+    /// Chord's record of held keys is cleared by Stop and by switching it off: a key held over a
+    /// Stop doesn't leave a record that a later note-off of the same id takes, 200 Stops don't
+    /// fill the record up, and a Chord switched off while a key is held lets go of the tones it
+    /// added, the key's own note-off ending the rest (#843: the record was never cleared).
+    #[test]
+    fn chord_forgets_held_keys_at_stop_and_switch_off() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut d = s.device("midi_chord").expect("chord");
+        d.set("type", 3.0);
+        s.tracks[a].devices = vec![d, s.device("subtractive_synth").unwrap()];
+        s.tracks[a].monitor = 0;
+        s.fix();
+        let uid = s.tracks[a].uid;
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.play();
+        let key = |rt: &mut Rt, on: bool| rt.live.push(LiveEv { track: uid, on, pitch: 61, vel: 110, id: 7 });
+        // (1) held over a Stop, then played again with fewer tones: it ends whole
+        key(&mut rt, true);
+        rt.render(4_800);
+        rt.stop();
+        rt.play();
+        rt.tracks.get_mut(&uid).unwrap().devs[0].plugin.set_param("type", 1.0);
+        key(&mut rt, true);
+        rt.render(4_800);
+        key(&mut rt, false);
+        rt.render(4_800);
+        let left: Vec<u8> = rt.tracks[&uid].devs[1].sounding.iter().map(|&(p, _)| p).collect();
+        assert!(left.is_empty(), "the chord after the Stop ended whole: {left:?} still sound");
+        assert!(rt.tracks[&uid].devs[0].mfx.became.is_empty(), "nothing left on the record");
+        // (2) 200 keys held over Stops: the record is emptied each time
+        for _ in 0..200 {
+            key(&mut rt, true);
+            rt.render(512);
+            rt.stop();
+            rt.play();
+        }
+        assert_eq!(rt.tracks[&uid].devs[0].mfx.became.len(), 0);
+        // (3) a key held while the Chord is switched off: every tone it made ends
+        rt.tracks.get_mut(&uid).unwrap().devs[0].plugin.set_param("type", 3.0);
+        key(&mut rt, true);
+        rt.render(4_800);
+        assert!(rt.tracks[&uid].devs[1].sounding.len() >= 3, "the chord sounds");
+        rt.tracks.get_mut(&uid).unwrap().devs[0].on = false;
+        rt.render(4_800);
+        // (the key itself still held: one note sounds - the tones share its id)
+        assert_eq!(rt.tracks[&uid].devs[1].sounding.len(), 1, "switched off, the chord's added tones end: {:?}", rt.tracks[&uid].devs[1].sounding);
+        key(&mut rt, false);
+        rt.render(4_800);
+        assert!(rt.tracks[&uid].devs[1].sounding.is_empty(), "and the key's own note-off ends the rest: {:?}", rt.tracks[&uid].devs[1].sounding);
     }
 
     /// A MIDI Effect Rack inside an instrument rack's chain changes the notes for the instrument

@@ -43,10 +43,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Reserve the take's chunk list and its map entry on the screen's side (for example in `keep_take_room`, next to the spare chunks), or keep the chunks in a fixed, preallocated structure; test with the allocation counter over a take of more than 256 chunks.
 
-### - [ ] 843. Chord and Scale's record of held keys is never cleared, so the #824 fix wears out and can end the wrong notes (came in with #824's fix) (Medium)
+### - [x] 843. Chord and Scale's record of held keys is never cleared, so the #824 fix wears out and can end the wrong notes (came in with #824's fix) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 02:44 UTC. As review/solutions.md: `MidiFxState::forget_notes` is the one reset and now clears `became`; `DevRt::notes_off` calls it for every device (Stop, a cut clip); `let_go` also runs `let_go_became` (note-offs at the block's start for every tone a held key became, the record emptied), and the track's chain calls `let_go` for every switched-off device, as does `chain_note_offs` for a switched-off plain MIDI effect; `keep_became` replaces a record of the same key and id, and when full the oldest makes way (`take_became` keeps the order) - no memory asked for (src/engine.rs). One difference in the test: switched off with the key still held, the key's own note sounds on until its note-off (the tones share its id).
+- **To verify:** `engine::midi_rack_tests::chord_forgets_held_keys_at_stop_and_switch_off` (a key held over a Stop leaves no record and the later chord ends whole; 200 Stops leave the record empty; switching the Chord off while held ends its added tones and the key's note-off the rest; the old code kept the record).
 
 `src/engine.rs:147`: `MidiFxState::became` loses an entry only on that key's note-off. Stop clears `tr.held`/`tr.live_held` (no note-offs), `forget_notes`/`notes_off` reset only timed effects, and a switched-off Chord never sees note-offs. Stale entries pile up to the 128 kept, after which nothing is recorded. A clip note keeps its id (`clip_note_id`), so after Stop and a chord change its note-off takes the stale entry and the new chord's extra tone hangs.
 
