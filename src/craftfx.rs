@@ -469,6 +469,19 @@ pub fn trim() -> CraftFx {
     )
 }
 
+// ------------------------------------------------------------------ Pitch Shifter
+
+/// The Pitch Shifter on craft-libs' voice pitch with Keep Formants off (Semitones and Fine as they
+/// are), and AbleCraft's own Mix around it, the dry sound delayed by the reported latency.
+pub fn pitch_shifter() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::pitch::PITCH_INFO, "voice_pitch", |p, fx| {
+        fx.set_param("semitones", p.get("semitones").unwrap_or(0.0));
+        fx.set_param("cents", p.get("cents").unwrap_or(0.0));
+        fx.set_param("formant_follow", 0.0);
+    })
+    .mix("mix")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,6 +544,35 @@ mod tests {
         // (and the switch fades, no step: from -0.25 to 0.25 over 10 ms)
         let step = io[0].windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
         assert!(step < 0.01, "no click when Phase Invert is switched: {step}");
+    }
+
+    /// The Pitch Shifter's Mix meets the dry sound with the shifted one in step: at Mix 0 the
+    /// output is the input delayed by exactly the latency it reports (so Delay Compensation lines
+    /// it up), and at no shift and Mix 50 the two add up to the input, not a comb (#992).
+    #[test]
+    fn the_pitch_shifters_mix_is_in_step_with_its_latency() {
+        let x: Vec<f32> = (0..4096).map(|i| (i as f32 * 0.031).sin() * 0.5).collect();
+        let render = |mix: f32| {
+            let mut fx = pitch_shifter();
+            fx.set_param("mix", mix);
+            fx.prepare(48_000.0, 512, 2);
+            let lat = fx.latency();
+            let mut out = vec![];
+            for b in x.chunks(512) {
+                let mut io = vec![b.to_vec(), b.to_vec()];
+                fx.process(&mut io, b.len());
+                out.extend_from_slice(&io[0]);
+            }
+            (out, lat)
+        };
+        let (dry, lat) = render(0.0);
+        assert!(lat > 0, "it reports its latency");
+        assert!((lat..x.len()).all(|i| (dry[i] - x[i - lat]).abs() < 1e-6), "Mix 0: the input, {lat} samples late");
+        let (half, _) = render(50.0);
+        let late = &half[lat + 2048..];
+        let rms = |v: &[f32]| (v.iter().map(|a| a * a).sum::<f32>() / v.len() as f32).sqrt();
+        let want = rms(&x[2048..x.len() - lat]);
+        assert!((rms(late) / want - 1.0).abs() < 0.15, "Mix 50 at no shift keeps the level: {} vs {want}", rms(late));
     }
 
     /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first

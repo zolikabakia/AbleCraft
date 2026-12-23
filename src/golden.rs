@@ -370,7 +370,7 @@ fn the_recording_holds_no_run_that_checks_nothing() {
 /// move report and the notes in docs/AUDIO-MATHS.md.
 fn moved_devices() -> Vec<(&'static str, Box<dyn soundcraft_dsp::Plugin>)> {
     let old = |k: &str| soundcraft_dsp::create(k).expect("the old device");
-    vec![("phaser", old("phaser")), ("trim", old("trim")), ("eq_1band", old("eq_1band")), ("invert", old("invert")), ("dither", old("dither")), ("gain", old("gain")), ("signal_generator", old("signal_generator")), ("ring_mod", old("ring_mod")), ("maximizer", old("maximizer")), ("expander_gate", old("expander_gate")), ("flanger", old("flanger"))]
+    vec![("phaser", old("phaser")), ("pitch_shifter", old("pitch_shifter")), ("trim", old("trim")), ("eq_1band", old("eq_1band")), ("invert", old("invert")), ("dither", old("dither")), ("gain", old("gain")), ("signal_generator", old("signal_generator")), ("ring_mod", old("ring_mod")), ("maximizer", old("maximizer")), ("expander_gate", old("expander_gate")), ("flanger", old("flanger"))]
 }
 
 /// For each device moved onto craft-libs: the old and new sound of the golden input, at the
