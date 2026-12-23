@@ -60,10 +60,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** As the arrangement branch: convert from min(start_marker, loop_start), set midi.loop_start and start_marker relative to it. One shared helper for both branches.
 
-### - [ ] 964. A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) (Low)
+### - [x] 964. A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 08:50 UTC, commit `d7a83a3e` (Builder's note during the CraftLibs job (#913))
+- **Fixed:** 2026-12-23 13:14 UTC. As the researched solution: `read_handover` also says whether the END line came, and the listener brings the window forward only for a real empty-launch hand-over (END, or an older AbleCraft's line), not for a connection closed with nothing said; `claim_at` checks the paths before connecting, and a launch with a path that can't be handed over only asks (PROBE) and opens beside (src/single.rs). #913's test no longer waits for the flag.
+- **To verify:** `single::tests::a_launch_that_opens_its_sets_beside_leaves_the_window_alone` (a launch with a two-line path and a bare connect-and-close: no window-forward; an empty launch still brings it forward; checked to fail without the listener change).
 
 `src/single.rs:321 (claim_at), the FRONT flag`: Since #913 a launch whose paths can't go as one line of text runs beside the running copy and opens its Sets itself. On the way it connects to the running copy and closes the connection with nothing said, and the running copy treats any closed connection as a plain second launch: it sets the process-wide `FRONT` flag and brings its window forward, over the new copy that is opening the Sets. Found by the builder while fixing the CI clash of #913's test (note in #913's section, 2026-12-23 07:40 UTC).
 

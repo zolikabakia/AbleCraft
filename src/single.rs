@@ -309,6 +309,21 @@ fn claim_lock(name: &Name<'static>) -> Option<std::fs::File> {
 fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
     // (one launch at a time from here to its listener made, or its Sets handed over)
     let _turn = claim_lock(&name);
+    // (a path that can't go as one line of text - not valid text, or holding a line break -
+    // isn't handed over: the running copy took it apart, acknowledged it and opened nothing,
+    // while this launch went away - #913. Such a launch only asks, as a script's does, and opens
+    // its Sets itself beside the running copy, whose window stays where it is - #964)
+    let mut abs = Vec::with_capacity(paths.len());
+    let mut hand_over = hand_over;
+    for p in paths {
+        match std::path::absolute(p).unwrap_or_else(|_| p.clone()).to_str() {
+            Some(t) if !t.contains(['\n', '\r']) => abs.push(t.to_string()),
+            _ => {
+                log::warn!("a Set's path can't be handed over as text: this launch opens its Sets itself");
+                hand_over = false;
+            }
+        }
+    }
     if let Ok(mut conn) = Stream::connect(name.clone()) {
         // (only to an AbleCraft run by this user: another account's pipe of the same name gets
         // nothing, and this launch opens beside it - #772)
@@ -320,19 +335,6 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
             // (only asking: the running copy is not brought forward)
             let _ = conn.write_all(format!("{PROBE}\n").as_bytes()).and_then(|_| conn.flush());
             return Start::Beside;
-        }
-        // (a path that can't go as one line of text - not valid text, or holding a line break -
-        // isn't handed over: the running copy took it apart, acknowledged it and opened nothing,
-        // while this launch went away; this launch opens its Sets itself instead - #913)
-        let mut abs = Vec::with_capacity(paths.len());
-        for p in paths {
-            match std::path::absolute(p).unwrap_or_else(|_| p.clone()).to_str() {
-                Some(t) if !t.contains(['\n', '\r']) => abs.push(t.to_string()),
-                _ => {
-                    log::warn!("a Set's path can't be handed over as text: this launch opens its Sets itself");
-                    return Start::Beside;
-                }
-            }
         }
         let mut text = String::new();
         for t in &abs {
@@ -406,7 +408,7 @@ fn acknowledged(conn: Stream) -> bool {
 /// What one launch sends, up to `HANDOVER_MAX` bytes; `None` when its time ran out with nothing
 /// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
 /// "closed", which would take a slow launch's Sets for a bare "come to the front".)
-fn read_handover(conn: Stream) -> Option<Vec<u8>> {
+fn read_handover(conn: Stream) -> Option<(Vec<u8>, bool)> {
     let began = std::time::Instant::now();
     let _ = conn.set_recv_timeout(Some(HANDOVER_WAIT));
     // (line by line, to the END line - then `ACK` is sent back - or the sender closing, as an
@@ -453,7 +455,7 @@ fn read_handover(conn: Stream) -> Option<Vec<u8>> {
         let c = r.get_mut();
         let _ = c.write_all(format!("{ACK}\n").as_bytes()).and_then(|_| c.flush());
     }
-    Some(out)
+    Some((out, ended))
 }
 
 /// At most this many hand-overs are read at once (a reader stalled past `HANDOVER_WAIT` gives
@@ -524,7 +526,7 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
         let started = std::thread::Builder::new().name("ablecraft-handover".into()).spawn(move || {
             let mut paths = vec![];
             // (a few lines from a short-lived launch; anything longer is cut off)
-            if let Some(text) = read_handover(conn) {
+            if let Some((text, ended)) = read_handover(conn) {
                 let mut probe = false;
                 for line in BufReader::new(text.as_slice()).lines().take(HANDOVER_LINES).map_while(Result::ok) {
                     let line = line.trim();
@@ -536,8 +538,13 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
                 }
                 if paths.is_empty() && probe {
                     // a launch asking whether a copy runs: nothing to do
+                } else if paths.is_empty() && !ended && text.is_empty() {
+                    // a connection closed with nothing said (a launch that opens its Sets itself,
+                    // beside this copy, or any program trying the pipe): nothing to do - it
+                    // brought this window forward (#964)
                 } else if paths.is_empty() {
-                    // just come to the front
+                    // just come to the front (an empty launch's hand-over: "\n" and END, or "\n"
+                    // from an older AbleCraft)
                     FRONT.store(true, Ordering::Release);
                     if let Some(ctx) = WINDOW.get() {
                         ctx.request_repaint();
@@ -664,8 +671,7 @@ mod tests {
     /// beside it and opens the Set itself (#913).
     #[test]
     fn a_path_that_cant_go_as_one_line_isnt_handed_over() {
-        // (its launch closes the connection with nothing said, which sets the window-forward flag:
-        // it takes turns with the tests that read it)
+        // (in turn with the tests that read the window-forward flag)
         let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let name = test_name("nl");
         let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
@@ -673,14 +679,32 @@ mod tests {
         assert!(matches!(claim_at(name(), std::slice::from_ref(&odd), true), Start::Beside), "not handed over");
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(intake.take().is_empty(), "nothing half-opened on the running copy");
-        // its closed connection brings the window forward: wait for that while holding the turn,
-        // so it doesn't land in the next test's
+    }
+
+    /// A launch that opens its Sets itself beside the running copy (a path that can't be handed
+    /// over), or any program that connects to the pipe and closes, leaves the running copy's
+    /// window where it is; a launch with nothing to open still brings it forward (#964).
+    #[test]
+    fn a_launch_that_opens_its_sets_beside_leaves_the_window_alone() {
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let name = test_name("beside");
+        let Start::First(Some(_intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        settle_front();
+        let odd = std::env::temp_dir().join("Two\nLines.ablecraft");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&odd), true), Start::Beside), "opens beside");
+        drop(Stream::connect(name()).expect("the pipe answers"));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!wants_front(), "the running copy's window stays where it is");
+        assert!(matches!(claim_at(name(), &[], true), Start::Handed));
+        let mut front = false;
         for _ in 0..200 {
-            if wants_front() {
+            front |= wants_front();
+            if front {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        assert!(front, "a launch with nothing to open brings it forward");
     }
 
     /// Two launches at the same moment with no copy running: one becomes the first, the other
