@@ -123,10 +123,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** Use `TestDir` (bind it for the test's life, `let (_dir, p) = ...` where a path is needed). Tests only; every assertion unchanged; the full suite covers it.
 
-### - [ ] 940. Adding a scene at the end when a track has no empty slot is written three times (Low)
+### - [x] 940. Adding a scene at the end when a track has no empty slot is written three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 19:43 UTC. One `App::append_scene` (a scene added at the end, named by its number; its row) replaces the three copies in capture_midi, session_record and slot_for_drop (src/app.rs).
+- **To verify:** `a_dropped_clip_keeps_a_filled_slot_and_the_row`, `capture_measures_a_note_held_across_play_or_stop`, `captured_clips_have_ids_of_their_own`, `stop_all_finishes_a_slot_recording` and the full suite pass.
 
 `src/app.rs:2372, 2402, 3859`: capture_midi (2372-2378), session_record (2402-2408) and slot_for_drop (3859-3865) run the same arm: `None => { self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1))); self.song.fix(); self.song.scenes.len() - 1 }`. Other scene inserts differ (index, tempo, 'Captured', editops.rs:526) and stay.
 

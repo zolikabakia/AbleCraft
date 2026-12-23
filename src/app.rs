@@ -2465,11 +2465,7 @@ impl App {
         clip.notes = notes.into_iter().map(|n| Note { start: n.start - t0, ..n }).collect();
         let slot = match self.song.tracks[ti].slots.iter().position(|s| s.is_none()) {
             Some(s) => s,
-            None => {
-                self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
-                self.song.fix();
-                self.song.scenes.len() - 1
-            }
+            None => self.append_scene(),
         };
         let n = clip.notes.len();
         self.song.tracks[ti].slots[slot] = Some(clip);
@@ -2495,11 +2491,7 @@ impl App {
             Some(ClipSel::Slot(t, s)) if t == ti && self.song.tracks[ti].slots[s].is_none() => s,
             _ => match self.song.tracks[ti].slots.iter().position(|s| s.is_none()) {
                 Some(s) => s,
-                None => {
-                    self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
-                    self.song.fix();
-                    self.song.scenes.len() - 1
-                }
+                None => self.append_scene(),
             },
         };
         let bar = self.song.bar_len();
@@ -3200,6 +3192,14 @@ impl App {
     /// gets a new track (#936).
     fn clip_home(&self, i: usize, kind: TrackKind) -> bool {
         self.song.tracks.get(i).is_some_and(|t| t.kind == kind) && self.no_clips_here(i).is_none()
+    }
+
+    /// A scene added at the end (named by its number), for a clip that finds no empty slot on
+    /// its track; its row.
+    fn append_scene(&mut self) -> usize {
+        self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
+        self.song.fix();
+        self.song.scenes.len() - 1
     }
 
     pub fn new_midi_clip(&mut self, t: usize, s: usize) {
@@ -3970,11 +3970,7 @@ impl App {
         };
         let slot = match found {
             Some(s) => s,
-            None => {
-                self.song.scenes.push(Scene::new(format!("{}", self.song.scenes.len() + 1)));
-                self.song.fix();
-                self.song.scenes.len() - 1
-            }
+            None => self.append_scene(),
         };
         if let Some(w) = want
             && w != slot {
