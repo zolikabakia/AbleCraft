@@ -160,6 +160,18 @@ pub fn gate() -> CraftFx {
     })
 }
 
+// ------------------------------------------------------------------ Maximizer
+
+/// The Maximizer on craft-libs' maximizer: the same three controls (Threshold, Ceiling, Release)
+/// under the same ids; its look-ahead is the latency Delay Compensation sees.
+pub fn maximizer() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::dynamics::MAX_INFO, "maximizer", |p, fx| {
+        for id in ["threshold", "ceiling", "release"] {
+            fx.set_param(id, p.get(id).unwrap_or(0.0));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
