@@ -368,10 +368,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `fn run_note_tool(nc, tool, vals, changed)` called from both. Check: the transform/generator tests in clippanel.rs.
 
-### - [ ] 900. craftui has a private copy of theme::lerp (Low)
+### - [x] 900. craftui has a private copy of theme::lerp (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:16 UTC. As the Fix line: `craftui::mix` is deleted and its three calls use `crate::theme::lerp` (src/craftui.rs). The same numbers: the three `t` values (0.55, 0.15, 0.4) are inside 0..1, so `lerp`'s clamp of `t` changes nothing, and a mix of two colours never leaves 0..255, so `mix`'s clamp didn't either.
+- **To verify:** `the_craft_theme_is_not_rebuilt_every_frame` and the full suite pass, with clippy; `craft_theme_json()` comes out byte for byte as before for every theme (by the reasoning above; a reviewer can compare it).
 
 `src/craftui.rs:67`: craftui::mix (src/craftui.rs:67-70) equals theme::lerp (src/theme.rs:108-112) for the three calls (82, 93, 101). widgets::mix truncates and differs; leave it.
 

@@ -64,11 +64,6 @@ fn hex(c: egui::Color32) -> String {
     if c.a() == 255 { format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()) } else { format!("#{:02x}{:02x}{:02x}{:02x}", c.r(), c.g(), c.b(), c.a()) }
 }
 
-fn mix(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
-    egui::Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
-}
-
 /// The theme file of the AbleCraft theme shown now.
 pub fn craft_theme_json() -> String {
     use crate::widgets::{ACCENT, BTN, DIM, FIELD, LINE, PANEL, PANEL3, SEL, SELROW, TEXT, WIN};
@@ -79,7 +74,7 @@ pub fn craft_theme_json() -> String {
     let accent = ACCENT();
     let roles: [(&str, egui::Color32); 25] = [
         ("accent.border", egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 120)),
-        ("accent.soft", mix(accent, PANEL(), 0.55)),
+        ("accent.soft", crate::theme::lerp(accent, PANEL(), 0.55)),
         // (craft-theme split the old accent.solid: the marks of checkboxes and switches, and the primary
         // buttons' fill - both AbleCraft's accent; the text on them likewise)
         ("accent.indicator", accent),
@@ -90,7 +85,7 @@ pub fn craft_theme_json() -> String {
         ("line.divider", LINE()),
         ("line.focus", accent),
         ("state.hover", PANEL3()),
-        ("state.pressed", mix(PANEL3(), TEXT(), 0.15)),
+        ("state.pressed", crate::theme::lerp(PANEL3(), TEXT(), 0.15)),
         ("state.selected", SELROW()),
         ("state.selected_hover", SEL()),
         ("surface.background", WIN()),
@@ -98,7 +93,7 @@ pub fn craft_theme_json() -> String {
         ("surface.raised", WIN()),
         ("surface.sunken", FIELD()),
         ("surface.control", BTN()),
-        ("text.faint", mix(DIM(), PANEL(), 0.4)),
+        ("text.faint", crate::theme::lerp(DIM(), PANEL(), 0.4)),
         ("text.muted", DIM()),
         ("text.normal", TEXT()),
         ("text.on_accent_indicator", if dark { egui::Color32::BLACK } else { egui::Color32::WHITE }),
