@@ -20,11 +20,15 @@ pub struct CraftFx {
     map: fn(&Params, &mut dyn AudioEffect),
     /// a parameter changed since the craft effect was last set
     dirty: bool,
+    /// the sidechain key for the next block (`sidechain`), in buffers sized in `prepare`, and
+    /// how many of its samples there are (0: none, the effect listens to its own input)
+    key: [Vec<f32>; 2],
+    key_n: usize,
 }
 
 impl CraftFx {
     pub fn new(info: &'static PluginInfo, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect)) -> Self {
-        Self { p: Params::new(info), effect, fx: None, map, dirty: true }
+        Self { p: Params::new(info), effect, fx: None, map, dirty: true, key: [Vec::new(), Vec::new()], key_n: 0 }
     }
 }
 
@@ -32,10 +36,29 @@ impl Plugin for CraftFx {
     fn info(&self) -> &'static PluginInfo {
         self.p.info
     }
-    fn prepare(&mut self, sample_rate: f32, _max_block: usize, _channels: usize) {
+    fn prepare(&mut self, sample_rate: f32, max_block: usize, _channels: usize) {
         // (made here, on the screen's side: the craft effect sizes all its buffers when made)
         self.fx = craft_audio_dsp::create_effect(self.effect, sample_rate, 2);
         self.dirty = true;
+        if self.fx.as_ref().is_some_and(|f| f.key_channels() > 0) {
+            let room = max_block.max(crate::engine::CHUNK);
+            self.key = [vec![0.0; room], vec![0.0; room]];
+        }
+        self.key_n = 0;
+    }
+    fn sidechain(&mut self, key: &[Vec<f32>], frames: usize) {
+        // (copied within the room `prepare` made: a longer block keys only its first part)
+        let n = frames.min(self.key[0].len());
+        for (c, d) in self.key.iter_mut().enumerate() {
+            let Some(src) = key.get(c).or_else(|| key.first()) else {
+                self.key_n = 0;
+                return;
+            };
+            let m = n.min(src.len());
+            d[..m].copy_from_slice(&src[..m]);
+            d[m..n].fill(0.0);
+        }
+        self.key_n = n;
     }
     fn set_offline(&mut self, offline: bool) {
         if let Some(fx) = self.fx.as_mut() {
@@ -62,13 +85,16 @@ impl Plugin for CraftFx {
             self.dirty = false;
         }
         let (nc, n) = io_size(io, frames);
+        // (the key handed over for this block, if it covers it: the effect listens to it)
+        let keyed = std::mem::take(&mut self.key_n) >= n && n > 0;
+        let key: [&[f32]; 2] = [&self.key[0][..if keyed { n } else { 0 }], &self.key[1][..if keyed { n } else { 0 }]];
         // (planar slices over the block, no memory asked for)
         match nc {
             0 => {}
-            1 => fx.process(&mut [&mut io[0][..n]]),
+            1 => fx.process_keyed(&mut [&mut io[0][..n]], &key),
             _ => {
                 let (l, r) = io.split_at_mut(1);
-                fx.process(&mut [&mut l[0][..n], &mut r[0][..n]]);
+                fx.process_keyed(&mut [&mut l[0][..n], &mut r[0][..n]], &key);
             }
         }
     }
@@ -120,4 +146,48 @@ pub fn flanger() -> CraftFx {
         fx.set_param("feedback", g("feedback"));
         fx.set_param("mix", g("mix"));
     })
+}
+
+// ------------------------------------------------------------------ Expander / Gate
+
+/// The Expander / Gate on craft-libs' gate: the same six controls (Threshold, Ratio, Range,
+/// Attack, Hold, Release) under the same ids; a sidechain key, when the device has one, drives it.
+pub fn gate() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::dynamics::GATE_INFO, "gate", |p, fx| {
+        for id in ["threshold", "ratio", "range", "attack", "hold", "release"] {
+            fx.set_param(id, p.get(id).unwrap_or(0.0));
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device on craft-libs listens to its sidechain key: a quiet input stays shut behind the
+    /// Gate on its own, and comes through while a loud key opens it.
+    #[test]
+    fn a_key_drives_a_craft_device() {
+        let level = |keyed: bool| {
+            let mut g = gate();
+            g.prepare(48_000.0, 512, 2);
+            g.set_param("threshold", -20.0);
+            let mut out = 0.0f32;
+            for b in 0..40 {
+                let tone: Vec<f32> = (0..512).map(|i| ((b * 512 + i) as f32 * 0.05).sin() * 0.03).collect();
+                if keyed {
+                    g.sidechain(&[vec![0.9; 512], vec![0.9; 512]], 512);
+                }
+                let mut io = vec![tone.clone(), tone];
+                g.process(&mut io, 512);
+                if b >= 30 {
+                    out = out.max(io[0].iter().fold(0.0f32, |m, v| m.max(v.abs())));
+                }
+            }
+            out
+        };
+        let (alone, keyed) = (level(false), level(true));
+        assert!(keyed > 0.02, "the key opens the gate: {keyed}");
+        assert!(alone < keyed * 0.5, "shut on its own: {alone} vs {keyed}");
+    }
 }
