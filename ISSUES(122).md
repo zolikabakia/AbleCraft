@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 841 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 69 | Nothing to verify yet |
+| Open, not fixed (here) | 68 | Nothing to verify yet |
 | Numbered findings | 963 | 841 fully verified (87 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 69 Low findings
-and 1 Info: 69 open, 6 fixed in part and 47 fixed and not yet verified
+and 1 Info: 68 open, 6 fixed in part and 48 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -286,7 +286,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 908 | Audio engine | Medium | Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 03:42 |  |
 | 909 | Audio engine | Medium | The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 03:50 |  |
 | 910 | Audio engine | Medium | The sample position given to devices jumps when tempo, Tempo Nudge or Network Sync trim changes | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 03:59 |  |
-| 911 | Security and network | Medium | An MCP change can still run after the assistant was told the call timed out (504), so a retry runs it twice | Open | 2026-12-23 02:10 |  |  |
+| 911 | Security and network | Medium | An MCP change can still run after the assistant was told the call timed out (504), so a retry runs it twice | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 04:06 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |

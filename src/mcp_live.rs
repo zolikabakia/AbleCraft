@@ -141,6 +141,9 @@ pub struct McpRequest {
     pub msg: Value,
     /// `None`: nothing to answer (only notifications).
     pub reply: mpsc::Sender<Option<Value>>,
+    /// When it arrived: the HTTP side gives up `http_deadline` after it, and the app neither
+    /// runs it nor keeps it waiting for Allow past that (#911).
+    pub at: Instant,
 }
 
 /// The HTTP server thread; dropping it stops it.
@@ -460,14 +463,14 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
     let msg_kind = msg.clone();
     let (rtx, rrx) = mpsc::channel();
-    if tx.send(McpRequest { msg, reply: rtx }).is_err() {
+    if tx.send(McpRequest { msg, reply: rtx, at: Instant::now() }).is_err() {
         return respond(&mut stream, "503 Service Unavailable", "text/plain", "", "");
     }
     if let Some(ctx) = ctx {
         ctx.request_repaint();
     }
     // an edit may wait for the person to allow it
-    match rrx.recv_timeout(answer_wait(&msg_kind) + Duration::from_secs(15)) {
+    match rrx.recv_timeout(http_deadline(&msg_kind)) {
         Ok(Some(v)) => {
             let mut extra = String::new();
             if is_init
@@ -488,6 +491,13 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
 
 /// The longest an answer to `msg` can take: a minute for the person's Allow, and for an export
 /// (rendered on a worker thread) up to half an hour more.
+/// How long the HTTP side waits for the app's answer to `msg` from its arrival before it says
+/// it timed out (504): the app takes it on only within this, so a call told it timed out never
+/// runs afterwards and a retry can't run it twice (#911).
+fn http_deadline(msg: &Value) -> Duration {
+    answer_wait(msg) + Duration::from_secs(15)
+}
+
 fn answer_wait(msg: &Value) -> Duration {
     let export = calls_in(msg).iter().any(|(n, _)| n == "export_audio");
     CONFIRM_TIMEOUT + if export { EXPORT_TIMEOUT } else { Duration::ZERO }
@@ -894,6 +904,47 @@ impl App {
     /// Keep the server in step with Settings and answer requests. Runs in every pass's logic
     /// step, also while the window is minimized, so assistants work in real time; the Allow /
     /// Deny window (`mcp_confirm_window`) is drawn in the window's own pass.
+    /// One request the HTTP side handed over. One whose HTTP wait has run out is answered as
+    /// timed out and changes nothing; a change waiting for Allow is timed from its arrival, not
+    /// from when the app took it (#911: the app 20 s behind, Allow clicked at 58 s, ran a change
+    /// the assistant had been told timed out, and its retry ran it twice).
+    pub(crate) fn mcp_take(&mut self, req: McpRequest) {
+        if req.at.elapsed() >= http_deadline(&req.msg) {
+            self.mcp_log("timed out before AbleCraft could take it: nothing changed".into());
+            let _ = req.reply.send(refuse(&req.msg, "AbleCraft did not answer in time: nothing was changed"));
+            return;
+        }
+        // wait_for_change answers later, when the person changes something
+        if let Some(secs) = self.mcp_wait_request(&req.msg) {
+            match secs {
+                Ok(secs) => {
+                    let snap = self.live_snapshot();
+                    self.mcp.waits.push(McpWait { msg: req.msg, reply: req.reply, until: Instant::now() + Duration::from_secs_f64(secs), snap });
+                }
+                Err(why) => {
+                    let _ = req.reply.send(Some(tool_error(&req.msg, &why)));
+                }
+            }
+            return;
+        }
+        match self.mcp_waits_for_person(&req.msg) {
+            // (more changes in one message than the Allow window can show: refused whole,
+            // never allowed on the strength of a part)
+            Some(asked) if asked.len() > MAX_ASKED => {
+                let why = format!("this message holds {} changes that need the person's Allow; send at most {MAX_ASKED} at a time", asked.len());
+                self.mcp_log(format!("refused: {why}"));
+                let _ = req.reply.send(refuse(&req.msg, &why));
+            }
+            Some(asked) => {
+                // (in full in the window; cut short in the log)
+                let what = asked.iter().map(|(n, a)| describe_call_full(n, a)).collect::<Vec<_>>().join("\n");
+                self.mcp_log(format!("waiting for you: {}", asked.iter().map(|(n, a)| describe_call(n, a)).collect::<Vec<_>>().join("; ")));
+                self.mcp.pending.push_back(McpPending { msg: req.msg, reply: req.reply, at: req.at, what, asked });
+            }
+            None => self.mcp_answer(req.msg, req.reply, None),
+        }
+    }
+
     pub fn mcp_logic(&mut self, ctx: &egui::Context) {
         if self.mcp.ctx.is_none() {
             self.mcp.ctx = Some(ctx.clone());
@@ -992,35 +1043,7 @@ impl App {
             None => vec![],
         };
         for req in incoming {
-            // wait_for_change answers later, when the person changes something
-            if let Some(secs) = self.mcp_wait_request(&req.msg) {
-                match secs {
-                    Ok(secs) => {
-                        let snap = self.live_snapshot();
-                        self.mcp.waits.push(McpWait { msg: req.msg, reply: req.reply, until: Instant::now() + Duration::from_secs_f64(secs), snap });
-                    }
-                    Err(why) => {
-                        let _ = req.reply.send(Some(tool_error(&req.msg, &why)));
-                    }
-                }
-                continue;
-            }
-            match self.mcp_waits_for_person(&req.msg) {
-                // (more changes in one message than the Allow window can show: refused whole,
-                // never allowed on the strength of a part)
-                Some(asked) if asked.len() > MAX_ASKED => {
-                    let why = format!("this message holds {} changes that need the person's Allow; send at most {MAX_ASKED} at a time", asked.len());
-                    self.mcp_log(format!("refused: {why}"));
-                    let _ = req.reply.send(refuse(&req.msg, &why));
-                }
-                Some(asked) => {
-                    // (in full in the window; cut short in the log)
-                    let what = asked.iter().map(|(n, a)| describe_call_full(n, a)).collect::<Vec<_>>().join("\n");
-                    self.mcp_log(format!("waiting for you: {}", asked.iter().map(|(n, a)| describe_call(n, a)).collect::<Vec<_>>().join("; ")));
-                    self.mcp.pending.push_back(McpPending { msg: req.msg, reply: req.reply, at: Instant::now(), what, asked });
-                }
-                None => self.mcp_answer(req.msg, req.reply, None),
-            }
+            self.mcp_take(req);
         }
         // unanswered for a minute: declined
         while self.mcp.pending.front().is_some_and(|p| p.at.elapsed() > CONFIRM_TIMEOUT) {
@@ -2129,6 +2152,34 @@ mod restart_tests {
 #[cfg(test)]
 mod wait_tests {
     use super::*;
+
+    /// A request the app takes only after the HTTP side has told the assistant it timed out
+    /// changes nothing and answers so; one waiting for Allow is timed from its arrival (#911: run
+    /// late, it added a track the assistant had been told timed out, and the retry added another).
+    #[test]
+    fn a_request_past_its_deadline_changes_nothing() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        app.prefs.mcp_confirm = false;
+        let tracks = app.song.tracks.len();
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add_track", "arguments": {"name": "Late"}}});
+        let (tx, rx) = std::sync::mpsc::channel();
+        let late = Instant::now() - http_deadline(&msg) - Duration::from_secs(1);
+        app.mcp_take(McpRequest { msg: msg.clone(), reply: tx, at: late });
+        assert_eq!(app.song.tracks.len(), tracks, "no track added");
+        let answer = rx.try_recv().expect("answered").expect("a reply").to_string();
+        assert!(answer.contains("did not answer in time"), "{answer}");
+        // in time it runs
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.mcp_take(McpRequest { msg: msg.clone(), reply: tx, at: Instant::now() });
+        assert_eq!(app.song.tracks.len(), tracks + 1, "added: {:?}", rx.try_recv());
+        // waiting for Allow: timed from when it arrived
+        app.prefs.mcp_confirm = true;
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let arrived = Instant::now() - Duration::from_secs(30);
+        app.mcp_take(McpRequest { msg, reply: tx, at: arrived });
+        assert_eq!(app.mcp.pending.back().map(|p| p.at), Some(arrived), "the Allow wait counts from its arrival");
+    }
 
     /// A wait_for_change isn't woken by the assistant's own doings - a scene it launched on the
     /// beat landing during the wait, a selection it made during the wait - but is by the
