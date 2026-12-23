@@ -297,7 +297,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
 | 996 | Instruments and effects | Medium | Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) | Fixed, not yet verified | 2026-12-23 22:05 | 2026-12-23 23:31 |  |
-| 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Fixed in part | 2026-12-23 13:50 | 2026-12-23 18:51 |  |
+| 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 23:59 |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open | 2026-12-22 10:45 |  |  |
 | 981 | Song model and editing | Medium | Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) | Open (held back: #665 again) | 2026-12-23 13:20 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |

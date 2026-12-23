@@ -1792,14 +1792,16 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     against all 59 effects of craft-libs `511f4e8` and its public modules; AbleCraft keeps its own
     where craft-libs has no equivalent (each reason in `docs/AUDIO-MATHS.md`, "What did not move"):
     the Compressor (no sidechain high-pass, look-ahead, Limit, Mix, Expand), De-Esser (no Listen),
-    Pitch Shifter (no Cents, Mix), Lo-Fi (no Noise, no rate in Hz), Saturator (other curves), Room
+    Lo-Fi (no Noise, no rate in Hz), Saturator (other curves), Room
     and Plate Reverb (no Diffusion, Width, Low Cut), Mod Delay (no modulation, filter, negative
-    feedback), 7-band EQ (6-24 dB/oct cuts; its filters already are craft-libs'), Trim, DC Offset
+    feedback), 7-band EQ (6-24 dB/oct cuts; its filters already are craft-libs'), DC Offset
     Removal, Time Shift, Rectifier, Subharmonic, Auto Pan, Channel Strip (no match), AbleCraft's
     own effects and instruments (no craft-libs effect has their controls; no instruments), the
     synth's oscillators (craft-libs keeps the phase private, needed for the second oscillator's
     0.37 start), smoothing, delay lines and noise (`pub(crate)` in craft-libs), Filter Delay's
-    per-sample pan, oversampling (private). The FFT is the item above. No open finding in
+    per-sample pan, oversampling (private). (Trim, Pitch Shifter and Channel EQ, once on this
+    list, moved later the same day, each keeping a small part of its own: a second effect, the
+    dry/wet Mix, the Low Cut - #992.) The FFT is the item above. No open finding in
     `ISSUES(48).md` concerned the moved code.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).
