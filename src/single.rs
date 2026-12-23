@@ -570,7 +570,7 @@ mod tests {
 
     /// Taken by the tests whose connections set `FRONT` (a launch with no Set, or a connection
     /// closed with nothing said) or that read it: the flag is one for the whole process.
-    static FRONT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static FRONT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Before a test gives up its turn: a connection it closed with nothing said asks for the
     /// window a moment later, on the listener's thread - that is let land, then cleared.
@@ -641,6 +641,9 @@ mod tests {
     /// beside it and opens the Set itself (#913).
     #[test]
     fn a_path_that_cant_go_as_one_line_isnt_handed_over() {
+        // (its launch closes the connection with nothing said, which sets the window-forward flag:
+        // it takes turns with the tests that read it)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("nl-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
@@ -657,6 +660,14 @@ mod tests {
         assert!(matches!(claim_at(name(), std::slice::from_ref(&odd), true), Start::Beside), "not handed over");
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(intake.take().is_empty(), "nothing half-opened on the running copy");
+        // its closed connection brings the window forward: wait for that while holding the turn,
+        // so it doesn't land in the next test's
+        for _ in 0..200 {
+            if wants_front() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     /// Two launches at the same moment with no copy running: one becomes the first, the other
@@ -664,6 +675,8 @@ mod tests {
     /// socket (#846). A few rounds, each started together.
     #[test]
     fn two_launches_at_once_make_one_first() {
+        // (its connections can set the window-forward flag: it takes turns with the tests that read it)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         for round in 0..6 {
             let tag = format!("race-{}-{round}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
             #[cfg(windows)]
@@ -764,6 +777,8 @@ mod tests {
     /// opened it too).
     #[test]
     fn a_hand_over_cut_off_partway_opens_nothing() {
+        // (its connections can set the window-forward flag: it takes turns with the tests that read it)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("cut-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
@@ -810,6 +825,8 @@ mod tests {
     /// the 36 past the 64th dropped without a word).
     #[test]
     fn a_hand_over_of_too_many_sets_is_not_taken() {
+        // (its connections can set the window-forward flag: it takes turns with the tests that read it)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("many-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
@@ -940,6 +957,8 @@ mod ack_tests {
 
     #[test]
     fn a_hand_over_not_taken_stays_with_the_launch() {
+        // (its connections can set the window-forward flag: it takes turns with the tests that read it)
+        let _front = super::tests::FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let tag = format!("ack-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
         #[cfg(windows)]
         let name = || {
