@@ -1539,9 +1539,11 @@ mod arp_tests {
             c.notes.push(Note { pitch: 60 + (k % 3) as u8, start: (k / 3) as f64 * 0.25, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         let tgt: Vec<usize> = (0..c.notes.len()).collect();
+        // (a bound only a comparison of every pair - 5 billion of them - could miss: 0.5 s
+        // measured the shared CI runner, not the code, and failed the Build at 548 ms - #904)
         let t0 = std::time::Instant::now();
         arpeggiate(&mut c, &tgt, 0, 1, 12, 0.25, 0.5);
-        assert!(t0.elapsed().as_secs_f64() < 0.5, "{:?}", t0.elapsed());
+        assert!(t0.elapsed().as_secs_f64() < 5.0, "{:?}", t0.elapsed());
     }
 
     /// A long pad and later chords at 1/32 in a clip near the note limit: the chords that fit

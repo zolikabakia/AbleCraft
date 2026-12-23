@@ -27,10 +27,12 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 904. `arpeggiate_is_bounded` fails on a slow CI runner: a 0.5 s wall-clock limit (Low)
+### - [x] 904. `arpeggiate_is_bounded` fails on a slow CI runner: a 0.5 s wall-clock limit (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 01:25 UTC, commit `534684f6` (Validation of fix run 7 (CI run and read-only cleanup check))
+- **Fixed:** 2026-12-23 03:30 UTC. As the Fix line's looser bound: `arpeggiate_is_bounded` allows 5 s for Arpeggiate over 100,000 notes - what only a comparison of every pair (about 5 billion) could take - instead of 0.5 s, which measured the shared runner (src/clippanel.rs). Test only.
+- **To verify:** `clippanel::arp_tests::arpeggiate_is_bounded` passes on every CI runner, the macOS Intel one included (it failed there at 548 ms); locally the whole test takes 0.7 s.
 
 `src/clippanel.rs:1544`: The test times Arpeggiate over 100,000 notes and asserts under 0.5 s. On the macOS Intel CI runner at `534684f6` it took 548 ms and failed the whole Build, although nothing in Arpeggiate changed. A time limit on a shared runner measures the runner, not the code; the one-pass property (#291) is not what fails.
 
