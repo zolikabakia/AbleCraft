@@ -1427,6 +1427,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
         "auto_filter" => Box::new(AutoFilter::new()),
         // (on craft-libs' effects: src/craftfx.rs)
         "phaser" => Box::new(crate::craftfx::phaser()),
+        "ring_mod" => Box::new(crate::craftfx::ring_mod()),
         "maximizer" => Box::new(crate::craftfx::maximizer()),
         "expander_gate" => Box::new(crate::craftfx::gate()),
         "flanger" => Box::new(crate::craftfx::flanger()),

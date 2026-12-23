@@ -1783,6 +1783,6 @@ craft-libs'.
     per commit; numbers and character in `docs/AUDIO-MATHS.md`, "Devices on craft-libs'
     effects"): the shared adapter `src/craftfx.rs` (a device keeps its own parameters and saved
     keys, a mapping sets the craft effect) and the golden test's `move_report` and
-    `ABLECRAFT_WRITE_GOLDEN_ONLY`; **Phaser** on craft-libs' `phaser`; **Flanger**; **Expander / Gate**; **Maximizer**.
+    `ABLECRAFT_WRITE_GOLDEN_ONLY`; **Phaser** on craft-libs' `phaser`; **Flanger**; **Expander / Gate**; **Maximizer**; **Ring Mod**.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).

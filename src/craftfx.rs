@@ -172,6 +172,18 @@ pub fn maximizer() -> CraftFx {
     })
 }
 
+// ------------------------------------------------------------------ Ring Mod
+
+/// The Ring Mod (kept for older Sets) on craft-libs' ring modulator: the same seven controls
+/// under the same ids (Effect, Frequency, Resonance, Mod Source, Mod Rate, Mod Depth, Mix).
+pub fn ring_mod() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::modulation::RING_INFO, "ring_mod", |p, fx| {
+        for id in ["effect", "frequency", "resonance", "mod_source", "mod_rate", "mod_depth", "mix"] {
+            fx.set_param(id, p.get(id).unwrap_or(0.0));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
