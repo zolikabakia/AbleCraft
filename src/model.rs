@@ -3322,9 +3322,6 @@ impl Song {
         at
     }
 
-    /// Scenes from row `from` on moved by `shift` rows (1 inserted above: 1; one deleted: -1):
-    /// those still named by their old row number take the new one, as tracks named by their
-    /// number do, so no stray number shows beside the row's own (#542).
     /// Deletes scene `s` (never the last one left): its row of slots on every track, a frozen
     /// track's kept copy included, the scene numbers after it, and everything that points at a
     /// scene row. False when nothing was deleted. (`App::delete_scene` and the edit fuzz both
@@ -3351,6 +3348,9 @@ impl Song {
         true
     }
 
+    /// Scenes from row `from` on moved by `shift` rows (1 inserted above: 1; one deleted: -1):
+    /// those still named by their old row number take the new one, as tracks named by their
+    /// number do, so no stray number shows beside the row's own (#542).
     pub fn renumber_scenes(&mut self, from: usize, shift: i64) {
         for (i, sc) in self.scenes.iter_mut().enumerate().skip(from) {
             let old = i as i64 + 1 - shift;

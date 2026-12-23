@@ -944,9 +944,6 @@ mod tests {
         assert!(scan_guard::take_hung(&home).is_empty(), "Rescan: nothing left out");
     }
 
-    /// With no saved list, the first scan runs on a thread of its own: a scan that hangs (a
-    /// plug-in stuck while it loads) leaves the window going, with an empty list until the scan
-    /// ends, and is started once however often the list is asked for (#652).
     /// Rescan runs on a thread of its own, under the scanning flag: the window isn't held up
     /// by a scan that hangs, plug-ins wait while it runs, and a second Rescan doesn't start
     /// beside it; when it ends the list is its own and its count is there to say (#737).
@@ -1056,6 +1053,9 @@ mod tests {
         assert!(!m.exists() && !lock.exists(), "its note and lock file tidied away");
     }
 
+    /// With no saved list, the first scan runs on a thread of its own: a scan that hangs (a
+    /// plug-in stuck while it loads) leaves the window going, with an empty list until the scan
+    /// ends, and is started once however often the list is asked for (#652).
     #[test]
     fn the_first_scan_never_holds_up_the_window() {
         use std::sync::atomic::{AtomicBool, AtomicUsize};

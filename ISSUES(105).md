@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 50 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 51 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 49 | Nothing to verify yet |
+| Open, not fixed (here) | 48 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -377,7 +377,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 955 | Code quality | Low | save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code | Open | 2026-12-23 02:55 |  |  |
 | 956 | Code quality | Low | read_sfz_text copies files::read_text_limited apart from its message and its non-UTF-8 handling | Open | 2026-12-23 02:55 |  |  |
 | 957 | Code quality | Low | The Drum Sampler's noise() is another inline xorshift32 copy of dsp_common::Rng (missed by #906) | Open | 2026-12-23 02:55 |  |  |
-| 958 | Code quality | Low | Five more doc comments sit on the wrong item | Open | 2026-12-23 02:55 |  |  |
+| 958 | Code quality | Low | Five more doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:37 |  |
 | 959 | Code quality | Low | Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines | Open | 2026-12-23 02:55 |  |  |
 | 960 | Code quality | Low | capture-popups.py and single-instance-check.py carry the same control-channel call() and start-up poll | Open | 2026-12-23 02:55 |  |  |
 | 961 | Code quality | Low | The first plug-in scan and Rescan start their thread with the same body | Open | 2026-12-23 02:55 |  |  |

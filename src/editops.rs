@@ -1167,7 +1167,6 @@ mod tests {
         }
     }
 
-    /// Consolidated audio follows the tempo as the warped clips it replaces did (#153).
     /// Consolidating MIDI keeps each envelope point only where its clip is heard: a point in a
     /// trimmed-off part stays out, and a looping clip's point comes round each pass (#519).
     #[test]
@@ -1422,6 +1421,7 @@ mod tests {
         assert!((a / b - want).abs() < 0.01, "beats 6 and 10 of the clip where the bent lane puts them: {} vs {want}", a / b);
     }
 
+    /// Consolidated audio follows the tempo as the warped clips it replaces did (#153).
     #[test]
     fn consolidated_warped_audio_stays_warped() {
         let dir = crate::test_dir::TestDir::new("consolidate");

@@ -298,10 +298,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Field `rng: crate::dsp_common::Rng` initialised `Rng(0x9e37_79b9)`, delete `noise`, call `self.rng.bi()` at 180 (reset() still leaves rng alone). Covered by golden::every_device_sounds_as_recorded and drumsamp::the_pitch_envelope_and_effects_change_the_hit. Can go with #906.
 
-### - [ ] 958. Five more doc comments sit on the wrong item (Low)
+### - [x] 958. Five more doc comments sit on the wrong item (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:37 UTC. Each paragraph moved unchanged onto its own item: `sfz::load`, `the_first_scan_never_holds_up_the_window` (plugins.rs), `Song::renumber_scenes` (model.rs), `comments_and_loop_points_are_read` (sfz.rs), `consolidated_warped_audio_stays_warped` (editops.rs). Comments only.
+- **To verify:** The diff shows only moved /// lines; build, clippy and the full suite pass.
 
 `src/sfz.rs:301-302, src/plugins.rs:925-927, src/model.rs:3299-3301, src/sfz.rs:414-415, src/editops.rs:1165`: (1) sfz.rs:301-302 'Builds the instrument at `path` as one Multi Sampler...' sits above SFZ_LIMIT; `pub fn load` (324) has none. (2) plugins.rs:925-927 'With no saved list, the first scan runs on a thread of its own... (#652)' sits on a_rescan_never_holds_up_the_window; the_first_scan_never_holds_up_the_window (1015) has none. (3) model.rs:3299-3301 'Scenes from row `from` on moved by `shift` rows... (#542)' starts delete_scene's doc; renumber_scenes (3328) has none. (4) sfz.rs:414-415 'A `//` comment holding `/*`... (#374/#375)' starts one_shot_regions_are_read's doc; comments_and_loop_points_are_read (429) has none. (5) editops.rs:1165 'Consolidated audio follows the tempo... (#153)' starts consolidated_envelopes_are_where_the_clips_play's doc; consolidated_warped_audio_stays_warped (1421) has none.
 

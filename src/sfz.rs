@@ -298,8 +298,6 @@ pub fn parse(text: &str) -> Vec<Region> {
     regions
 }
 
-/// Builds the instrument at `path` as one Multi Sampler. Returns it and the samples that
-/// couldn't be read.
 /// The most an SFZ file may hold: they are a few KB to a few MB of text.
 const SFZ_LIMIT: u64 = 64 << 20;
 
@@ -321,6 +319,8 @@ fn read_sfz_text(path: &Path) -> Result<String, String> {
     })
 }
 
+/// Builds the instrument at `path` as one Multi Sampler. Returns it and the samples that
+/// couldn't be read.
 pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
     // (a SoundFont goes the same way, through craft-sf2)
     if crate::sf2::is_sf2(path) {
@@ -415,8 +415,6 @@ mod tests {
         assert_eq!(r[0].lokey, 60);
     }
 
-    /// A `//` comment holding `/*` doesn't open a block comment (#374); loop points and offsets
-    /// are read (#375).
     /// `loop_mode=one_shot` is read, on a region or from its group: it was ignored, and a drum
     /// hit was cut off at the note-off (#715).
     #[test]
@@ -425,6 +423,8 @@ mod tests {
         assert_eq!(r.iter().map(|x| x.one_shot).collect::<Vec<_>>(), [true, false, false], "from the group, overridden by the region, gone in the next group");
     }
 
+    /// A `//` comment holding `/*` doesn't open a block comment (#374); loop points and offsets
+    /// are read (#375).
     #[test]
     fn comments_and_loop_points_are_read() {
         let r = parse("<region> sample=a.wav // was /* b.wav\n<region> sample=c.wav /* one */ key=60 /* two */\n");
