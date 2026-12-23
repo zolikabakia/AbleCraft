@@ -3075,6 +3075,23 @@ impl App {
         self.changed();
     }
 
+    /// A dropped clip put on track `ti`: in the Arrangement at beat `at` (from 0), else in the
+    /// slot the drop `target` gives (`slot_for_drop`), and picked there.
+    fn place_dropped_clip(&mut self, ti: usize, clip: Clip, at: Option<f64>, target: DropTarget) {
+        match at {
+            Some(beat) => {
+                let len = clip.length;
+                self.song.tracks[ti].arrangement.push(ArrClip::new(beat.max(0.0), len, clip));
+                self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
+            }
+            None => {
+                let slot = self.slot_for_drop(ti, target);
+                self.song.tracks[ti].slots[slot] = Some(clip);
+                self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
+            }
+        }
+    }
+
     pub fn new_midi_clip(&mut self, t: usize, s: usize) {
         if self.refuse_new_clip(t) {
             return;
@@ -3732,18 +3749,11 @@ impl App {
                     _ => self.insert_track(TrackKind::Midi),
                 };
                 clip.color = self.song.tracks[ti].color;
-                match target {
-                    DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat) => {
-                        let len = clip.length;
-                        self.song.tracks[ti].arrangement.push(ArrClip::new(beat.max(0.0), len, clip));
-                        self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
-                    }
-                    _ => {
-                        let slot = self.slot_for_drop(ti, target);
-                        self.song.tracks[ti].slots[slot] = Some(clip);
-                        self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
-                    }
-                }
+                let at = match target {
+                    DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat) => Some(beat),
+                    _ => None,
+                };
+                self.place_dropped_clip(ti, clip, at, target);
                 self.sel.set_track(TrackRef::Track(ti));
                 if self.song.tracks[ti].devices.is_empty() {
                     self.status = "Clip added. Load an instrument on this track to hear it.".into();
@@ -3814,18 +3824,11 @@ impl App {
                 };
                 let color = self.song.tracks[ti].color;
                 let clip = Clip { audio: Some(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }), warp: true, warp_bpm: bpm, ..Clip::midi(&name, color, beats.max(0.25)) };
-                match target {
-                    DropTarget::ArrLane(_, beat) => {
-                        let len = clip.length;
-                        self.song.tracks[ti].arrangement.push(ArrClip::new(beat.max(0.0), len, clip));
-                        self.sel.set_clip(Some(ClipSel::Arr(ti, self.song.tracks[ti].arrangement.len() - 1)));
-                    }
-                    _ => {
-                        let slot = self.slot_for_drop(ti, target);
-                        self.song.tracks[ti].slots[slot] = Some(clip);
-                        self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
-                    }
-                }
+                let at = match target {
+                    DropTarget::ArrLane(_, beat) => Some(beat),
+                    _ => None,
+                };
+                self.place_dropped_clip(ti, clip, at, target);
                 // a track that still has its default name takes the sample's name, like the original
                 self.name_track_after(ti, &name);
                 self.sel.set_track(TrackRef::Track(ti));

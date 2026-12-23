@@ -351,10 +351,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Move it to `widgets::chevron(painter, c, col, width)` and use it everywhere (detail keeps 1.3). Check: --screenshot captures unchanged.
 
-### - [ ] 898. Putting a dropped clip in the arrangement or a slot is written twice (Low)
+### - [x] 898. Putting a dropped clip in the arrangement or a slot is written twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:22 UTC. As the Fix line, with the drop target passed too (the slot comes from it): `App::place_dropped_clip(ti, clip, at, target)` puts the clip in the Arrangement at `at` or in the drop's slot and picks it; the MIDI-clip and sample drops each keep their own rule for when `at` is given (src/app.rs). Pure cleanup.
+- **To verify:** `a_dropped_clip_keeps_a_filled_slot_and_the_row`, `new_clips_take_their_place_on_the_lane` and `importing_several_files_keeps_them_all` pass unchanged, with clippy and the full suite.
 
 `src/app.rs:3681`: The same 11-line block at src/app.rs:3681-3692 (MIDI clip) and 3784-3795 (sample).
 
