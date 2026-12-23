@@ -345,7 +345,6 @@ impl Layout {
         lines
     }
 
-    /// The lines `runs` take in `width` (without setting them).
     /// How many lines `flow` takes for `runs`: the same words, spaces and wrapping (a space
     /// between runs - `text **bold**` - was left out here, so a row could be measured a line
     /// short and overlap the next - #630).

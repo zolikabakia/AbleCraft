@@ -5115,7 +5115,6 @@ pub fn demo_song() -> Song {
 
 // ------------------------------------------------------------------ libraries
 
-/// Swing grooves for the browser: (name, grid in beats, swing percent 50..75).
 /// Tunings for the browser's Tunings section: (name, how far each of the twelve notes above
 /// the Set's key lies from equal temperament, in cents). Historical temperaments computed from
 /// their interval ratios.

@@ -309,10 +309,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Move each paragraph unchanged onto its own item. Comments only; the diff shows only moved /// lines; clippy clean.
 
-### - [ ] 959. Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines (Low)
+### - [x] 959. Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:39 UTC. The orphan 'Swing grooves' line on `TUNINGS` (model.rs) and the older one-line summary on `count_lines` (manual_pdf.rs) are deleted. Comments only.
+- **To verify:** The diff shows two deleted /// lines; build, clippy and the full suite pass.
 
 `src/model.rs:5049, src/manual_pdf.rs:348`: model.rs:5049 '/// Swing grooves for the browser...' opens TUNINGS' doc, though no swing-groove list exists any more. manual_pdf.rs:348 is an older one-line summary the next three lines restate in full.
 
