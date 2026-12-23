@@ -144,13 +144,27 @@ Helpers on craft-libs (from 2026-12-23):
 
 ## What did not move, and why
 
+Under the person's decision of 2026-12-23 a device moves when craft-libs has an effect that does
+what it does with every control it has; otherwise it keeps its own design (checked against
+craft-libs `511f4e8`, all 59 effects and the public helper modules):
+
 | AbleCraft maths | Why it stays |
 |---|---|
-| AbleCraft's own effects and instruments (`fx*.rs`, `inst*.rs`, `grain.rs`, `multisamp.rs`, ...) | craft-audio-dsp's 59 effects are other designs with other controls; swapping them would change how saved Sets sound, and the person chose to keep AbleCraft's sound. |
-| SoundCraft's oscillators (`osc`) | craft-audio-dsp's oscillator rounds the triangle's corners and uses another noise source: the synths would sound different. |
-| SoundCraft's dynamics, reverbs, delays, modulation (vendor/soundcraft-dsp plugins) | Same reason: their sound is what AbleCraft's devices are. They now design their filters through craft-libs (above). |
-| AbleCraft's time stretching, pitch analysis, stem separation, audio-to-MIDI | craft-libs has a time stretcher and pitch tools of other designs; they would change warped clips and conversions. |
-| Oversampling (`oversample.rs`) | craft-audio-dsp's oversampler is private to it (`pub(crate)`). |
+| Compressor (`compressor`) | craft-libs' `compressor` has no sidechain high-pass, look-ahead, Limit, Mix or Expand. |
+| De-Esser (`de_esser`) | craft-libs' `deesser` has no Listen (hear only what is taken out). |
+| Pitch Shifter (`pitch_shifter`) | craft-libs' `pitch_shifter` has semitones only: no Cents, no Mix (`voice_pitch` has cents but no Mix, and moves formants). |
+| Lo-Fi (`lofi`) | craft-libs' `bitcrusher` has no Noise and divides the rate by whole numbers, not to a rate in Hz. |
+| Saturator (`saturator`) | Six curves (Soft, Analog Clip, Medium, Hard, Sine Fold, Digital Clip); craft-libs' `distortion` has four other ones. |
+| Room and Plate Reverb (`room_reverb`, `plate_reverb`) | craft-libs' `reverb` has no Diffusion, Width or Low Cut, and its damping is a percentage, not a frequency. |
+| Mod Delay (`mod_delay`) | craft-libs' `delay` has no modulation, no filter and no negative feedback; `analog_delay` is another design without them too. |
+| 7-band EQ (`eq_7band`) | Its cuts have 6/12/18/24 dB/oct slopes; craft-libs' `parametric_eq` bands are one section each. Its filters already are craft-libs' designs and sections (above). |
+| Trim, DC Offset Removal, Time Shift, Rectifier, Subharmonic, Auto Pan, Channel Strip (soundcraft-dsp) | No craft-libs effect does these (Trim is Gain plus Invert in one; craft-libs' `tremolo` lacks Auto Pan's panning, sources and envelope; `dynamics_rack` has no EQ). |
+| AbleCraft's own effects (`fx*.rs`: Chorus, Stereo Widener, Three-Band EQ, Channel EQ, Color Limiter, Bus Comp, Multiband, Echo, Auto Filter and the rest) and instruments (`inst*.rs`, `grain.rs`, `multisamp.rs`, ...) | No craft-libs effect has their controls: the chorus has 14 to `chorus_flanger`'s 6, the widener's Haas and mono-below and the Channel EQ's low cut are missing from `stereo_width` and `simple_eq`, the Three-Band EQ kills to -70 dB where `simple_eq` stops at -24, the Color Limiter's saturation is not in `limiter`. craft-libs has no instruments. |
+| SoundCraft's oscillators (`osc`, the Subtractive Synth) | The second oscillator restarts at phase 0.37, and craft-libs' `Oscillator` keeps its phase private; moving only the first would mix two designs in one synth. |
+| Smoothing, delay lines, noise (`util.rs`, `dsp_common.rs`) | craft-libs' `Smoothed` and `Noise` are crate-private (`pub(crate)`); it has no public delay line. |
+| Filter Delay's pan (`fx3::pan_gains`) | Runs per sample; craft-libs' -3 dB law raises cos/sin to the power 0.9966 (a `powf` per sample) and is not exactly the equal-power law used. |
+| Oversampling (`oversample.rs`), the FFT copy | craft-audio-dsp's oversampler and FFT are private to it (`pub(crate)`); the FFT stays in `vendor/craft-audio-dsp` until it is public upstream. |
+| Time stretching, pitch analysis, stem separation, audio-to-MIDI | craft-libs' `stretch` is one WSOLA without AbleCraft's warp modes, markers and groove; its pitch tools are other designs. AbleCraft has no loudness meter, auto-ducking, clip sync or whole-file rate conversion to put on craft-libs' `loudness`, `ducking`, `sync` or `resample`. |
 
 ## Removed from the build
 
