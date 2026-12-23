@@ -545,14 +545,11 @@ mod tests {
     #[test]
     fn a_root_pushed_past_the_keys_keeps_its_pitch() {
         // (#377: a root key moved past 0-127 by `transpose` keeps the rest in the zone's tuning)
-        let dir = std::env::temp_dir().join(format!("ablecraft-sfz-root-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("sfz-root");
         write_tone(&dir.join("tone.wav"), 480);
         std::fs::write(dir.join("Far.sfz"), "<region> sample=tone.wav pitch_keycenter=120 transpose=-24\n<region> sample=tone.wav pitch_keycenter=10 transpose=20\n").unwrap();
         let mut song = Song::default_set_with(1);
         let (dev, _) = load(&mut song, &dir.join("Far.sfz")).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         // where the sound's own pitch lands: the root, moved by the tuning
         let heard = |k: usize| dev.zones[k].root as f32 - dev.zones[k].tune / 100.0;
         assert!((heard(0) - 144.0).abs() < 1e-3, "{}", heard(0));
@@ -578,9 +575,7 @@ mod tests {
 
     #[test]
     fn an_instrument_becomes_one_multi_sampler() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-sfz-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("sfz");
         // a short tone as the sample
         write_tone(&dir.join("tone.wav"), 4800);
         std::fs::write(dir.join("Keys.sfz"), "<region> sample=tone.wav lokey=48 hikey=59 pitch_keycenter=53\n<region> sample=tone.wav lokey=60 hikey=72 pitch_keycenter=66 hivel=90\n<region> sample=gone.wav key=80\n").unwrap();
@@ -610,7 +605,6 @@ mod tests {
         };
         assert!(peak(55) > 1e-3, "a key the instrument covers plays");
         assert!(peak(100) < 1e-5, "a key it doesn't cover is silent");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A region whose offset and loop end are 1e30 frames loads with its places bounded and
@@ -646,15 +640,13 @@ mod size_tests {
 
     #[test]
     fn a_huge_sfz_is_refused_before_it_is_read() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-sfz-size-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("sfz-size");
         let big = dir.join("big.sfz");
         // (a sparse file: its length says too big without writing it)
         std::fs::File::create(&big).and_then(|f| f.set_len(SFZ_LIMIT + 1)).unwrap();
         let small = dir.join("latin.sfz");
         std::fs::write(&small, b"<region> sample=caf\xe9.wav\n").unwrap();
         let (a, b) = (read_sfz_text(&big), read_sfz_text(&small));
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(a.is_err_and(|e| e.contains("too big")));
         assert!(b.is_ok_and(|t| t.contains("caf\u{e9}.wav")));
     }

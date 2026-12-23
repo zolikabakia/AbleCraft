@@ -120,10 +120,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** One `fader` with the rms parameter; drop the aliases; replace text_on with theme::on_fill and delete it. Check: a_fader_with_no_travel_stays_put, every_button_label_reads_in_every_theme, full cargo test.
 
-### - [ ] 905. About 50 tests still build temp folders by hand instead of `TestDir` (Low)
+### - [x] 905. About 50 tests still build temp folders by hand instead of `TestDir` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 01:25 UTC, commit `534684f6` (Validation of fix run 7 (CI run and read-only cleanup check))
+- **Fixed:** 2026-12-23 20:36 UTC. 2026-12-23: the tests in app.rs (17 and temp_wavs), engine.rs (8 and the export temp helper), library.rs (6), mcp.rs (6), sfz.rs (3), plugins.rs (3) and codec_tests.rs (1) take their folder from crate::test_dir::TestDir; their own create and remove lines are gone, every assertion unchanged (App::for_tests' screenshot path and the drop test's never-made file stay as they are: no folder is made)
+- **To verify:** the full suite passes (1109 on 2026-12-23) and a run leaves no ablecraft-* folder in the temp folder (none new on 2026-12-23)
 
 `src/app.rs:8722, 9153, 9347, 9416, 9494, 9685, 10150; src/engine.rs:10138-10263, 12402; src/library.rs:192, 730, 781, 1802; src/mcp.rs:776-1045; src/sfz.rs:510, 531, 609; src/plugins.rs:1100-1142; src/codec_tests.rs:133`: #873 moved the tests it listed onto `crate::test_dir::TestDir`, but these still build `temp_dir().join(..process::id())` and remove it by hand (or not at all), the same pattern #873 removed: duplicate setup, and a failed assertion leaves the folder behind.
 

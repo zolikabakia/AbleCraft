@@ -10474,12 +10474,10 @@ mod export_tests {
         song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 8.0, c));
         song.loop_start = 0.0;
         song.loop_len = 4.0;
-        let dir = std::env::temp_dir().join(format!("ablecraft-export-loop-end-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("export-loop-end");
         let path = dir.join("loop.wav");
         // (4 beats at 120 BPM and 44.1 kHz is 88,200 frames: 86 blocks and a bit)
         let (_, peak_db) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, range: ExportRange::Loop, tail_secs: 1.0, ..Default::default() }).expect("export");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(peak_db < -90.0, "the note on the loop end is heard: {peak_db} dB");
     }
 
@@ -10487,15 +10485,12 @@ mod export_tests {
     #[test]
     fn flac_export_round_trips_through_the_loader() {
         let song = Song::empty();
-        let dir = std::env::temp_dir().join(format!("ablecraft-export-flac-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("export-flac");
         let path = dir.join("out.flac");
         let (secs, _) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, format: ExportFormat::Flac, ..Default::default() }).expect("flac export");
         let data = crate::model::load_audio(&path.to_string_lossy()).expect("flac reads back");
         assert_eq!(data.sr, 44_100.0);
         assert!((data.seconds() - secs).abs() < 0.1, "flac length {} vs reported {secs}", data.seconds());
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir(&dir);
     }
 
     /// MP3 export: a Set with a playing synth comes back from the loader at the rate MP3 takes,
@@ -10509,16 +10504,13 @@ mod export_tests {
         let mut c = crate::model::Clip::midi("Notes", [200, 100, 50], 4.0);
         c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 3.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, c));
-        let dir = std::env::temp_dir().join(format!("ablecraft-export-mp3-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("export-mp3");
         let path = dir.join("out.mp3");
         let (secs, _) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 96_000, format: ExportFormat::Mp3, kbps: 256, ..Default::default() }).expect("mp3 export");
         let data = crate::model::load_audio(&path.to_string_lossy()).expect("mp3 reads back");
         assert_eq!(data.sr, 48_000.0, "96 kHz asked: made at 48");
         assert!((data.seconds() - secs).abs() < 0.1, "mp3 length {} vs reported {secs}", data.seconds());
         assert!(data.ch()[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "the synth is in it");
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir(&dir);
     }
 
     /// Every export format (WAV, AIFF, FLAC, Apple Lossless, AAC, Ogg Vorbis, MP3) writes a file
@@ -10533,8 +10525,7 @@ mod export_tests {
         let mut c = crate::model::Clip::midi("Notes", [200, 100, 50], 4.0);
         c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 3.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, c));
-        let dir = std::env::temp_dir().join(format!("ablecraft-export-all-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("export-all");
         for f in ExportFormat::ALL {
             assert_eq!(ExportFormat::from_key(f.key()), Some(f));
             let path = dir.join(format!("out-{}.{}", f.key(), f.ext()));
@@ -10543,9 +10534,7 @@ mod export_tests {
             assert_eq!(data.sr, 48_000.0, "{f:?}");
             assert!((data.seconds() - secs).abs() < 0.1, "{f:?}: length {} vs {secs}", data.seconds());
             assert!(data.ch()[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "{f:?}: the synth is in it");
-            let _ = std::fs::remove_file(&path);
         }
-        let _ = std::fs::remove_dir(&dir);
     }
 
     /// Main Out 5.1: a track with a Surround Panner behind on the left plays from the left
@@ -10584,23 +10573,19 @@ mod export_tests {
         let (pb, _) = level(ub);
         assert!(pb[0] > 0.01 && pb[1] > 0.01 && pb[2] == 0.0 && pb[4] == 0.0, "no panner: the front pair {pb:?}");
         // the export is a six-channel file
-        let dir = std::env::temp_dir().join(format!("ablecraft-export-51-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("export-51");
         let path = dir.join("out.wav");
         export_with(&s, &path.to_string_lossy(), &ExportOpts { sr: 48_000, ..Default::default() }).expect("5.1 export");
         let r = hound::WavReader::open(&path).unwrap();
         assert_eq!(r.spec().channels, 6);
         drop(r);
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir(&dir);
     }
 
     /// The WAV path is unchanged: bit depth 32 writes floats, 16 writes ints.
     #[test]
     fn wav_export_chooses_int_or_float_by_bit_depth() {
         let song = Song::empty();
-        let dir = std::env::temp_dir().join(format!("ablecraft-export-wav-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("export-wav");
         for (bits, float) in [(16u16, false), (32, true)] {
             let path = dir.join(format!("out{bits}.wav"));
             export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, bits, format: ExportFormat::Wav, ..Default::default() }).expect("wav export");
@@ -10608,11 +10593,6 @@ mod export_tests {
             assert_eq!(r.spec().sample_format == hound::SampleFormat::Float, float);
             assert_eq!(r.spec().channels, 2);
         }
-        for b in 16..=32u16 {
-            let _ = std::fs::remove_file(dir.join(format!("out{b}.wav")));
-        }
-        let _ = std::fs::remove_file(dir.join("out.wav"));
-        let _ = std::fs::remove_dir(&dir);
     }
 }
 
@@ -10662,18 +10642,14 @@ mod export_range_tests {
         s
     }
 
-    fn temp(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("ablecraft-export-{}-{name}", std::process::id()))
-    }
-
     /// Exporting the loop range plays a note that began before the loop and still sounds (#217).
     #[test]
     fn a_loop_export_chases_a_note_begun_before_it() {
         let s = held_pad();
-        let p = temp("loop.wav");
+        let dir = crate::test_dir::TestDir::new("export-loop");
+        let p = dir.join("loop.wav");
         let o = ExportOpts { range: ExportRange::Loop, tail_secs: 0.0, ..Default::default() };
         let (_, peak) = export_with(&s, &p.to_string_lossy(), &o).unwrap();
-        let _ = std::fs::remove_file(&p);
         assert!(peak > -40.0, "the held note sounds in the loop's export: peak {peak} dB");
     }
 
@@ -10681,12 +10657,12 @@ mod export_range_tests {
     #[test]
     fn an_export_past_its_deadline_stops() {
         let s = held_pad();
-        let p = temp("late.wav");
+        let dir = crate::test_dir::TestDir::new("export-late");
+        let p = dir.join("late.wav");
         let r = export_by(&s, &p.to_string_lossy(), &ExportOpts::default(), Some(std::time::Instant::now()));
         assert!(r.is_err());
         assert!(!p.exists());
         assert!(export_by(&s, &p.to_string_lossy(), &ExportOpts::default(), None).is_ok());
-        let _ = std::fs::remove_file(&p);
     }
 }
 
@@ -11089,14 +11065,11 @@ mod track_delay_tests {
         let mut plain = s.clone();
         plain.tracks[0].devices.pop();
         let at = |s: &Song| {
-            let dir = std::env::temp_dir().join(format!("ac_pdc_{}", std::process::id()));
-            let _ = std::fs::create_dir_all(&dir);
+            let dir = crate::test_dir::TestDir::new("ac-pdc");
             let path = dir.join("x.wav");
             export_with(s, path.to_str().unwrap(), &ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.5, ..Default::default() }).unwrap();
             let r = hound::WavReader::open(&path).unwrap();
             let v: Vec<f32> = r.into_samples::<f32>().map(|x| x.unwrap()).collect();
-            let _ = std::fs::remove_file(&path);
-            let _ = std::fs::remove_dir(&dir);
             (0..v.len() / 2).find(|&i| v[i * 2 + 1].abs() > 0.02).unwrap()
         };
         assert!(at(&s).abs_diff(at(&plain)) <= 2, "{} {}", at(&s), at(&plain));
@@ -12757,12 +12730,10 @@ mod tempo_lane_render_tests {
     fn renders_follow_the_tempo_lane() {
         let s = slowing_song();
         assert!((crate::model::secs_between(&s, 0.0, 8.0) - 8.0).abs() < 1e-6);
-        let dir = std::env::temp_dir().join(format!("ablecraft-lane-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("lane");
         let path = dir.join("x.wav");
         let opts = ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.0, ..Default::default() };
         let (secs, _) = export_by(&s, &path.to_string_lossy(), &opts, None).expect("exports");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!((secs - 8.0).abs() < 0.05, "the whole song: {secs} s");
         let (data, beats) = render_track(&s, 0, 48_000).expect("renders");
         assert!((data.len() as f64 / 2.0 / 48_000.0 - 10.0).abs() < 0.05, "8 s and the 2 s tail: {}", data.len() / 2);

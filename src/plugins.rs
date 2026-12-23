@@ -1138,7 +1138,7 @@ mod configure_tests {
         std::thread::spawn(move || {
             let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
             // (the saved settings' path, as a real start takes - the folders of an empty test dir)
-            let dir = std::env::temp_dir().join(format!("ablecraft-cfg-{}", std::process::id()));
+            let dir = crate::test_dir::TestDir::new("cfg");
             configure_in(done, None, || (false, vec![dir.to_string_lossy().to_string()]));
             let first = done.get().is_some();
             configure_in(done, None, || panic!("set up twice"));
@@ -1163,7 +1163,7 @@ mod configure_tests {
     fn the_scan_reads_only_the_folders_set() {
         let _one = FOLDERS.lock().unwrap_or_else(|p| p.into_inner());
         let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
-        let dir = std::env::temp_dir().join(format!("ablecraft-cfg-only-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("cfg-only");
         set_folders_in(done, None, false, &[dir.to_string_lossy().to_string()]);
         let got = vst3_scan_dirs();
         set_folders_in(Box::leak(Box::new(OnceLock::new())), None, true, &[]);
@@ -1172,7 +1172,7 @@ mod configure_tests {
         soundcraft_clap_host::set_search_paths(Some(none.clone()));
         keep_vst3_dirs(Some(none.clone()));
         soundcraft_vst3_host::set_search_paths(Some(none));
-        assert_eq!(got, vec![dir], "only the person's folder");
+        assert_eq!(got, vec![dir.to_path_buf()], "only the person's folder");
         assert_eq!(back, soundcraft_vst3_host::scan::default_search_paths(), "the standard ones when they are on");
     }
 
@@ -1180,7 +1180,7 @@ mod configure_tests {
     fn a_folder_change_is_not_undone_by_the_saved_folders() {
         let _one = FOLDERS.lock().unwrap_or_else(|p| p.into_inner());
         let done: &'static OnceLock<()> = Box::leak(Box::new(OnceLock::new()));
-        let dir = std::env::temp_dir().join(format!("ablecraft-cfg-new-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("cfg-new");
         set_folders_in(done, None, false, &[dir.to_string_lossy().to_string()]);
         let r = std::panic::catch_unwind(|| configure_in(done, None, || panic!("the saved folders were put back")));
         let none = search_override().unwrap_or_default();

@@ -189,7 +189,7 @@ mod locate_tests {
     /// first found of a name as before (#39).
     #[test]
     fn missing_samples_are_found_from_one_walk() {
-        let root = std::env::temp_dir().join(format!("ablecraft-locate-{}", std::process::id()));
+        let root = crate::test_dir::TestDir::new("locate");
         let deep = root.join("a").join("b");
         let _ = std::fs::create_dir_all(&deep);
         std::fs::write(deep.join("Kick.wav"), b"RIFF").unwrap();
@@ -199,7 +199,6 @@ mod locate_tests {
         // (the index is kept: a file added now isn't seen until it is walked again)
         std::fs::write(deep.join("Snare.wav"), b"RIFF").unwrap();
         let ix = name_index(&root);
-        let _ = std::fs::remove_dir_all(&root);
         assert!(ix.contains_key("kick.wav") && !ix.contains_key("snare.wav"), "one walk for the load");
     }
 }
@@ -724,8 +723,7 @@ mod rack_pad_tests {
     /// first shown, where a keyboard reaches), not on notes 0, 1, 2 (#371).
     #[test]
     fn loose_samples_land_from_the_first_shown_pad() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-rackpads-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("rackpads");
         let mut xml = String::from("<Preset>");
         for k in 0..3 {
             let p = dir.join(format!("s{k}.wav"));
@@ -735,10 +733,6 @@ mod rack_pad_tests {
         xml.push_str("</Preset>");
         let doc = roxmltree::Document::parse(&xml).unwrap();
         let (pads, missing) = rack_pads(doc.root(), &dir, &[]);
-        for k in 0..3 {
-            let _ = std::fs::remove_file(dir.join(format!("s{k}.wav")));
-        }
-        let _ = std::fs::remove_dir(&dir);
         assert!(missing.is_empty(), "{missing:?}");
         let first = crate::fx::KIT_FIRST_SHOWN as usize;
         assert!(pads[..first].iter().all(|p| p.is_none()), "nothing below the first pad shown");
@@ -775,8 +769,7 @@ mod rack_pad_tests {
     /// Samples and saving keep it - it came in empty and was lost (#654).
     #[test]
     fn missing_pad_samples_keep_their_paths() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-rackpads-missing-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("rackpads-missing");
         let good = dir.join("kick654.wav");
         crate::engine::write_render(&[0.0f32; 64], &good.to_string_lossy(), 48_000).unwrap();
         let bad = dir.join("broken654.wav");
@@ -795,7 +788,6 @@ mod rack_pad_tests {
         xml.push_str("</DrumGroupDevice>");
         let doc = roxmltree::Document::parse(&xml).unwrap();
         let (pads, missing) = rack_pads(doc.root(), &dir, &[]);
-        let _ = std::fs::remove_dir_all(&dir);
         let pad = |k: usize| pads[first + k].as_ref().unwrap_or_else(|| panic!("pad {k} came in empty"));
         assert!(pad(0).data.is_some(), "the sample that is there plays");
         assert!(pad(1).path.ends_with("snare654.wav") && pad(1).data.is_none(), "the unplugged one keeps its path: {}", pad(1).path);
@@ -1796,7 +1788,7 @@ mod tests {
 
     #[test]
     fn kit_file_round_trip_keeps_pads_and_relative_paths() {
-        let dir = std::env::temp_dir().join(format!("ablecraft_kit_test_{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("kit-test");
         std::fs::create_dir_all(dir.join("s")).unwrap();
         let wav = dir.join("s").join("kick.wav");
         write_wav(&wav, &drum_tone(0.1, 150.0, 50.0, 0.02, 0.05, 0.3, 1.5, 1)).unwrap();
@@ -1810,7 +1802,6 @@ mod tests {
         assert_eq!(name, "Test");
         assert!(loaded[0].as_ref().and_then(|a| a.data.as_ref()).is_some());
         assert!(loaded[1].is_none());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1824,7 +1815,7 @@ mod tests {
     #[test]
     fn a_rack_preset_from_another_program_loads_as_a_kit() {
         use std::io::Write;
-        let dir = std::env::temp_dir().join(format!("ablecraft-adg-test-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("adg-test");
         let _ = std::fs::create_dir_all(dir.join("Samples"));
         let tone: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
         super::write_wav(&dir.join("Samples").join("Kick One.wav"), &tone).unwrap();
@@ -1850,7 +1841,6 @@ mod tests {
         assert!(pads[38].as_ref().is_some_and(|a| a.path.ends_with("Snare Two.wav")));
         assert_eq!(missing, vec!["Clap Missing.wav".to_string()]);
         assert!(load_kit(&path).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2008,8 +1998,7 @@ mod limit_tests {
     /// A groove file's grid, timing, velocities, length and step count are checked (#122).
     #[test]
     fn a_groove_file_out_of_range_is_refused() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-groove-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("groove-test");
         let good = GrooveFile { name: "g".into(), grid: 0.25, length: 4.0, timing: vec![0.0, 0.05], velocity: vec![0.0, -0.5], ..groove_from_notes("g", &[], 4.0) };
         let try_one = |g: &GrooveFile| {
             let p = dir.join("g.agr.json");
@@ -2029,7 +2018,6 @@ mod limit_tests {
             f(&mut g);
             assert!(try_one(&g).is_err(), "bad groove {k} was taken");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

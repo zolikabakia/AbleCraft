@@ -774,7 +774,7 @@ mod tests {
     #[test]
     fn an_export_is_measured_through_the_tempo_lane() {
         use crate::model::{AutoLane, AutoPoint, AutoTarget};
-        let dir = std::env::temp_dir().join(format!("ablecraft-mcp-650-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("mcp-650");
         let mut s = Song::empty();
         s.tempo = 999.0;
         let t = s.add_track(crate::model::TrackKind::Midi, 0);
@@ -784,7 +784,6 @@ mod tests {
         let n = crate::model::tempo_to_norm;
         s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(999.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(20.0), curve: 0.0 }], unlinked: 0.0 });
         let r = export_job(&dir, &s, &args);
-        let _ = std::fs::remove_dir_all(&dir);
         let e = r.err().expect("slowed to 20 BPM it is far too long");
         assert!(e.contains("minutes long"), "{e}");
     }
@@ -801,9 +800,9 @@ mod tests {
         let id = "clap:test.three-hundred-controls";
         let info: &'static soundcraft_dsp::PluginInfo = Box::leak(Box::new(soundcraft_dsp::PluginInfo { id, params: Box::leak(params.into_boxed_slice()), ..base.clone() }));
         crate::plugins::STAND_IN.lock().unwrap().push(info);
-        let dir = std::env::temp_dir().join(format!("ablecraft-mcp-364-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("mcp-364");
         let sinfo = Info { name: "ablecraft", title: "AbleCraft", version: "test", max_line: 1 << 20 };
-        let mut sv = Server::new(sinfo, Studio::new(dir.clone())).with_options(Options { tool_errors_as_results: true, ..Default::default() });
+        let mut sv = Server::new(sinfo, Studio::new(dir.to_path_buf())).with_options(Options { tool_errors_as_results: true, ..Default::default() });
         rpc(&mut sv, 1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
         let call = |sv: &mut Server<Studio>, id: u64, name: &str, args: Value| {
             let r = rpc(sv, id, "tools/call", json!({"name": name, "arguments": args}));
@@ -824,16 +823,15 @@ mod tests {
         assert!(!err, "{msg}");
         assert_eq!(sv.tools().song.tracks[0].devices[n - 1].mod_target, Some((uid, 255)));
         crate::plugins::STAND_IN.lock().unwrap().retain(|i| i.id != id);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A client starts a session, lists the tools, builds a short song from nothing and exports
     /// it; files stay inside the folder.
     #[test]
     fn an_assistant_builds_and_exports_a_song() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-mcp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+        let dir = crate::test_dir::TestDir::new("mcp");
         let info = Info { name: "ablecraft", title: "AbleCraft", version: "test", max_line: 1 << 20 };
-        let mut sv = Server::new(info, Studio::new(dir.clone())).with_options(Options { tool_errors_as_results: true, ..Default::default() });
+        let mut sv = Server::new(info, Studio::new(dir.to_path_buf())).with_options(Options { tool_errors_as_results: true, ..Default::default() });
         let init = rpc(&mut sv, 1, "initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
         assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
         assert!(sv.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string()).is_none());
@@ -887,9 +885,6 @@ mod tests {
         let back = crate::app::load_set(&dir.join("song.ablecraft")).unwrap();
         assert_eq!(back.tracks[0].arrangement[0].clip.notes.len(), 3);
         assert!(!call(&mut sv, 11, "undo", json!({})).0);
-        let _ = std::fs::remove_file(dir.join("song.m4a"));
-        let _ = std::fs::remove_file(dir.join("song.ablecraft"));
-        let _ = std::fs::remove_dir(&dir);
     }
 
     /// Nor over many calls: an edit that brings the Set past its total of notes is refused (and
@@ -934,8 +929,8 @@ mod tests {
     /// notes in a call and in a clip are capped, each with an error it reads (#361).
     #[test]
     fn one_call_cant_flood_the_set() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-mcp4-{}", std::process::id()));
-        let mut st = Studio::new(dir);
+        let dir = crate::test_dir::TestDir::new("mcp4");
+        let mut st = Studio::new(dir.to_path_buf());
         st.run("new_set", &json!({"tempo": 120})).unwrap();
         let many: Vec<&str> = vec!["mod_lfo"; MAX_CALL_EFFECTS + 1];
         assert!(st.run("add_track", &json!({"effects": many})).unwrap_err().contains("at most"));
@@ -957,8 +952,8 @@ mod tests {
     /// refuses is an error, with nothing left half-made (#194).
     #[test]
     fn devices_go_where_the_interface_puts_them() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-mcp3-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
-        let mut st = Studio::new(dir);
+        let dir = crate::test_dir::TestDir::new("mcp3");
+        let mut st = Studio::new(dir.to_path_buf());
         st.run("new_set", &json!({"tempo": 120})).unwrap();
         let n = st.song.tracks.len();
         // an audio track with a synth is refused, and no track is left behind
@@ -1073,8 +1068,8 @@ mod tests {
     /// live instructions have no runs of spaces.
     #[test]
     fn edits_take_only_what_they_need() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-mcp2-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
-        let mut st = Studio::new(dir.clone());
+        let dir = crate::test_dir::TestDir::new("mcp2");
+        let mut st = Studio::new(dir.to_path_buf());
         st.run("new_set", &json!({"tempo": 120})).unwrap();
         // a frozen track's devices can't be changed - Unfreeze would drop the change (#362)
         let ft = st.song.add_track(TrackKind::Audio, 0);
@@ -1127,6 +1122,5 @@ mod tests {
         assert_eq!(st.undo.len(), 100);
         st.live = true;
         assert!(!st.instructions().contains("  "), "{}", st.instructions());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

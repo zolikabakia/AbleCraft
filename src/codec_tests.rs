@@ -130,7 +130,8 @@ fn ogg_vorbis_opens() {
     assert!((a.frames() as i64 - l.len() as i64).abs() < 1024, "{} frames", a.frames());
     assert!((rms(&a.ch()[0]) / rms(&l) - 1.0).abs() < 0.1);
     assert!((rms(&a.ch()[1]) / rms(&r) - 1.0).abs() < 0.1);
-    let missing = std::env::temp_dir().join(format!("ablecraft-codec-missing-{}.ogg", std::process::id()));
+    let dir = crate::test_dir::TestDir::new("codec-missing");
+    let missing = dir.join("codec-missing.ogg");
     assert!(crate::model::load_audio(&missing.to_string_lossy()).is_err());
 }
 

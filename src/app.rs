@@ -8843,8 +8843,7 @@ mod app_tests {
     /// Takes on two tracks of one name, made in one millisecond, go to two files (#543).
     #[test]
     fn takes_of_two_tracks_of_one_name_keep_their_own_files() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-takes-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("takes");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let a = app.song.add_track(TrackKind::Audio, 0);
@@ -8855,7 +8854,6 @@ mod app_tests {
         let ca = app.take_to_clip(a, &data, 48_000.0).expect("a take");
         let cb = app.take_to_clip(b, &data, 48_000.0).expect("a take");
         let (pa, pb) = (ca.audio.unwrap().path, cb.audio.unwrap().path);
-        let _ = std::fs::remove_dir_all(&dir);
         assert_ne!(pa, pb);
         // (named with the track: the same millisecond can't give one name)
         let (ua, ub) = (app.song.tracks[a].uid, app.song.tracks[b].uid);
@@ -9329,8 +9327,7 @@ mod app_tests {
     /// slot - each as long as it was at the rate it was recorded at (#643).
     #[test]
     fn takes_survive_the_output_coming_back_at_another_rate() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-rate-takes-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("rate-takes");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         app.prefs.driver_comp_ms = 0.0;
@@ -9351,7 +9348,6 @@ mod app_tests {
             44_100.0
         };
         app.audio_input_tick();
-        let _ = std::fs::remove_dir_all(&dir);
         let second = app.song.tempo / 60.0;
         let arr = app.song.tracks[a].arrangement.iter().find(|c| c.clip.audio.is_some()).expect("the arrangement take is kept");
         assert!((arr.start - 4.0).abs() < 1e-9, "where it began: {}", arr.start);
@@ -9608,8 +9604,7 @@ mod app_tests {
     /// instrument, never two (#265).
     #[test]
     fn slicing_puts_one_instrument_on_a_default_track() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-slice-default-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("slice-default");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let mut d = crate::model::Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
@@ -9623,7 +9618,6 @@ mod app_tests {
         app.finish_edit();
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.slice_to_new_midi_track(3);
-        let _ = std::fs::remove_dir_all(&dir);
         let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.name == "loop").expect("the sliced track");
         let kinds: Vec<&str> = nt.devices.iter().map(|d| d.kind.as_str()).collect();
         assert_eq!(nt.devices.iter().filter(|d| d.is_instrument()).count(), 1, "{kinds:?}");
@@ -9677,8 +9671,7 @@ mod app_tests {
     /// hit plays, following the warp markers (#614).
     #[test]
     fn slicing_a_warped_clip_at_hits_follows_its_markers() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-slice-warp-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("slice-warp");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let sr = 48_000usize;
@@ -9705,7 +9698,6 @@ mod app_tests {
         app.finish_edit();
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.slice_to_new_midi_track(0);
-        let _ = std::fs::remove_dir_all(&dir);
         let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.name == "warped").expect("the sliced track");
         let notes = &nt.slots[0].as_ref().expect("the sliced clip").notes;
         let starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
@@ -9752,8 +9744,7 @@ mod app_tests {
     /// arrangement clip that loops to its loop's end (#272).
     #[test]
     fn slicing_takes_only_the_audio_played() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-slice-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("slice");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let t = app.song.add_track(TrackKind::Audio, 0);
@@ -9812,7 +9803,6 @@ mod app_tests {
         app4.sel.set_clip(Some(ClipSel::Arr(t4, 0)));
         app4.slice_to_new_midi_track(4);
         let starts: Vec<f64> = new_arr(&app4).clip.notes.iter().map(|n| n.start).collect();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(starts, vec![0.0, 3.0, 6.0]);
         assert_eq!(slot_slices, 4, "to the End: 4 beats, not 8");
         assert_eq!(arr_slices, 4, "one pass of the 4-beat loop, not 12 beats read straight on");
@@ -9831,10 +9821,10 @@ mod app_tests {
         let mut c = Clip::midi("c", [1, 2, 3], 4.0);
         c.envelopes.push(AutoLane { target: AutoTarget::Volume, points: vec![pt(3.0, 0.5), pt(1.0, 0.6)], unlinked: 0.0 });
         s.tracks[a].arrangement.push(ArrClip::new(0.0, 4.0, c));
-        let p = std::env::temp_dir().join(format!("ablecraft-auto-order-{}.ablecraft", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("auto-order");
+        let p = dir.join("auto-order.ablecraft");
         std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
         let opened = load_set(&p);
-        let _ = std::fs::remove_file(&p);
         let o = opened.expect("the Set opens");
         let beats = |l: &AutoLane| l.points.iter().map(|q| q.beat).collect::<Vec<_>>();
         assert_eq!(beats(&o.tracks[a].auto[0]), vec![4.0, 8.0, 12.0]);
@@ -9862,10 +9852,10 @@ mod app_tests {
         s.tracks[a].arrangement.push(ac);
         s.tracks[a].slots[0] = Some(c);
         s.tracks[a].frozen = Some(Box::new(s.tracks[a].clone()));
-        let p = std::env::temp_dir().join(format!("ablecraft-clip-ranges-{}.ablecraft", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("clip-ranges");
+        let p = dir.join("clip-ranges.ablecraft");
         std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
         let opened = load_set(&p);
-        let _ = std::fs::remove_file(&p);
         let o = opened.expect("the Set opens");
         let t = &o.tracks[a];
         for (who, tr) in [("the track", t), ("its frozen original", t.frozen.as_deref().expect("kept"))] {
@@ -9881,11 +9871,11 @@ mod app_tests {
     /// can't use up the memory (#408).
     #[test]
     fn a_set_past_the_limit_is_refused() {
-        let p = std::env::temp_dir().join(format!("ablecraft-big-set-{}.ablecraft", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("big-set");
+        let p = dir.join("big-set.ablecraft");
         std::fs::write(&p, serde_json::to_string(&Song::empty()).unwrap()).unwrap();
         let big = load_set_from(&p, 64);
         let fine = load_set_from(&p, SET_LIMIT);
-        let _ = std::fs::remove_file(&p);
         assert!(big.is_err_and(|e| e.contains("too big")));
         assert!(fine.is_ok());
     }
@@ -9943,8 +9933,7 @@ mod app_tests {
     /// a Set file written this run names is kept, and so is any file this run didn't make (#475).
     #[test]
     fn unused_renders_are_deleted() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-sweep-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("sweep");
         let mk = |n: &str| {
             let p = dir.join(n).to_string_lossy().to_string();
             crate::engine::write_render(&[0.0f32; 96], &p, 48_000).unwrap();
@@ -9968,7 +9957,6 @@ mod app_tests {
         let gone = app.sweep_renders();
         let there = |p: &str| std::path::Path::new(p).exists();
         let found = [there(&in_set), there(&in_undo), there(&in_file), there(&unused), there(&older)];
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(gone, 1);
         assert_eq!(found, [true, true, true, false, true]);
     }
@@ -10074,8 +10062,7 @@ mod app_tests {
     /// is switched on, standing in for the original (#522).
     #[test]
     fn stems_of_a_switched_off_clip_play() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-stems-off-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("stems-off");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let t = app.song.add_track(TrackKind::Audio, 0);
@@ -10087,7 +10074,6 @@ mod app_tests {
         app.finish_edit();
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.separate_stems();
-        let _ = std::fs::remove_dir_all(&dir);
         let stems: Vec<_> = app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten()).filter(|c| c.name.starts_with("mix ")).collect();
         assert!(!stems.is_empty(), "stems made: {}", app.status);
         assert!(stems.iter().all(|c| c.active), "every stem switched on");
@@ -10523,8 +10509,7 @@ mod app_tests {
     #[cfg(windows)]
     #[test]
     fn samples_on_another_computer_are_counted_right() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-refused-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("refused");
         let opened = |paths: &[String], name: &str| -> String {
             let mut app = App::for_tests();
             let t = app.song.add_track(TrackKind::Audio, 0);
@@ -10542,7 +10527,6 @@ mod app_tests {
         };
         let one = opened(&vec![r"\\nas-test\share\loop.wav".to_string(); 3], "one.ablecraft");
         let many = opened(&(0..70).map(|k| format!(r"\\nas-test\share\k{k}.wav")).collect::<Vec<_>>(), "many.ablecraft");
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(one.contains(" 1 sample(s) on another computer"), "{one}");
         assert!(many.contains("64 or more sample(s)"), "{many}");
     }
@@ -10551,8 +10535,7 @@ mod app_tests {
     /// to is kept as it was (#400).
     #[test]
     fn each_freeze_writes_its_own_render() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-freeze-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("freeze");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let t = app.song.add_track(TrackKind::Midi, 0);
@@ -10577,7 +10560,6 @@ mod app_tests {
         app.redo.clear();
         let gone = app.sweep_renders();
         let left = std::path::Path::new(&first).exists() || std::path::Path::new(&second).exists();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_ne!(first, second, "a new file for the new render");
         assert!(both);
         assert_eq!(made, vec![first.clone(), second.clone()], "each render kept track of");
@@ -10601,8 +10583,7 @@ mod app_tests {
     /// Set with no scenes it adds one, so the imported clip has a row to stay in (#387).
     #[test]
     fn midi_import_is_bounded_and_keeps_its_clips() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-midi-import-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("midi-import");
         // a type 1 file of 100 tracks, one note each
         let mut many = b"MThd\0\0\0\x06\0\x01\0\x64\0\x60".to_vec();
         for _ in 0..100 {
@@ -10626,7 +10607,6 @@ mod app_tests {
         app.finish_edit();
         app.import_midi_path(&dir.join("one.mid"));
         app.finish_edit();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(app.song.scenes.len(), 1);
         assert!(app.song.tracks.iter().any(|t| t.slots.first().is_some_and(|s| s.as_ref().is_some_and(|c| !c.notes.is_empty()))), "the clip stays");
     }
@@ -10636,8 +10616,7 @@ mod app_tests {
     /// reverse, with the last selected (#851).
     #[test]
     fn a_multi_part_midi_import_keeps_the_files_order() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-midi-parts-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("midi-parts");
         let mut file = b"MThd\0\0\0\x06\0\x01\0\x03\0\x60".to_vec();
         for (name, pitch) in [("Drums", 36u8), ("Bass", 40), ("Lead", 72)] {
             let mut ev = vec![0x00, 0xFF, 0x03, name.len() as u8];
@@ -10658,7 +10637,6 @@ mod app_tests {
         app.sel.set_track(TrackRef::Track(1));
         app.finish_edit();
         app.import_midi_path(&dir.join("parts.mid"));
-        let _ = std::fs::remove_dir_all(&dir);
         let names: Vec<&str> = app.song.tracks[2..5].iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, vec!["Drums", "Bass", "Lead"], "{}", app.status);
         assert!(app.sel.track() == TrackRef::Track(2), "the first part is selected");
@@ -11685,8 +11663,7 @@ mod app_tests {
     /// (#166).
     #[test]
     fn relinking_samples_is_an_undo_step() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-relink-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("relink");
         let wav = dir.join("kick.wav");
         crate::engine::write_render(&[0.0f32; 96], &wav.to_string_lossy(), 48_000).unwrap();
         let mut app = App::for_tests();
@@ -11697,10 +11674,8 @@ mod app_tests {
         app.finish_edit();
         app.modified = false;
         let steps = app.undo.len();
-        app.relink_from(dir.clone());
+        app.relink_from(dir.to_path_buf());
         app.finish_edit();
-        let _ = std::fs::remove_file(&wav);
-        let _ = std::fs::remove_dir(&dir);
         assert!(app.song.tracks[t].devices[0].sample.as_ref().is_some_and(|a| a.data.is_some()), "found and loaded");
         assert_eq!(app.undo.len(), steps + 1, "an undo step");
         assert!(app.modified, "the unsaved mark");
@@ -11741,9 +11716,8 @@ mod app_tests {
         assert_eq!(app.undo.len(), steps + 2, "two steps: the rename, then the fader");
     }
 
-    fn temp_wavs(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
-        let dir = std::env::temp_dir().join(format!("ablecraft-{tag}-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+    fn temp_wavs(tag: &str, n: usize) -> (crate::test_dir::TestDir, Vec<PathBuf>) {
+        let dir = crate::test_dir::TestDir::new(tag);
         let files: Vec<PathBuf> = (0..n).map(|k| {
             let p = dir.join(format!("{tag}{k}.wav"));
             crate::engine::write_render(&[0.0f32; 4_800], &p.to_string_lossy(), 48_000).unwrap();
@@ -11756,7 +11730,7 @@ mod app_tests {
     /// slots, or one after another on the timeline (#164).
     #[test]
     fn importing_several_files_keeps_them_all() {
-        let (dir, files) = temp_wavs("imp", 3);
+        let (_dir, files) = temp_wavs("imp", 3);
         let mut app = App::for_tests();
         let t = app.song.add_track(TrackKind::Audio, 0);
         app.finish_edit();
@@ -11773,7 +11747,6 @@ mod app_tests {
         let mut starts: Vec<f64> = app.song.tracks[t].arrangement.iter().map(|a| a.start).collect();
         starts.sort_by(f64::total_cmp);
         starts.dedup();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(starts.len(), 3, "one after another: {starts:?}");
     }
 
@@ -11781,9 +11754,8 @@ mod app_tests {
     /// the Set at the copies (#173); Load IR's device lookup finds a device on a return (#40).
     #[test]
     fn collect_all_copies_samples_in() {
-        let (out, files) = temp_wavs("col", 1);
-        let set_dir = std::env::temp_dir().join(format!("ablecraft-colset-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&set_dir);
+        let (_out, files) = temp_wavs("col", 1);
+        let set_dir = crate::test_dir::TestDir::new("colset");
         let mut app = App::for_tests();
         let t = app.song.add_track(TrackKind::Midi, 0);
         let mut s = app.song.device("sampler").unwrap();
@@ -11801,8 +11773,6 @@ mod app_tests {
         let saved = set_dir.join("Song.ablecraft").is_file();
         let mut hit = false;
         app.edit_device(vu, |_| hit = true);
-        let _ = std::fs::remove_dir_all(&set_dir);
-        let _ = std::fs::remove_dir_all(&out);
         assert!(inside, "the sample was copied into the Set's folder: {now}");
         assert!(saved, "and the Set saved");
         assert!(hit, "a device on a return is found");
@@ -12297,8 +12267,7 @@ mod load_set_tests {
     /// onto ones in use (#270).
     #[test]
     fn a_set_with_ids_out_of_range_is_refused() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-uid-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("uid-test");
         let p = dir.join("x.ablecraft");
         let mut s = crate::model::Song::empty();
         s.next_uid = (1 << 52) + 7;
@@ -12307,7 +12276,6 @@ mod load_set_tests {
         s.next_uid = 1_000;
         std::fs::write(&p, serde_json::to_string(&s).unwrap()).unwrap();
         assert!(super::load_set(&p).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
