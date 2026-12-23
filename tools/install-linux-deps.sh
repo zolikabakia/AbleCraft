@@ -1,5 +1,5 @@
 #!/bin/sh
-# CI: the Linux system libraries AbleCraft builds against (the build and the test jobs alike).
+# CI: the Linux system libraries AbleCraft builds against (every Linux job of build.yml and review.yml).
 set -e
 sudo apt-get update
 sudo apt-get install -y build-essential pkg-config libasound2-dev libgtk-3-dev \

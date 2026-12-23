@@ -37,15 +37,15 @@ progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(4
 
 **Fix:** Move it to `widgets::chevron(painter, c, col, width)` and use it everywhere (detail keeps 1.3). Check: --screenshot captures unchanged.
 
-### - [ ] 901. Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms (Low)
+### - [x] 901. Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `53102911`): the same apt-get list is still written out twice in .github/workflows/review.yml:43-47 and :123-127: use `sh tools/install-linux-deps.sh` there too.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-23 20:20 UTC. 2026-12-23: the build-error step is one script (tools/show-build-errors.sh, each system passing its own error words), the apt list one script (tools/install-linux-deps.sh), and the dead matrix.arch terms are gone from the Linux and Windows concurrency groups
-- **To verify:** the same job names and concurrency groups on the next run, all four platforms green; a failed build still shows its Errors and End of the log annotations
-- **Fixed:** 2026-12-23 20:55 UTC. 2026-12-23: the build-error step is one script (tools/show-build-errors.sh, each system passing its own error words), the apt list one script (tools/install-linux-deps.sh), and the dead matrix.arch terms are gone from the Linux and Windows concurrency groups. 2026-12-23 21:20 UTC: the macOS and Linux run lines are quoted - unquoted, their 'ld: ...' words made GitHub refuse the whole workflow (every push from a8ab4a5b to 3fa63aae built nothing); new test packaging_tests::no_plain_workflow_value_holds_a_colon_and_space fails on that file
-- **To verify:** the test above passes; the next Build run starts its jobs with the same names and groups and is green on all four platforms; a failed build still shows its Errors and End of the log annotations
+- **Fixed:** 2026-12-23 20:20 UTC. 2026-12-23: the build-error step is one script (tools/show-build-errors.sh, each system passing its own error words), the apt list one script (tools/install-linux-deps.sh), and the dead matrix.arch terms are gone from the Linux and Windows concurrency groups The rest, 2026-12-23 23:58 UTC: review.yml's two Linux library steps (the review and tests jobs) run sh tools/install-linux-deps.sh - the same package list - instead of writing it out; the script's comment names both workflows
+- **To verify:** packaging_tests::no_plain_workflow_value_holds_a_colon_and_space passes; the next Review run's Linux jobs install the libraries and pass; no apt-get list left in .github/workflows/
+- **Fixed:** 2026-12-23 20:55 UTC. 2026-12-23: the build-error step is one script (tools/show-build-errors.sh, each system passing its own error words), the apt list one script (tools/install-linux-deps.sh), and the dead matrix.arch terms are gone from the Linux and Windows concurrency groups. 2026-12-23 21:20 UTC: the macOS and Linux run lines are quoted - unquoted, their 'ld: ...' words made GitHub refuse the whole workflow (every push from a8ab4a5b to 3fa63aae built nothing); new test packaging_tests::no_plain_workflow_value_holds_a_colon_and_space fails on that file The rest, 2026-12-23 23:58 UTC: review.yml's two Linux library steps (the review and tests jobs) run sh tools/install-linux-deps.sh - the same package list - instead of writing it out; the script's comment names both workflows
+- **To verify:** packaging_tests::no_plain_workflow_value_holds_a_colon_and_space passes; the next Review run's Linux jobs install the libraries and pass; no apt-get list left in .github/workflows/
 
 `.github/workflows/build.yml:47`: 'Show the build errors' at build.yml:47-53, 94-100, 140-147 differs only in grep words; the apt-get list is at 78-83 and 176-182; the linux and windows concurrency groups (64, 114) contain a matrix.arch term that is always empty.
 
