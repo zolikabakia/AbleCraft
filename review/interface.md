@@ -105,10 +105,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** Run no_clips_here on the chosen ti inside both branches (the shared rule at the place the track is chosen).
 
-### - [ ] 937. Comping, the Clip View, Follow Action Chain and Activate still change a frozen track's clips (#815 again: siblings outside its list) (Medium)
+### - [x] 937. Comping, the Clip View, Follow Action Chain and Activate still change a frozen track's clips (#815 again: siblings outside its list) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:05 UTC. A different, stronger way than the solution's type guard (why: one check every edit passes through covers every writer there is or will be - commands, the Clip View's write-back, keys, menus, direct field writes - without converting ~80 call sites): `App::keep_frozen_clips`, run at the start of `settle_edits` for every edit and before the engine gets the Set, puts a frozen track's slots, Arrangement and take lanes back to the last committed state when they changed while its kept original didn't, and says why; the edits that move both in step (time, scenes) pass. `remove_pool_groove` now renumbers the kept original (and take lanes) too, the opposite flaw (src/app.rs). The existing per-command checks stay for their messages.
+- **To verify:** `app::app_tests::nothing_changes_a_frozen_tracks_clips`, extended to the end of each edit (Quantize, Deactivate Notes as the 0 key does, Delete Notes, Snap to Scale, a Clip View write-back through `clip_mut`, Follow Action Chain, Create Fade, a clip's colour: clips unchanged; checked to fail without the guard), and `app::app_tests::removing_a_pool_groove_renumbers_a_frozen_tracks_original_too` (checked to fail without the original's remap).
 
 `src/arrange.rs:1772`: comp_take (1761/1772), clip_view's `*dst = nc` (detail.rs:1088), follow_action_chain (session.rs:1325) and the activate toggle (session.rs:1243) make no clips_locked check.
 

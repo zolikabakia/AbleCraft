@@ -1726,6 +1726,7 @@ impl App {
         if !self.dirty {
             return;
         }
+        self.keep_frozen_clips();
         self.keep_lanes_in_order();
         // (the full check of every note and point - a walk over the whole Set - before the engine
         // gets an edit that may bring values from outside: an assistant's call, an import, a
@@ -1751,6 +1752,36 @@ impl App {
         self.pending_commit = true;
         self.modified = true;
         self.edit_gen += 1;
+    }
+
+    /// A frozen track's clips change only together with its kept original - the edits that move
+    /// both in step: time and scene edits, a groove taken out of the pool. Any other change to
+    /// them, by whatever command, the Clip View, a key or a menu, is put back here, once for every
+    /// edit and before the engine gets the Set, with the reason said: Unfreeze restores the kept
+    /// original, so the change was lost. Each command had to remember a check of its own, and many
+    /// didn't (#815, #937).
+    fn keep_frozen_clips(&mut self) {
+        if !self.song.tracks.iter().any(|t| t.frozen.is_some()) {
+            return;
+        }
+        let key = |t: &crate::model::Track| serde_json::to_string(&(&t.slots, &t.arrangement, &t.takes)).unwrap_or_default();
+        let mut said = None;
+        for ti in 0..self.song.tracks.len() {
+            let t = &self.song.tracks[ti];
+            let Some(orig) = t.frozen.as_deref() else { continue };
+            let Some(was) = self.committed.tracks.iter().find(|c| c.uid == t.uid) else { continue };
+            let Some(was_orig) = was.frozen.as_deref() else { continue };
+            if key(t) == key(was) || key(orig) != key(was_orig) {
+                continue;
+            }
+            let (slots, arrangement, takes) = (was.slots.clone(), was.arrangement.clone(), was.takes.clone());
+            let t = &mut self.song.tracks[ti];
+            (t.slots, t.arrangement, t.takes) = (slots, arrangement, takes);
+            said = self.clips_locked(ti);
+        }
+        if let Some(why) = said {
+            self.notify(&why);
+        }
     }
 
     /// Every Arrangement lane in start order after an edit (drawing, picking by number, next and
@@ -5518,12 +5549,20 @@ impl App {
                 other => other,
             };
         };
-        for t in self.song.tracks.iter_mut() {
+        // (on every track and each frozen track's kept original alike, take lanes too: the
+        // original's numbers stayed, and pointed at other grooves after Unfreeze - #937)
+        let fix_track = |t: &mut crate::model::Track| {
             for c in t.slots.iter_mut().flatten() {
                 fix(c);
             }
-            for a in t.arrangement.iter_mut() {
+            for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
                 fix(&mut a.clip);
+            }
+        };
+        for t in self.song.tracks.iter_mut() {
+            fix_track(t);
+            if let Some(f) = t.frozen.as_deref_mut() {
+                fix_track(f);
             }
         }
         self.changed();
@@ -10100,6 +10139,33 @@ mod app_tests {
         assert_eq!(full(&app), 0, "{}", app.status);
     }
 
+    /// A groove taken out of the Groove Pool renumbers the grooves of a frozen track's kept
+    /// original as of its clips - the original kept the old numbers, which pointed at other
+    /// grooves after Unfreeze - and that edit, which moves both in step, isn't put back (#937).
+    #[test]
+    fn removing_a_pool_groove_renumbers_a_frozen_tracks_original_too() {
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        let g = |name: &str| crate::model::PoolGroove {
+            groove: crate::library::GrooveFile { format: "ablecraft-groove".into(), version: 1, name: name.into(), grid: 0.25, length: 4.0, timing: vec![0.0; 16], velocity: vec![1.0; 16] },
+            base: 0.25,
+            quantize: 0.0,
+            timing: 1.0,
+            random: 0.0,
+            velocity: 0.0,
+        };
+        app.song.groove_pool = vec![g("a"), g("b")];
+        app.song.tracks[t].slots[0].as_mut().unwrap().groove = Some(1);
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.changed();
+        app.finish_edit();
+        app.remove_pool_groove(0);
+        app.finish_edit();
+        let live = app.song.tracks[t].slots[0].as_ref().unwrap().groove;
+        let kept = app.song.tracks[t].frozen.as_ref().unwrap().slots[0].as_ref().unwrap().groove;
+        assert_eq!((live, kept), (Some(0), Some(0)), "both now name the groove that was second");
+    }
+
     /// No command removes, moves, edits or adds a clip on a frozen track: its render was made
     /// from its clips and Unfreeze puts them back, so a change was lost or disagreed with the Set.
     /// Each command goes through its App method; the track's slots and arrangement stay as they
@@ -10149,6 +10215,51 @@ mod app_tests {
             f(app);
             assert_eq!(look(app), before, "{name} changed the frozen track's clips: {}", app.status);
         };
+        // (and to the end of the edit: what a command, the Clip View or a key changed is put back
+        // as the edit settles, whatever wrote it - #937)
+        let settled = |name: &str, app: &mut App, f: &dyn Fn(&mut App)| {
+            app.song.tracks[t] = orig.clone();
+            f(app);
+            app.changed();
+            app.finish_edit();
+            assert_eq!(look(app), before, "{name} changed the frozen track's clips: {}", app.status);
+        };
+        let with_notes = |a: &mut App| {
+            pick(a);
+            a.sel.set_notes(vec![0]);
+        };
+        settled("Quantize", &mut app, &|a| {
+            with_notes(a);
+            a.quantize_selected();
+        });
+        settled("Deactivate Notes (the 0 key)", &mut app, &|a| {
+            with_notes(a);
+            a.toggle_notes_active();
+        });
+        settled("Delete Notes", &mut app, &|a| {
+            with_notes(a);
+            a.delete_selected_notes();
+        });
+        settled("Snap to Scale", &mut app, &|a| {
+            with_notes(a);
+            a.snap_notes_to_scale();
+        });
+        settled("a Clip View edit (its write-back)", &mut app, &|a| {
+            if let Some(c) = a.clip_mut(ClipSel::Slot(t, 0)) {
+                c.notes.clear();
+                c.name = "edited".into();
+            }
+        });
+        settled("Follow Action Chain", &mut app, &|a| a.follow_action_chain(t, 0));
+        settled("Create Fade", &mut app, &|a| {
+            a.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+            a.create_fade();
+        });
+        settled("a clip's colour", &mut app, &|a| {
+            if let Some(ac) = a.song.tracks[t].arrangement.first_mut() {
+                ac.clip.color = [1, 2, 3];
+            }
+        });
         run("Delete", &mut app, &|a| {
             pick(a);
             a.delete_selected();
