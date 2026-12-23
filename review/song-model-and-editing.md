@@ -50,7 +50,7 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 - **Status:** Open
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
-- **Note:** 2026-12-23 02:55 UTC (Fix run 8). Held back this run, but the shared framing rule that fixed #850 (\`frame_piece\` in \`paste_piece\`) covers it too: \`model::time_tests::a_pasted_piece_leaves_an_existing_lane_alone_outside_it\` checks its case (part 2). Left open for the next review to check and close.
+- **Note:** 2026-12-23 02:55 UTC (Fix run 8). Held back this run, but the shared framing rule that fixed #850 (`frame_piece` in `paste_piece`) covers it too: `model::time_tests::a_pasted_piece_leaves_an_existing_lane_alone_outside_it` checks its case (part 2). Left open for the next review to check and close.
 
 `src/model.rs:3924`: `insert_time_in` puts a held point at `at`, but `paste_piece` then deletes every point in [at, end), that one too, so the segment from the previous point runs to the piece's first value. Volume (0,0)->(32,1), Copy [24,28), Paste at 16: beat 8 goes from 0.25 to 0.375; on Main's tempo lane timing before the paste changes. (#811's area; held back with #850.)
 
