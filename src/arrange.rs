@@ -4155,6 +4155,28 @@ mod time_selection_tests {
         }
     }
 
+    /// Consolidating track 1's clips picks the new clip on track 1, not a clip of the same place
+    /// and length on track 0, which the next edit then hit (#922).
+    #[test]
+    fn consolidate_picks_its_own_new_clip() {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let b = app.song.add_track(TrackKind::Midi, 1);
+        app.song.fix();
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 8.0, crate::model::Clip::midi("Same", [200, 120, 40], 8.0)));
+        for at in [0.0, 4.0] {
+            app.song.tracks[b].arrangement.push(ArrClip::new(at, 4.0, crate::model::Clip::midi("Part", [40, 120, 200], 4.0)));
+        }
+        app.view = crate::app::View::Arrange;
+        app.changed();
+        app.finish_edit();
+        app.arr_sel = Some((0.0, 8.0, b, b));
+        app.consolidate();
+        assert_eq!(app.song.tracks[b].arrangement.len(), 1, "{}", app.status);
+        assert!(matches!(app.sel.clip(), Some(ClipSel::Arr(t, 0)) if t == b), "the new clip on track 1: {:?}", app.sel.clip());
+    }
+
     /// The time selection 10..12 moved to 0 on its track: the lane stays in start order (the
     /// piece went on the end - #855), and the track's automation inside it moves with it, in
     /// place of what was where it lands (it stayed behind - #858).

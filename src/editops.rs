@@ -851,6 +851,9 @@ impl App {
             return;
         };
         let mut done = 0;
+        // (the tracks consolidated: the new clip is picked among them only - a same-sized clip on
+        // another track was picked, and the next edit hit it - #922)
+        let mut joined = Vec::new();
         // (the Groove Pool, for MIDI clips whose grooves differ - #667)
         let (pool, amount) = (self.song.groove_pool.clone(), self.song.groove_amount);
         for ti in tracks {
@@ -864,15 +867,17 @@ impl App {
                     Ok(clip) => {
                         self.song.tracks[ti].replace_range(at, len, ArrClip::new(at, len, clip));
                         done += 1;
+                        joined.push(ti);
                     }
                     Err(e) => self.notify(&e),
                 }
             } else if self.song.tracks[ti].consolidate_midi(at, len, &pool, amount) {
                 done += 1;
+                joined.push(ti);
             }
         }
         if done > 0 {
-            self.sel.set_clip(self.song.tracks.iter().enumerate().find_map(|(ti, t)| t.arrangement.iter().position(|c| (c.start - at).abs() < 1e-9 && (c.len - len).abs() < 1e-9).map(|k| ClipSel::Arr(ti, k))));
+            self.sel.set_clip(joined.iter().find_map(|&ti| self.song.tracks[ti].arrangement.iter().position(|c| (c.start - at).abs() < 1e-9 && (c.len - len).abs() < 1e-9).map(|k| ClipSel::Arr(ti, k))));
             self.notify(&format!("Consolidated {done} track{}", if done == 1 { "" } else { "s" }));
             self.changed();
         } else {

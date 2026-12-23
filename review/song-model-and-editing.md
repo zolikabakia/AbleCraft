@@ -47,10 +47,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** When leaving, anchor after the outermost group being left. Test: set_group(T, None) puts T after U.
 
-### - [ ] 922. After Consolidate a same-sized clip on another track can end up selected (Low)
+### - [x] 922. After Consolidate a same-sized clip on another track can end up selected (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:15 UTC. Consolidate remembers the tracks it joined and picks the new clip among them only (`App::consolidate`, src/editops.rs).
+- **To verify:** `arrange::time_selection_tests::consolidate_picks_its_own_new_clip` (a clip at 0..8 on track 0, track 1's two clips consolidated over 0..8: track 1's new clip is selected; checked to fail, picking track 0's, with the old search).
 
 `src/editops.rs:875`: The selection takes the first clip anywhere with the same start and length, not only on the consolidated tracks; the next edit hits that clip.
 
