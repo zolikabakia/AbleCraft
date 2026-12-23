@@ -312,10 +312,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Delete them (move settle_pending's doc onto settle_pending_as). Drop dead_code from the allow at main.rs:6 locally and run cargo check --all-targets on Windows and Linux to list the rest; delete those too, giving cfg-only items their cfg_attr; then keep the lint on. Check: clippy -D warnings and the tests.
 
-### - [ ] 894. Two hand-written 20-field Clip literals repeat Clip::midi (Low)
+### - [x] 894. Two hand-written 20-field Clip literals repeat Clip::midi (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:13 UTC. As the Fix line: a dropped sample's clip is `Clip { audio, warp: true, warp_bpm, ..Clip::midi(&name, color, beats.max(0.25)) }` (the `let mut clip = clip` rebind gone) and a render's is `Clip { looping: false, ..Clip::midi(&t.name, t.color, beats) }` (src/app.rs). The fields come out the same. Pure cleanup.
+- **To verify:** `importing_several_files_keeps_them_all`, `each_freeze_writes_its_own_render`, `a_failed_stem_leaves_the_original_playing` and `slicing_takes_only_the_audio_played` pass unchanged, with clippy and the full suite.
 
 `src/app.rs:3762`: src/app.rs:3762-3780 (a dropped sample) and 5257-5276 (a stem or freeze render) spell out every Clip field, matching Clip::midi (src/model.rs:671-680) except a few; `let mut clip = clip;` (3781) is filler.
 

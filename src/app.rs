@@ -3813,28 +3813,7 @@ impl App {
                     DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => self.insert_track_at_end(TrackKind::Audio),
                 };
                 let color = self.song.tracks[ti].color;
-                let clip = Clip {
-                    id: crate::model::new_clip_id(),
-                    sig: None,
-                    info: String::new(),
-                    name: name.clone(),
-                    color,
-                    length: beats.max(0.25),
-                    looping: true,
-                    launch_mode: LaunchMode::Trigger,
-                    launch_quant: None,
-                    legato: false,
-                    follow_action: FollowAction::None,
-                    follow_after: 1,
-                    launch_velocity: 0, groove: None, envelopes: vec![], loop_start: 0.0, start_marker: 0.0, end_marker: 0.0, tools: vec![], warp: false, warp_bpm: 0.0, warp_mode: 0, warp_markers: vec![], transpose: 0.0, detune: 0.0, audio_groove: None,
-                    notes: vec![],
-                    audio: Some(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }),
-                    gain_db: 0.0,
-                    active: true,
-                };
-                let mut clip = clip;
-                clip.warp = true;
-                clip.warp_bpm = bpm;
+                let clip = Clip { audio: Some(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }), warp: true, warp_bpm: bpm, ..Clip::midi(&name, color, beats.max(0.25)) };
                 match target {
                     DropTarget::ArrLane(_, beat) => {
                         let len = clip.length;
@@ -5302,25 +5281,7 @@ impl App {
             let mut c = match like {
                 // a session clip keeps its name, colour and launch settings; it plays the audio
                 Some(l) => l.clone(),
-                None => Clip {
-                    id: crate::model::new_clip_id(),
-                    sig: None,
-                    info: String::new(),
-                    name: t.name.clone(),
-                    color: t.color,
-                    length: beats,
-                    looping: false,
-                    launch_mode: LaunchMode::Trigger,
-                    launch_quant: None,
-                    legato: false,
-                    follow_action: FollowAction::None,
-                    follow_after: 1,
-                    launch_velocity: 0, groove: None, envelopes: vec![], loop_start: 0.0, start_marker: 0.0, end_marker: 0.0, tools: vec![], warp: false, warp_bpm: 0.0, warp_mode: 0, warp_markers: vec![], transpose: 0.0, detune: 0.0, audio_groove: None,
-                    notes: vec![],
-                    audio: None,
-                    gain_db: 0.0,
-                    active: true,
-                },
+                None => Clip { looping: false, ..Clip::midi(&t.name, t.color, beats) },
             };
             c.notes.clear();
             c.length = beats;

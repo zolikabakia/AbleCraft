@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 93 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 94 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 25 | Nothing to verify yet |
+| Open, not fixed (here) | 24 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 25 open, 4 fixed in part and 93 fixed and not yet verified
+and 1 Info: 24 open, 4 fixed in part and 94 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -390,7 +390,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 891 | Code quality | Low | Ordering::Relaxed spelled out in full about 35 times in engine.rs | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:03 |  |
 | 892 | Code quality | Low | 'track then not_frozen' pair repeated in six MCP tools | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:06 |  |
 | 893 | Code quality | Low | Crate-wide allow(dead_code) hides 12 functions nothing calls | Fixed in part | 2026-12-22 18:00 | 2026-12-23 00:09 |  |
-| 894 | Code quality | Low | Two hand-written 20-field Clip literals repeat Clip::midi | Open | 2026-12-22 18:00 |  |  |
+| 894 | Code quality | Low | Two hand-written 20-field Clip literals repeat Clip::midi | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:13 |  |
 | 895 | Code quality | Low | The same drag-to-change, double-click-to-reset field logic is written 10 times | Open | 2026-12-22 18:00 |  |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
 | 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Open | 2026-12-22 18:00 |  |  |
