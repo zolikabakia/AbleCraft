@@ -29,13 +29,15 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** One `run(p, sr, input)` and one `sine` in fx4's `mod tests`, used by the other fx4 test modules (optionally merged); one shared `run` and `crossings` for fx3/fx5/duo/cycleblend (e.g. a cfg(test) module in dsp_common). Check: the same test count passes.
 
-### - [ ] 882. Delay Compensation key is unpacked into pdc_compute three times (Low)
+### - [x] 882. Delay Compensation key is unpacked into pdc_compute three times (Low)
 - **Status:** Validation 2026-12-23: the refactor is pure, but `pdc_for_key` went in between `pdc_compute`'s doc comment and `pdc_compute` (src/engine.rs:1148-1164): the 'Works out the waits...' paragraph now sits on `pdc_for_key` and `pdc_compute` has no doc. Move it back above `pdc_compute`.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
 - **Fixed:** 2026-12-22 23:32 UTC. As the Fix line: `pdc_for_key(song, bp, key)` next to `pdc_compute` unpacks the key, works out the Delay Compensation and gives it the key; `plan_for`, `serve_pdc` and the offline branch use it (the same allocations as before: the key is cloned where it was) (src/engine.rs). Pure cleanup.
 - **To verify:** the delay compensation tests and `a_latency_change_between_syncs_allocates_nothing_on_the_audio_thread` pass unchanged, with clippy and the full suite.
+- **Fixed:** 2026-12-23 19:33 UTC. The 'Works out the waits...' paragraph is back on `pdc_compute`, where it belongs; `pdc_for_key` keeps only its own (src/engine.rs), as the validation asked. Comment only.
+- **To verify:** The diff moves six /// lines; build, clippy and the full suite pass.
 
 `src/engine.rs:3091`: The same slice-the-key, pdc_compute, set p.key lines at src/engine.rs:3090-3092 (plan_for), 3113-3115 (serve_pdc) and 3737-3739 (offline branch); the key layout is repeated at every site. None is real-time.
 

@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 911 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 28 | Nothing to verify yet |
 | Numbered findings | 992 | 911 fully verified (92 %) |
 
@@ -326,7 +326,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 308 | CI | Low | The review workflow can miss its fix-list issue and open a duplicate | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 876 | Code quality | Low | Effect test helpers copied between test modules | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:31 |  |
-| 882 | Code quality | Low | Delay Compensation key is unpacked into pdc_compute three times | Fixed in part | 2026-12-22 18:00 | 2026-12-22 23:32 |  |
+| 882 | Code quality | Low | Delay Compensation key is unpacked into pdc_compute three times | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 19:33 |  |
 | 893 | Code quality | Low | Crate-wide allow(dead_code) hides 12 functions nothing calls | Fixed in part | 2026-12-22 18:00 | 2026-12-23 00:09 |  |
 | 895 | Code quality | Low | The same drag-to-change, double-click-to-reset field logic is written 10 times | Open | 2026-12-22 18:00 |  |  |
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |

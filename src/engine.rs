@@ -1190,12 +1190,6 @@ pub(crate) struct Pdc {
     pub ret_ready: usize,
 }
 
-/// Works out the waits. `lat` holds each track's hold-up, `rlat` each return's, `mlat`
-/// Main's. Tracks are taken sources first: a track's input is ready when the last of what
-/// feeds it (the tracks inside a group or sent to it with Audio To, the track it takes audio
-/// from) is; its own sound waits for that, and each feeding track waits for the slowest. The
-/// tracks reaching Main line up with the slowest of them; their sends are lined up there too;
-/// the returns with the slowest return, and the tracks' sum waits for the returns.
 /// The Delay Compensation a key from `Rt::pdc_key_into` stands for (the routing's number, then
 /// each track's, return's and Main's hold-up), worked out and given the key - one place for how
 /// the key is laid out (#882).
@@ -1206,6 +1200,12 @@ fn pdc_for_key(song: &Song, bp: &BlockPlan, key: Vec<usize>) -> Pdc {
     p
 }
 
+/// Works out the waits. `lat` holds each track's hold-up, `rlat` each return's, `mlat`
+/// Main's. Tracks are taken sources first: a track's input is ready when the last of what
+/// feeds it (the tracks inside a group or sent to it with Audio To, the track it takes audio
+/// from) is; its own sound waits for that, and each feeding track waits for the slowest. The
+/// tracks reaching Main line up with the slowest of them; their sends are lined up there too;
+/// the returns with the slowest return, and the tracks' sum waits for the returns.
 pub(crate) fn pdc_compute(song: &Song, plan: &crate::model::RoutePlan, plain: bool, lat: &[usize], rlat: &[usize], mlat: usize) -> Pdc {
     let n = song.tracks.len();
     let mut order: Vec<usize> = if plain { (0..n).collect() } else { plan.order.clone() };
