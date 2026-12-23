@@ -12,7 +12,10 @@ use soundcraft_dsp::{Plugin, PluginInfo};
 
 /// A device whose sound is a craft-libs effect: `info` is the device's own (what the screen,
 /// Sets and assistants see), `effect` the craft effect's id, and `map` sets the craft effect from
-/// the device's parameters.
+/// the device's parameters. A device that needs a little more than one craft effect gets it from
+/// the pieces below - a second effect after the first (`then`), AbleCraft's own high-pass in
+/// front (`low_cut`), AbleCraft's own dry/wet Mix around them (`mix`) - each kept as small as
+/// what craft-libs lacks (#992).
 pub struct CraftFx {
     p: Params,
     effect: &'static str,
@@ -29,11 +32,131 @@ pub struct CraftFx {
     offline: bool,
     /// makes the craft effect (craft-libs' `create_effect`; a test hands in its own)
     make: fn(&str, f32, usize) -> Option<Box<dyn AudioEffect>>,
+    then: Option<Then>,
+    low_cut: Option<LowCut>,
+    mix: Option<DryWet>,
+}
+
+/// A second craft effect after the first, working while `on` says so (Trim: Amplify, then Invert
+/// while Phase Invert is on). Switched in or out it crossfades over 10 ms, so the switch doesn't
+/// click (the old Trim's polarity glided with its gain; craft-libs' invert flips at once).
+struct Then {
+    effect: &'static str,
+    map: fn(&Params, &mut dyn AudioEffect),
+    on: fn(&Params) -> bool,
+    fx: Option<Box<dyn AudioEffect>>,
+    /// on as of the last block, the fade's samples left and its length, and room for the sound
+    /// before it during a fade (made in `prepare`)
+    was_on: bool,
+    fade_left: usize,
+    fade_len: usize,
+    buf: [Vec<f32>; 2],
+}
+
+/// AbleCraft's own high-pass in front of the craft effect, while the toggle `toggle` is on
+/// (Channel EQ's Low Cut: craft-libs' simple EQ has none).
+struct LowCut {
+    toggle: &'static str,
+    hz: f32,
+    f: [soundcraft_dsp::biquad::Biquad; 2],
+}
+
+/// AbleCraft's own dry/wet Mix (the control `param`, 0..100 %) around the craft effects, the dry
+/// sound delayed by their latency so the two meet in step (Pitch Shifter: craft-libs' voice
+/// pitch has no Mix). The buffers are made in `prepare`.
+struct DryWet {
+    param: &'static str,
+    dry: [Vec<f32>; 2],
+    line: [Vec<f32>; 2],
+    pos: [usize; 2],
 }
 
 impl CraftFx {
     pub fn new(info: &'static PluginInfo, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect)) -> Self {
-        Self { p: Params::new(info), effect, fx: None, map, dirty: true, key: [Vec::new(), Vec::new()], key_n: 0, offline: false, make: craft_audio_dsp::create_effect }
+        Self { p: Params::new(info), effect, fx: None, map, dirty: true, key: [Vec::new(), Vec::new()], key_n: 0, offline: false, make: craft_audio_dsp::create_effect, then: None, low_cut: None, mix: None }
+    }
+
+    /// With a second craft effect `effect` after the first, set by `map`, working while `on`.
+    pub fn then(mut self, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect), on: fn(&Params) -> bool) -> Self {
+        self.then = Some(Then { effect, map, on, fx: None, was_on: false, fade_left: 0, fade_len: 1, buf: [Vec::new(), Vec::new()] });
+        self
+    }
+
+    /// With AbleCraft's own high-pass at `hz` in front, while the toggle `toggle` is on.
+    pub fn low_cut(mut self, toggle: &'static str, hz: f32) -> Self {
+        let f = soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::HighPass, hz, std::f32::consts::FRAC_1_SQRT_2, 0.0, 48_000.0);
+        self.low_cut = Some(LowCut { toggle, hz, f: [f, f] });
+        self
+    }
+
+    /// With AbleCraft's own dry/wet Mix, the control `param` (0..100 %).
+    pub fn mix(mut self, param: &'static str) -> Self {
+        self.mix = Some(DryWet { param, dry: [Vec::new(), Vec::new()], line: [Vec::new(), Vec::new()], pos: [0, 0] });
+        self
+    }
+
+    /// Every craft effect set from the device's parameters.
+    fn apply(&mut self) {
+        if let Some(fx) = self.fx.as_mut() {
+            (self.map)(&self.p, fx.as_mut());
+        }
+        if let Some(t) = self.then.as_mut()
+            && let Some(fx) = t.fx.as_mut() {
+                (t.map)(&self.p, fx.as_mut());
+            }
+        self.dirty = false;
+    }
+}
+
+/// `fx` (keyed by `key`) over frames `s..e` of the first `nc` channels.
+fn run(fx: &mut Box<dyn AudioEffect>, io: &mut [Vec<f32>], nc: usize, s: usize, e: usize, key: &[&[f32]; 2]) {
+    // (planar slices over the block, no memory asked for)
+    match nc {
+        0 => {}
+        1 => fx.process_keyed(&mut [&mut io[0][s..e]], key),
+        _ => {
+            let (l, r) = io.split_at_mut(1);
+            fx.process_keyed(&mut [&mut l[0][s..e], &mut r[0][s..e]], key);
+        }
+    }
+}
+
+/// The second effect over frames `s..e`: while on, or crossfading in or out over its fade after
+/// `on` changed (the sound without it kept in its buffer meanwhile).
+fn run_then(t: &mut Then, on: bool, io: &mut [Vec<f32>], nc: usize, s: usize, e: usize) {
+    let Some(fx) = t.fx.as_mut() else { return };
+    if on != t.was_on {
+        t.was_on = on;
+        t.fade_left = t.fade_len;
+    }
+    let none: [&[f32]; 2] = [&[], &[]];
+    if t.fade_left == 0 {
+        if on {
+            run(fx, io, nc, s, e, &none);
+        }
+        return;
+    }
+    let room = t.buf[0].len().max(1);
+    let mut a = s;
+    while a < e {
+        let b = (a + room).min(e);
+        for c in 0..nc {
+            t.buf[c][..b - a].copy_from_slice(&io[c][a..b]);
+        }
+        run(fx, io, nc, a, b, &none);
+        for i in 0..b - a {
+            let k = if t.fade_left > 0 {
+                t.fade_left -= 1;
+                1.0 - t.fade_left as f32 / t.fade_len as f32
+            } else {
+                1.0
+            };
+            let w = if on { k } else { 1.0 - k };
+            for c in 0..nc {
+                io[c][a + i] = t.buf[c][i] * (1.0 - w) + io[c][a + i] * w;
+            }
+        }
+        a = b;
     }
 }
 
@@ -44,19 +167,37 @@ impl Plugin for CraftFx {
     fn prepare(&mut self, sample_rate: f32, max_block: usize, _channels: usize) {
         // (made here, on the screen's side: the craft effect sizes all its buffers when made)
         self.fx = (self.make)(self.effect, sample_rate, 2);
+        if let Some(t) = self.then.as_mut() {
+            t.fx = (self.make)(t.effect, sample_rate, 2);
+        }
         // (the device's settings from the first sample: set and snapped, not glided to from the
         // craft effect's own defaults - a Gain at -96 dB opened with ~20 ms at full level - #968)
-        if let Some(fx) = self.fx.as_mut() {
+        self.apply();
+        for fx in self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut())) {
             fx.set_offline(self.offline);
-            (self.map)(&self.p, fx.as_mut());
             fx.reset();
         }
-        self.dirty = false;
+        let room = max_block.max(crate::engine::CHUNK);
         if self.fx.as_ref().is_some_and(|f| f.key_channels() > 0) {
-            let room = max_block.max(crate::engine::CHUNK);
             self.key = [vec![0.0; room], vec![0.0; room]];
         }
         self.key_n = 0;
+        if let Some(lc) = self.low_cut.as_mut() {
+            let f = soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::HighPass, lc.hz, std::f32::consts::FRAC_1_SQRT_2, 0.0, sample_rate);
+            lc.f = [f, f];
+        }
+        let lat = self.latency();
+        let on = self.then.as_ref().is_some_and(|t| (t.on)(&self.p));
+        if let Some(t) = self.then.as_mut() {
+            t.buf = [vec![0.0; room], vec![0.0; room]];
+            t.fade_len = ((sample_rate.max(1.0) * 0.01) as usize).max(1);
+            (t.was_on, t.fade_left) = (on, 0);
+        }
+        if let Some(m) = self.mix.as_mut() {
+            m.dry = [vec![0.0; room], vec![0.0; room]];
+            m.line = [vec![0.0; lat], vec![0.0; lat]];
+            m.pos = [0, 0];
+        }
     }
     fn sidechain(&mut self, key: &[Vec<f32>], frames: usize) {
         // (copied within the room `prepare` made: a longer block keys only its first part)
@@ -74,18 +215,23 @@ impl Plugin for CraftFx {
     }
     fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
-        if let Some(fx) = self.fx.as_mut() {
+        for fx in self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut())) {
             fx.set_offline(offline);
         }
     }
     fn reset(&mut self) {
-        if let Some(fx) = self.fx.as_mut() {
-            // (settings changed since are taken first, so the reset snaps to them - #968)
-            if self.dirty {
-                (self.map)(&self.p, fx.as_mut());
-                self.dirty = false;
-            }
+        // (settings changed since are taken first, so the reset snaps to them - #968)
+        if self.dirty {
+            self.apply();
+        }
+        for fx in self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut())) {
             fx.reset();
+        }
+        if let Some(lc) = self.low_cut.as_mut() {
+            lc.f.iter_mut().for_each(soundcraft_dsp::biquad::Biquad::reset);
+        }
+        if let Some(m) = self.mix.as_mut() {
+            m.line.iter_mut().for_each(|l| l.fill(0.0));
         }
     }
     fn set_param(&mut self, id: &str, value: f32) -> bool {
@@ -97,27 +243,73 @@ impl Plugin for CraftFx {
         self.p.get(id)
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-        let Some(fx) = self.fx.as_mut() else { return };
+        if self.fx.is_none() {
+            return;
+        }
         if self.dirty {
-            (self.map)(&self.p, fx.as_mut());
-            self.dirty = false;
+            self.apply();
         }
         let (nc, n) = io_size(io, frames);
-        // (the key handed over for this block, if it covers it: the effect listens to it)
-        let keyed = std::mem::take(&mut self.key_n) >= n && n > 0;
-        let key: [&[f32]; 2] = [&self.key[0][..if keyed { n } else { 0 }], &self.key[1][..if keyed { n } else { 0 }]];
-        // (planar slices over the block, no memory asked for)
-        match nc {
-            0 => {}
-            1 => fx.process_keyed(&mut [&mut io[0][..n]], &key),
-            _ => {
-                let (l, r) = io.split_at_mut(1);
-                fx.process_keyed(&mut [&mut l[0][..n], &mut r[0][..n]], &key);
+        let Self { p, fx, then, low_cut, mix, key, key_n, .. } = self;
+        let Some(fx) = fx.as_mut() else { return };
+        // AbleCraft's own high-pass in front, while its toggle is on
+        if let Some(lc) = low_cut.as_mut()
+            && p.get(lc.toggle).unwrap_or(0.0) >= 0.5 {
+                for (c, f) in lc.f.iter_mut().enumerate().take(nc) {
+                    for v in io[c][..n].iter_mut() {
+                        *v = f.process_sample(*v);
+                    }
+                }
+            }
+        let on = then.as_ref().is_some_and(|t| (t.on)(p));
+        match mix.as_mut() {
+            None => {
+                // (the key handed over for this block, if it covers it: the effect listens to it)
+                let keyed = std::mem::take(key_n) >= n && n > 0;
+                let key: [&[f32]; 2] = [&key[0][..if keyed { n } else { 0 }], &key[1][..if keyed { n } else { 0 }]];
+                run(fx, io, nc, 0, n, &key);
+                if let Some(t) = then.as_mut() {
+                    run_then(t, on, io, nc, 0, n);
+                }
+            }
+            Some(m) => {
+                // the dry sound kept, the block processed, the two mixed with the dry one delayed
+                // by the effects' latency (in pieces as long as the room `prepare` made)
+                let wet = (p.get(m.param).unwrap_or(100.0) / 100.0).clamp(0.0, 1.0);
+                let room = m.dry[0].len().max(1);
+                let none: [&[f32]; 2] = [&[], &[]];
+                let mut s = 0;
+                while s < n {
+                    let e = (s + room).min(n);
+                    for c in 0..nc {
+                        m.dry[c][..e - s].copy_from_slice(&io[c][s..e]);
+                    }
+                    run(fx, io, nc, s, e, &none);
+                    if let Some(t) = then.as_mut() {
+                        run_then(t, on, io, nc, s, e);
+                    }
+                    for c in 0..nc {
+                        let (line, pos) = (&mut m.line[c], &mut m.pos[c]);
+                        for i in 0..e - s {
+                            let x = m.dry[c][i];
+                            let d = if line.is_empty() {
+                                x
+                            } else {
+                                let y = line[*pos];
+                                line[*pos] = x;
+                                *pos = (*pos + 1) % line.len();
+                                y
+                            };
+                            io[c][s + i] = io[c][s + i] * wet + d * (1.0 - wet);
+                        }
+                    }
+                    s = e;
+                }
             }
         }
     }
     fn latency(&self) -> usize {
-        self.fx.as_ref().map_or(0, |f| f.latency())
+        self.fx.as_ref().map_or(0, |f| f.latency()) + self.then.as_ref().and_then(|t| t.fx.as_ref()).map_or(0, |f| f.latency())
     }
     fn tail_samples(&self) -> usize {
         self.fx.as_ref().map_or(0, |f| f.tail_samples())
@@ -260,6 +452,23 @@ pub fn eq_1band() -> CraftFx {
     })
 }
 
+// ------------------------------------------------------------------ Trim
+
+/// The Trim on craft-libs' amplify, then its invert while Phase Invert is on: the same controls
+/// and range (Trim -96 to +12 dB, the bottom silence, fits amplify's -96 to +24 dB).
+pub fn trim() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::utility::TRIM_INFO, "amplify", |p, fx| {
+        fx.set_param("gain", p.get("gain").unwrap_or(0.0));
+    })
+    .then(
+        "invert",
+        |_, fx| {
+            fx.set_param("channels", 0.0); // All
+        },
+        |p| p.get("invert").unwrap_or(0.0) >= 0.5,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +511,26 @@ mod tests {
                 assert!(c.min <= p.min + 1e-6 && p.max <= c.max + 1e-6, "{}'s {} shows {}..{}, {effect} takes {}..{}", info.name, p.id, p.min, p.max, c.min, c.max);
             }
         }
+    }
+
+    /// The Trim on craft-libs: -6 dB is half the level, and Phase Invert flips it; off again,
+    /// it doesn't (#992).
+    #[test]
+    fn the_trim_sets_its_level_and_phase() {
+        let mut fx = trim();
+        fx.set_param("gain", -6.0206);
+        fx.set_param("invert", 1.0);
+        fx.prepare(48_000.0, 512, 2);
+        let mut io = vec![vec![0.5f32; 512]; 2];
+        fx.process(&mut io, 512);
+        assert!((io[0][300] + 0.25).abs() < 1e-3 && (io[1][300] + 0.25).abs() < 1e-3, "half, flipped: {}", io[0][300]);
+        fx.set_param("invert", 0.0);
+        let mut io = vec![vec![0.5f32; 512]; 2];
+        fx.process(&mut io, 512);
+        assert!((io[0][500] - 0.25).abs() < 1e-3, "not flipped: {}", io[0][500]);
+        // (and the switch fades, no step: from -0.25 to 0.25 over 10 ms)
+        let step = io[0].windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        assert!(step < 0.01, "no click when Phase Invert is switched: {step}");
     }
 
     /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first
