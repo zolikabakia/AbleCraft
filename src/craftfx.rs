@@ -63,12 +63,24 @@ struct LowCut {
 
 /// AbleCraft's own dry/wet Mix (the control `param`, 0..100 %) around the craft effects, the dry
 /// sound delayed by their latency so the two meet in step (Pitch Shifter: craft-libs' voice
-/// pitch has no Mix). The buffers are made in `prepare`.
+/// pitch has no Mix). The buffers are made in `prepare`. The wet share heard, `cur`, follows the
+/// control a sample at a time, the whole way in about 20 ms (`step` a sample), so turning or
+/// automating Mix glides instead of jumping at each block's start (#996); it is snapped to the
+/// control in `prepare` and `reset`, as the craft effects' settings are (#968).
 struct DryWet {
     param: &'static str,
     dry: [Vec<f32>; 2],
     line: [Vec<f32>; 2],
     pos: [usize; 2],
+    cur: f32,
+    step: f32,
+}
+
+impl DryWet {
+    /// The wet share the control asks for (0..1).
+    fn target(&self, p: &Params) -> f32 {
+        (p.get(self.param).unwrap_or(100.0) / 100.0).clamp(0.0, 1.0)
+    }
 }
 
 impl CraftFx {
@@ -91,7 +103,7 @@ impl CraftFx {
 
     /// With AbleCraft's own dry/wet Mix, the control `param` (0..100 %).
     pub fn mix(mut self, param: &'static str) -> Self {
-        self.mix = Some(DryWet { param, dry: [Vec::new(), Vec::new()], line: [Vec::new(), Vec::new()], pos: [0, 0] });
+        self.mix = Some(DryWet { param, dry: [Vec::new(), Vec::new()], line: [Vec::new(), Vec::new()], pos: [0, 0], cur: 1.0, step: 1.0 / 960.0 });
         self
     }
 
@@ -230,6 +242,8 @@ impl Plugin for CraftFx {
             m.dry = [vec![0.0; room], vec![0.0; room]];
             m.line = [vec![0.0; lat], vec![0.0; lat]];
             m.pos = [0, 0];
+            m.step = 1.0 / (sample_rate.max(1.0) * 0.02);
+            m.cur = m.target(&self.p);
         }
     }
     fn sidechain(&mut self, key: &[Vec<f32>], frames: usize) {
@@ -265,6 +279,7 @@ impl Plugin for CraftFx {
         }
         if let Some(m) = self.mix.as_mut() {
             m.line.iter_mut().for_each(|l| l.fill(0.0));
+            m.cur = m.target(&self.p);
         }
     }
     fn set_param(&mut self, id: &str, value: f32) -> bool {
@@ -309,7 +324,7 @@ impl Plugin for CraftFx {
             Some(m) => {
                 // the dry sound kept, the block processed, the two mixed with the dry one delayed
                 // by the effects' latency (in pieces as long as the room `prepare` made)
-                let wet = (p.get(m.param).unwrap_or(100.0) / 100.0).clamp(0.0, 1.0);
+                let target = m.target(p);
                 let room = m.dry[0].len().max(1);
                 let none: [&[f32]; 2] = [&[], &[]];
                 let mut s = 0;
@@ -322,9 +337,14 @@ impl Plugin for CraftFx {
                     if let Some(t) = then.as_mut() {
                         run_then(t, on, io, nc, s, e);
                     }
+                    // (the same glide for every channel, from where the last piece left it)
+                    let (from, step) = (m.cur, m.step);
+                    let mut to = from + (target - from).clamp(-step * (e - s) as f32, step * (e - s) as f32);
                     for c in 0..nc {
                         let (line, pos) = (&mut m.line[c], &mut m.pos[c]);
+                        let mut wet = from;
                         for i in 0..e - s {
+                            wet += (target - wet).clamp(-step, step);
                             let x = m.dry[c][i];
                             let d = if line.is_empty() {
                                 x
@@ -336,7 +356,9 @@ impl Plugin for CraftFx {
                             };
                             io[c][s + i] = io[c][s + i] * wet + d * (1.0 - wet);
                         }
+                        to = wet;
                     }
+                    m.cur = to;
                     s = e;
                 }
             }
@@ -605,6 +627,38 @@ mod tests {
         let rms = |v: &[f32]| (v.iter().map(|a| a * a).sum::<f32>() / v.len() as f32).sqrt();
         let want = rms(&x[2048..x.len() - lat]);
         assert!((rms(late) / want - 1.0).abs() < 0.15, "Mix 50 at no shift keeps the level: {} vs {want}", rms(late));
+    }
+
+    /// The Pitch Shifter's Mix glides: turned from 0 to 100 (and back) between blocks, with the
+    /// dry and the shifted sound apart, the output never steps by more than the signal itself
+    /// does - it jumped at each block's start (#996).
+    #[test]
+    fn the_pitch_shifters_mix_glides_instead_of_jumping() {
+        let x: Vec<f32> = (0..48_000).map(|i| (i as f32 * std::f32::consts::TAU * 220.0 / 48_000.0).sin() * 0.5).collect();
+        let mut fx = pitch_shifter();
+        fx.set_param("semitones", 7.0);
+        fx.set_param("mix", 0.0);
+        fx.prepare(48_000.0, 512, 2);
+        let mut out = vec![];
+        // Mix 0 for 20 blocks, then 100, 0, 100, 0 every 10 blocks, then 100 to the end
+        let at = |k: usize| match k {
+            0..20 => 0.0,
+            20..30 | 40..50 => 100.0,
+            30..40 | 50..60 => 0.0,
+            _ => 100.0,
+        };
+        for (k, b) in x.chunks(512).enumerate() {
+            fx.set_param("mix", at(k));
+            let mut io = vec![b.to_vec(), b.to_vec()];
+            fx.process(&mut io, b.len());
+            out.extend_from_slice(&io[0]);
+        }
+        let steps = |r: std::ops::Range<usize>| r.map(|i| (out[i] - out[i - 1]).abs()).fold(0.0f32, f32::max);
+        // the sound's own steps: dry alone, and shifted alone once the glide is long over
+        let own = steps(10 * 512..20 * 512).max(steps(70 * 512..90 * 512));
+        let gliding = steps(20 * 512..62 * 512);
+        assert!(own > 0.0);
+        assert!(gliding <= own + 0.002, "Mix turned: a step of {gliding} against the sound's own {own}");
     }
 
     /// The Channel EQ on craft-libs: a +12 dB Mid lifts a tone at Mid Freq by about 12 dB, and

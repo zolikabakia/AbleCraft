@@ -56,10 +56,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Move the three as the CraftLibs job did (one per commit, same parameters, names, ranges, Set keys and screen-reader names; re-record the golden sound and note what changed in docs/AUDIO-MATHS.md; latency reported correctly for Pitch Shifter). Add the 'what stays and why' list above to AUDIO-MATHS.md's 'What did not move' with the better matches named (surround_reverb, parametric_eq_full, voice_pitch). Tests: golden, a parameter-mapping test per device, the latency test for Pitch Shifter.
 
-### - [ ] 996. Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) (Medium)
+### - [x] 996. Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 22:05 UTC, commit `53102911` (Fix run 9 validation (separate reviewers))
+- **Fixed:** 2026-12-23 23:31 UTC. DryWet keeps the wet share heard (cur) and moves it a sample at a time toward the Mix control, the whole way in 20 ms (step = 1/(0.02 sr)), the same glide on every channel; snapped to the control in prepare and reset (#968). Golden: only pitch_shifter@moved changed (its Mix moves during the run), re-recorded with pitch_shifter (identical), not silent (RMS 0.11 / 0.14)
+- **To verify:** craftfx::tests::the_pitch_shifters_mix_glides_instead_of_jumping (Mix 0/100 switched four times between blocks: no output step above the sound's own + 0.002; with the glide made instant it fails, a step of 0.76 against 0.022); golden::every_device_sounds_as_recorded passes
 
 `src/craftfx.rs:312,337 (DryWet, added in bcbb8c26, used by the Pitch Shifter since 72c63eb9)`: The old Pitch Shifter ran Mix through a 20 ms Smoother. The adapter's DryWet reads `wet` once per block and applies it as a constant, so every Mix change is a hard jump at the block edge; dry and wet are pitch-shifted against each other, so the jump is audible.
 
