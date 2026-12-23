@@ -103,7 +103,7 @@ More in [BUILDING.md](BUILDING.md), including the Linux and macOS packages.
 ## How it's built
 
 AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored whole in
-`vendor/craft-libs`, pinned at commit `0f80623` of 22 December 2026, with the egui and winit
+`vendor/craft-libs`, pinned at commit `511f4e8` of 23 December 2026, with the egui and winit
 forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
 (FFT, filter designs and the filters' processing), audio, MIDI and SoundFont files, MIDI input
 and clock, crash-safe saving, settings, file dialogs, dialogs and tool windows, the browser's
