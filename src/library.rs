@@ -490,21 +490,28 @@ pub fn preset_folder(kind: &str) -> PathBuf {
     user_library_dir().join("Presets").join(sub)
 }
 
+/// A file in `dir` (made if missing) for `name` with extension `ext`: the name without the
+/// characters a file name can't hold (`fallback` when nothing is left), with a number added when
+/// it is taken ("Bass", "Bass 2", ...). Returns the path and the name it got.
+fn free_path(dir: &Path, name: &str, fallback: &str, ext: &str) -> Result<(PathBuf, String), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let base: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
+    let base = if base.trim().is_empty() { fallback.to_string() } else { base.trim().to_string() };
+    let mut path = dir.join(format!("{base}.{ext}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{base} {n}.{ext}"));
+        n += 1;
+    }
+    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(base);
+    Ok((path, name))
+}
+
 /// Saves a device's settings as a preset; a name already taken gets a number added
 /// ("Bass", "Bass 2", ...). Returns the file written.
 pub fn save_device_preset(d: &crate::model::Device) -> Result<PathBuf, String> {
     let info = d.info().ok_or("This device has no settings to save.")?;
-    let dir = preset_folder(&d.kind);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let base: String = d.display_name().chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
-    let base = if base.trim().is_empty() { "Preset".to_string() } else { base.trim().to_string() };
-    let mut path = dir.join(format!("{base}.{PRESET_EXT}"));
-    let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("{base} {n}.{PRESET_EXT}"));
-        n += 1;
-    }
-    let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(base);
+    let (path, name) = free_path(&preset_folder(&d.kind), &d.display_name(), "Preset", PRESET_EXT)?;
     let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
     let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name, kind: d.kind.clone(), params, sample: d.sample.as_ref().map(|s| s.path.clone()) };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
@@ -681,18 +688,9 @@ pub fn apply_groove(g: &GrooveFile, notes: &mut [crate::model::Note], amount: f6
 
 /// Saves a groove in User Library > Grooves (a name already taken gets a number added).
 pub fn save_groove(g: &GrooveFile) -> Result<PathBuf, String> {
-    let dir = user_library_dir().join("Grooves");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let base: String = g.name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
-    let base = if base.trim().is_empty() { "Groove".to_string() } else { base.trim().to_string() };
-    let mut path = dir.join(format!("{base}.{GROOVE_EXT}"));
-    let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("{base} {n}.{GROOVE_EXT}"));
-        n += 1;
-    }
+    let (path, name) = free_path(&user_library_dir().join("Grooves"), &g.name, "Groove", GROOVE_EXT)?;
     let mut g = g.clone();
-    g.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(base);
+    g.name = name;
     let text = serde_json::to_string_pretty(&g).map_err(|e| e.to_string())?;
     crate::files::write_atomic(&path, text)?;
     Ok(path)
@@ -2077,5 +2075,23 @@ mod preset_sample_tests {
             checked += 1;
         }
         assert!(checked >= 8, "{checked}");
+    }
+}
+
+/// A name taken in the folder gets a number ("Bass", "Bass 2"), characters a file name can't
+/// hold are left out, and a name with nothing left takes the fallback word.
+#[cfg(test)]
+mod free_path_tests {
+    #[test]
+    fn a_taken_name_gets_a_number() {
+        let td = crate::test_dir::TestDir::new("free-path");
+        let dir = td.join("Presets");
+        let (a, na) = super::free_path(&dir, "Ba/ss", "Preset", "adv").unwrap();
+        assert_eq!(na, "Bass");
+        std::fs::write(&a, "x").unwrap();
+        let (_, nb) = super::free_path(&dir, "Bass", "Preset", "adv").unwrap();
+        assert_eq!(nb, "Bass 2");
+        let (_, nc) = super::free_path(&dir, " ?* ", "Preset", "adv").unwrap();
+        assert_eq!(nc, "Preset");
     }
 }

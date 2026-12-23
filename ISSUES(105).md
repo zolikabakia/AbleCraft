@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 61 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 38 | Nothing to verify yet |
+| Open, not fixed (here) | 37 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -374,7 +374,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 952 | Code quality | Low | single.rs tests build the same per-OS test socket name 8 times and repeat the 'wait for the intake' loop 4 times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 11:00 |  |
 | 953 | Code quality | Low | netsync tests write the same poll-until-true closure three times | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:54 |  |
 | 954 | Code quality | Low | The 'folder beside the Set for rendered audio' block and the file-name cleaner are copied into every render command | Open | 2026-12-23 02:55 |  |  |
-| 955 | Code quality | Low | save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code | Open | 2026-12-23 02:55 |  |  |
+| 955 | Code quality | Low | save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 11:09 |  |
 | 956 | Code quality | Low | read_sfz_text copies files::read_text_limited apart from its message and its non-UTF-8 handling | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 11:06 |  |
 | 957 | Code quality | Low | The Drum Sampler's noise() is another inline xorshift32 copy of dsp_common::Rng (missed by #906) | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:46 |  |
 | 958 | Code quality | Low | Five more doc comments sit on the wrong item | Fixed, not yet verified | 2026-12-23 02:55 | 2026-12-23 10:37 |  |

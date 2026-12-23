@@ -281,10 +281,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** `fn render_dir(&self, sub: &str) -> PathBuf` on App in editops.rs beside file_stamp (makes the folder, errors ignored as now) and a free `fn safe_file_name(s: &str) -> String`; the six sites call them; 4796 becomes `safe_file_name(s).trim().to_string()`. File names and folders byte-identical. Covered by the slice, separate-stems, consolidate and freeze/bounce tests.
 
-### - [ ] 955. save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code (Low)
+### - [x] 955. save_device_preset and save_groove repeat the 'clean name, find a free numbered file' code (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 11:09 UTC. One `free_path(dir, name, fallback, ext)` makes the folder, cleans the name (the fallback word when nothing is left) and finds a free numbered file; `save_device_preset` ("Preset", PRESET_EXT) and `save_groove` ("Groove", GROOVE_EXT) call it (src/library.rs).
+- **To verify:** Build, clippy and the full suite pass, the library save tests and the new `library::free_path_tests::a_taken_name_gets_a_number` ('Bass', then 'Bass 2'; the fallback word) included.
 
 `src/library.rs:497-506, 684-693`: Both create_dir_all with the same error text, strip `\/:*?"<>|`, fall back to a word when empty, try `{base}.{EXT}`, then `{base} 2.{EXT}`... and return the stem. They differ only in the fallback word ("Preset"/"Groove") and extension (PRESET_EXT/GROOVE_EXT).
 
