@@ -197,6 +197,16 @@ pub fn signal_generator() -> CraftFx {
     })
 }
 
+// ------------------------------------------------------------------ Gain
+
+/// The Gain device (kept for older Sets) on craft-libs' amplify: the same control and range
+/// (Gain, -96 to +24 dB; the bottom is silence).
+pub fn gain() -> CraftFx {
+    CraftFx::new(&soundcraft_dsp::plugins::utility::GAIN_INFO, "amplify", |p, fx| {
+        fx.set_param("gain", p.get("gain").unwrap_or(0.0));
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
