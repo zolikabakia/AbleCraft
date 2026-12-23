@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 841 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 35 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 81 | Nothing to verify yet |
 | Numbered findings | 963 | 841 fully verified (87 %) |
 
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 69 Low findings
-and 1 Info: 81 open, 7 fixed in part and 34 fixed and not yet verified
+and 1 Info: 81 open, 6 fixed in part and 35 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -281,7 +281,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 |---|---|---|---|---|---|---|---|
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 822 | Audio engine | Medium | A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) | Fixed in part (fails on Linux) | 2026-12-22 13:25 | 2026-12-22 17:55 |  |
+| 822 | Audio engine | Medium | A recording longer than about 4 minutes still grows the take's chunk list on the audio thread (#18 again) | Fixed, not yet verified | 2026-12-22 13:25 | 2026-12-23 02:28 |  |
 | 843 | Audio engine | Medium | Chord and Scale's record of held keys is never cleared, so the #824 fix wears out and can end the wrong notes (came in with #824's fix) | Open (held back: came in with #824's fix) | 2026-12-22 18:00 |  |  |
 | 908 | Audio engine | Medium | Exports, freezes and bounces hard-clip at 0 dBFS, even as 32-bit float or with Normalize | Open | 2026-12-23 02:10 |  |  |
 | 909 | Audio engine | Medium | The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs | Open | 2026-12-23 02:10 |  |  |

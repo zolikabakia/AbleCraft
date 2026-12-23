@@ -137,7 +137,7 @@ pub fn run() -> String {
     let tracks = song.tracks.len();
     let devices: usize = song.tracks.iter().map(|t| t.devices.len()).sum::<usize>() + song.returns.iter().map(|t| t.devices.len()).sum::<usize>();
     let secs = 30.0;
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let cores = crate::engine::perf::cores();
     let threads = perf::auto_threads().max(2);
     let settings = [
         Setting { name: "Before: every optimization off", rest: false, flush: false, threads: 1, ctrl: 1 },

@@ -429,7 +429,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.label("Processing threads");
                                 let auto = crate::engine::perf::auto_threads();
-                                let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+                                let cores = crate::engine::perf::cores();
                                 let mut choices = vec![craft_ui::contract::Entry::new(0u8, format!("Automatic ({auto})")), craft_ui::contract::Entry::new(1u8, "1 (the audio thread alone)")];
                                 // (the count in use is always offered, even when saved on a computer
                                 // with more cores than this one - #535)

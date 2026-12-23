@@ -206,11 +206,38 @@ pub mod perf {
             n => n.clamp(1, 64),
         }
     }
+    /// The computer's cores, looked up once, off the audio thread (`init`); 0 until then. The
+    /// audio thread only reads it: asking the system every block cost file reads and memory on
+    /// Linux, where the answer comes from the cgroup files (#822).
+    static CORES: AtomicUsize = AtomicUsize::new(0);
+    /// How often the system was asked (tests: never from `render`).
+    #[cfg(test)]
+    pub static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+
+    /// Looks the computer's cores up once (on the screen's side: `main`, a new engine).
+    pub fn init() {
+        if CORES.load(Ordering::Relaxed) == 0 {
+            #[cfg(test)]
+            LOOKUPS.fetch_add(1, Ordering::Relaxed);
+            let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+            CORES.store(n.max(1), Ordering::Relaxed);
+        }
+    }
+    /// The computer's cores (for the screen, the benchmark and the checks: looked up if it
+    /// wasn't yet - never call it on the audio thread).
+    pub fn cores() -> usize {
+        init();
+        CORES.load(Ordering::Relaxed).max(1)
+    }
     /// Automatic: one less than the computer's cores (the screen keeps one), at most 8 - the
     /// benchmark's thread table shows more stop helping (a track's chain runs on one thread, and
-    /// a Set has only so many busy tracks at once); more can be picked by hand.
+    /// a Set has only so many busy tracks at once); more can be picked by hand. A plain read on
+    /// the audio thread; 2 before the cores are known.
     pub fn auto_threads() -> usize {
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).clamp(1, 8)
+        match CORES.load(Ordering::Relaxed) {
+            0 => 2,
+            n => n.saturating_sub(1).clamp(1, 8),
+        }
     }
     pub fn ctrl_rate() -> usize {
         CTRL_RATE.load(Ordering::Relaxed).clamp(1, 256)
@@ -2825,6 +2852,8 @@ impl Rt {
     }
 
     fn build(song: &Song, sr: f32, offline: bool) -> Self {
+        // (the cores looked up here, on the caller's side: the audio thread only reads them)
+        perf::init();
         let mut rt = Self {
             #[cfg(test)]
             fail_next: false,
@@ -12134,6 +12163,27 @@ mod rest_tests {
         let mut f = dev("tempo_echo");
         f.plugin.set_param("freeze", 1.0);
         assert_eq!(rest_after(&f, 256), usize::MAX);
+    }
+}
+
+#[cfg(test)]
+mod perf_tests {
+    use super::*;
+
+    /// Playing with Threads on Automatic (the default) never asks the system how many cores it
+    /// has: on Linux each answer read the cgroup files and asked for memory, once per audio
+    /// block (#822).
+    #[test]
+    fn render_never_asks_how_many_cores() {
+        let s = crate::model::demo_song();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.threads_here = 0;
+        let before = perf::LOOKUPS.load(std::sync::atomic::Ordering::Relaxed);
+        rt.play();
+        rt.render(48_000);
+        assert_eq!(perf::LOOKUPS.load(std::sync::atomic::Ordering::Relaxed), before, "asked during render");
+        let (asked, freed, _) = crate::alloc_count::count(perf::threads);
+        assert_eq!((asked, freed), (0, 0), "no memory asked for");
     }
 }
 

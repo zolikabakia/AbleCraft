@@ -946,7 +946,7 @@ pub fn giant_song() -> Song {
 /// The whole stress run; returns the report (Markdown).
 pub fn run() -> String {
     let mut r = String::from("# AbleCraft stress test\n\nMade with `ablecraft --stress`.\n\n");
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let cores = crate::engine::perf::cores();
 
     r += "## Engine: how big a Set plays in real time\n\nThe 3-minute demo song's seven tracks copied again and again, rendered at 48 kHz in 256-sample blocks from the drop (bar 65, every track busy), 10 s each.\n\n| Copies | Tracks | Devices | Times real time |\n|---|---|---|---|\n";
     let rows = engine_capacity(64, 10.0);

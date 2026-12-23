@@ -315,6 +315,8 @@ fn attach_parent_console() {
 }
 
 fn main() -> eframe::Result<()> {
+    // (the computer's cores looked up once, before any audio runs - #822)
+    engine::perf::init();
     attach_parent_console();
     let cli = match parse_args(std::env::args().skip(1)) {
         Ok(c) => c,

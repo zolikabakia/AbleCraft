@@ -11090,7 +11090,7 @@ mod app_tests {
     #[test]
     fn a_thread_count_above_the_cores_shows_in_settings() {
         use crate::testui::Harness;
-        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let cores = crate::engine::perf::cores();
         // a count this computer wouldn't offer
         let Some(&many) = [4u8, 8, 16, 32, 64].iter().find(|&&v| v as usize > cores.max(2)) else { return };
         let mut app = App::for_tests();
