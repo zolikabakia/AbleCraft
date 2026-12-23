@@ -105,10 +105,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Add `predelay + ER_TAPS.last().0 * size` to the tail. Test through the engine: a hit after silence with those settings gives wet output after the predelay.
 
-### - [ ] 919. On the built-in synths a pitch-bend range change (RPN 0) doesn't reach a bend already held (Low)
+### - [x] 919. On the built-in synths a pitch-bend range change (RPN 0) doesn't reach a bend already held (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:04 UTC. When CC 6 sets a new pitch-bend range (RPN 0), the bend already held is rescaled to it (kept as the wheel's position times the range), in the event handling all six built-in synths share (FM, Wavetable, E-Piano, Mallet, String, Duo: the `basics!` macro's `midi`, src/inst.rs).
+- **To verify:** `inst::bend_range_tests::a_new_bend_range_reaches_a_bend_already_held` (FM Synth C4, wheel all the way up, then RPN 0 = 12: the held note sounds an octave up, not 2 semitones up; checked to fail with the old handling).
 
 `src/inst.rs:314`: `ev.1` is worked out only when a bend arrives; CC 6 updates `ev.7` but not `ev.1`. Grain and Cycle Blend recompute it. FM, Wavetable, E-Piano, Mallet, String and Duo keep +2 st until the wheel moves.
 

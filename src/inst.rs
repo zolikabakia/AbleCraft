@@ -315,7 +315,13 @@ macro_rules! basics {
                 // RPN 0 (pitch bend range): CC 101 and 100 at 0 pick it, CC 6 sets the semitones
                 (0xB0, 101) => self.ev.8 = if msg[2] == 0 { self.ev.8 | 1 } else { self.ev.8 & !1 },
                 (0xB0, 100) => self.ev.8 = if msg[2] == 0 { self.ev.8 | 2 } else { self.ev.8 & !2 },
-                (0xB0, 6) if self.ev.8 == 3 => self.ev.7 = (msg[2] & 0x7F).clamp(1, 48) as f32,
+                (0xB0, 6) if self.ev.8 == 3 => {
+                    // a bend already held follows the new range: it is kept as the wheel's
+                    // position times the range, and the range is never below 1 (#919)
+                    let range = (msg[2] & 0x7F).clamp(1, 48) as f32;
+                    self.ev.1 *= range / self.ev.7;
+                    self.ev.7 = range;
+                }
                 // the sustain pedal
                 (0xB0, 64) => {
                     let down = msg[2] >= 64;
@@ -1797,6 +1803,36 @@ mod all_off_tests {
         cym.note_on(300, 60, 120);
         cym.midi(0, [0xB0, 123, 0]);
         assert!(loud(&mut cym) < 1e-6, "the queued hit is dropped");
+    }
+}
+
+/// The wheel held up, then a new pitch-bend range (RPN 0): the held bend follows the range at
+/// once, on every built-in synth that shares the event handling (#919).
+#[cfg(test)]
+mod bend_range_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_bend_range_reaches_a_bend_already_held() {
+        let mut fm = FmSynth::new();
+        fm.prepare(48_000.0, 512, 2);
+        fm.note_on(0, 60, 110);
+        fm.midi(0, [0xE0, 0x7F, 0x7F]); // the wheel all the way up: +2 semitones
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        fm.process(&mut io, 512);
+        for msg in [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, 12]] {
+            fm.midi(0, msg);
+        }
+        let mut out = vec![];
+        for _ in 0..12 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            fm.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        let tail = &out[out.len() - 4096..];
+        let up12 = ep_bell_tests::level(tail, 523.25, 48_000.0);
+        let up2 = ep_bell_tests::level(tail, 293.66, 48_000.0);
+        assert!(up12 > up2 * 4.0, "the held C4 plays an octave up ({up12}), not 2 semitones up ({up2})");
     }
 }
 
