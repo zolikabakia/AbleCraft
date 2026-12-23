@@ -114,10 +114,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Use `TestDir` (bind it for the test's life, `let (_dir, p) = ...` where a path is needed). Tests only; every assertion unchanged; the full suite covers it.
 
-### - [ ] 906. Six more inline xorshift32 copies beside `dsp_common::Rng` (Low)
+### - [x] 906. Six more inline xorshift32 copies beside `dsp_common::Rng` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 01:25 UTC, commit `534684f6` (Validation of fix run 7 (CI run and read-only cleanup check))
+- **Fixed:** 2026-12-23 10:44 UTC. The six written-out xorshift32 loops (app.rs two tests, convert.rs, fft.rs, stems.rs two tests: all in tests) use `crate::dsp_common::Rng` with the same nonzero seeds, `next()`/`bi()` giving the same numbers, each still drawn every sample.
+- **To verify:** Build, clippy and the full suite pass (the six tests use the same signals); no `<< 13` loop left in those files.
 
 `src/app.rs:9249, 9461 (tests); src/convert.rs:316; src/fft.rs:107; src/stems.rs:209, 259`: #875 moved its listed sites onto `dsp_common::Rng`; these six are the same shift-13/17/5 loop written out again.
 

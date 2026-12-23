@@ -9306,14 +9306,11 @@ mod app_tests {
     fn converted_hits_follow_the_clips_warping() {
         let sr = 48_000.0f32;
         let mut x = vec![0.0f32; 96_000];
-        let mut seed = 1u32;
+        let mut rng = crate::dsp_common::Rng(1);
         for at in [0.25f32, 1.25] {
             let s = (at * sr) as usize;
             for i in 0..2_000 {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                x[s + i] = (seed as f32 / u32::MAX as f32 - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
+                x[s + i] = (rng.next() - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
             }
         }
         let mut app = App::for_tests();
@@ -9518,14 +9515,11 @@ mod app_tests {
     fn a_looped_clip_converts_at_its_own_beats() {
         let sr = 48_000.0f32;
         let mut x = vec![0.0f32; 96_000];
-        let mut seed = 7u32;
+        let mut rng = crate::dsp_common::Rng(7);
         for at in [0.25f32, 1.25] {
             let s = (at * sr) as usize;
             for i in 0..2_000 {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                x[s + i] = (seed as f32 / u32::MAX as f32 - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
+                x[s + i] = (rng.next() - 0.5) * 1.6 * (1.0 - i as f32 / 2_000.0);
             }
         }
         let mut app = App::for_tests();

@@ -314,12 +314,9 @@ mod tests {
             let t = i as f32 / SR;
             x[4800 + i] = (std::f32::consts::TAU * 60.0 * t).sin() * 0.9 * (1.0 - i as f32 / 4000.0);
         }
-        let mut s = 1u32;
+        let mut rng = crate::dsp_common::Rng(1);
         for i in 0..2000 {
-            s ^= s << 13;
-            s ^= s >> 17;
-            s ^= s << 5;
-            let n = s as f32 / u32::MAX as f32 * 2.0 - 1.0;
+            let n = rng.bi();
             // a crude high-pass: the difference of noise
             x[28800 + i] = n * 0.6 * (1.0 - i as f32 / 2000.0);
         }

@@ -104,15 +104,12 @@ mod tests {
     #[test]
     fn transforms_match_the_fft_used_before() {
         let mut planner = rustfft::FftPlanner::<f32>::new();
-        let mut seed = 0x2545_F491u32;
+        let mut rng = crate::dsp_common::Rng(0x2545_F491);
         for bits in 8..=14 {
             let n = 1usize << bits;
             let input: Vec<Complex32> = (0..n)
                 .map(|i| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 17;
-                    seed ^= seed << 5;
-                    let noise = seed as f32 / u32::MAX as f32 - 0.5;
+                    let noise = rng.next() - 0.5;
                     Complex32::new((i as f32 * 0.07).sin() + noise, if i % 3 == 0 { 0.25 } else { 0.0 })
                 })
                 .collect();

@@ -202,17 +202,16 @@ mod tests {
         // a centred "voice" (440 Hz with harmonics), clicks every quarter second, a 55 Hz bass,
         // and a 1 kHz tone hard left
         let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
-        let mut rng = 1u32;
+        let mut rng = crate::dsp_common::Rng(1);
         for i in 0..n {
             let t = i as f32 / sr;
             let voice = (0..4).map(|h| (tau * 440.0 * (h + 1) as f32 * t).sin() / (h + 1) as f32).sum::<f32>() * 0.2;
             let bass = (tau * 55.0 * t).sin() * 0.3;
             let left_only = (tau * 1000.0 * t).sin() * 0.15;
             let k = i % (sr as usize / 4);
-            rng ^= rng << 13;
-            rng ^= rng >> 17;
-            rng ^= rng << 5;
-            let click = if k < 300 { (rng as f32 / u32::MAX as f32 * 2.0 - 1.0) * (1.0 - k as f32 / 300.0) * 0.8 } else { 0.0 };
+            // (drawn every sample, used in a click)
+            let noise = rng.bi();
+            let click = if k < 300 { noise * (1.0 - k as f32 / 300.0) * 0.8 } else { 0.0 };
             l[i] = voice + bass + left_only + click;
             r[i] = voice + bass + click;
         }
@@ -256,14 +255,12 @@ mod block_tests {
     fn blocks_give_the_same_stems_as_the_whole() {
         let sr = 22_050.0f32;
         let n = (sr * 6.0) as usize;
-        let mut seed = 7u32;
+        let mut rng = crate::dsp_common::Rng(7);
         let mut sig = |k: f32| -> Vec<f32> {
             (0..n).map(|i| {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
+                let noise = rng.next() - 0.5;
                 let t = i as f32 / sr;
-                (t * 220.0 * k * std::f32::consts::TAU).sin() * 0.3 + (t * 55.0 * std::f32::consts::TAU).sin() * 0.2 + if i % 5_000 < 200 { (seed as f32 / u32::MAX as f32 - 0.5) * 0.8 } else { 0.0 }
+                (t * 220.0 * k * std::f32::consts::TAU).sin() * 0.3 + (t * 55.0 * std::f32::consts::TAU).sin() * 0.2 + if i % 5_000 < 200 { noise * 0.8 } else { 0.0 }
             }).collect()
         };
         let ch = vec![sig(1.0), sig(1.5)];
