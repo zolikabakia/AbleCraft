@@ -51,13 +51,13 @@ progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(4
 
 **Fix:** tools/show-build-errors.sh (extra pattern as $1) and tools/install-linux-deps.sh called from the steps; drop the matrix.arch term. Check: same job names and groups, all four platforms green.
 
-### - [ ] 903. Forwarding-only wrappers and local aliases in widgets.rs (Low)
+### - [x] 903. Forwarding-only wrappers and local aliases in widgets.rs (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `53102911`): `let to_t = meter_t;` (src/session.rs:1576) is the same rename-only alias, left in the track fader's dB scale code.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
-- **Fixed:** 2026-12-23 19:40 UTC. One `widgets::fader` with the `rms` parameter (the plain callers pass None; `fader_levels` became it); `text_on` is gone, its callers use `theme::on_fill` as 21 places already did; the local `to_t`/`from_t` aliases are gone (src/widgets.rs and its callers). The look is unchanged.
-- **To verify:** `a_fader_with_no_travel_stays_put`, `every_button_label_reads_in_every_theme` and the full suite pass, with clippy.
+- **Fixed:** 2026-12-23 19:40 UTC. One `widgets::fader` with the `rms` parameter (the plain callers pass None; `fader_levels` became it); `text_on` is gone, its callers use `theme::on_fill` as 21 places already did; the local `to_t`/`from_t` aliases are gone (src/widgets.rs and its callers). The look is unchanged. The rest, 2026-12-23 23:53 UTC: The rename-only alias let to_t = meter_t; in the session strip's fader scale (src/session.rs) is gone; the scale calls meter_t itself
+- **To verify:** Build, clippy and the full suite pass (1116); no to_t alias left in src/session.rs
 
 `src/widgets.rs:674`: widgets::fader (src/widgets.rs:674-676) only calls fader_levels(.., None) (callers session.rs:762 and a test); text_on (219-221) only returns theme::on_fill(bg) (27 callers, while 21 places call on_fill directly); `let to_t = meter_t; let from_t = meter_db;` (682-683) only rename.
 

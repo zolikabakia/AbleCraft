@@ -1573,11 +1573,10 @@ impl App {
             }
             self.hint(&resp, &format!("Track Volume: {} dB", fmt_db(nt.volume_db)), "Drag the triangle to set the level. The meter beside it shows the track's output: the dimmer bar its peak level (the loudest moments), the solid bar its RMS level (how loud it sounds on average). Double-click sets 0 dB.");
             if r.width() >= 80.0 {
-                let to_t = meter_t;
                 let tr_top = fr.top() + 4.0;
                 let tr_bot = fr.bottom() - 4.0;
                 for d in [0, 12, 24, 36, 48, 60] {
-                    let yy = tr_bot - to_t(-(d as f32)) * (tr_bot - tr_top);
+                    let yy = tr_bot - meter_t(-(d as f32)) * (tr_bot - tr_top);
                     p.line_segment([pos2(fr.right() + 1.0, yy), pos2(fr.right() + 4.0, yy)], Stroke::new(1.0, DIM()));
                     p.text(pos2(fr.right() + 6.0, yy), Align2::LEFT_CENTER, d.to_string(), tiny(), TEXT());
                 }
