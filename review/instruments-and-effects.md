@@ -83,10 +83,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
-### - [ ] 933. A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) (Medium)
+### - [x] 933. A warped looping zone's grains wrap to the part's start, not the loop start (#847 again: its fix covers the voice position only) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 13:24 UTC. As the researched solution: one `part_pos(p, len, looped, loop_start)` decides every read past the part's end (inside: as it is; looped: round to the loop's start; else nothing) and the voice's place, each grain's read and the unwarped place all go through it; a non-looped zone's last grains are silent instead of wrapping to the attack (src/multisamp.rs).
+- **To verify:** `multisamp::tests::a_warped_looped_zone_never_replays_its_attack` (a loud attack, silence, a quiet tone from the loop start at 24,000; warped, looped, three passes: after the attack nothing comes near its level; checked to fail on the old code, the attack back at full level).
 
 `src/multisamp.rs:461`: `v.t` wraps with `loop_back(.., z.loop_start)`, but each grain's read position uses `.rem_euclid(len)`, so a grain running past the end plays the attack every pass.
 

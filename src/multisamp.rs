@@ -120,6 +120,21 @@ fn loop_back(p: f64, len: f64, loop_start: usize) -> f64 {
     if p >= len { ls + (p - ls).rem_euclid(len - ls) } else { p }
 }
 
+/// Where a read at `p` lands in a part `len` frames long: `p` inside it; past its end, round to
+/// the loop's start when `looped`, else nowhere (None: silence, or the voice ends). Every read
+/// position of a voice goes through this - its place, each grain's read, the unwarped place: the
+/// grains wrapped to the part's start on their own and replayed the attack each pass (#933,
+/// after #847 had moved only the voice's place).
+fn part_pos(p: f64, len: f64, looped: bool, loop_start: usize) -> Option<f64> {
+    if p < len {
+        Some(p)
+    } else if looped {
+        Some(loop_back(p, len, loop_start))
+    } else {
+        None
+    }
+}
+
 /// A sample's address, as a voice keeps it.
 fn addr(s: &Arc<dyn SampleSource>) -> usize {
     Arc::as_ptr(s) as *const () as usize
@@ -450,14 +465,13 @@ impl Plugin for MultiSampler {
                             }
                         }
                     }
+                    // (a looped part loops through its release too: the envelope ends it)
+                    let looping_now = z.looped && (v.held || v.stage == 3);
                     let (l, r) = if v.warp {
-                        if v.t >= len {
-                            // (a looped part loops through its release too: the envelope ends it)
-                            if z.looped && (v.held || v.stage == 3) {
-                                // (to the loop's start, as unwarped: it went back to the part's
-                                // start and replayed the attack each pass - #847)
-                                v.t = loop_back(v.t, len, z.loop_start);
-                            } else {
+                        // (to the loop's start, as unwarped - #847)
+                        match part_pos(v.t, len, looping_now, z.loop_start) {
+                            Some(t) => v.t = t,
+                            None => {
                                 v.on = false;
                                 break;
                             }
@@ -468,9 +482,12 @@ impl Plugin for MultiSampler {
                             if age == 0 {
                                 v.ga[g] = v.t;
                             }
-                            let p = (v.ga[g] + age as f64 * v.step).rem_euclid(len);
                             let w = crate::inst::sin_t(age as f32 / grain as f32 * 0.5);
-                            let (a, b) = read(p);
+                            // (past the part's end: round to the loop's start, or silent)
+                            let (a, b) = match part_pos(v.ga[g] + age as f64 * v.step, len, z.looped, z.loop_start) {
+                                Some(p) => read(p),
+                                None => (0.0, 0.0),
+                            };
                             l += a * w * w;
                             r += b * w * w;
                         }
@@ -478,10 +495,9 @@ impl Plugin for MultiSampler {
                         v.t += speed;
                         (l, r)
                     } else {
-                        if v.pos >= len {
-                            if z.looped && (v.held || v.stage == 3) {
-                                v.pos = loop_back(v.pos, len, z.loop_start);
-                            } else {
+                        match part_pos(v.pos, len, looping_now, z.loop_start) {
+                            Some(pos) => v.pos = pos,
+                            None => {
                                 v.on = false;
                                 break;
                             }
@@ -824,6 +840,35 @@ mod tests {
         assert!((up - 0.5).abs() < 0.02, "a higher note keeps the length: {up} s");
         let slow = lasting(55, 60.0);
         assert!((slow - 1.0).abs() < 0.03, "half the tempo, twice as long: {slow} s");
+    }
+
+    /// A warped, looped zone held through three passes never plays its attack again: its grains
+    /// read past the part's end wrapped to the part's start, not the loop's (#933).
+    #[test]
+    fn a_warped_looped_zone_never_replays_its_attack() {
+        let mut m = MultiSampler::new();
+        m.prepare(48_000.0, 512, 2);
+        // a loud flat attack, silence, then a quiet tone from the loop's start on
+        let x: Vec<f32> = (0..48_000).map(|i| if i < 2_000 { 0.5 } else if i < 24_000 { 0.0 } else { (i as f32 * 0.05).sin() * 0.05 }).collect();
+        let s: Arc<dyn SampleSource> = Arc::new(Buf(x));
+        m.set_param("zone_clear", 1.0);
+        m.set_param("target_zone", 0.0);
+        m.set_sample(Some(s));
+        for (id, v) in [("z_root", 60.0), ("z_warp", 1.0), ("z_beats", 1.0), ("z_loop", 1.0), ("z_ls_k", 5.0), ("z_ls_r", 24_000.0 - 20_480.0)] {
+            m.set_param(id, v);
+        }
+        m.set_transport(&soundcraft_dsp::Transport { tempo: 120.0, ..Default::default() });
+        m.note_on(0, 60, 100);
+        let mut out = vec![];
+        for _ in 0..150 {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            m.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        let attack = out[..2_000].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        let later = out[4_000..].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        assert!(attack > 0.2, "the attack is heard first: {attack}");
+        assert!(later < attack * 0.5, "and never again: {later} against {attack}");
     }
 
     /// A warped zone that loops, its loop starting halfway: after the first pass it plays the
