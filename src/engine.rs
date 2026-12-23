@@ -851,7 +851,7 @@ impl Readout {
     /// The session clock now (beats) and its speed (beats a second), worked out from the last
     /// block's; None while stopped.
     pub fn local_clock(&self) -> Option<(f64, f64)> {
-        use std::sync::atomic::Ordering::{Acquire, Relaxed};
+        use std::sync::atomic::Ordering::Acquire;
         let _ = self.renders.load(Acquire);
         if !self.playing.load(Relaxed) {
             return None;
@@ -882,7 +882,7 @@ impl Readout {
     /// Network Sync: the other copies' place in the bar (phase at `t` in `now_ns`, beats a
     /// second, bar length), or None when none of them plays.
     pub fn set_session(&self, s: Option<(f64, u64, f64, f64)>) {
-        use std::sync::atomic::Ordering::{Relaxed, Release};
+        use std::sync::atomic::Ordering::Release;
         match s {
             Some((p, t, bps, q)) => {
                 self.net_phase.store(p.to_bits(), Relaxed);
@@ -897,7 +897,7 @@ impl Readout {
 
     /// The other copies' place in the bar now, and the bar length.
     fn session_phase(&self) -> Option<(f64, f64)> {
-        use std::sync::atomic::Ordering::{Acquire, Relaxed};
+        use std::sync::atomic::Ordering::Acquire;
         if !self.net_on.load(Acquire) {
             return None;
         }
@@ -3681,7 +3681,7 @@ impl Rt {
     }
 
     pub fn publish(&mut self) {
-        use std::sync::atomic::Ordering::{Relaxed, Release};
+        use std::sync::atomic::Ordering::Release;
         let r = &*self.readout;
         let mut any_override = false;
         for tr in self.tracks.values_mut() {
@@ -6837,7 +6837,7 @@ impl Engine {
     /// The engine's latest meters, position and state, read without its lock. Main's meter
     /// starts again; a tempo the follower moved to is handed over once.
     pub fn glance(&self) -> Glance {
-        use std::sync::atomic::Ordering::{Acquire, Relaxed};
+        use std::sync::atomic::Ordering::Acquire;
         let r = &*self.readout;
         let renders = r.renders.load(Acquire);
         let followed = r.has_followed.swap(false, Acquire).then(|| f64::from_bits(r.followed.load(Relaxed)));

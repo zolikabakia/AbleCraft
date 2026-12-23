@@ -125,10 +125,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Use `crate::dsp_common::Rng` with the same nonzero seeds (`next()` is bit-identical for a nonzero seed). Sound-affecting sites (convert dither, stems) must render bit-identically: the golden tests and the codec tests cover them.
 
-### - [ ] 907. Leftovers of #870 and #891: convo sizes by the first channel inline; five local imports still name `Relaxed` (Low)
+### - [x] 907. Leftovers of #870 and #891: convo sizes by the first channel inline; five local imports still name `Relaxed` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 01:25 UTC, commit `534684f6` (Validation of fix run 7 (CI run and read-only cleanup check))
+- **Fixed:** 2026-12-23 10:49 UTC. The Convolution Reverb sizes its block with `dsp_common::io_size` (the shortest channel, as the other effects do; the same for the equal channels the engine passes), and the five local `Ordering` imports in engine.rs no longer list `Relaxed`, imported at the top (src/convo.rs, src/engine.rs).
+- **To verify:** Build, clippy and the full suite pass, the golden sounds (Convolution Reverb) unchanged.
 
 `src/convo.rs:551; src/engine.rs:809, 840, 855, 3589, 6722`: `convo.rs:551` works out the block size from the first channel by hand where the other effect files now call `dsp_common::io_size`. In engine.rs `Relaxed` is now imported at the top (#891), but five local `use` lines still list it beside `Acquire`/`Release`.
 

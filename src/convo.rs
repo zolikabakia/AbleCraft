@@ -547,8 +547,8 @@ impl Plugin for Convolver {
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         self.started = true;
         self.take_built();
-        let nc = io.len().min(2).min(self.lanes.len());
-        let n = frames.min(io.first().map(|c| c.len()).unwrap_or(0));
+        let (nc, n) = crate::dsp_common::io_size(io, frames);
+        let nc = nc.min(self.lanes.len());
         let mix = self.p.g(4) / 100.0;
         for i in 0..n {
             for c in 0..nc {

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 56 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 44 | Nothing to verify yet |
+| Open, not fixed (here) | 43 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -358,7 +358,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 903 | Code quality | Low | Forwarding-only wrappers and local aliases in widgets.rs | Open | 2026-12-22 18:00 |  |  |
 | 905 | Code quality | Low | About 50 tests still build temp folders by hand instead of `TestDir` | Open | 2026-12-23 01:25 |  |  |
 | 906 | Code quality | Low | Six more inline xorshift32 copies beside `dsp_common::Rng` | Fixed, not yet verified | 2026-12-23 01:25 | 2026-12-23 10:44 |  |
-| 907 | Code quality | Low | Leftovers of #870 and #891: convo sizes by the first channel inline; five local imports still name `Relaxed` | Open | 2026-12-23 01:25 |  |  |
+| 907 | Code quality | Low | Leftovers of #870 and #891: convo sizes by the first channel inline; five local imports still name `Relaxed` | Fixed, not yet verified | 2026-12-23 01:25 | 2026-12-23 10:49 |  |
 | 940 | Code quality | Low | Adding a scene at the end when a track has no empty slot is written three times | Open | 2026-12-23 02:55 |  |  |
 | 941 | Code quality | Low | The clip panel's 'move to the next column' block is pasted five times with the same comment | Open | 2026-12-23 02:55 |  |  |
 | 942 | Code quality | Low | Right-clicking a track header: the 'keep the picked tracks, or pick this one' block is written three times | Open | 2026-12-23 02:55 |  |  |
