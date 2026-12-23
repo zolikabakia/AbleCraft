@@ -404,6 +404,16 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
 mod tests {
     use super::*;
 
+    /// A test tone of `frames` samples (mono, 48 kHz, 16-bit) as a WAV file at `path`.
+    fn write_tone(path: &Path, frames: usize) {
+        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for i in 0..frames {
+            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+
     /// A header takes at most 1,024 settings: past them nothing more is read (#231).
     #[test]
     fn a_header_takes_at_most_1024_settings() {
@@ -510,12 +520,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ablecraft-sfz-root-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-        let mut w = hound::WavWriter::create(dir.join("tone.wav"), spec).unwrap();
-        for i in 0..480 {
-            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
-        }
-        w.finalize().unwrap();
+        write_tone(&dir.join("tone.wav"), 480);
         std::fs::write(dir.join("Far.sfz"), "<region> sample=tone.wav pitch_keycenter=120 transpose=-24\n<region> sample=tone.wav pitch_keycenter=10 transpose=20\n").unwrap();
         let mut song = Song::default_set_with(1);
         let (dev, _) = load(&mut song, &dir.join("Far.sfz")).unwrap();
@@ -532,12 +537,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // a short tone as the sample
-        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-        let mut w = hound::WavWriter::create(dir.join("tone.wav"), spec).unwrap();
-        for i in 0..4800 {
-            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
-        }
-        w.finalize().unwrap();
+        write_tone(&dir.join("tone.wav"), 4800);
         std::fs::write(dir.join("Keys.sfz"), "<region> sample=tone.wav lokey=48 hikey=59 pitch_keycenter=53\n<region> sample=tone.wav lokey=60 hikey=72 pitch_keycenter=66 hivel=90\n<region> sample=gone.wav key=80\n").unwrap();
         let mut song = Song::default_set_with(1);
         let (dev, missing) = load(&mut song, &dir.join("Keys.sfz")).unwrap();
@@ -574,12 +574,7 @@ mod tests {
     #[test]
     fn a_region_with_a_huge_offset_and_loop_end_plays_without_overflow() {
         let td = crate::test_dir::TestDir::new("sfz-huge-offset");
-        let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-        let mut w = hound::WavWriter::create(td.join("tone.wav"), spec).unwrap();
-        for i in 0..4800 {
-            w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
-        }
-        w.finalize().unwrap();
+        write_tone(&td.join("tone.wav"), 4800);
         std::fs::write(td.join("Huge.sfz"), "<region> sample=tone.wav lokey=0 hikey=127 pitch_keycenter=60 offset=1e30 loop_mode=loop_continuous loop_start=0 loop_end=1e30 end=1e30\n").unwrap();
         let mut s = Song::empty();
         let a = s.add_track(crate::model::TrackKind::Midi, 0);

@@ -355,10 +355,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Keep `yes`, delete `shown` and `def_scale_on`, point their attributes at "yes". Covered by bad_values_from_a_file_are_repaired, reopening_loads_takes_racks_and_frozen_tracks and the full suite.
 
-### - [ ] 963. Three sfz tests write the same test tone WAV by hand (Low)
+### - [x] 963. Three sfz tests write the same test tone WAV by hand (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 10:52 UTC. One test helper `write_tone(path, frames)` in sfz's `mod tests` writes the test tone WAV; the three tests call it with their lengths (480, 4800, 4800) (src/sfz.rs).
+- **To verify:** Build, clippy and the full suite pass (`a_root_pushed_past_the_keys_keeps_its_pitch`, `an_instrument_becomes_one_multi_sampler`, `a_region_with_a_huge_offset_and_loop_end_plays_without_overflow`).
 
 `src/sfz.rs:512-517, 534-539, 577-582`: Each builds the same hound WavSpec (1 ch, 48 kHz, 16-bit) and writes `((i*0.05).sin()*8000) as i16`; only the length differs (480/4800/4800). Separate from #905 (the temp folders).
 
