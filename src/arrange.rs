@@ -1799,7 +1799,8 @@ impl App {
             let Some(uid) = self.song.track(tr).map(|t| t.uid) else { continue };
             let edge = Rect::from_min_max(pos2(area.left(), r.bottom() - 2.0), pos2(area.right(), r.bottom() + 3.0)).intersect(hclip.union(lanes_rect));
             if edge.height() > 0.0 {
-                let er = ui.interact(edge, egui::Id::new(("lane_edge", uid)), Sense::DRAG);
+                // (a click too: a double-click needs it, and the hint promises one - #923)
+                let er = ui.interact(edge, egui::Id::new(("lane_edge", uid)), Sense::CLICK | Sense::DRAG);
                 if er.hovered() || er.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                     painter.line_segment([pos2(area.left(), r.bottom()), pos2(area.right(), r.bottom())], Stroke::new(1.5, shade(ACCENT(), 0.7)));
@@ -3692,6 +3693,25 @@ mod menu_delete_tests {
         assert!((free - 1.4).abs() < 1e-3, "Snap off: the point is where it was put ({free})");
         let snapped = beat_of_new_point(true);
         assert!((snapped - 1.4).abs() > 0.01 && (snapped / 0.0625 - (snapped / 0.0625).round()).abs() < 1e-9, "Snap on: on a grid line ({snapped})");
+    }
+
+    /// A double-click on a track's lower edge in the Arrangement puts it back at its usual
+    /// height, as its hint says: the edge took only drags, so it did nothing (#923).
+    #[test]
+    fn double_clicking_a_lanes_lower_edge_resets_its_height() {
+        let (mut app, mut h) = arrange();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let uid = app.song.tracks[a].uid;
+        app.lane_h.insert(uid, 160.0);
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let edge = h.rect_of(egui::Id::new(("lane_edge", uid))).expect("the lower edge");
+        h.click(edge.center(), false, &mut view);
+        h.click(edge.center(), false, &mut view);
+        drop(view);
+        assert!(!app.lane_h.contains_key(&uid), "back at its usual height: {:?}", app.lane_h.get(&uid));
     }
 
     #[test]

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 60 | Nothing to verify yet |
+| Open, not fixed (here) | 59 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -297,7 +297,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 923 | Interface | Low | Double-clicking a track's lower edge in the Arrangement never resets its height | Open | 2026-12-23 02:10 |  |  |
+| 923 | Interface | Low | Double-clicking a track's lower edge in the Arrangement never resets its height | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 09:22 |  |
 | 927 | Interface | Low | Settings check boxes have no screen-reader name, and clicking their text does nothing | Open | 2026-12-23 02:10 |  |  |
 | 928 | Interface | Low | Ctrl + wheel never zooms the Grain Stream, Grain Studio or Drum Sampler sample view | Open | 2026-12-23 02:10 |  |  |
 | 929 | Interface | Low | One wheel notch over the kit's pads doesn't move the bank | Open | 2026-12-23 02:10 |  |  |

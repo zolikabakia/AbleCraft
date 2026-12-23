@@ -72,10 +72,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 923. Double-clicking a track's lower edge in the Arrangement never resets its height (Low)
+### - [x] 923. Double-clicking a track's lower edge in the Arrangement never resets its height (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:22 UTC. The lane's lower edge senses clicks as well as drags (as the header's own resize area does), so its double-click resets the height as the hint says (`App::arrange_view`, src/arrange.rs).
+- **To verify:** `arrange::menu_delete_tests::double_clicking_a_lanes_lower_edge_resets_its_height` (a 160-point lane, two clicks on its lower edge through the harness: back at its usual height; checked to fail with the drag-only edge).
 
 `src/arrange.rs:1802`: The edge response senses DRAG only; `double_clicked()` needs CLICK sense, so the hint's 'double-click: back to its usual height' does nothing.
 
