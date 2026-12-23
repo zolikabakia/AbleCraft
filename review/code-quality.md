@@ -205,7 +205,7 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 **Fix:** `fn render_dir(&self, sub: &str) -> PathBuf` on App in editops.rs beside file_stamp (makes the folder, errors ignored as now) and a free `fn safe_file_name(s: &str) -> String`; the six sites call them; 4796 becomes `safe_file_name(s).trim().to_string()`. File names and folders byte-identical. Covered by the slice, separate-stems, consolidate and freeze/bounce tests.
 
 ### - [x] 959. Two leftover doc lines: an orphan 'Swing grooves' line on TUNINGS and a repeated summary line on count_lines (Low)
-- **Status:** Fixed, not yet verified
+- **Status:** Validation 2026-12-23: the manual_pdf.rs half is clean, but the model.rs line was `GROOVES`' own doc (`pub const GROOVES` at src/model.rs:5174 still exists): put 'Swing grooves for the browser: (name, grid in beats, swing percent 50..75).' back above it.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
