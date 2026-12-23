@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 972. With two Sync inputs both sending MIDI clock, the tempo never follows (Low)
+### - [x] 972. With two Sync inputs both sending MIDI clock, the tempo never follows (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:48 UTC. `ClockFollow::tick` follows one port, the first heard: another port's ticks are left out (not a reset) while it runs, and it takes over once the followed port has been quiet for 250 ms (`CLOCK_QUIET`, two of the slowest ticks) (src/midi_in.rs).
+- **To verify:** `app::app_tests::two_clock_inputs_still_set_the_tempo` (clock at 128 and 100 BPM from two ports, interleaved, through `App::follow_clock`: the tempo becomes 128; checked to fail, the tempo left at 90, on the old code).
 
 `src/midi_in.rs:131`: `ClockFollow::tick` resets its history each time the port differs from the last; `follow_clock` (app.rs:6607) feeds it every Sync port's ticks, so alternating ticks clear it each time and it never reaches its 25.
 

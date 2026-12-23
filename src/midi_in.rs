@@ -115,6 +115,10 @@ pub fn parse(m: [u8; 3]) -> Msg {
     }
 }
 
+/// How long the followed clock port may go without a tick (microseconds: two of the slowest
+/// ticks, 20 BPM) before another port's clock is followed instead.
+const CLOCK_QUIET: u64 = 250_000;
+
 /// Follows an external MIDI clock: the tempo from the time between ticks (24 a beat, smoothed
 /// so a jittery clock does not make it wobble).
 #[derive(Default)]
@@ -127,10 +131,21 @@ pub struct ClockFollow {
 impl ClockFollow {
     /// A tick from `port` at `stamp` (microseconds); returns the tempo once a beat's worth has
     /// come in, measured over up to the last four beats so jitter averages out.
+    /// One port is followed, the first heard: another port's ticks are left out while it runs,
+    /// and it takes over once the followed one has been quiet for `CLOCK_QUIET` - with two Sync
+    /// inputs both sending clock, each tick from the other port started the count again and the
+    /// tempo never followed (#972).
     pub fn tick(&mut self, port: usize, stamp: u64) -> Option<f64> {
-        if self.port != Some(port) {
-            self.reset();
-            self.port = Some(port);
+        match self.port {
+            Some(p) if p != port => {
+                if self.stamps.back().is_some_and(|&last| stamp.saturating_sub(last) <= CLOCK_QUIET) {
+                    return None;
+                }
+                self.reset();
+                self.port = Some(port);
+            }
+            None => self.port = Some(port),
+            _ => {}
         }
         if let Some(&last) = self.stamps.back() {
             // 2 ms to 125 ms a tick is 1250 down to 20 BPM; anything else is a gap (the clock

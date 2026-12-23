@@ -9509,6 +9509,23 @@ mod app_tests {
         }
     }
 
+    /// Two Sync inputs both sending MIDI clock (128 and 100 BPM), their ticks interleaved: the
+    /// tempo follows the first one heard - each tick from the other started the count again, and
+    /// the tempo never followed (#972).
+    #[test]
+    fn two_clock_inputs_still_set_the_tempo() {
+        let mut app = App::for_tests();
+        app.ext_sync = true;
+        app.song.tempo = 90.0;
+        let (a, b) = (60_000_000.0 / 128.0 / 24.0, 60_000_000.0 / 100.0 / 24.0);
+        let mut ticks: Vec<(u64, usize)> = (0..96).map(|k| (1_000_000 + (k as f64 * a) as u64, 0)).chain((0..74).map(|k| (1_003_000 + (k as f64 * b) as u64, 1))).collect();
+        ticks.sort();
+        for (stamp, port) in ticks {
+            app.follow_clock(port, [0xF8, 0, 0], stamp);
+        }
+        assert!((app.song.tempo - 128.0).abs() < 0.5, "the first input's tempo: {}", app.song.tempo);
+    }
+
     /// A sample or a library MIDI clip dropped in the middle of a clip on a lane takes the place
     /// it lands on: the clip there is cut where the drop begins, nothing plays over anything, and
     /// the dropped clip is picked - it was pushed on top (#935).
