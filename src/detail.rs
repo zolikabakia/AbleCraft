@@ -1164,7 +1164,7 @@ impl App {
                     }
                     choices.push((AutoTarget::Pan, "Track Panning".into()));
                     for i in 0..t.sends.len() {
-                        choices.push((AutoTarget::Send(i), format!("Send {}", (b'A' + i as u8 % 26) as char)));
+                        choices.push((AutoTarget::Send(i), format!("Send {}", crate::model::return_letter(i))));
                     }
                 }
                 Some(u) => {

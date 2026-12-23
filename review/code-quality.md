@@ -154,10 +154,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn pick_for_track_menu(&mut self, tr: TrackRef)` on App (Session's comment as its doc), called at the three sites. Add a short Harness test: right-click one of two picked tracks, both stay picked.
 
-### - [ ] 943. A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice (Low)
+### - [x] 943. A return's letter `(b'A' + i as u8 % 26) as char` is typed out at about a dozen sites; the track-number label match twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 19:51 UTC. `model::return_letter(i)` (the same `(b'A' + i as u8 % 26) as char`) is used at the thirteen sites, and `model::track_number(tr)` for the two activator labels (arrange.rs, session.rs); session.rs's `(k % 26) as u8` send name is left as the finding says (it differs past 255). Labels and screen-reader names unchanged.
+- **To verify:** `the_strips_solo_and_arm_are_named_and_answer_clicks`, the automation chooser tests and the full suite pass, with clippy.
 
 `src/arrange.rs:2250, 2854, 2935; src/detail.rs:1167; src/session.rs:1499, 1540, 2198, 2348; src/app.rs:6978; src/model.rs:1022, 3401, 5221, 5358`: The same expression turns return index i into A..Z. The activator label match (Track -> i+1, Return -> letter, Master -> empty) is the same at arrange.rs:2854-2858 and session.rs:2348-2352. arrange.rs:2250 and detail.rs:1167 build 'Send X', which AutoTarget::Send(i).name() returns. Leave session.rs:1529 out: `(k % 26) as u8` on a usize differs for k >= 256.
 

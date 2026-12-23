@@ -1027,7 +1027,7 @@ impl AutoTarget {
         match self {
             AutoTarget::Volume => "Volume".into(),
             AutoTarget::Pan => "Pan".into(),
-            AutoTarget::Send(i) => format!("Send {}", (b'A' + *i as u8 % 26) as char),
+            AutoTarget::Send(i) => format!("Send {}", return_letter(*i)),
             AutoTarget::Device { dev, param } => t
                 .device_deep(*dev)
                 .and_then(|d| d.info().and_then(|i| i.params.get(*param as usize)).map(|pi| format!("{}: {}", d.display_name(), pi.name)))
@@ -1812,6 +1812,20 @@ impl PlayedRegion {
                 midi.start_marker = 0.0;
             }
         }
+    }
+}
+
+/// Return `i`'s letter: A, B, C ... (round to A after Z).
+pub fn return_letter(i: usize) -> char {
+    (b'A' + i as u8 % 26) as char
+}
+
+/// The number a track's activator shows: a track's from 1, a return's letter, none for Main.
+pub fn track_number(tr: TrackRef) -> String {
+    match tr {
+        TrackRef::Track(i) => format!("{}", i + 1),
+        TrackRef::Return(i) => format!("{}", return_letter(i)),
+        TrackRef::Master => String::new(),
     }
 }
 
@@ -3501,7 +3515,7 @@ impl Song {
 
     pub fn add_return(&mut self) {
         let uid = self.uid();
-        let letter = (b'A' + self.returns.len() as u8 % 26) as char;
+        let letter = return_letter(self.returns.len());
         let mut t = Track::new(uid, &format!("{letter} Return"), TrackKind::Return, [160, 160, 180]);
         if let Some(mut d) = self.device("room_reverb") {
             d.set("mix", 100.0);
@@ -5382,7 +5396,7 @@ mod set_tests {
 /// Every In/Out tag now, by id: tracks ("3-Keys") and returns ("A-Reverb").
 pub fn route_tags(song: &Song) -> Vec<(u64, String)> {
     let mut v: Vec<(u64, String)> = song.tracks.iter().enumerate().map(|(i, t)| (t.uid, track_tag(i, t))).collect();
-    v.extend(song.returns.iter().enumerate().map(|(k, r)| (r.uid, format!("{}-{}", (b'A' + k as u8 % 26) as char, r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)))));
+    v.extend(song.returns.iter().enumerate().map(|(k, r)| (r.uid, format!("{}-{}", return_letter(k), r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)))));
     v
 }
 
@@ -5519,7 +5533,7 @@ pub fn routing_plan(song: &Song) -> RoutePlan {
                 let inp = t.input.as_str();
                 if inp == "Resampling" || inp == "Main" {
                     plan.audio_from[i] = Some(AudioSrc::Main);
-                } else if let Some(k) = song.returns.iter().enumerate().position(|(k, r)| format!("{}-{}", (b'A' + k as u8 % 26) as char, r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)) == inp) {
+                } else if let Some(k) = song.returns.iter().enumerate().position(|(k, r)| format!("{}-{}", return_letter(k), r.name.split_once(' ').map(|(_, x)| x).unwrap_or(&r.name)) == inp) {
                     plan.audio_from[i] = Some(AudioSrc::Return(k));
                 } else if let Some(s) = track_by_tag(song, inp)
                     && link(&mut edges, s, i) {

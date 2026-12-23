@@ -1497,7 +1497,7 @@ impl App {
                 let (pair, j) = (ri / 2, ri % 2);
                 let c = pos2(x0 + 24.0 + j as f32 * 40.0, top + 22.0 + j as f32 * 18.0 + pair as f32 * 44.0);
                 let kr = Rect::from_center_size(c, vec2(30.0, 30.0));
-                let letter = (b'A' + ri as u8 % 26) as char;
+                let letter = crate::model::return_letter(ri);
                 if kr.intersects(clip) {
                     let mut v = nt.sends.get(ri).copied().unwrap_or(0.0);
                     let resp = knob_at(ui, Id::new(("send", t.uid, ri)), &format!("Send {letter}"), kr.intersect(clip), &mut v, 0.0, MIX_ARC(), false);
@@ -1538,7 +1538,7 @@ impl App {
                     }
                     changed = true;
                 }
-                let letter = (b'A' + k as u8 % 26) as char;
+                let letter = crate::model::return_letter(k);
                 self.hint(&resp, &format!("Sends to {letter}: {}", if pre { "Pre" } else { "Post" }), "Where every track's send to this return is taken: Post is after the track's volume fader, Pre is before it (the fader then doesn't change what is sent). Click to switch.");
             }
         }
@@ -2196,7 +2196,7 @@ impl App {
                 }
             }
             for (k, o) in self.song.returns.iter().enumerate() {
-                ins.push(format!("{}-{}", (b'A' + k as u8 % 26) as char, o.name.split_once(' ').map(|(_, rest)| rest).unwrap_or(&o.name)));
+                ins.push(format!("{}-{}", crate::model::return_letter(k), o.name.split_once(' ').map(|(_, rest)| rest).unwrap_or(&o.name)));
             }
             ins.extend(["Main", "-", "No Input"].map(String::from));
         }
@@ -2346,11 +2346,7 @@ impl App {
     fn strip_buttons(&mut self, ui: &mut egui::Ui, p: &egui::Painter, r: Rect, tr: TrackRef, t: &Track, nt: &mut Track, changed: &mut bool, by: f32, clip: Rect, is_chan: bool) {
         let x0 = r.left();
         if t.kind != TrackKind::Master {
-            let num = match tr {
-                TrackRef::Track(i) => format!("{}", i + 1),
-                TrackRef::Return(i) => format!("{}", (b'A' + i as u8 % 26) as char),
-                TrackRef::Master => String::new(),
-            };
+            let num = crate::model::track_number(tr);
             // sizes measured from the original at 100%: a 28 px square number, 28 x 16 buttons
             let ar = Rect::from_min_size(pos2(x0 + 14.0, by - 8.0), vec2(28.0, 27.0));
             if ar.intersects(clip) {

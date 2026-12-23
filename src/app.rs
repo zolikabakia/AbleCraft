@@ -7111,7 +7111,7 @@ impl App {
                 .unwrap_or_else(|| "(gone)".into()),
             MapTarget::Volume(u) => format!("{}: Volume", tname(u)),
             MapTarget::Pan(u) => format!("{}: Pan", tname(u)),
-            MapTarget::Send(u, k) => format!("{}: Send {}", tname(u), (b'A' + k % 26) as char),
+            MapTarget::Send(u, k) => format!("{}: Send {}", tname(u), crate::model::return_letter(k as usize)),
         }
     }
 

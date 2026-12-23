@@ -2244,7 +2244,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 choices.insert(0, (AutoTarget::Tempo, "Song Tempo".to_string()));
             }
             for i in 0..t.sends.len() {
-                choices.push((AutoTarget::Send(i), format!("Send {}", (b'A' + i as u8 % 26) as char)));
+                choices.push((AutoTarget::Send(i), format!("Send {}", crate::model::return_letter(i))));
             }
             // every device's controls, those inside racks too (named by their rack)
             for d in &t.devices {
@@ -2840,11 +2840,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 }
             }
         } else {
-            let num = match tr {
-                TrackRef::Track(i) => format!("{}", i + 1),
-                TrackRef::Return(i) => format!("{}", (b'A' + i as u8 % 26) as char),
-                TrackRef::Master => String::new(),
-            };
+            let num = crate::model::track_number(tr);
             // (sweeping across them sets every one the same way, as the first press did)
             if col_act.intersects(clip) {
                 let r = toggle_box(ui, Id::new(("aact", uid)), col_act, !t.mute, &num, ACCENT()).on_hover_text("Track Activator");
@@ -2921,7 +2917,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         }
                         let sx = col_act.left() + (k % 2) as f32 * (half + 2.0);
                         let sr = Rect::from_min_size(pos2(sx, row_y(rk)), vec2(half, 17.0));
-                        let letter = (b'A' + k as u8 % 26) as char;
+                        let letter = crate::model::return_letter(k);
                         if self.send_bar(ui, p, Id::new(("arrsend", uid, k)), sr, clip, &mut nt.sends[k], letter) {
                             changed = true;
                         }
