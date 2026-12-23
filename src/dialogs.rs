@@ -1243,15 +1243,25 @@ mod settings_check_tests {
 
     #[test]
     fn a_click_on_a_settings_check_boxs_text_ticks_it() {
+        // (the rows' sizes follow the app-wide theme: in turn with the tests that switch it)
+        let _theme = crate::theme::tests::turn();
         let mut app = App::for_tests();
         app.show_prefs = true;
         let before = app.prefs.follow;
         let mut h = crate::testui::Harness::new(1200.0, 900.0);
         let mut view = |ui: &mut egui::Ui| app.prefs_window(&ui.ctx().clone());
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
         let text = "Follow the playhead in the arrangement";
-        let r = h.find(text).unwrap_or_else(|| panic!("named in the tree: {:?}", h.labels()));
+        // (the page settles first: what shows above the row can still change for a few frames)
+        let mut r = None;
+        for _ in 0..20 {
+            h.frame(vec![], &mut view);
+            let now = h.find(text);
+            if now.is_some() && now == r {
+                break;
+            }
+            r = now;
+        }
+        let r = r.unwrap_or_else(|| panic!("named in the tree: {:?}", h.labels()));
         // on the text itself, well right of the box
         h.click(egui::pos2(r.right() - 20.0, r.center().y), false, &mut view);
         drop(view);
