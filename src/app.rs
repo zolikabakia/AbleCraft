@@ -3140,8 +3140,14 @@ impl App {
     }
 
     /// A dropped clip put on track `ti`: in the Arrangement at beat `at` (from 0), else in the
-    /// slot the drop `target` gives (`slot_for_drop`), and picked there.
-    fn place_dropped_clip(&mut self, ti: usize, clip: Clip, at: Option<f64>, target: DropTarget) {
+    /// slot the drop `target` gives (`slot_for_drop`), and picked there. Every browser clip and
+    /// sample ends here, so this is where a track that can't take one (frozen, a group) refuses
+    /// it, with the reason said: false then, and nothing changed. A clip sent to the device chain
+    /// reached a frozen or group track past the check at the top of `add_item` (#936).
+    fn place_dropped_clip(&mut self, ti: usize, clip: Clip, at: Option<f64>, target: DropTarget) -> bool {
+        if self.refuse_new_clip(ti) {
+            return false;
+        }
         match at {
             Some(beat) => {
                 let len = clip.length;
@@ -3155,6 +3161,14 @@ impl App {
                 self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
             }
         }
+        true
+    }
+
+    /// Whether track `i` is where a clip of `kind` sent to the device chain goes: the selected
+    /// track when it is of that kind and can take a clip (not frozen, not a group); else the clip
+    /// gets a new track (#936).
+    fn clip_home(&self, i: usize, kind: TrackKind) -> bool {
+        self.song.tracks.get(i).is_some_and(|t| t.kind == kind) && self.no_clips_here(i).is_none()
     }
 
     pub fn new_midi_clip(&mut self, t: usize, s: usize) {
@@ -3805,7 +3819,7 @@ impl App {
                 let ti = match target {
                     DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if midi_track(&self.song, i) => i,
                     DropTarget::Chain => match self.sel.track() {
-                        TrackRef::Track(i) if midi_track(&self.song, i) => i,
+                        TrackRef::Track(i) if self.clip_home(i, TrackKind::Midi) => i,
                         _ => self.insert_track(TrackKind::Midi),
                     },
                     DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => self.insert_track_at_end(TrackKind::Midi),
@@ -3816,7 +3830,9 @@ impl App {
                     DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat) => Some(beat),
                     _ => None,
                 };
-                self.place_dropped_clip(ti, clip, at, target);
+                if !self.place_dropped_clip(ti, clip, at, target) {
+                    return;
+                }
                 self.sel.set_track(TrackRef::Track(ti));
                 if self.song.tracks[ti].devices.is_empty() {
                     self.status = "Clip added. Load an instrument on this track to hear it.".into();
@@ -3880,7 +3896,7 @@ impl App {
                         return;
                     }
                     DropTarget::Chain => match self.sel.track() {
-                        TrackRef::Track(i) if audio_track(&self.song, i) => i,
+                        TrackRef::Track(i) if self.clip_home(i, TrackKind::Audio) => i,
                         _ => self.insert_track(TrackKind::Audio),
                     },
                     DropTarget::NewTrack | DropTarget::NewTrackRow(_) | DropTarget::NewTrackAt(_) => self.insert_track_at_end(TrackKind::Audio),
@@ -3891,7 +3907,9 @@ impl App {
                     DropTarget::ArrLane(_, beat) => Some(beat),
                     _ => None,
                 };
-                self.place_dropped_clip(ti, clip, at, target);
+                if !self.place_dropped_clip(ti, clip, at, target) {
+                    return;
+                }
                 // a track that still has its default name takes the sample's name, like the original
                 self.name_track_after(ti, &name);
                 self.sel.set_track(TrackRef::Track(ti));
@@ -9117,8 +9135,23 @@ mod app_tests {
         // a group track holds no clips
         let g = app.song.add_track(TrackKind::Audio, app.song.tracks.len());
         app.song.tracks[g].is_group = true;
-        app.add_item(&BrowserItem::Sample(wav), DropTarget::Slot(g, 0));
+        app.add_item(&BrowserItem::Sample(wav.clone()), DropTarget::Slot(g, 0));
         assert!(app.song.tracks[g].slots.iter().all(Option::is_none), "nothing dropped onto the group");
+        // sent to the device chain with a frozen or a group track selected: on a new track,
+        // the selected one left exactly as it was (#936)
+        app.lib_clips = vec![("Lib".into(), "Test".into(), Clip::midi("Lib", [10, 20, 30], 2.0))];
+        let fm = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[fm].frozen = Some(Box::new(app.song.tracks[fm].clone()));
+        for (t, item) in [(a, BrowserItem::Sample(wav.clone())), (g, BrowserItem::Sample(wav.clone())), (fm, BrowserItem::Clip(0))] {
+            let uid = app.song.tracks[t].uid;
+            let before = |app: &App| app.song.tracks.iter().find(|x| x.uid == uid).map(|x| serde_json::to_string(&(&x.slots, &x.arrangement)).unwrap());
+            let was = before(&app);
+            let n = app.song.tracks.len();
+            app.sel.set_track(TrackRef::Track(t));
+            app.add_item(&item, DropTarget::Chain);
+            assert_eq!(before(&app), was, "the selected track ({t}) is left as it was");
+            assert_eq!(app.song.tracks.len(), n + 1, "the clip went on a new track");
+        }
     }
 
     /// While the first plug-in scan runs, a hosted plug-in isn't asked of the hosts (they hold

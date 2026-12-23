@@ -94,10 +94,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 
 **Fix:** Use `replace_range` and pick the clip by id, as arr_new_midi_clip.
 
-### - [ ] 936. A browser clip or sample sent to the device chain lands on a frozen track or a group (#669 again: its guard skips DropTarget::Chain) (Medium)
+### - [x] 936. A browser clip or sample sent to the device chain lands on a frozen track or a group (#669 again: its guard skips DropTarget::Chain) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 13:55 UTC. As the researched solution: `place_dropped_clip`, where every browser clip and sample ends, refuses a track that can't take a clip (`refuse_new_clip`: frozen or a group, the reason said) and returns false, both branches stopping there; a clip or sample sent to the device chain goes to the selected track only when `clip_home` (its kind, and not frozen or a group), else to a new track (src/app.rs).
+- **To verify:** `app::app_tests::frozen_and_group_tracks_take_no_new_clips`, extended (a sample sent to the chain with a frozen audio track and with a group selected, a library clip with a frozen MIDI track: the selected track byte-identical, the clip on a new track; checked to fail on the old code).
 
 `src/app.rs:3618`: add_item's no_clips_here guard checks Track, Slot and ArrLane; the Clip (3744) and Sample (3819) branches turn Chain into the selected track.
 
