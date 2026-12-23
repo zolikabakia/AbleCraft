@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 859 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 57 | Nothing to verify yet |
+| Open, not fixed (here) | 56 | Nothing to verify yet |
 | Numbered findings | 964 | 859 fully verified (89 %) |
 
 Separately:
@@ -290,7 +290,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 924 | Interface | Medium | An Arrangement clip made longer by its right edge runs over the next clip and both play | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 09:34 |  |
 | 925 | Interface | Medium | The Arrangement time selection keeps raw track numbers when tracks are deleted, moved, inserted, pasted or undone | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 09:43 |  |
-| 926 | Interface | Medium | In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target | Open | 2026-12-23 02:10 |  |  |
+| 926 | Interface | Medium | In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 09:53 |  |
 | 935 | Interface | Medium | A clip or sample dropped on an Arrangement lane lands on top of what is there (#618/#538 again) | Open (held back: #618/#538 again) | 2026-12-23 02:10 |  |  |
 | 936 | Interface | Medium | A browser clip or sample sent to the device chain lands on a frozen track or a group (#669 again: its guard skips DropTarget::Chain) | Open (held back: #669 again) | 2026-12-23 02:10 |  |  |
 | 937 | Interface | Medium | Comping, the Clip View, Follow Action Chain and Activate still change a frozen track's clips (#815 again: siblings outside its list) | Open (held back: #815 again) | 2026-12-23 02:10 |  |  |

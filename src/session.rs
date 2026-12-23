@@ -849,6 +849,10 @@ impl App {
             // a member: a stripe in each group's colour along its left edge, one per level
             p.rect_filled(Rect::from_min_size(r.min + vec2(k as f32 * 3.0, 0.0), vec2(3.0, r.height())), 0.0, shade(rgb(*gc), 0.75));
         }
+        // the name plate's own click area, registered before the fold buttons on it so they sit
+        // on top and keep their clicks (egui gives a click to the widget registered last: the
+        // plate took the group's - #926)
+        let resp = ui.interact(r.intersect(clip), Id::new(("thead", t.uid)), Sense::click_and_drag());
         if is_group {
             // the fold triangle: open (pointing down) or folded (pointing right)
             let c = pos2(r.left() + 9.0 + indent, r.center().y);
@@ -899,7 +903,6 @@ impl App {
         }
         let name = t.name.clone();
         let _kind = t.kind;
-        let resp = ui.interact(r.intersect(clip), Id::new(("thead", t.uid)), Sense::click_and_drag());
         // Ctrl+click adds or removes a track; Shift+click picks every shown track between the
         // selected one and this one
         if resp.clicked() {
@@ -2771,6 +2774,39 @@ mod menu_delete_tests {
         let left: Vec<String> = app.song.scenes.iter().map(|s| s.name.clone()).collect();
         assert_eq!(left.len(), 7);
         assert_eq!(left[2], names[3], "the scene after it moved up");
+    }
+
+    /// A click on a group's fold button folds the group, and one on a drum track's Chain Mixer
+    /// fold button opens its chains: the name plate's own click area is registered after them and
+    /// covers them, and egui gives a click to the widget on top (#926).
+    #[test]
+    fn the_fold_buttons_on_the_name_plates_take_their_clicks() {
+        let (mut app, mut h) = session(3, 1);
+        let g = app.song.group_tracks(&[1, 2]).expect("a group");
+        let gu = app.song.tracks[g].uid;
+        let mut kit = app.song.device("drum_kit").expect("a drum kit");
+        // (a pad with a sample: the Chain Mixer shows the pads that hold one)
+        let hit = vec![0.5f32; 64];
+        kit.pads = vec![None; crate::fx::KIT_PADS];
+        kit.pads[0] = Some(crate::model::AudioRef { path: "hit.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![hit.clone(), hit]))) });
+        app.song.tracks[0].devices = vec![kit];
+        let ku = app.song.tracks[0].uid;
+        app.changed();
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| {
+            app.session_view(ui);
+            app.run_later();
+        };
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let fold = h.rect_of(Id::new(("groupfold", gu))).expect("the group's fold button");
+        h.click(fold.center(), false, &mut view);
+        let chains = h.rect_of(Id::new(("chainfold", ku))).expect("the Chain Mixer fold button");
+        h.click(chains.center(), false, &mut view);
+        drop(view);
+        let t = |u: u64| app.song.tracks.iter().find(|t| t.uid == u).unwrap();
+        assert!(t(gu).group_folded, "the group folded");
+        assert!(t(ku).chains_open, "the chains opened");
     }
 
     #[test]

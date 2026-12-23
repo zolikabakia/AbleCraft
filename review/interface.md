@@ -105,10 +105,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Remap or clear `arr_sel` in delete_track, move_track, insert/paste/duplicate and after_history, by track uid. Test: delete a track above the band: Delete acts on the same tracks.
 
-### - [ ] 926. In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target (Medium)
+### - [x] 926. In the Session View the group and Chain Mixer fold buttons may sit under the header's own click target (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:53 UTC. The Session track name plate's click area (`thead`) is registered before the group and Chain Mixer fold buttons drawn on it, as the Arrangement does, so the buttons are on top and take their clicks (`App::session_track_header` area, src/session.rs).
+- **To verify:** `session::menu_delete_tests::the_fold_buttons_on_the_name_plates_take_their_clicks` (harness clicks on a group's fold button and on a drum track's Chain Mixer fold button: the group folds, the chains open; checked to fail, the group not folding, on the code before the fix).
 
 `src/session.rs:893`: The `thead` interact covers the whole header and is registered after the buttons; egui gives the click to the last widget, so `groupfold`/`chainfold` may never fire (the Arrangement registers its header first).
 
