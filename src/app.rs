@@ -1673,6 +1673,8 @@ impl App {
             && screenshot_free(&app) {
                 app.set_sample_dir(d);
             }
+        // (favorites kept the older ways get their keys - #861)
+        app.migrate_favorites();
         app
     }
 

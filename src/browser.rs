@@ -174,17 +174,41 @@ impl App {
 }
 
 fn fav_key(r: &Row) -> String {
-    match &r.item {
-        Some(BrowserItem::Plugin { id, .. }) => format!("plugin:{id}"),
-        Some(BrowserItem::Instrument(i)) => format!("instrument:{}", INSTRUMENT_PRESETS.get(*i).map_or("", |p| p.0)),
-        Some(BrowserItem::Drum(i)) => format!("drum:{}", DRUM_PRESETS.get(*i).map_or("", |p| p.0)),
-        Some(BrowserItem::Effect(k)) => format!("effect:{k}"),
-        Some(it) => match item_file(it) {
-            Some(f) => format!("file:{}", f.display()),
-            None => format!("{}:{}", icon_kind(r.icon), r.name),
-        },
-        None => format!("{}:{}", icon_kind(r.icon), r.name),
+    // (every kind of item by what it is, no catch-all: a template track and a library clip of
+    // the same name shared a key, and tunings and template tracks were never listed - #861)
+    let Some(item) = &r.item else { return legacy_key(r) };
+    match item {
+        BrowserItem::Plugin { id, .. } => format!("plugin:{id}"),
+        BrowserItem::Instrument(i) => format!("instrument:{}", INSTRUMENT_PRESETS.get(*i).map_or("", |p| p.0)),
+        BrowserItem::Drum(i) => format!("drum:{}", DRUM_PRESETS.get(*i).map_or("", |p| p.0)),
+        BrowserItem::Effect(k) => format!("effect:{k}"),
+        BrowserItem::EffectPreset(i) => EFFECT_PRESETS.get(*i).map_or_else(|| legacy_key(r), |p| format!("effect_preset:{}/{}", p.1, p.0)),
+        BrowserItem::Clip(_) => format!("clip:{}", r.name),
+        BrowserItem::Groove(i) => GROOVES.get(*i).map_or_else(|| legacy_key(r), |g| format!("groove:{}", g.0)),
+        BrowserItem::Template(i) => format!("template:{}", TEMPLATES.get(*i).copied().unwrap_or(r.name.as_str())),
+        BrowserItem::TemplateTrack(t, _) => format!("template_track:{}/{}", TEMPLATES.get(*t).copied().unwrap_or(""), r.name),
+        BrowserItem::Tuning(i) => TUNINGS.get(*i).map_or_else(|| legacy_key(r), |t| format!("tuning:{}", t.0)),
+        BrowserItem::Sample(_) | BrowserItem::UserGroove(_) | BrowserItem::TuningFile(_) | BrowserItem::Kit(_) | BrowserItem::SetFile(_) | BrowserItem::DevicePreset(_) => {
+            item_file(item).map_or_else(|| legacy_key(r), |f| format!("file:{}", f.display()))
+        }
     }
+}
+
+/// The key a favorite had before every kind of item had its own (its kind of icon and its name):
+/// still the key of a row with no item.
+fn legacy_key(r: &Row) -> String {
+    format!("{}:{}", icon_kind(r.icon), r.name)
+}
+
+/// The starts of the keys `fav_key` gives (a favorite kept otherwise is an older one, to be
+/// brought up to date once: `App::migrate_favorites`).
+const FAV_KEYS: [&str; 11] = ["plugin:", "instrument:", "drum:", "effect:", "effect_preset:", "clip:", "groove:", "template:", "template_track:", "tuning:", "file:"];
+
+/// The lists Favorites gathers from, the ones that name an item best first ('All' shows a drum
+/// kit by its device): then every list of the library but Samples - a sample file is found by
+/// its path, and listing every sample (each file's size read) every frame would cost.
+fn fav_sources() -> impl Iterator<Item = &'static str> {
+    ["Drums", "Sounds", "Instruments", "Plug-Ins"].into_iter().chain(LIBRARY.into_iter().filter(|l| *l != "Samples"))
 }
 
 /// Each main tag's finer tags ("Bass › Synth Bass" under "Bass"), in the order given: grouped
@@ -702,11 +726,29 @@ impl App {
         rows
     }
 
-    /// Whether row `r` is a favorite: by its identity (`fav_key`), or - a favorite kept before
-    /// they were kept so - by its name.
+    /// Whether row `r` is a favorite: by its identity (`fav_key`).
     fn is_fav(&self, r: &Row) -> bool {
-        let f = &self.prefs.favorites;
-        f.contains(&fav_key(r)) || f.contains(&r.name)
+        self.prefs.favorites.contains(&fav_key(r))
+    }
+
+    /// Favorites kept the older ways - by name, or by kind and name - each become the key of the
+    /// first row they named, in the order Favorites gathers from (once, when AbleCraft starts:
+    /// only when there are any). One that names no row stays as it is (#861).
+    pub(crate) fn migrate_favorites(&mut self) {
+        let old = |k: &String| !FAV_KEYS.iter().any(|p| k.starts_with(p));
+        if !self.prefs.favorites.iter().any(old) {
+            return;
+        }
+        let rows: Vec<Row> = fav_sources().chain(["Samples"]).flat_map(|loc| self.rows_for(loc).0).collect();
+        let mut favs = std::mem::take(&mut self.prefs.favorites);
+        for k in favs.iter_mut().filter(|k| old(k)) {
+            if let Some(r) = rows.iter().find(|r| r.name == *k || legacy_key(r) == *k) {
+                *k = fav_key(r);
+            }
+        }
+        let mut seen = HashSet::new();
+        favs.retain(|k| seen.insert(k.clone()));
+        self.prefs.favorites = favs;
     }
 
     fn rows_for(&self, loc: &str) -> (Vec<Row>, Option<&'static str>) {
@@ -967,8 +1009,9 @@ impl App {
                 // the files - samples, kits, Sets and presets in any folder - from their paths;
                 // only rows also in 'All' were listed - #683)
                 let mut seen = std::collections::HashSet::new();
-                // (the lists that name an item best first: 'All' shows a drum kit by its device)
-                for loc in ["Drums", "Sounds", "Instruments", "Plug-Ins", "All"] {
+                // (the lists that name an item best first, then every list of the library: a
+                // tuning or a template's track is in no other - #861)
+                for loc in fav_sources() {
                     for r in self.rows_for(loc).0 {
                         if self.is_fav(&r) && seen.insert(fav_key(&r)) {
                             rows.push(Row { group: None, ..r });
@@ -2412,7 +2455,7 @@ fn check_item(ui: &mut egui::Ui, on: &mut bool, label: &str) -> bool {
 /// The file a browser item stands for, if it is one.
 fn item_file(item: &BrowserItem) -> Option<&std::path::Path> {
     match item {
-        BrowserItem::Sample(p) | BrowserItem::UserGroove(p) | BrowserItem::TuningFile(p) | BrowserItem::Kit(p) | BrowserItem::SetFile(p) => Some(p.as_path()),
+        BrowserItem::Sample(p) | BrowserItem::UserGroove(p) | BrowserItem::TuningFile(p) | BrowserItem::Kit(p) | BrowserItem::SetFile(p) | BrowserItem::DevicePreset(p) => Some(p.as_path()),
         _ => None,
     }
 }
@@ -2775,6 +2818,28 @@ mod tag_filter_tests {
 #[cfg(test)]
 mod tag_and_key_tests {
     use super::*;
+
+    /// A favorited tuning and a favorited template track are listed under Favorites, each by a
+    /// key of its own; a library clip of the template track's name isn't marked; and a tuning
+    /// kept the old way (kind and name) is brought up to date (#861).
+    #[test]
+    fn favorites_list_tunings_and_template_tracks_by_their_own_key() {
+        let mut app = App::for_tests();
+        app.prefs.favorites.clear();
+        let tuning = app.rows_for("Tunings").0.into_iter().find(|r| matches!(r.item, Some(BrowserItem::Tuning(_)))).expect("a tuning");
+        let track = app.rows_for("Templates").0.into_iter().find(|r| matches!(r.item, Some(BrowserItem::TemplateTrack(..)))).expect("a template's track");
+        let (tk, kk) = (fav_key(&tuning), fav_key(&track));
+        assert!(tk.starts_with("tuning:") && kk.starts_with("template_track:"), "{tk} {kk}");
+        app.prefs.favorites = vec![tk.clone(), kk];
+        let favs: Vec<String> = app.rows_for("Favorites").0.iter().map(|r| r.name.clone()).collect();
+        assert!(favs.contains(&tuning.name) && favs.contains(&track.name), "both listed: {favs:?}");
+        let clip = row(None, track.name.clone(), BrowserItem::Clip(0), &[]);
+        assert!(!app.is_fav(&clip), "a clip of the same name isn't marked");
+        // the old way: kind and name
+        app.prefs.favorites = vec![legacy_key(&tuning)];
+        app.migrate_favorites();
+        assert_eq!(app.prefs.favorites, vec![tk]);
+    }
 
     /// Favorites are kept by what they are and listed from every list: a drum kit from Drums and
     /// a sample in a folder of one's own show under Favorites, and another row of the same name

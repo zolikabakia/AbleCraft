@@ -105,10 +105,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Find the chain in `nd` by a stable identity (a chain id or its first device's uid), or skip the chain-row edits when `nd.chains.len() != d.chains.len()`, as `reshaped` does for devices. Test: with chain 0 removed earlier in the pass, Duplicate on the last chain doesn't panic and Solo hits the right chain.
 
-### - [ ] 861. Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) (Low)
+### - [x] 861. Favorited tunings and template tracks never appear under Favorites, and a template track shares its key with a library clip (#683 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 03:22 UTC. As review/solutions.md, with one difference: `fav_key` is an exhaustive match with no catch-all (tuning:, template:, template_track:, clip:, groove:, effect_preset:, and file: for device presets too, via `item_file`); Favorites gathers from the named lists and then every library list except Samples (a sample favorite is found by its path, and listing every sample each frame would read every file's size); `is_fav` matches the key only; favorites kept the older ways (by name, or by kind and name) become the key of the first row they named, once at start (`App::migrate_favorites`, only when there are any) (src/browser.rs, src/app.rs).
+- **To verify:** `browser::tag_and_key_tests::favorites_list_tunings_and_template_tracks_by_their_own_key` (a favorited tuning and template track are listed under Favorites by keys starting tuning: / template_track:, a clip of the track's name isn't marked, an old Tuning:name favorite is brought up to date; on the old code neither was listed), with `favorites_are_kept_by_identity_from_every_list` (#683) unchanged.
 
 `src/browser.rs:971`: Favorites rebuilds its rows only from Drums, Sounds, Instruments, Plug-Ins, All and `file:` keys; none holds `BrowserItem::Tuning` or `TemplateTrack`. A template track's `fav_key` is `Clip:<name>`, the same as a library clip of that name.
 
