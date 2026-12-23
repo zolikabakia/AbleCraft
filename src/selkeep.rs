@@ -56,11 +56,17 @@ pub struct Selection {
     slot_anchor: Option<(usize, usize)>,
     chosen: Chosen,
     memo: Option<Memo>,
+    /// The Arrangement time selection as last seen, its first and last track by id, and the
+    /// Set's edit count then (`keep_arr_sel`).
+    arr_memo: Option<(ArrSel, u64, u64, u64)>,
 }
+
+/// The Arrangement time selection: from beat, to beat, first track, last track (`App::arr_sel`).
+type ArrSel = (f64, f64, usize, usize);
 
 impl Default for Selection {
     fn default() -> Self {
-        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], slot_anchor: None, chosen: Chosen::default(), memo: None }
+        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], slot_anchor: None, chosen: Chosen::default(), memo: None, arr_memo: None }
     }
 }
 
@@ -157,6 +163,25 @@ impl Selection {
     /// The rules (see the module notes), for the Set `song` at edit count `edit_gen`.
     pub fn keep(&mut self, song: &Song, edit_gen: u64) {
         self.keep_all(song, edit_gen);
+    }
+
+    /// The Arrangement time selection across an edit: when the Set changed and nothing set the
+    /// selection since, its tracks are found again by their ids (a track deleted, moved, put in
+    /// or pasted above it, an Undo), and it goes when one of its end tracks is gone. It kept its
+    /// track numbers, and Delete then cut clips on tracks never selected (#925).
+    fn keep_arr_sel(&mut self, now: Option<ArrSel>, song: &Song, edit_gen: u64) -> Option<ArrSel> {
+        let mut out = now;
+        if let Some((was, u0, u1, seen)) = self.arr_memo.take()
+            && seen != edit_gen
+            && Some(was) == now {
+                let at = |u: u64| song.tracks.iter().position(|t| t.uid == u);
+                out = match (at(u0), at(u1)) {
+                    (Some(i), Some(j)) => Some((was.0, was.1, i, j)),
+                    _ => None,
+                };
+            }
+        self.arr_memo = out.and_then(|o| Some((o, song.tracks.get(o.2)?.uid, song.tracks.get(o.3)?.uid, edit_gen)));
+        out
     }
 
     fn keep_all(&mut self, song: &Song, edit_gen: u64) {
@@ -383,6 +408,7 @@ impl App {
     /// Redo (see the module notes).
     pub fn keep_selection(&mut self) {
         self.sel.keep(&self.song, self.edit_gen);
+        self.arr_sel = self.sel.keep_arr_sel(self.arr_sel, &self.song, self.edit_gen);
     }
 }
 

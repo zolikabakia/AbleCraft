@@ -94,10 +94,12 @@ progress and the Work list of every finding are in [`ISSUES(105).md`](../ISSUES(
 
 **Fix:** Call `land_arr_clip` on ArrResize release (or cap at the next clip). Test: resizing over the next clip leaves no overlap.
 
-### - [ ] 925. The Arrangement time selection keeps raw track numbers when tracks are deleted, moved, inserted, pasted or undone (Medium)
+### - [x] 925. The Arrangement time selection keeps raw track numbers when tracks are deleted, moved, inserted, pasted or undone (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 09:43 UTC. The time selection rides on the once-a-frame selection keeping (`App::keep_selection`, `Selection::keep_arr_sel`, src/selkeep.rs): its first and last track are remembered by id, and after an edit or an Undo that nothing set the selection in, they are found again (deleted, moved, inserted, pasted tracks); the selection goes when one of them is gone.
+- **To verify:** `arrange::time_selection_tests::the_time_selection_follows_its_tracks_when_one_above_is_deleted` (a band on the third and fourth tracks, the first track deleted: next frame the band is on the same two tracks and Delete cuts their clips only; checked to fail, the band left on raw numbers 2-3, without the fix).
 
 `src/app.rs:2639`: Nothing remaps `arr_sel`'s (t0, t1); after deleting track 1 the band covers other tracks and Delete removes clips from a track never selected.
 

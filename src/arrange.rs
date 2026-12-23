@@ -4275,6 +4275,38 @@ mod time_selection_tests {
         drag(s, from, to);
     }
 
+    /// A time selection on the third and fourth tracks, then the first track deleted: the
+    /// selection stays on the same two tracks (now the second and third), and Delete cuts their
+    /// clips, not the next track's. It kept its track numbers (#925).
+    #[test]
+    fn the_time_selection_follows_its_tracks_when_one_above_is_deleted() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        app.song = crate::model::Song::empty();
+        for k in 0..4 {
+            let t = app.song.add_track(TrackKind::Midi, k);
+            app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, crate::model::Clip::midi("c", [200, 120, 40], 8.0)));
+        }
+        app.song.fix();
+        let uids: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        app.changed();
+        app.finish_edit();
+        app.keep_selection();
+        app.arr_sel = Some((2.0, 4.0, 2, 3));
+        app.keep_selection();
+        app.delete_track(crate::model::TrackRef::Track(0));
+        app.finish_edit();
+        // the next frame, before any key acts
+        app.keep_selection();
+        assert_eq!(app.arr_sel, Some((2.0, 4.0, 1, 2)), "on the same tracks");
+        app.delete_selection();
+        app.finish_edit();
+        let cut = |app: &App, u: u64| app.song.tracks.iter().find(|t| t.uid == u).map(|t| t.arrangement.len());
+        assert_eq!(cut(&app, uids[1]), Some(1), "the track above the band untouched");
+        assert_eq!(cut(&app, uids[2]), Some(2), "the band's first track cut");
+        assert_eq!(cut(&app, uids[3]), Some(2), "the band's last track cut");
+    }
+
     /// Clip a (0-4) made longer by its right edge to beat 10, over clip c (8-12): c gives way
     /// from 10, as under a moved clip; both played over each other (#924).
     #[test]
