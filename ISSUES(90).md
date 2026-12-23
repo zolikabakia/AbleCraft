@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 902 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 43 | Nothing to verify yet |
+| Open, not fixed (here) | 42 | Nothing to verify yet |
 | Numbered findings | 992 | 902 fully verified (91 %) |
 
 Separately:
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 244 | Instruments and effects | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-05 15:30 |  |
 | 808 | Instruments and effects | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | Open | 2026-12-22 10:35 |  |  |
 | 915 | Instruments and effects | Medium | The Looper stops in Play when its input and output are silent for three blocks | Open | 2026-12-23 02:10 |  |  |
-| 976 | Instruments and effects | Medium | During a count-in Auto Filter's synced LFO goes far outside its range | Open | 2026-12-23 13:20 |  |  |
+| 976 | Instruments and effects | Medium | During a count-in Auto Filter's synced LFO goes far outside its range | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 16:25 |  |
 | 253 | Instruments and effects | Low | The spectral effects move their whole input window every sample | Fixed, not yet verified | 2026-12-04 06:23 | 2026-12-08 00:13 |  |
 | 992 | Instruments and effects | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | Open | 2026-12-23 13:50 |  |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Open (waits for the person) | 2026-12-22 10:45 |  |  |

@@ -159,7 +159,9 @@ pub static AUTO_FILTER_INFO: PluginInfo = PluginInfo {
 };
 
 pub fn lfo_value(shape: usize, phase: f32, rnd: f32) -> f32 {
-    let p = phase.fract();
+    // (a phase below 0 - a count-in's position - wraps into 0..1 as well: `fract` kept it
+    // negative, and a triangle reached -3.8 - #976)
+    let p = phase.rem_euclid(1.0);
     match shape {
         1 => 1.0 - 4.0 * (p - 0.5).abs(),
         2 => 1.0 - 2.0 * p,
@@ -355,7 +357,8 @@ impl Plugin for AutoFilter {
         let makeup = 1.0 / drive.sqrt();
         if sync && self.playing {
             let beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
-            self.phase = ((self.beats / beats).fract()) as f32;
+            // (from a count-in's negative position too: into 0..1 - #976)
+            self.phase = ((self.beats / beats).rem_euclid(1.0)) as f32;
         }
         let step = 16;
         let mut i = 0;
@@ -465,7 +468,7 @@ impl Plugin for AutoFilter {
             }
             let adv = rate * (end - i) as f32 / self.sr;
             let before = self.phase;
-            self.phase = crate::inst::fr(self.phase + adv);
+            self.phase = (self.phase + adv).rem_euclid(1.0);
             if self.phase < before {
                 self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
                 self.rnd = (self.rng >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
@@ -1573,6 +1576,37 @@ pub fn effects() -> Vec<&'static PluginInfo> {
 /// Kinds whose device view shows a spectrum of their output.
 pub fn wants_scope(kind: &str) -> bool {
     matches!(kind, "spectrum" | "eq_7band" | "eq_1band" | "auto_filter" | "tuner")
+}
+
+/// Auto Filter's tempo-synced LFO through a count-in (the position below 0): its phase stays in
+/// 0..1 and every shape's value in -1..1 - a negative phase sent the triangle to -3.8 and pinned
+/// the cutoff at 20 Hz (#976).
+#[cfg(test)]
+mod count_in_lfo_tests {
+    use super::*;
+
+    #[test]
+    fn a_count_in_keeps_the_synced_lfo_in_range() {
+        for shape in 0..5 {
+            let mut af = AutoFilter::new();
+            af.prepare(48_000.0, 512, 2);
+            for (id, v) in [("lfo_sync", 1.0), ("lfo_shape", shape as f32), ("lfo_amount", 100.0), ("phase", 90.0)] {
+                af.set_param(id, v);
+            }
+            let mut q = -4.0;
+            while q < 0.0 {
+                af.set_transport(&Transport { playing: true, tempo: 120.0, quarters: q, ..Default::default() });
+                let mut io = vec![vec![0.1f32; 512]; 2];
+                af.process(&mut io, 512);
+                assert!((0.0..1.0).contains(&af.phase), "shape {shape} at {q}: phase {}", af.phase);
+                for st in [0.0, 0.25] {
+                    let v = lfo_value(shape, af.phase + st, af.rnd);
+                    assert!((-1.0..=1.0).contains(&v), "shape {shape} at {q}: {v}");
+                }
+                q += 0.37;
+            }
+        }
+    }
 }
 
 #[cfg(test)]

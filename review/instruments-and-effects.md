@@ -83,10 +83,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
-### - [ ] 976. During a count-in Auto Filter's synced LFO goes far outside its range (Medium)
+### - [x] 976. During a count-in Auto Filter's synced LFO goes far outside its range (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 16:25 UTC. Auto Filter's synced LFO phase wraps with `rem_euclid(1.0)` in the resync, in `lfo_value` and in the phase advance, so a count-in's negative position lands in 0..1 (src/fx.rs); the other synced LFOs (Auto Pan, Pump, the Chorus's) already wrap that way.
+- **To verify:** `fx::count_in_lfo_tests::a_count_in_keeps_the_synced_lfo_in_range` (every shape, quarters -4 to 0: the phase in 0..1, the value in -1..1; checked to fail, phase -0.61, on the old code).
 
 `src/fx.rs:358`: The resync sets `self.phase = (self.beats / beats).fract()`, and quarters are negative during a count-in, so the phase is negative; `lfo_value`'s `fract()` and `inst::fr` keep it negative: Triangle reaches -3.8 (cutoff pinned at 20 Hz), Saw Down 2.4, Random never redraws.
 
