@@ -1469,6 +1469,17 @@ pub struct OldRateTakes {
 }
 
 pub struct Rt {
+    /// The transport's place as devices are told it, in samples and seconds from the Set's
+    /// start, and the beat the next block is expected at: counted on block by block (a sample a
+    /// sample, whatever the tempo, Tempo Nudge or Network Sync's trim), worked out afresh only
+    /// when the playhead jumps (a start, a locate, the loop's wrap). It was the beat divided by
+    /// today's rate, which jumped with every change of rate (#910).
+    trans_samples: f64,
+    trans_secs: f64,
+    trans_beat: f64,
+    /// (tests: the transport's samples and seconds as the last block told the devices)
+    #[cfg(test)]
+    pub last_transport: (i64, f64),
     /// (tests: the next `render` panics, as a bug in the engine's own code would)
     #[cfg(test)]
     pub fail_next: bool,
@@ -2890,6 +2901,11 @@ impl Rt {
         // (the cores looked up here, on the caller's side: the audio thread only reads them)
         perf::init();
         let mut rt = Self {
+            trans_samples: 0.0,
+            trans_secs: 0.0,
+            trans_beat: f64::NAN,
+            #[cfg(test)]
+            last_transport: (0, 0.0),
             #[cfg(test)]
             fail_next: false,
             #[cfg(test)]
@@ -4042,18 +4058,33 @@ impl Rt {
         // (each return's Pre switch read from the Set, not gathered into a list every chunk -
         // #20)
         let send_pre = &song.returns[..];
+        // (the transport's place counted on; worked out from the beat only after a jump)
+        // (NaN - nothing counted yet - counts as a jump)
+        if self.trans_beat.is_nan() || (a0 - self.trans_beat).abs() > 1e-6 {
+            self.trans_secs = crate::model::secs_between(&song, 0.0, a0.max(0.0));
+            self.trans_samples = self.trans_secs * self.sr as f64;
+        }
         let transport = Transport {
             playing,
             recording: false,
             tempo: song.tempo,
             numerator: song.sig_num,
             denominator: song.sig_den,
-            samples: (a0 / bpf) as i64,
-            seconds: a0 * 60.0 / song.tempo,
+            samples: self.trans_samples as i64,
+            seconds: self.trans_secs,
             quarters: a0,
             bar_start: (a0 / song.bar_len()).floor() * song.bar_len(),
             bar: (a0 / song.bar_len()).floor() as i64,
         };
+        #[cfg(test)]
+        {
+            self.last_transport = (transport.samples, transport.seconds);
+        }
+        if playing {
+            self.trans_samples += n as f64;
+            self.trans_secs += n as f64 / self.sr as f64;
+        }
+        self.trans_beat = a1;
 
         for b in &mut self.ret_bus {
             for c in b.iter_mut() {
@@ -8676,6 +8707,41 @@ mod routing_engine_tests {
         let (data, _) = render_track(&s, ai, 48_000).expect("a render");
         let peak = data.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.01, "the grouped track's sound is in the render: {peak}");
+    }
+
+    /// The sample place devices are told rises by exactly the block's frames from block to
+    /// block, across Tempo Nudge held up and a step in the tempo lane, and starts where the beat
+    /// is (at beat 64, 120 BPM, 48 kHz: 1,536,000); it jumped back when the rate changed (#910).
+    #[test]
+    fn the_transport_counts_samples_on_whatever_the_rate() {
+        let mut s = Song::empty();
+        s.add_track(TrackKind::Midi, 0);
+        s.tempo = 120.0;
+        let n = |b: f64| crate::model::tempo_to_norm(b);
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 66.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 66.0, value: n(90.0), curve: 0.0 }], unlinked: 0.0 });
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.threads_here = 1;
+        rt.back_to_arrangement();
+        rt.locate(64.0);
+        rt.play();
+        rt.beat = 64.0;
+        rt.render(CHUNK);
+        assert_eq!(rt.last_transport.0, 1_536_000, "where beat 64 is");
+        let mut last = rt.last_transport.0;
+        for k in 0..1_000 {
+            if k == 50 {
+                rt.readout.nudge_dir.store(1, Relaxed);
+            }
+            if k == 150 {
+                rt.readout.nudge_dir.store(0, Relaxed);
+            }
+            rt.render(CHUNK);
+            let now = rt.last_transport.0;
+            assert_eq!(now - last, CHUNK as i64, "block {k}: from {last} to {now} (beat {})", rt.beat);
+            last = now;
+        }
+        assert!(rt.beat > 66.0, "past the tempo step: {}", rt.beat);
     }
 
     /// The audio callback asks for no memory and frees none when Main Out 5.1 is switched on,

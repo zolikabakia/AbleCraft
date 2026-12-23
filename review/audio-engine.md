@@ -76,10 +76,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Size these buffers on the screen's side (`sync_with`, or when the stream opens), keep `out6` and only mark it unused, drop `sc_bus` entries in `sync_with`, pre-size the lagged key. Test with `alloc_count::count` around render across each change.
 
-### - [ ] 910. The sample position given to devices jumps when tempo, Tempo Nudge or Network Sync trim changes (Medium)
+### - [x] 910. The sample position given to devices jumps when tempo, Tempo Nudge or Network Sync trim changes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 03:59 UTC. As the Fix line, with the reset by jump: the engine keeps the transport's place in samples and seconds and counts it on by the block's frames while playing; it is worked out afresh from the beat (`secs_between`, the tempo lane counted) only when the playhead isn't where the last block left it - a start, a locate, the loop's wrap - so one rule covers every jump (`Rt::trans_samples`/`trans_secs`/`trans_beat`, src/engine.rs). Seconds now follow a tempo lane too.
+- **To verify:** `engine::routing_engine_tests::the_transport_counts_samples_on_whatever_the_rate` (from beat 64 at 120 BPM: 1,536,000, then exactly 64 more each 64-frame block through Tempo Nudge held up and a step to 90 BPM; the old formula dropped to 1,480,061 when the nudge began).
 
 `src/engine.rs:3971`: `Transport.samples` is `a0 / bpf`, and `bpf` includes the current tempo, nudge and trim, so it is the beat position re-scaled by today's rate. At beat 64, 120 bpm, holding Nudge up (x1.04) drops it from 1,536,000 to about 1,476,900; a hosted plug-in syncing to samples sees the transport jump back. `seconds` has the same flaw with a tempo lane.
 
