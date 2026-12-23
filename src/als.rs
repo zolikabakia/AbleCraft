@@ -749,7 +749,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     for t in song.tracks.iter_mut() {
         t.slots.resize(rows, None);
         t.sends.resize(n_ret, 0.0);
-        t.arrangement.sort_by(|a, b| a.start.total_cmp(&b.start));
+        t.sort_lane();
     }
     song.sanitize();
     notes.skipped_devices.sort();

@@ -3696,7 +3696,7 @@ impl Track {
         split_clips_at(&mut self.arrangement, b);
         self.arrangement.retain(|c| !(c.start >= a - 1e-9 && c.start + c.len <= b + 1e-9));
         self.arrangement.extend(parts);
-        self.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+        self.sort_lane();
         for (k, l) in self.takes.iter_mut().enumerate() {
             l.comped = ranges_without(&l.comped, a, b);
             if k == lane {
@@ -4014,7 +4014,7 @@ fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
         l.points.extend(pts.iter().map(|p| AutoPoint { beat: p.beat + at, ..*p }));
         frame_piece(l, at, end, v_in, v_out);
     }
-    t.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+    t.sort_lane();
 }
 
 impl Song {

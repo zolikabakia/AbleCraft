@@ -352,6 +352,12 @@ impl Track {
         Some(clip)
     }
 
+    /// The lane in start order (a stable sort: clips at one start keep their order) - the one
+    /// sort every edit that reorders a lane uses (#934).
+    pub fn sort_lane(&mut self) {
+        self.arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
+    }
+
     /// Takes every clip out of `at`..`at + len` (clips crossing an edge are cut there) and puts
     /// `new` in their place.
     pub fn replace_range(&mut self, at: f64, len: f64, new: ArrClip) {
@@ -360,7 +366,7 @@ impl Track {
         split_clips_at(&mut self.arrangement, end);
         self.arrangement.retain(|c| !(c.start >= at - 1e-9 && c.start + c.len <= end + 1e-9));
         self.arrangement.push(new);
-        self.arrangement.sort_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal));
+        self.sort_lane();
     }
 }
 

@@ -1985,9 +1985,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 }
             }
         }
-        let mut landed: Vec<usize> = vec![];
         for (_, to, pieces) in carried {
-            landed.push(to);
             for mut p in pieces {
                 p.start += d;
                 // (a copy is a clip of its own; a moved piece stays the same clip)
@@ -1999,11 +1997,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 self.song.tracks[to].arrangement.push(p);
             }
         }
-        // (each lane where pieces landed in start order, as every other edit leaves it: drawing,
-        // picking by number and next/previous clip count on it - #855)
-        for t in landed {
-            self.song.tracks[t].arrangement.sort_by(|x, y| x.start.total_cmp(&y.start));
-        }
+        // (each lane where pieces landed is put in start order after the edit, as every lane is:
+        // `App::keep_lanes_in_order` - #855, #934)
         // the selection where it landed
         let moved: Vec<usize> = src.iter().filter(|t| order.contains(t)).filter_map(|&t| dest_of(t)).collect();
         let (n0, n1) = (moved.iter().copied().min().unwrap_or(t0), moved.iter().copied().max().unwrap_or(t1));
@@ -4181,6 +4176,58 @@ mod time_selection_tests {
         }
     }
 
+    /// Edits that put a clip on the end of a lane leave the lane in start order, the clip they
+    /// picked still picked: a split, a clip let go where nothing lay (as a drag does), a sample
+    /// dropped on a lane (#934; a split left [0, 8, 2]).
+    #[test]
+    fn every_lane_edit_leaves_the_lane_in_start_order() {
+        let mut app = App::for_tests();
+        app.view = crate::app::View::Arrange;
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.fix();
+        for (at, name) in [(4.0, "A"), (8.0, "B")] {
+            app.song.tracks[t].arrangement.push(ArrClip::new(at, 2.0, crate::model::Clip::midi(name, [200, 120, 40], 2.0)));
+        }
+        app.changed();
+        app.finish_edit();
+        let starts = |app: &App| app.song.tracks[t].arrangement.iter().map(|a| a.start).collect::<Vec<f64>>();
+        let picked = |app: &App| match app.sel.clip() {
+            Some(ClipSel::Arr(pt, k)) => app.song.tracks.get(pt).and_then(|tr| tr.arrangement.get(k)).map(|a| (a.clip.name.clone(), a.start)),
+            _ => None,
+        };
+        // (a) A split at beat 5: the second piece is picked
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.start_marker = 5.0;
+        app.split_at_marker();
+        app.finish_edit();
+        assert_eq!(starts(&app), vec![4.0, 5.0, 8.0]);
+        assert_eq!(picked(&app).map(|p| p.1), Some(5.0), "the second piece is picked");
+        // (b) B let go at beat 0, where nothing lies, as a drag leaves it
+        let b = app.song.tracks[t].arrangement.iter().position(|a| a.clip.name == "B").unwrap();
+        let id = app.song.tracks[t].arrangement[b].clip.id;
+        app.song.tracks[t].arrangement[b].start = 0.0;
+        app.sel.set_clip(Some(ClipSel::Arr(t, b)));
+        app.land_arr_clip(t, b, id);
+        app.changed();
+        app.finish_edit();
+        assert_eq!(starts(&app), vec![0.0, 4.0, 5.0], "in start order");
+        assert_eq!(picked(&app), Some(("B".to_string(), 0.0)), "B still picked");
+        // (c) a sample dropped on an audio lane after its clip
+        let td = crate::test_dir::TestDir::new("lane-order");
+        let wav = td.join("hit.wav");
+        crate::engine::write_render(&vec![0.2f32; 9_600], &wav.to_string_lossy(), 48_000).unwrap();
+        let au = app.song.add_track(TrackKind::Audio, 1);
+        app.song.tracks[au].arrangement.push(ArrClip::new(8.0, 2.0, crate::model::Clip::midi("C", [0, 0, 0], 2.0)));
+        app.changed();
+        app.finish_edit();
+        app.add_item(&crate::app::BrowserItem::Sample(wav.clone()), crate::app::DropTarget::ArrLane(au, 2.0));
+        app.finish_edit();
+        let s: Vec<f64> = app.song.tracks[au].arrangement.iter().map(|a| a.start).collect();
+        assert!(s.len() == 2 && s.is_sorted_by(|x, y| x <= y), "{s:?}");
+        assert!(matches!(app.sel.clip(), Some(ClipSel::Arr(pt, 0)) if pt == au), "the dropped sample picked: {:?}", app.sel.clip());
+    }
+
     /// Consolidating track 1's clips picks the new clip on track 1, not a clip of the same place
     /// and length on track 0, which the next edit then hit (#922).
     #[test]
@@ -4222,6 +4269,8 @@ mod time_selection_tests {
         app.finish_edit();
         app.arr_sel = Some((10.0, 12.0, t, t));
         app.move_arr_range(-10.0, 0, false);
+        // (the lane is put in order as the edit settles, as after every edit - #934)
+        app.finish_edit();
         let starts: Vec<f64> = app.song.tracks[t].arrangement.iter().map(|c| c.start).collect();
         assert_eq!(starts, vec![0.0, 4.0], "C in A's place, the lane in order: {}", app.status);
         assert_eq!(app.song.tracks[t].arrangement[0].clip.name, "C");

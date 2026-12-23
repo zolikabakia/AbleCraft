@@ -1726,6 +1726,7 @@ impl App {
         if !self.dirty {
             return;
         }
+        self.keep_lanes_in_order();
         // (the full check of every note and point - a walk over the whole Set - before the engine
         // gets an edit that may bring values from outside: an assistant's call, an import, a
         // paste, a dropped file. The Set's own controls - knobs, keys, typed fields, which hold
@@ -1752,6 +1753,42 @@ impl App {
         self.edit_gen += 1;
     }
 
+    /// Every Arrangement lane in start order after an edit (drawing, picking by number, next and
+    /// previous clip and the engine's walk count on it): a lane an edit left out of order is sorted
+    /// here, once for every edit, and the clips picked on it stay picked by their ids. Each edit
+    /// sorted its own lane, and those that put a clip on the end (a split, a drop, a recording, a
+    /// clip let go where nothing lay) left it out of order (#855, #934).
+    pub(crate) fn keep_lanes_in_order(&mut self) {
+        for t in 0..self.song.tracks.len() {
+            if self.song.tracks[t].arrangement.is_sorted_by(|a, b| a.start <= b.start) {
+                continue;
+            }
+            let lane = &self.song.tracks[t].arrangement;
+            let id_of = |c: Option<ClipSel>| match c {
+                Some(ClipSel::Arr(ct, k)) if ct == t => lane.get(k).map(|a| a.clip.id),
+                _ => None,
+            };
+            let (clip, editor) = (id_of(self.sel.clip()), id_of(self.sel.editor()));
+            let multi: Vec<(usize, usize, Option<u64>)> = self.sel.multi().iter().map(|&(mt, k)| (mt, k, if mt == t { lane.get(k).map(|a| a.clip.id) } else { None })).collect();
+            self.song.tracks[t].sort_lane();
+            let lane = &self.song.tracks[t].arrangement;
+            let at = |id: u64| lane.iter().position(|a| a.clip.id == id).map(|k| ClipSel::Arr(t, k));
+            if let Some(id) = clip {
+                self.sel.set_clip(at(id));
+            }
+            if let Some(id) = editor {
+                self.sel.set_editor(at(id));
+            }
+            if multi.iter().any(|m| m.0 == t) {
+                let m = multi.into_iter().filter_map(|(mt, k, id)| match id {
+                    Some(id) => lane.iter().position(|a| a.clip.id == id).map(|nk| (mt, nk)),
+                    None => (mt != t).then_some((mt, k)),
+                }).collect();
+                self.sel.set_multi(m);
+            }
+        }
+    }
+
     /// What the last kept change was ("Add Track", "Change Notes"...), for assistants.
     pub fn last_change(&self) -> Option<&str> {
         self.undo_names.last().map(String::as_str)
@@ -1769,6 +1806,11 @@ impl App {
             // of them, so it can't be reached again)
             if self.saved_pos.is_some_and(|p| p > self.history_pos()) {
                 self.saved_pos = None;
+            }
+            // (every edit leaves each lane in start order: `keep_lanes_in_order` - #934)
+            #[cfg(test)]
+            for t in &self.song.tracks {
+                assert!(t.arrangement.is_sorted_by(|a, b| a.start <= b.start), "{}'s lane is out of start order", t.name);
             }
             let prev = std::mem::replace(&mut self.committed, self.song.clone());
             self.undo_names.push(crate::model::describe_change(&prev, &self.song));
@@ -5226,8 +5268,8 @@ impl App {
         // (a fade the cut runs through carries on in the other piece: no dip or jump at the cut)
         let (first, second) = a.split(at);
         self.song.tracks[t].arrangement[i] = first;
-        self.song.tracks[t].arrangement.push(second);
-        self.sel.set_clip(Some(ClipSel::Arr(t, self.song.tracks[t].arrangement.len() - 1)));
+        self.song.tracks[t].arrangement.insert(i + 1, second);
+        self.sel.set_clip(Some(ClipSel::Arr(t, i + 1)));
         self.notify("Split clip");
         self.changed();
     }

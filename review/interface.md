@@ -72,10 +72,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 934. Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) (Low)
+### - [x] 934. Several edits still leave an Arrangement lane out of start order (#855 again: its fix covers the time-selection move) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 13:41 UTC. As the researched solution: `Track::sort_lane` is the one sort (replace_range, comp_take, paste_piece, the .als load and the demo use it), and `App::keep_lanes_in_order`, run at the start of `settle_edits` for every edit, sorts any lane an edit left out of order and keeps the picked clips (clip, note editor, multi-selection) by their ids; `move_arr_range`'s own sort is gone, Split puts its second piece right after the first, and in tests `commit_now` asserts every lane is in order (src/app.rs, src/editops.rs, src/model.rs, src/arrange.rs, src/als.rs, src/demo.rs). #855's test now checks after its edit settles.
+- **To verify:** `arrange::time_selection_tests::every_lane_edit_leaves_the_lane_in_start_order` (a split, a clip let go where nothing lay, a sample dropped on an audio lane: each lane in start order, the picked clip still picked; checked to fail without `keep_lanes_in_order`).
 
 `src/arrange.rs:252`: land_arr_clip's no-overlap return, the copy-drag push (783), the cross-track push (994), split_at_marker (app.rs:5209), place_dropped_clip (app.rs:3085) and record_into (app.rs:206) don't sort.
 

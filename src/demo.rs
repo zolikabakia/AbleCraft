@@ -388,7 +388,7 @@ pub fn arrange_three_minutes(s: &mut Song) {
         s.tracks[ti].arrangement.push(place(c, at * bar, bars * bar));
     }
     for t in s.tracks.iter_mut() {
-        t.arrangement.sort_by(|a, b| a.start.total_cmp(&b.start));
+        t.sort_lane();
     }
     let b = |bars: f64| bars * bar;
     // sections
