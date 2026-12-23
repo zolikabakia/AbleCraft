@@ -615,7 +615,7 @@ pub struct App {
     /// Light messages (pad grids, control surfaces) not yet sent: they go out first on later
     /// frames, within the lights' share of the MIDI-out queue - a newer state of a light takes
     /// an older one's place (#720)
-    light_backlog: Vec<(usize, [u8; 3])>,
+    light_backlog: Vec<(String, [u8; 3])>,
     /// The lights' own queue to the MIDI-out thread (`midi_out::MidiOut::lights_tx`)
     pub(crate) lights_tx: Option<std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>>,
     grid_ports: Vec<String>,
@@ -6415,21 +6415,19 @@ impl App {
     /// Brings every pad grid up to date: each pad's clip empty, there, playing, queued or
     /// recording; the scene buttons lit where a scene row has clips.
     pub fn grid_feedback(&mut self) {
-        // (what an earlier frame couldn't send goes first - #720)
-        self.flush_lights();
         use crate::surface::grid::{Cell, View};
         if self.prefs.grid_in != self.grid_ports {
             self.grid_ports = self.prefs.grid_in.clone();
             self.grid_fb.reset();
         }
-        if self.grid_ports.is_empty() {
-            return;
-        }
         let (outs, changed) = feedback_outs(&self.grid_ports, &self.midi_out_ports, &mut self.grid_outs);
         if changed {
             self.grid_fb.reset();
         }
-        if outs.is_empty() {
+        // (what an earlier frame couldn't send goes first - #720 - once the outputs are known as
+        // they are now, so none goes to a port that is no longer the grid's - #857)
+        self.flush_lights();
+        if self.grid_ports.is_empty() || outs.is_empty() {
             return;
         }
         let rec: std::collections::HashMap<u64, usize> = self.engine.lock().slot_rec.clone();
@@ -6468,15 +6466,18 @@ impl App {
     /// newer state of a light taking an older one's place) and sent from it (`flush_lights`).
     /// On a full queue #647's fix reset every light, so each frame sent them all again and a slow
     /// port's queue - which the notes, note-offs and clock share - stayed full for good (#720).
+    /// A queued light names its port by name: the port list's numbers hold for one list only
+    /// (#857: queued under one, a light went out on another port after the list changed).
     fn send_lights(&mut self, outs: &[usize], msgs: &[[u8; 3]]) {
         for &port in outs {
+            let Some(name) = self.midi_out_ports.get(port).cloned() else { continue };
             for m in msgs {
                 // (one light: its port and message, and its note or controller - a pitch bend
                 // (a fader) is one per channel, its second byte being the value)
-                let same = |e: &(usize, [u8; 3])| e.0 == port && e.1[0] == m[0] && (m[0] & 0xF0 == 0xE0 || e.1[1] == m[1]);
+                let same = |e: &(String, [u8; 3])| e.0 == name && e.1[0] == m[0] && (m[0] & 0xF0 == 0xE0 || e.1[1] == m[1]);
                 match self.light_backlog.iter_mut().find(|e| same(e)) {
                     Some(e) => e.1 = *m,
-                    None => self.light_backlog.push((port, *m)),
+                    None => self.light_backlog.push((name.clone(), *m)),
                 }
             }
         }
@@ -6496,9 +6497,15 @@ impl App {
             self.light_backlog.clear();
             return;
         };
+        // (only to a port that is still a grid's or surface's output, and at its number now: a
+        // light for any other is dropped - the reset that came with the change sends the state
+        // anew - #857)
+        let (grid, surf, ports) = (&self.grid_outs, &self.surface_outs, &self.midi_out_ports);
+        self.light_backlog.retain(|(name, _)| (grid.contains(name) || surf.contains(name)) && ports.contains(name));
         let mut sent = 0;
-        for &(port, m) in &self.light_backlog {
-            match tx.try_send((port, m)) {
+        for (name, m) in &self.light_backlog {
+            let Some(port) = self.midi_out_ports.iter().position(|p| p == name) else { break };
+            match tx.try_send((port, *m)) {
                 Ok(()) => sent += 1,
                 Err(std::sync::mpsc::TrySendError::Full(_)) => break,
                 Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
@@ -6517,14 +6524,11 @@ impl App {
             self.surface_ports = self.prefs.surface_in.clone();
             self.surface_fb.reset();
         }
-        if self.surface_ports.is_empty() {
-            return;
-        }
         let (outs, changed) = feedback_outs(&self.surface_ports, &self.midi_out_ports, &mut self.surface_outs);
         if changed {
             self.surface_fb.reset();
         }
-        if outs.is_empty() {
+        if self.surface_ports.is_empty() || outs.is_empty() {
             return;
         }
         let n = self.song.tracks.len();
@@ -6545,6 +6549,16 @@ impl App {
         self.remote_out_at = self.ui_now;
     }
 
+    /// A new list of MIDI output ports: for the app and the engine, the clock ports by name, and
+    /// queued lights only for ports still there (#857).
+    fn set_midi_out_ports(&mut self, ports: Vec<String>) {
+        self.midi_out_ports = ports.clone();
+        self.engine.lock().out_ports = ports;
+        self.apply_clock_ports();
+        let now = &self.midi_out_ports;
+        self.light_backlog.retain(|(name, _)| now.contains(name));
+    }
+
     /// Tells the engine which output ports send MIDI clock (the ticked Sync boxes).
     pub fn apply_clock_ports(&mut self) {
         let want: Vec<usize> = self.midi_out_ports.iter().enumerate().filter(|(_, n)| self.prefs.clock_out.contains(n)).map(|(i, _)| i).collect();
@@ -6561,9 +6575,7 @@ impl App {
             match rx.try_recv() {
                 Ok(ports) => {
                     self.midi_out_later = None;
-                    self.midi_out_ports = ports.clone();
-                    self.engine.lock().out_ports = ports;
-                    self.apply_clock_ports();
+                    self.set_midi_out_ports(ports);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.midi_out_later = None,
@@ -9113,6 +9125,46 @@ mod app_tests {
         // what didn't go out waits to go on a later frame
         assert!(!app.light_backlog.is_empty(), "the lights that didn't go out wait to go again");
         let _ = watchdog.join();
+    }
+
+    /// Lights queued while the pad grid's port was the first output never go out on whatever
+    /// port is first after the list changes, nor anywhere once the grid has no port: they named
+    /// their port by its number in the old list (#857).
+    #[test]
+    fn queued_lights_never_reach_a_port_that_is_no_longer_theirs() {
+        let mut app = App::for_tests();
+        for _ in 0..2 {
+            let n = app.song.tracks.len();
+            let k = app.song.add_track(TrackKind::Midi, n);
+            app.song.tracks[k].slots[0] = Some(Clip::midi("c", [0, 0, 0], 4.0));
+        }
+        app.midi_out_ports = vec!["Pads".into(), "Fader Box".into()];
+        app.prefs.grid_in = vec!["Pads".into()];
+        // a full queue of one: the grid's lights wait in the backlog
+        let (tx, _rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(1);
+        tx.send((1, [0xB0, 0, 0])).unwrap();
+        app.lights_tx = Some(tx);
+        app.grid_feedback();
+        assert!(!app.light_backlog.is_empty(), "lights wait");
+        // the list reordered: the grid's port is now the second
+        app.midi_out_ports = vec!["Fader Box".into(), "Pads".into()];
+        let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(1024);
+        app.lights_tx = Some(tx);
+        app.grid_feedback();
+        let sent: Vec<(usize, [u8; 3])> = rx.try_iter().collect();
+        assert!(!sent.is_empty(), "the grid's lights go out");
+        assert!(sent.iter().all(|(p, _)| *p == 1), "only to the grid's port, now number 1: {sent:?}");
+        // the grid given no port: what still waits goes nowhere
+        let (tx, _rx2) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(1);
+        tx.send((0, [0xB0, 0, 0])).unwrap();
+        app.lights_tx = Some(tx);
+        app.song.tracks[0].slots[0] = None;
+        app.grid_feedback();
+        app.prefs.grid_in = vec![];
+        let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(1024);
+        app.lights_tx = Some(tx);
+        app.grid_feedback();
+        assert_eq!(rx.try_iter().count(), 0, "nothing goes out with the grid gone");
     }
 
     /// A light port that stalls a while and comes back: the lights that didn't go out go out

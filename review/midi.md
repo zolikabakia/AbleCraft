@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 857. Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) (Low)
+### - [x] 857. Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 03:07 UTC. As review/solutions.md, mostly: a queued light names its port by name (`light_backlog: Vec<(String, [u8; 3])>`); `flush_lights` keeps only those for a port still among the grid's or surface's outputs and in the port list and sends each at its number now; `grid_feedback` works out its outputs before it flushes, and an empty grid or surface clears its outputs too; `set_midi_out_ports` updates the app's and engine's lists and clock ports and prunes the backlog when the slow-opening ports arrive (src/app.rs). The start-up assignment stays as it was (nothing is queued then), and the field isn't made private.
+- **To verify:** `app::app_tests::queued_lights_never_reach_a_port_that_is_no_longer_theirs` (lights queued for 'Pads' as port 0 go out only on port 1 once the list is reordered, and nowhere once the grid has no port; the old code sent them to port 0, the Fader Box), with `surface_lights_never_wait_on_a_full_queue` and `a_stalled_light_port_settles_and_leaves_the_notes_queue_alone` unchanged.
 
 `src/app.rs:6410`: `light_backlog` stores port indices; when `midi_out_ports` is replaced (late open, rescan) the #827 code resets the feedback but leaves backlog entries pointing at the old indices, so a grid's note-on lights can reach a control surface.
 
