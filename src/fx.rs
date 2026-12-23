@@ -602,7 +602,8 @@ impl Plugin for Utility {
         let g = db_to_gain(self.p.g(0));
         let width = if self.p.g(3) >= 0.5 { 0.0 } else { self.p.g(1) / 100.0 };
         let bal = self.p.g(2) / 50.0;
-        let (bl, br) = ((1.0 - bal).min(1.0), (1.0 + bal).min(1.0));
+        // (the mixer's balance law - craft-libs' `PanLaw::Zero`)
+        let (bl, br) = crate::engine::pan_gains(bal);
         let bass_mono = self.p.g(4) >= 0.5;
         if bass_mono {
             self.lp.set(FilterType::LowPass, self.p.g(5), 0.707, 0.0, self.sr);

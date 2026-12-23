@@ -291,10 +291,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** `pub const KINDS` and `pub fn create(kind) -> Option<CraftFx>` in craftfx; fx::create checks it once before its match (ids disjoint). If golden keeps any per-kind loop, iterate craftfx::KINDS. (Goes with the deletion of move_report above.) Tests: golden every_device_sounds_as_recorded, a_key_drives_a_craft_device.
 
-### - [ ] 986. Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs (Low)
+### - [x] 986. Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:15 UTC. Stereo Utility's Balance uses the mixer's balance law, `engine::pan_gains` (craft-libs' `PanLaw::Zero`, now pub(crate)), instead of writing the formula again; Balance is -50..50 so its value -1..1 is finite and in range: the same gains (src/fx.rs, src/engine.rs).
+- **To verify:** `engine::pan_law_tests::the_mixer_pan_keeps_its_gains` and `golden::every_device_sounds_as_recorded` (stereo_utility unchanged) pass, with the full suite.
 
 `src/fx.rs:601-602; src/engine.rs:4955-4959`: Utility computes `((1.0 - bal).min(1.0), (1.0 + bal).min(1.0))`; bal is clamped to [-1, 1] and finite (Params::set). engine::pan_gains is craft_audio_dsp::pan::gains(PanLaw::Zero), and engine::pan_law_tests asserts it is bit-equal to this formula for -1.2..1.2: an exact swap. (multisamp.rs:65-66 takes a raw value that could be NaN: left out.)
 

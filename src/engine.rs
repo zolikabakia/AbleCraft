@@ -4954,7 +4954,7 @@ impl Rt {
 
 /// The mixer's balance pan (centre 0 dB, the far side fading to silence): craft-libs' pan law
 /// `PanLaw::Zero`, the same sum as before, and a NaN pan now sits in the centre.
-fn pan_gains(pan: f32) -> (f32, f32) {
+pub(crate) fn pan_gains(pan: f32) -> (f32, f32) {
     craft_audio_dsp::pan::gains(pan, craft_audio_dsp::pan::PanLaw::Zero)
 }
 
