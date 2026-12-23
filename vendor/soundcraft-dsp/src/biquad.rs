@@ -65,17 +65,18 @@ impl Coeffs {
             FilterType::AllPass => Some(Shape::AllPass),
             FilterType::LowPass1 | FilterType::HighPass1 => None,
         };
-        if let Some(shape) = shape {
-            let r = Rbj::design(shape, sr, f, q, g);
-            let c = Coeffs { b0: r.b0 as f32, b1: r.b1 as f32, b2: r.b2 as f32, a1: r.a1 as f32, a2: r.a2 as f32 };
-            return if [c.b0, c.b1, c.b2, c.a1, c.a2].iter().all(|v| v.is_finite()) { c } else { Coeffs::IDENTITY };
-        }
-        // first order (6 dB/oct): craft-libs' Butterworth of order 1, one section (the bilinear
-        // transform of 1/(s+1) with a prewarped cutoff, as this module computed it before)
-        use craft_audio_dsp::design::{Band, Family, Spec};
-        let band = if kind == FilterType::LowPass1 { Band::LowPass } else { Band::HighPass };
-        let spec = Spec { family: Family::Butterworth, band, order: 1, f1: f, f2: f, ripple_db: 0.0, stop_db: 0.0 };
-        let r = craft_audio_dsp::design::design(&spec, sr).as_slice().first().copied().unwrap_or(Rbj::IDENTITY);
+        let r = match shape {
+            Some(shape) => Rbj::design(shape, sr, f, q, g),
+            // first order (6 dB/oct): craft-libs' Butterworth of order 1, one section (the bilinear
+            // transform of 1/(s+1) with a prewarped cutoff, as this module computed it before)
+            None => {
+                use craft_audio_dsp::design::{Band, Family, Spec};
+                let band = if kind == FilterType::LowPass1 { Band::LowPass } else { Band::HighPass };
+                let spec = Spec { family: Family::Butterworth, band, order: 1, f1: f, f2: f, ripple_db: 0.0, stop_db: 0.0 };
+                craft_audio_dsp::design::design(&spec, sr).as_slice().first().copied().unwrap_or(Rbj::IDENTITY)
+            }
+        };
+        // (to f32 once, and a design that isn't a number is no filter at all)
         let c = Coeffs { b0: r.b0 as f32, b1: r.b1 as f32, b2: r.b2 as f32, a1: r.a1 as f32, a2: r.a2 as f32 };
         if [c.b0, c.b1, c.b2, c.a1, c.a2].iter().all(|v| v.is_finite()) { c } else { Coeffs::IDENTITY }
     }

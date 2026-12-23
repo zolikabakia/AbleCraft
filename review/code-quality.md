@@ -302,10 +302,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Make engine::pan_gains pub(crate) and use it at fx.rs:602. Tests: engine::pan_law_tests::the_mixer_pan_keeps_its_gains, golden every_device_sounds_as_recorded (stereo_utility).
 
-### - [ ] 987. Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks (Low)
+### - [x] 987. Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:20 UTC. `Coeffs::design` gets the craft-libs design from one match (the RBJ shapes, or the order-1 Butterworth) and narrows it to f32 and checks it for NaN once, instead of in two copied blocks (vendor/soundcraft-dsp/src/biquad.rs).
+- **To verify:** `fx3::craft_biquad_tests` and `golden::every_device_sounds_as_recorded` (bit-identical) pass, `cargo test -p soundcraft-dsp` (31) and its clippy pass, with the full suite.
 
 `vendor/soundcraft-dsp/src/biquad.rs:68-72, 77-80`: The second-order and the first-order branch (6f9ef121) each end by building `Coeffs { b0: r.b0 as f32, ... }` from a craft `Rbj` and returning it if finite, else IDENTITY; only how `r` is obtained differs.
 
