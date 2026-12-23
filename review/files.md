@@ -62,10 +62,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** Keep a separate first-scan flag for `info()`/`listed()`, or answer from the loaded registry and last list during a rescan; block only `create()` of unloaded ids. Test: during a rescan a loaded plug-in's info and controls answer.
 
-### - [ ] 913. A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens (Medium)
+### - [x] 913. A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 04:44 UTC. As the Fix line's second way: a launch hands its Sets over only when every path goes as one line of text (valid text, no line break); otherwise it runs beside the running copy and opens its Sets itself (`claim_at`, src/single.rs).
+- **To verify:** `single::tests::a_path_that_cant_go_as_one_line_isnt_handed_over` (a path holding a line break: the launch runs beside the running copy and nothing reaches the running copy's intake; the old code handed it over).
 
 `src/single.rs:327`: The launch writes `abs.to_string_lossy()` one per line: invalid bytes become U+FFFD and a newline splits a path in two. The running copy still sends ACK, so the second launch exits as Handed and the Set never opens.
 

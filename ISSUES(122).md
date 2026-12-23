@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 841 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 50 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 51 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 66 | Nothing to verify yet |
+| Open, not fixed (here) | 65 | Nothing to verify yet |
 | Numbered findings | 963 | 841 fully verified (87 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 47 Medium and 69 Low findings
-and 1 Info: 66 open, 6 fixed in part and 50 fixed and not yet verified
+and 1 Info: 65 open, 6 fixed in part and 51 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -316,7 +316,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
 | 912 | Files | Medium | While a background Rescan runs, every loaded plug-in reads as missing and its controls stop working | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 04:38 |  |
-| 913 | Files | Medium | A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens | Open | 2026-12-23 02:10 |  |  |
+| 913 | Files | Medium | A Set path that isn't valid UTF-8, or holds a newline, is acknowledged by the running copy but never opens | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 04:44 |  |
 | 932 | Files | Medium | Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) | Open (held back: #829 again) | 2026-12-23 02:10 |  |  |
 | 506 | Files | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | Fixed, not yet verified | 2026-12-09 07:16 | 2026-12-09 14:20 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed in part, not yet verified (held back) | 2026-12-21 04:05 | 2026-12-21 22:20 |  |

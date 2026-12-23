@@ -321,10 +321,22 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
             let _ = conn.write_all(format!("{PROBE}\n").as_bytes()).and_then(|_| conn.flush());
             return Start::Beside;
         }
-        let mut text = String::new();
+        // (a path that can't go as one line of text - not valid text, or holding a line break -
+        // isn't handed over: the running copy took it apart, acknowledged it and opened nothing,
+        // while this launch went away; this launch opens its Sets itself instead - #913)
+        let mut abs = Vec::with_capacity(paths.len());
         for p in paths {
-            let abs = std::path::absolute(p).unwrap_or_else(|_| p.clone());
-            text.push_str(&abs.to_string_lossy());
+            match std::path::absolute(p).unwrap_or_else(|_| p.clone()).to_str() {
+                Some(t) if !t.contains(['\n', '\r']) => abs.push(t.to_string()),
+                _ => {
+                    log::warn!("a Set's path can't be handed over as text: this launch opens its Sets itself");
+                    return Start::Beside;
+                }
+            }
+        }
+        let mut text = String::new();
+        for t in &abs {
+            text.push_str(t);
             text.push('\n');
         }
         if paths.is_empty() {
@@ -622,6 +634,29 @@ mod tests {
         }
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         assert!(front, "a launch with no Set brings the window forward");
+    }
+
+    /// A Set path holding a line break isn't handed over to the running copy (which split it in
+    /// two, acknowledged it and opened nothing while this launch went away): this launch runs
+    /// beside it and opens the Set itself (#913).
+    #[test]
+    fn a_path_that_cant_go_as_one_line_isnt_handed_over() {
+        let tag = format!("nl-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
+        #[cfg(windows)]
+        let name = || {
+            use interprocess::local_socket::GenericNamespaced;
+            format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
+        };
+        #[cfg(not(windows))]
+        let name = || {
+            use interprocess::local_socket::GenericFilePath;
+            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+        };
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let odd = std::env::temp_dir().join("Two\nLines.ablecraft");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&odd), true), Start::Beside), "not handed over");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(intake.take().is_empty(), "nothing half-opened on the running copy");
     }
 
     /// Two launches at the same moment with no copy running: one becomes the first, the other
