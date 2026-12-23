@@ -18,10 +18,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 971. An assistant's `select` of one clip leaves the person's time selection and picks, so a following delete or duplicate hits those (Medium)
+### - [x] 971. An assistant's `select` of one clip leaves the person's time selection and picks, so a following delete or duplicate hits those (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 14:44 UTC. An assistant's `select` of a track or clip lets go of the time selection, the clips picked with another and the picked locator, as a click on it does (the `select` tool in src/mcp_live.rs).
+- **To verify:** `mcp_live::wait_tests::an_assistants_select_lets_go_of_the_time_selection` (a time selection over two tracks, MCP select of one Arrangement clip, then Delete: only that clip goes; checked to fail, both tracks emptied, without the fix).
 
 `src/mcp_live.rs:1344`: `select` sets only track and clip; `arr_sel`, `sel.multi` and the picked locator stay. `delete_selection` uses `delete_arr_range()` first, so a leftover time range is deleted instead of the selected clip.
 

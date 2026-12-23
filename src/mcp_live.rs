@@ -1362,6 +1362,16 @@ impl App {
                     (None, Some(sc), _) => self.sel_scene = Some((sc, self.sel.track())),
                     _ => {}
                 }
+                // a track or clip picked lets go of the time selection, the clips picked with
+                // another and the picked locator, as a click on it does: a following Delete or
+                // Duplicate acted on those instead of what was just selected (#971)
+                if track.is_some() {
+                    self.arr_sel = None;
+                    if !self.sel.multi().is_empty() {
+                        self.sel.set_multi(vec![]);
+                    }
+                    self.sel_locator = None;
+                }
                 // another track: the device number belonged to the old track's chain (Delete
                 // would remove a device on this one)
                 if self.sel.track() != track_before {
@@ -2233,6 +2243,35 @@ mod wait_tests {
         past_the_bar(&mut app);
         app.mcp_logic(&ctx);
         assert!(rx.try_recv().is_ok(), "the person's launch wakes the wait");
+    }
+
+    /// With the person's time selection over two tracks, an assistant's `select` of one
+    /// Arrangement clip and then Delete takes that clip only: the time selection stayed,
+    /// and Delete cut the range instead (#971).
+    #[test]
+    fn an_assistants_select_lets_go_of_the_time_selection() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        app.view = crate::app::View::Arrange;
+        app.song = crate::model::Song::empty();
+        let (a, b) = (app.song.add_track(crate::model::TrackKind::Midi, 0), app.song.add_track(crate::model::TrackKind::Midi, 1));
+        for t in [a, b] {
+            for at in [0.0, 8.0] {
+                app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(at, 4.0, crate::model::Clip::midi("c", [0, 0, 0], 4.0)));
+            }
+        }
+        app.song.fix();
+        app.changed();
+        app.finish_edit();
+        app.arr_sel = Some((0.0, 12.0, a, b));
+        let call = |app: &mut App, name: &str, args: Value| app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}));
+        call(&mut app, "select", json!({"track": b, "clip": 1}));
+        // (then Delete, what edit.delete runs)
+        app.delete_selection();
+        app.finish_edit();
+        let starts = |t: usize| app.song.tracks[t].arrangement.iter().map(|c| c.start).collect::<Vec<f64>>();
+        assert_eq!(starts(a), vec![0.0, 8.0], "the other track untouched");
+        assert_eq!(starts(b), vec![0.0], "only the selected clip went");
     }
 
     /// transport {action: stop, bar: 8} while stopped leaves the playhead at bar 8, as it

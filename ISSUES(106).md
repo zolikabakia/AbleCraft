@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 886 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 47 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 52 | Nothing to verify yet |
+| Open, not fixed (here) | 51 | Nothing to verify yet |
 | Numbered findings | 992 | 886 fully verified (89 %) |
 
 Separately:
@@ -282,7 +282,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 970 | Audio engine | Medium | Deleting a device can stall the audio while its plug-in shuts down under the engine lock | Open | 2026-12-23 13:20 |  |  |
-| 971 | Security and network | Medium | An assistant's `select` of one clip leaves the person's time selection and picks, so a following delete or duplicate hits those | Open | 2026-12-23 13:20 |  |  |
+| 971 | Security and network | Medium | An assistant's `select` of one clip leaves the person's time selection and picks, so a following delete or duplicate hits those | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-23 14:44 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
