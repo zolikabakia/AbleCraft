@@ -3285,14 +3285,19 @@ impl App {
             if frozen.iter().any(|&t| self.song.tracks[t].slots.get(a..=b).is_some_and(|r| r.iter().any(Option::is_some))) {
                 self.notify("Frozen clips can't be deleted: unfreeze the track first");
             }
+            // (a change - an undo step, the Set modified - only when a clip went: a block of empty
+            // slots, or one only on frozen tracks, made an empty step - #978)
+            let mut gone = false;
             for t in ts {
                 for s in a..=b {
                     if let Some(slot) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
-                        *slot = None;
+                        gone |= slot.take().is_some();
                     }
                 }
             }
-            self.changed();
+            if gone {
+                self.changed();
+            }
             return;
         }
         // a picked scene (Main column)
@@ -10150,6 +10155,30 @@ mod app_tests {
         app.sel.set_slot_block((t1, 0), (t2, 3));
         app.delete_selection();
         assert_eq!(full(&app), 0, "{}", app.status);
+    }
+
+    /// Delete on a Shift-picked block of slots that are all on a frozen track, or all empty,
+    /// deletes nothing and makes no undo step, the Set left unmodified: it made an empty step
+    /// (#978).
+    #[test]
+    fn deleting_a_block_with_nothing_to_delete_makes_no_step() {
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let t = midi_with_clip(&mut app);
+        let e = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.changed();
+        app.finish_edit();
+        app.modified = false;
+        for (track, why) in [(t, "on a frozen track"), (e, "of empty slots")] {
+            let steps = app.undo.len();
+            app.sel.set_slot_block((track, 1), (track, 0));
+            app.sel.set_track(TrackRef::Track(track));
+            app.delete_selected();
+            app.finish_edit();
+            assert_eq!(app.undo.len(), steps, "no undo step for a block {why}");
+            assert!(!app.modified, "the Set isn't modified by a block {why}");
+        }
     }
 
     /// A groove taken out of the Groove Pool renumbers the grooves of a frozen track's kept
