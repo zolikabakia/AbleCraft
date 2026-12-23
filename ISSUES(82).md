@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 910 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 37 | Nothing to verify yet |
+| Open, not fixed (here) | 36 | Nothing to verify yet |
 | Numbered findings | 992 | 910 fully verified (92 %) |
 
 Separately:
@@ -352,7 +352,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 965 | Code quality | Low | Seven more written-out xorshift32 copies in sound code beside `dsp_common::Rng` | Fixed, not yet verified | 2026-12-23 12:30 | 2026-12-23 19:06 |  |
 | 966 | Code quality | Low | prefs.rs has a fourth serde default returning true (`def_true`) beside model.rs's `yes` | Fixed, not yet verified | 2026-12-23 12:30 | 2026-12-23 19:08 |  |
 | 983 | Code quality | Low | The ten devices now on craft-libs still have their old implementations in soundcraft-dsp, which the app can never reach (about 900 lines) | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 18:55 |  |
-| 984 | Code quality | Low | Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it | Open | 2026-12-23 13:50 |  |  |
+| 984 | Code quality | Low | Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it | Fixed, not yet verified | 2026-12-23 13:50 | 2026-12-23 19:11 |  |
 | 985 | Code quality | Low | The list of moved devices is written twice (fx::create and golden::moved_devices) | Open | 2026-12-23 13:50 |  |  |
 | 986 | Code quality | Low | Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs | Open | 2026-12-23 13:50 |  |  |
 | 987 | Code quality | Low | Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks | Open | 2026-12-23 13:50 |  |  |

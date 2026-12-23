@@ -269,10 +269,12 @@ progress and the Work list of every finding are in [`ISSUES(82).md`](../ISSUES(8
 
 **Fix:** Delete them, their instantiate arms, the Maximizer window_min test, the Eq1 alias/impls, and moved_devices/move_report in golden.rs (plus the move_report sentences in golden.rs:10-12 and AUDIO-MATHS.md; its numbers are in the table already). Make trait_default_tests skip ids create() returns None for. Fix what clippy --all-targets -D warnings reports newly unused. Tests: golden every_device_sounds_as_recorded, a_key_drives_a_craft_device, the full suite, `cargo test -p soundcraft-dsp`.
 
-### - [ ] 984. Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it (Low)
+### - [x] 984. Six craftfx mappings copy the same parameters one by one; one shared map over the device's own parameter list does it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 19:11 UTC. One `same_ids` map (each of the device's parameters set under its own id, in its order) replaces the hand-written copies for Expander / Gate, Maximizer, Ring Mod, Signal Generator, Dither and Gain; the key's length is worked out once (src/craftfx.rs).
+- **To verify:** `golden::every_device_sounds_as_recorded` (unchanged) and `craftfx::tests::a_key_drives_a_craft_device` pass, with the full suite.
 
 `src/craftfx.rs:157-159, 169-171, 181-183, 194-196, 205, 213-215, 122, 141, 90`: gate, maximizer, ring_mod, signal_generator, dither and gain each run `for id in [..] { fx.set_param(id, p.get(id).unwrap_or(0.0)) }` with exactly the device INFO's ids in order (checked against GATE_PARAMS, MAX_PARAMS, RING_PARAMS, GEN_PARAMS, DITHER_PARAMS, GAIN_PARAMS); phaser and flanger each define the same `let g = |id| p.get(id).unwrap_or(0.0)`.
 

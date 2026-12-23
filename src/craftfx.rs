@@ -108,6 +108,14 @@ impl CraftFx {
     }
 }
 
+/// The map of a device whose controls the craft effect takes as they are: each of the device's
+/// parameters set under its own id, in the device's order.
+fn same_ids(p: &Params, fx: &mut dyn AudioEffect) {
+    for pi in p.info.params {
+        fx.set_param(pi.id, p.get(pi.id).unwrap_or(0.0));
+    }
+}
+
 /// `fx` (keyed by `key`) over frames `s..e` of the first `nc` channels.
 fn run(fx: &mut Box<dyn AudioEffect>, io: &mut [Vec<f32>], nc: usize, s: usize, e: usize, key: &[&[f32]; 2]) {
     // (planar slices over the block, no memory asked for)
@@ -266,7 +274,8 @@ impl Plugin for CraftFx {
             None => {
                 // (the key handed over for this block, if it covers it: the effect listens to it)
                 let keyed = std::mem::take(key_n) >= n && n > 0;
-                let key: [&[f32]; 2] = [&key[0][..if keyed { n } else { 0 }], &key[1][..if keyed { n } else { 0 }]];
+                let kn = if keyed { n } else { 0 };
+                let key: [&[f32]; 2] = [&key[0][..kn], &key[1][..kn]];
                 run(fx, io, nc, 0, n, &key);
                 if let Some(t) = then.as_mut() {
                     run_then(t, on, io, nc, 0, n);
@@ -363,11 +372,7 @@ pub fn flanger() -> CraftFx {
 /// The Expander / Gate on craft-libs' gate: the same six controls (Threshold, Ratio, Range,
 /// Attack, Hold, Release) under the same ids; a sidechain key, when the device has one, drives it.
 pub fn gate() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::dynamics::GATE_INFO, "gate", |p, fx| {
-        for id in ["threshold", "ratio", "range", "attack", "hold", "release"] {
-            fx.set_param(id, p.get(id).unwrap_or(0.0));
-        }
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::dynamics::GATE_INFO, "gate", same_ids)
 }
 
 // ------------------------------------------------------------------ Maximizer
@@ -375,11 +380,7 @@ pub fn gate() -> CraftFx {
 /// The Maximizer on craft-libs' maximizer: the same three controls (Threshold, Ceiling, Release)
 /// under the same ids; its look-ahead is the latency Delay Compensation sees.
 pub fn maximizer() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::dynamics::MAX_INFO, "maximizer", |p, fx| {
-        for id in ["threshold", "ceiling", "release"] {
-            fx.set_param(id, p.get(id).unwrap_or(0.0));
-        }
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::dynamics::MAX_INFO, "maximizer", same_ids)
 }
 
 // ------------------------------------------------------------------ Ring Mod
@@ -387,11 +388,7 @@ pub fn maximizer() -> CraftFx {
 /// The Ring Mod (kept for older Sets) on craft-libs' ring modulator: the same seven controls
 /// under the same ids (Effect, Frequency, Resonance, Mod Source, Mod Rate, Mod Depth, Mix).
 pub fn ring_mod() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::modulation::RING_INFO, "ring_mod", |p, fx| {
-        for id in ["effect", "frequency", "resonance", "mod_source", "mod_rate", "mod_depth", "mix"] {
-            fx.set_param(id, p.get(id).unwrap_or(0.0));
-        }
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::modulation::RING_INFO, "ring_mod", same_ids)
 }
 
 // ------------------------------------------------------------------ Signal Generator
@@ -400,11 +397,7 @@ pub fn ring_mod() -> CraftFx {
 /// controls under the same ids and choices (Waveform: Sine, Square, Saw, Triangle, White Noise,
 /// Pink Noise; Frequency; Level).
 pub fn signal_generator() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::utility::GEN_INFO, "signal_generator", |p, fx| {
-        for id in ["waveform", "freq", "level"] {
-            fx.set_param(id, p.get(id).unwrap_or(0.0));
-        }
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::utility::GEN_INFO, "signal_generator", same_ids)
 }
 
 // ------------------------------------------------------------------ Gain
@@ -412,18 +405,12 @@ pub fn signal_generator() -> CraftFx {
 /// The Gain device (kept for older Sets) on craft-libs' amplify: the same control and range
 /// (Gain, -96 to +24 dB; the bottom is silence).
 pub fn gain() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::utility::GAIN_INFO, "amplify", |p, fx| {
-        fx.set_param("gain", p.get("gain").unwrap_or(0.0));
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::utility::GAIN_INFO, "amplify", same_ids)
 }
 
 /// The Dither on craft-libs' dither: the same controls (Bit Depth 16/20/24, Noise Shaping).
 pub fn dither() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::utility::DITHER_INFO, "dither", |p, fx| {
-        for id in ["bits", "noise_shaping"] {
-            fx.set_param(id, p.get(id).unwrap_or(0.0));
-        }
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::utility::DITHER_INFO, "dither", same_ids)
 }
 
 /// The Invert (no controls) on craft-libs' invert, flipping all channels.
