@@ -109,6 +109,19 @@ fn label(p: &egui::Painter, at: egui::Pos2, t: &str) {
 }
 
 impl App {
+    /// A Transform or Generate tool run on the clip's notes (the selected ones, or all) in the
+    /// Set's scale and key, with the settings `vals`: the selection is let go and the status
+    /// says what it did.
+    fn run_note_tool(&mut self, nc: &mut Clip, tool: &crate::transform::Tool, vals: &[i32], changed: &mut bool) {
+        let tgt = self.target_notes(nc);
+        let in_scale = |pp: u8| self.song.in_scale(pp);
+        let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key };
+        let msg = (tool.run)(nc, &tgt, vals, &ctx);
+        self.sel.notes_mut().clear();
+        self.status = msg;
+        *changed = true;
+    }
+
     /// Indices of the notes an edit applies to: the selection, or every note.
     pub(crate) fn target_notes(&self, c: &Clip) -> Vec<usize> {
         if self.sel.notes().is_empty() {
@@ -1019,13 +1032,7 @@ impl App {
             y += 22.0;
             let tool = &crate::transform::TRANSFORMS[tf_tool - 1];
             if let Some(vals) = self.tool_params(ui, &p, lx, rx, half, &mut y, "tf", tool, "Transform", nc, changed) {
-                let tgt = self.target_notes(nc);
-                let in_scale = |pp: u8| self.song.in_scale(pp);
-                let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key };
-                let msg = (tool.run)(nc, &tgt, &vals, &ctx);
-                self.sel.notes_mut().clear();
-                self.status = msg;
-                *changed = true;
+                self.run_note_tool(nc, tool, &vals, changed);
             }
             y += 4.0;
         } else if tf_open {
@@ -1159,13 +1166,7 @@ impl App {
             y += 22.0;
             let tool = &gens[gi.min(gens.len() - 1)];
             if let Some(vals) = self.tool_params(ui, &p, lx, rx, half, &mut y, "gen", tool, "Generate", nc, changed) {
-                let tgt = self.target_notes(nc);
-                let in_scale = |pp: u8| self.song.in_scale(pp);
-                let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key };
-                let msg = (tool.run)(nc, &tgt, &vals, &ctx);
-                self.sel.notes_mut().clear();
-                self.status = msg;
-                *changed = true;
+                self.run_note_tool(nc, tool, &vals, changed);
             }
             y += 4.0;
         }

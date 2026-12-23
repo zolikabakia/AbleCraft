@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 781 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 95 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 96 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 4 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 23 | Nothing to verify yet |
+| Open, not fixed (here) | 22 | Nothing to verify yet |
 | Numbered findings | 903 | 781 fully verified (86 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-20 the list holds 5 High, 48 Medium and 68 Low findings
-and 1 Info: 23 open, 4 fixed in part and 95 fixed and not yet verified
+and 1 Info: 22 open, 4 fixed in part and 96 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -395,7 +395,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 896 | Code quality | Low | Drag pixels to whole steps with a stored remainder is written 4 times | Open | 2026-12-22 18:00 |  |  |
 | 897 | Code quality | Low | The chooser chevron is drawn by the same polyline in 5 places | Open | 2026-12-22 18:00 |  |  |
 | 898 | Code quality | Low | Putting a dropped clip in the arrangement or a slot is written twice | Open | 2026-12-22 18:00 |  |  |
-| 899 | Code quality | Low | Transform and Generate run a note tool with the same 8 lines | Open | 2026-12-22 18:00 |  |  |
+| 899 | Code quality | Low | Transform and Generate run a note tool with the same 8 lines | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:19 |  |
 | 900 | Code quality | Low | craftui has a private copy of theme::lerp | Fixed, not yet verified | 2026-12-22 18:00 | 2026-12-23 00:16 |  |
 | 901 | Code quality | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | Open | 2026-12-22 18:00 |  |  |
 | 902 | Code quality | Low | Two MCP check scripts repeat the same start-AbleCraft code | Open | 2026-12-22 18:00 |  |  |

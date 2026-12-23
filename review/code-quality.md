@@ -359,10 +359,12 @@ progress and the Work list of every finding are in [`ISSUES(122).md`](../ISSUES(
 
 **Fix:** `fn place_dropped_clip(ti, clip, at: Option<f64>)`; each caller keeps its own rule for when `at` is Some. Check: a_dropped_clip_keeps_a_filled_slot_and_the_row, new_clips_take_their_place_on_the_lane, importing_several_files_keeps_them_all.
 
-### - [ ] 899. Transform and Generate run a note tool with the same 8 lines (Low)
+### - [x] 899. Transform and Generate run a note tool with the same 8 lines (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-23 00:19 UTC. As the Fix line: `App::run_note_tool(nc, tool, vals, changed)` runs a Transform or Generate tool; both panels call it (src/clippanel.rs). Pure cleanup.
+- **To verify:** the transform/generator tests in clippanel.rs and transform.rs pass unchanged, with clippy and the full suite.
 
 `src/clippanel.rs:1021`: src/clippanel.rs:1021-1029 and 1161-1169 are identical apart from the key and label.
 
