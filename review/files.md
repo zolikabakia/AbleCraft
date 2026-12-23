@@ -51,10 +51,12 @@ progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(
 **Fix:** Give the pipe a security descriptor that allows only the current user's SID, and have the client check the server's owner (`GetNamedPipeServerProcessId` plus a token or SID check); or rotate the secret on every start.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): not proven, held back.** The test's "another user" case (the System process) is turned away because OpenProcess/OpenProcessToken fail in an ordinary run, before any SIDs are compared: with the EqualSid comparison replaced by `true` the test still passes. Taking out the `server_is_ours` call is caught, and the same-user case goes through the real pipe lookup. Still needed: a test where the SID comparison decides (a process of another user that can be opened, or a stand-in SID that differs).
 
-### - [ ] 932. Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) (Medium)
+### - [x] 932. Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 13:19 UTC. As the researched solution: `model::played_region(clip, placed)` and `PlayedRegion::shape(midi)` hold the one rule for which part of a clip plays and how a derived clip loops (a looping Session clip counts as looped; an Arrangement clip by how long it is placed); Convert to MIDI (both arms) and Slice to New MIDI Track use it, with no copy left (src/model.rs, src/convert.rs, src/editops.rs).
+- **To verify:** `app::app_tests::converting_a_looping_session_clip_keeps_its_loop` (an 8-beat looping slot clip, (start, loop start) (0, 4) and (6, 4), through Convert to MIDI and Slice: (8, 4, 0) and (4, 0, 2); checked to fail, loop start 0, on the old code).
 
 `src/convert.rs:263`: The Slot branch analyses start_marker..clip_end and leaves loop_start at 0, ignoring the audio's loop_start: an 8-beat clip looping 4..8 becomes MIDI looping 0..8.
 

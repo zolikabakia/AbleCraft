@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 886 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 36 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 7 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 63 | Nothing to verify yet |
+| Open, not fixed (here) | 62 | Nothing to verify yet |
 | Numbered findings | 992 | 886 fully verified (89 %) |
 
 Separately:
@@ -304,7 +304,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 982 | Interface | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | Open (held back: #541 again) | 2026-12-23 13:20 |  |  |
 | 609 | Files | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | Fixed, not yet verified | 2026-12-12 13:10 | 2026-12-13 01:30 |  |
 | 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed in part (plug-ins named; rendering them needs the person's choice, see its section) | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
-| 932 | Files | Medium | Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) | Open (held back: #829 again) | 2026-12-23 02:10 |  |  |
+| 932 | Files | Medium | Converting a looping Session clip to MIDI loops a different stretch than the audio (#829 again: its fix covers the arrangement clip) | Fixed, not yet verified | 2026-12-23 02:10 | 2026-12-23 13:19 |  |
 | 973 | Files | Medium | Loading a kit or rack, or opening a Live Set, reloads all settings from disk and re-applies them to the engine | Open | 2026-12-23 13:20 |  |  |
 | 974 | Files | Medium | On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy | Open | 2026-12-23 13:20 |  |  |
 | 975 | Files | Medium | An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' | Open | 2026-12-23 13:20 |  |  |

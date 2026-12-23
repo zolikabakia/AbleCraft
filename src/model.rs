@@ -1749,6 +1749,59 @@ pub fn clip_pos(c: &Clip, el: f64) -> f64 {
     if p < le { p } else { ls + (p - le).rem_euclid(le - ls) }
 }
 
+/// What part of a clip plays, and how a clip made from it (Convert to MIDI, Slice to New MIDI
+/// Track) plays and loops the same way: beats `from..to` of the clip, where in them its play
+/// begins (`play_at`) and its loop starts (`loop_at`, None when it doesn't loop). The one rule for
+/// both: a Session clip that loops counts as looped; an Arrangement clip as long as it is placed
+/// (#829, and #932: the slot arm and the slicer each had their own copy, and a looping Session
+/// clip's MIDI looped another stretch).
+pub struct PlayedRegion {
+    pub from: f64,
+    pub to: f64,
+    pub play_at: f64,
+    pub loop_at: Option<f64>,
+}
+
+/// The part of `c` that plays: in a Session slot (`placed` None), or placed in the Arrangement
+/// with its offset and length (`placed`: (offset, len)). See `PlayedRegion`.
+pub fn played_region(c: &Clip, placed: Option<(f64, f64)>) -> PlayedRegion {
+    let end = clip_end(c);
+    let ls = c.loop_start.clamp(0.0, (end - 0.0625).max(0.0));
+    // (where its play begins; and whether it plays round its loop)
+    let (b0, looped, played_to) = match placed {
+        // (to its End when it doesn't loop: past it is audio never heard - #118)
+        None => (c.start_marker.clamp(0.0, (end - 0.0625).max(0.0)), c.looping, end),
+        // (one pass of what it plays, from where its play begins; a looping clip placed longer
+        // than one pass converts its whole loop - #118, #829)
+        Some((offset, len)) => {
+            let b0 = clip_pos(c, offset);
+            (b0, c.looping && b0 + len > end + 1e-9, (b0 + len).min(end))
+        }
+    };
+    let from = if looped { b0.min(ls) } else { b0 };
+    let to = if looped { end } else { played_to }.max(from + 0.25);
+    PlayedRegion { from, to, play_at: b0 - from, loop_at: looped.then_some(ls - from) }
+}
+
+impl PlayedRegion {
+    /// Makes `midi` (a clip `to - from` long) play from where the region's play begins and loop
+    /// where it loops (not at all when it doesn't).
+    pub fn shape(&self, midi: &mut Clip) {
+        let last = (self.to - self.from - 0.0625).max(0.0);
+        match self.loop_at {
+            Some(ls) => {
+                midi.looping = true;
+                midi.loop_start = ls.clamp(0.0, last);
+                midi.start_marker = self.play_at.clamp(0.0, last);
+            }
+            None => {
+                midi.looping = false;
+                midi.start_marker = 0.0;
+            }
+        }
+    }
+}
+
 /// A short name for what changed from `a` to `b`, for the Undo History list ("2 Bass: Volume",
 /// "Add Track", "Edit Notes"...). The first difference found names the step.
 pub fn describe_change(a: &Song, b: &Song) -> String {

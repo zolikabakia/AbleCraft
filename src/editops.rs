@@ -549,24 +549,19 @@ impl App {
             return;
         };
         let (ti, clip, place) = match sel {
+            // (which part plays and how the new clip loops: the one rule Convert to MIDI uses too
+            // - `model::played_region`, #272, #524, #932)
             ClipSel::Slot(ti, s) => match self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).and_then(|c| c.clone()) {
                 Some(c) => {
-                    // (to the clip's End when it doesn't loop: past it is audio never heard -
-                    // #272)
-                    let b0 = c.start_marker;
-                    let b1 = crate::model::clip_end(&c).max(b0 + 0.25);
-                    (ti, c, (Some(s), None, b0, b1))
+                    let region = crate::model::played_region(&c, None);
+                    (ti, c, (Some(s), None, region))
                 }
                 None => return,
             },
             ClipSel::Arr(ti, k) => match self.song.tracks.get(ti).and_then(|t| t.arrangement.get(k)).cloned() {
                 Some(a) => {
-                    // (where the clip's play begins, through its loop; and no further than its
-                    // End - or, looping, its loop's end: past it the audio read straight on
-                    // instead of wrapping as it plays - #272)
-                    let b0 = crate::model::clip_pos(&a.clip, a.offset);
-                    let b1 = (b0 + a.len).min(crate::model::clip_end(&a.clip)).max(b0 + 0.25);
-                    (ti, a.clip, (None, Some((a.start, a.len)), b0, b1))
+                    let region = crate::model::played_region(&a.clip, Some((a.offset, a.len)));
+                    (ti, a.clip, (None, Some((a.start, a.len)), region))
                 }
                 None => return,
             },
@@ -580,10 +575,8 @@ impl App {
             self.notify("That isn't an audio clip (or its audio isn't loaded)");
             return;
         };
-        let (slot, arr_start, play0, b1) = place;
-        // a looping clip is sliced from its loop's start too (when that is before where it
-        // plays from), so the new clip loops as it does: the intro once, then the loop - #524
-        let b0 = if clip.looping { play0.min(clip.loop_start.clamp(0.0, (b1 - 0.25).max(0.0))) } else { play0 };
+        let (slot, arr_start, region) = place;
+        let (b0, b1) = (region.from, region.to);
         let tempo = self.song.tempo;
         let sr = data.sr.max(1.0);
         let frame_at = |b: f64| ((crate::model::audio_secs(&clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch().first().map(|c| c.len()).unwrap_or(0));
@@ -628,11 +621,7 @@ impl App {
         kit.pads_by_note = true;
         kit.preset = clip.name.clone();
         let mut midi = Clip::midi(&clip.name, clip.color, b1 - b0);
-        midi.looping = clip.looping;
-        midi.start_marker = play0 - b0;
-        if clip.looping {
-            midi.loop_start = (clip.loop_start - b0).clamp(0.0, (b1 - b0 - 0.0625).max(0.0));
-        }
+        region.shape(&mut midi);
         let mut lost = 0usize;
         for (k, &sb) in starts.iter().enumerate() {
             let eb = starts.get(k + 1).copied().unwrap_or(b1 - b0);
@@ -683,7 +672,7 @@ impl App {
             self.sel.set_clip(Some(ClipSel::Slot(nt, s)));
         } else if let Some((st, alen)) = arr_start {
             // (looping, it fills the place the clip filled; else as long as what it plays)
-            let len = if midi.looping { alen } else { b1 - play0 };
+            let len = if midi.looping { alen } else { b1 - b0 };
             t.arrangement.push(ArrClip::new(st, len, midi));
         }
         // (a slice that couldn't be written is said, not left out without a word - #754)

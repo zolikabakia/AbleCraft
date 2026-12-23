@@ -9397,6 +9397,48 @@ mod app_tests {
         }
     }
 
+    /// A looping Session clip converted to MIDI, or sliced to a new MIDI track, loops the same
+    /// stretch: (start, loop start) (0, 4) gives an 8-beat clip looping from 4, and (6, 4) a
+    /// 4-beat clip looping from its start and playing from 2 - the slot arm looped from 0 (#932).
+    #[test]
+    fn converting_a_looping_session_clip_keeps_its_loop() {
+        let sr = 48_000.0f32;
+        // clicks at beats 0, 4 and 6 of an 8-beat clip (4 s at 120 BPM)
+        let mut x = vec![0.0f32; 192_000];
+        for at in [0usize, 96_000, 144_000] {
+            for (i, v) in x.iter_mut().enumerate().skip(at).take(2_000) {
+                *v = if i % 2 == 0 { 0.8 } else { -0.8 };
+            }
+        }
+        let td = crate::test_dir::TestDir::new("convert-session-loop");
+        for (start, want) in [(0.0, (8.0, 4.0, 0.0)), (6.0, (4.0, 0.0, 2.0))] {
+            for slice in [false, true] {
+                let mut app = App::for_tests();
+                app.path = Some(td.join("Set.ablecraft"));
+                app.song.tempo = 120.0;
+                let t = app.song.add_track(TrackKind::Audio, 0);
+                let mut c = Clip::midi("loop", [0, 0, 0], 8.0);
+                c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(Arc::new(AudioData::new(sr, vec![x.clone()]))) });
+                c.looping = true;
+                c.loop_start = 4.0;
+                c.start_marker = start;
+                app.song.tracks[t].slots = vec![Some(c)];
+                app.finish_edit();
+                app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+                if slice {
+                    app.slice_to_new_midi_track(0);
+                } else {
+                    app.convert_to_midi("drums");
+                }
+                let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.slots.first().is_some_and(|s| s.is_some())).expect("the new track");
+                let m = nt.slots[0].as_ref().unwrap();
+                assert!(m.looping, "it loops (start {start}, slice {slice})");
+                let got = (m.length, m.loop_start, m.start_marker);
+                assert!((got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6 && (got.2 - want.2).abs() < 1e-6, "start {start}, slice {slice}: {got:?}, not {want:?}");
+            }
+        }
+    }
+
     /// Slice to New MIDI Track on a Set whose default MIDI track has an instrument and an
     /// effect: the slicer's kit takes the instrument's place, the effect stays after it - one
     /// instrument, never two (#265).
