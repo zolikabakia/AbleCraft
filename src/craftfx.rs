@@ -482,6 +482,26 @@ pub fn pitch_shifter() -> CraftFx {
     .mix("mix")
 }
 
+// ------------------------------------------------------------------ Channel EQ
+
+/// The Channel EQ on craft-libs' simple EQ: Low a shelf at 100 Hz, Mid a peak at Mid Freq whose
+/// band widens as it is pushed harder (as before), High a shelf at 7 kHz, Output as it is; its
+/// Low Cut, an 80 Hz high-pass craft-libs' EQ hasn't got, is AbleCraft's own, in front.
+pub fn channel_eq() -> CraftFx {
+    CraftFx::new(&crate::fx3::TONE_INFO, "simple_eq", |p, fx| {
+        let g = |id: &str| p.get(id).unwrap_or(0.0);
+        fx.set_param("low", g("low"));
+        fx.set_param("low_freq", 100.0);
+        fx.set_param("mid", g("mid"));
+        fx.set_param("mid_freq", p.get("mid_freq").unwrap_or(1500.0));
+        fx.set_param("mid_q", 0.7 + g("mid").abs() / 24.0);
+        fx.set_param("high", g("high"));
+        fx.set_param("high_freq", 7000.0);
+        fx.set_param("output", g("output"));
+    })
+    .low_cut("low_cut", 80.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,6 +593,33 @@ mod tests {
         let rms = |v: &[f32]| (v.iter().map(|a| a * a).sum::<f32>() / v.len() as f32).sqrt();
         let want = rms(&x[2048..x.len() - lat]);
         assert!((rms(late) / want - 1.0).abs() < 0.15, "Mix 50 at no shift keeps the level: {} vs {want}", rms(late));
+    }
+
+    /// The Channel EQ on craft-libs: a +12 dB Mid lifts a tone at Mid Freq by about 12 dB, and
+    /// its own Low Cut, in front, takes a 30 Hz tone well down only while it is on (#992).
+    #[test]
+    fn the_channel_eq_boosts_its_mid_and_cuts_its_lows() {
+        let level = |settings: &[(&str, f32)], hz: f32| {
+            let mut fx = channel_eq();
+            for (id, v) in settings {
+                fx.set_param(id, *v);
+            }
+            fx.prepare(48_000.0, 512, 2);
+            let mut last = vec![];
+            for b in 0..40 {
+                let x: Vec<f32> = (0..512).map(|i| (std::f32::consts::TAU * hz * (b * 512 + i) as f32 / 48_000.0).sin() * 0.1).collect();
+                let mut io = vec![x.clone(), x];
+                fx.process(&mut io, 512);
+                last = io[0].clone();
+            }
+            last.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+        };
+        let flat = level(&[], 1500.0);
+        let boosted = level(&[("mid", 12.0), ("mid_freq", 1500.0)], 1500.0);
+        let db = 20.0 * (boosted / flat).log10();
+        assert!((db - 12.0).abs() < 1.0, "the Mid lifts by {db} dB");
+        let (open, cut) = (level(&[], 30.0), level(&[("low_cut", 1.0)], 30.0));
+        assert!(cut < open * 0.3, "Low Cut takes 30 Hz down: {cut} vs {open}");
     }
 
     /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first

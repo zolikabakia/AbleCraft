@@ -1495,7 +1495,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
         "vinyl" => Box::new(crate::fx2::Vinyl::new()),
         "time_align" => Box::new(crate::fx3::TimeAlign::new()),
         "speaker_cab" => Box::new(crate::fx3::SpeakerCab::new()),
-        "channel_eq" => Box::new(crate::fx3::ToneEq::new()),
+        "channel_eq" => Box::new(crate::craftfx::channel_eq()),
         "filter_delay" => Box::new(crate::fx3::FilterDelay::new()),
         "grain_delay" => Box::new(crate::fx3::GrainDelay::new()),
         "bus_comp" => Box::new(crate::fx3::BusComp::new()),

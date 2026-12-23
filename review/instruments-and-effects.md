@@ -83,10 +83,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give Looper a `tail_samples` of usize::MAX (or the loop length) while Play/Overdub with len > 0. Test through the engine: a recorded loop with a silent gap keeps playing with no input.
 
-### - [ ] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
+### - [x] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
+- **Fixed:** 2026-12-23 18:51 UTC. Trim, Pitch Shifter and Channel EQ run on craft-libs, one commit each, with the same parameters, names, ranges, Set keys and screen-reader names (src/craftfx.rs, src/fx.rs): Trim on `amplify` then `invert` (the adapter's new second effect, crossfading 10 ms when switched so Phase Invert doesn't click), Pitch Shifter on `voice_pitch` with Keep Formants off and AbleCraft's own Mix (the dry delayed by the reported latency), Channel EQ on `simple_eq` with AbleCraft's own 80 Hz Low Cut in front. Their golden runs were re-recorded (the guard checked them not silent); docs/AUDIO-MATHS.md has their rows and the 'what stays and why' list with the closer matches named (surround_reverb, parametric_eq_full, voice_pitch).
+- **To verify:** `craftfx::tests::the_trim_sets_its_level_and_phase`, `craftfx::tests::the_pitch_shifters_mix_is_in_step_with_its_latency`, `craftfx::tests::the_channel_eq_boosts_its_mid_and_cuts_its_lows`, and `golden::every_device_sounds_as_recorded` (the re-recorded runs fail on the old devices).
 
 `src/fx*.rs (trim, pitch_shifter, channel_eq), src/craftfx.rs`: Read-only comparison of all 56 effects not on craft-libs (2026-12-23): 45 have no craft-libs equivalent; of 11 partial matches, only these lose nothing a Set uses: trim = craft `amplify` + `invert` (gain -96..+12 fits -96..+24; needs craftfx to chain two effects); pitch_shifter = craft `voice_pitch` with Keep Formants off (semitones, cents; keep AbleCraft's Mix, with the dry signal delayed by its reported 10 ms latency); channel_eq = craft `simple_eq` (low/mid/high gains and mid_freq fit; keep AbleCraft's Low Cut high-pass in front; shelf shapes differ). The others stay (Room/Plate Reverb lack Diffusion; 7-band EQ lacks 6/18 dB slopes; Saturator lacks Medium/Digital Clip; Lo-Fi lacks noise and non-divider rates; Bus Comp lacks Auto release and Soft Clip; Multiband Dynamics lacks Amount; DC offset's 5 Hz is below craft's 20 Hz; Compressor, De-Esser, Convolution (no user impulse files), delays, Chorus and the rest lack controls). The person's rule (2026-12-23): every effect craft-libs covers moves; keep ours where it doesn't.
 
