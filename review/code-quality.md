@@ -198,10 +198,12 @@ progress and the Work list of every finding are in [`ISSUES(81).md`](../ISSUES(8
 
 **Fix:** `fn push_defaults(d: &Device, names: &[&str], edits: &mut Vec<(usize, f32)>)` beside pidx/pval, called in the three double_clicked branches. Covered by every_device_panel_draws_with_no_sound; add a one-line Harness double-click check.
 
-### - [ ] 949. The root-note menu and the clip grid menu are each written twice (Low)
+### - [x] 949. The root-note menu and the clip grid menu are each written twice (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:55 UTC, commit `e946aff4` (Cycle 7 duplicate-code and filler check (two read-only checkers))
+- **Fixed:** 2026-12-23 20:14 UTC. `App::key_menu_items(ui, names)` and `App::grid_menu_items(ui)` hold the root-note and grid menu items, called inside the existing popups of the clip panel (NOTE_NAMES) and control bar (NOTE_NAMES_DUAL) and the two grid choosers; each site keeps its chooser, id and hint (src/clippanel.rs, src/controlbar.rs).
+- **To verify:** `the_control_bars_targets_are_named_and_answer_clicks_and_drags`, the clip panel tests and the full suite pass, with clippy.
 
 `src/clippanel.rs:583, 925, 1264; src/controlbar.rs:645`: The root-note popup body is the same in the clip panel (NOTE_NAMES) and the control bar (NOTE_NAMES_DUAL), only the name list differs. The grid popup `for (lab, g) in GRIDS {...}` is the same at clippanel.rs:925-931 and 1264-1270. The scale menus differ and stay.
 

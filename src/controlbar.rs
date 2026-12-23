@@ -642,15 +642,7 @@ impl App {
         field(&p, kr, kresp.hovered());
         p.with_clip_rect(kr).text(pos2(kr.left() + 6.0, cy), Align2::LEFT_CENTER, self.song_key_label(), font.clone(), FIELD_TXT());
         chooser_arrow(&p, pos2(kr.right() - 8.0, cy), GLYPH());
-        egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| {
-            for (k, name) in NOTE_NAMES_DUAL.iter().enumerate() {
-                if ui.selectable_label(self.song.key as usize % 12 == k, *name).clicked() {
-                    self.song.key = k as u8;
-                    self.changed();
-                    ui.close();
-                }
-            }
-        });
+        egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| self.key_menu_items(ui, &NOTE_NAMES_DUAL));
         self.hint(&kresp, "Current Scale Root", "The root note of the Set's scale; new clips use it, and selected clips change to it.");
         let scr = at(468.0, 86.0);
         let scresp = crate::craftpress::press(ui, Id::new("cb_scalename"), scr, cb_name("cb_scalename"), crate::craftpress::Kind::Button, None, false);

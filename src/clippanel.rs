@@ -109,6 +109,27 @@ fn label(p: &egui::Painter, at: egui::Pos2, t: &str) {
 }
 
 impl App {
+    /// The root-note menu's items (`names` for C .. B): picking one sets the Set's key.
+    pub(crate) fn key_menu_items(&mut self, ui: &mut egui::Ui, names: &[&str]) {
+        for (k, name) in names.iter().enumerate() {
+            if ui.selectable_label(self.song.key as usize % 12 == k, *name).clicked() {
+                self.song.key = k as u8;
+                self.changed();
+                ui.close();
+            }
+        }
+    }
+
+    /// The note editor's grid menu items: picking one sets the grid.
+    fn grid_menu_items(&mut self, ui: &mut egui::Ui) {
+        for (lab, g) in GRIDS {
+            if ui.selectable_label((self.pr_grid - g).abs() < 1e-9, lab).clicked() {
+                self.pr_grid = g;
+                ui.close();
+            }
+        }
+    }
+
     /// A Transform or Generate tool run on the clip's notes (the selected ones, or all) in the
     /// Set's scale and key, with the settings `vals`: the selection is let go and the status
     /// says what it did.
@@ -580,15 +601,7 @@ impl App {
                 }
                 self.hint(&sresp, "Scale Awareness", "When on (purple), this clip's editor follows the Set's scale.");
                 let kresp = chooser(ui, Rect::from_min_size(pos2(lx + 20.0, y), vec2(half - 20.0, 16.0)), Id::new("cp_root"), &self.song_key_label(), true);
-                egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| {
-                    for (k, name) in NOTE_NAMES.iter().enumerate() {
-                        if ui.selectable_label(self.song.key as usize % 12 == k, *name).clicked() {
-                            self.song.key = k as u8;
-                            self.changed();
-                            ui.close();
-                        }
-                    }
-                });
+                egui::Popup::menu(&kresp).style(crate::menus::themed_popup).show(|ui| self.key_menu_items(ui, &NOTE_NAMES));
                 let scresp = chooser(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_scalename"), self.song.scale_name(), true);
                 egui::Popup::menu(&scresp).style(crate::menus::themed_popup).show(|ui| {
                     for (si, s) in SCALES.iter().enumerate() {
@@ -922,14 +935,7 @@ impl App {
             y += 42.0;
             let sl = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_setlen"), "Set Length", false, true);
             let gresp = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_grid2"), &grid_name(self.pr_grid), true);
-            egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
-                for (lab, g) in GRIDS {
-                    if ui.selectable_label((self.pr_grid - g).abs() < 1e-9, lab).clicked() {
-                        self.pr_grid = g;
-                        ui.close();
-                    }
-                }
-            });
+            egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| self.grid_menu_items(ui));
             if sl.clicked() {
                 for &i in &tgt {
                     nc.notes[i].len = self.pr_grid;
@@ -1261,14 +1267,7 @@ impl App {
         p.text(pos2(gr.right() - 14.0, cy), Align2::RIGHT_CENTER, grid_name(self.pr_grid), FontId::proportional(12.0), TXT());
         let c = pos2(gr.right() - 6.0, cy);
         crate::widgets::chevron(p, c, TXT(), 1.4);
-        egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| {
-            for (lab, g) in GRIDS {
-                if ui.selectable_label((self.pr_grid - g).abs() < 1e-9, lab).clicked() {
-                    self.pr_grid = g;
-                    ui.close();
-                }
-            }
-        });
+        egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| self.grid_menu_items(ui));
         self.hint(&gresp, "Grid", "The note editor's grid: new notes, drags and Quantize snap to it.");
     }
 
