@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Frames per processing step. Events land on exact frames inside each step.
 pub const CHUNK: usize = 64;
+/// The largest callback block the output buffers are given room for ahead (frames).
+const OUT_ROOM: usize = 8_192;
 /// How many replaced Delay Compensation waits the audio thread keeps for the screen to let go
 /// of (room made once; past it, rare, one is freed there) - #706.
 const PDC_RETIRED_MAX: usize = 8;
@@ -3146,9 +3148,24 @@ impl Rt {
         for u in song.all_tracks().flat_map(|t| sidechains_deep(&t.devices)) {
             self.sc_bus.entry(u).or_insert_with(|| vec![vec![0.0; CHUNK]; 2]);
         }
+        // the output buffers given room for the largest callback block there is likely to be
+        // (and 5.1's when Main Out is 5.1), here: grown or let go in `render` they asked for or
+        // freed memory on the audio thread (#909)
+        let frames = OUT_ROOM.max(self.out_frames);
+        for (b, ch) in [(&mut self.out, 2), (&mut self.cue_out, 2), (&mut self.ext_out, EXT_CH)] {
+            b.reserve((frames * ch).saturating_sub(b.len()));
+        }
+        if song.surround {
+            self.out6.reserve((frames * 6).saturating_sub(self.out6.len()));
+        }
         // clips with a Groove Pool groove play their grooved notes
         let old = std::mem::replace(&mut self.song, grooved);
         self.plan_for(song);
+        // (a sidechain no device listens to any more lets its buffer go here, not in the audio
+        // callback - #909)
+        if let Some(bp) = self.block_plan.clone() {
+            self.sc_bus.retain(|k, _| bp.sc_wanted.contains(k));
+        }
         // who plays while something is soloed (#756, #757)
         let (heard, rets) = song.solo_heard();
         self.solo = Arc::new((heard.iter().chain(rets.iter()).any(|h| !h)).then_some((heard, rets)));
@@ -3705,8 +3722,9 @@ impl Rt {
         self.ext_out.resize(frames * EXT_CH, 0.0);
         if self.song.surround {
             self.out6.resize(frames * 6, 0.0);
-        } else if !self.out6.is_empty() {
-            self.out6 = Vec::new();
+        } else {
+            // (only marked unused: its room is kept for the next time - #909)
+            self.out6.clear();
         }
         let mut done = 0;
         while done < frames {
@@ -4078,7 +4096,6 @@ impl Rt {
         self.midi_route.iter_mut().for_each(Vec::clear);
         // the tracks some device listens to (Sidechain)
         let sc_wanted = &bp.sc_wanted;
-        self.sc_bus.retain(|k, _| sc_wanted.contains(k));
         // Delay Compensation: the waits that line every sound up, worked out again only when
         // the routing or a device's hold-up has changed (off: nothing waits)
         let pdc = self.pdc_for(&song, &bp);
@@ -8659,6 +8676,41 @@ mod routing_engine_tests {
         let (data, _) = render_track(&s, ai, 48_000).expect("a render");
         let peak = data.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         assert!(peak > 0.01, "the grouped track's sound is in the render: {peak}");
+    }
+
+    /// The audio callback asks for no memory and frees none when Main Out 5.1 is switched on,
+    /// off and on, when the callback asks for a bigger block, or when a sidechain is taken away:
+    /// each is made ready (or let go) on the screen's side, when the Set syncs (#909).
+    #[test]
+    fn render_asks_for_no_memory_across_layout_changes() {
+        let (mut s, ua, _, uc) = set();
+        let ci = s.tracks.iter().position(|t| t.uid == uc).unwrap();
+        let mut comp = s.device("compressor").expect("a compressor");
+        comp.sidechain = Some(ua);
+        s.tracks[ci].devices.push(comp);
+        s.fix();
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.threads_here = 1;
+        rt.back_to_arrangement();
+        rt.play();
+        for _ in 0..4 {
+            rt.render(512);
+        }
+        let quiet = |rt: &mut Rt, frames: usize, what: &str| {
+            let (asked, freed, _) = crate::alloc_count::count(|| rt.render(frames));
+            assert_eq!((asked, freed), (0, 0), "{what}");
+        };
+        quiet(&mut rt, 512, "the keyed effect running");
+        for (on, what) in [(true, "5.1 on"), (false, "5.1 off"), (true, "5.1 on again")] {
+            s.surround = on;
+            rt.sync(&s);
+            quiet(&mut rt, 512, what);
+        }
+        rt.sync(&s);
+        quiet(&mut rt, 4_096, "a bigger block");
+        s.tracks[ci].devices.last_mut().unwrap().sidechain = None;
+        rt.sync(&s);
+        quiet(&mut rt, 512, "the sidechain taken away");
     }
 
     /// A track peaking at +6 dB rendered offline (Freeze, Consolidate, an export) keeps its peaks

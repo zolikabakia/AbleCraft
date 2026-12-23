@@ -65,10 +65,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Clamp only on the way to the sound card (in the output callback), not in the engine's master buffer that offline renders read. Test: a render of a +6 dB sine to float keeps peaks above 1.0; the live callback path still clamps.
 
-### - [ ] 909. The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs (Medium)
+### - [x] 909. The audio callback allocates and frees when 5.1 is switched, a buffer grows, a sidechain is removed or a keyed effect first runs (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 02:10 UTC, commit `7bd598e7` (Cycle 7 medium review, parts 1-8)
+- **Fixed:** 2026-12-23 03:50 UTC. As the Fix line, checked against the code: `sync_with` gives the output buffers (`out`, `cue_out`, `ext_out`) room for the largest callback block likely (8,192 frames, or more if one was seen) and `out6` its room when Main Out is 5.1; `render` only marks `out6` unused when 5.1 is off (its room kept); a sidechain no device listens to lets its buffer go in `sync_with`, no longer in the audio callback (src/engine.rs). The keyed effect's key buffer was already made at sync (`dr.work`), so `lagged_key`'s fallback isn't reached and is left as it is.
+- **To verify:** `engine::routing_engine_tests::render_asks_for_no_memory_across_layout_changes` (the first render after each change asks for and frees no memory: the keyed effect running, 5.1 on, off and on again, a 4,096-frame block, the sidechain taken away; the old code asked for memory at '5.1 on' and at the bigger block).
 
 `src/engine.rs:3645, 4019, 5918`: `render` grows `out6` to frames*6 when Main Out 5.1 turns on and frees it when it turns off; `out`/`cue_out`/`ext_out` grow with a bigger callback buffer; `sc_bus.retain` frees a removed sidechain's buffers on the audio thread; `lagged_key` builds a new `vec!` the first time a keyed effect runs.
 
