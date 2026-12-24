@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(36).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(31).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 960 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed and verified (in `FIXED.md`) | 965 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 25 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 8 | Nothing to verify yet |
-| Numbered findings | 996 | 960 fully verified (96 %) |
+| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 4 | Nothing to verify yet |
+| Numbered findings | 996 | 965 fully verified (97 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 4 High, 14 Medium and 17 Low findings
-and 1 Info: 8 open, 3 fixed in part and 25 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 4 High, 11 Medium and 15 Low findings
+and 1 Info: 4 open, 2 fixed in part and 25 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -291,12 +291,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 982 | Interface | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-24 01:24 |  |
-| 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-24 01:48 |  |
-| 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed, not yet verified | 2026-12-21 04:05 | 2026-12-24 01:30 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Fixed, not yet verified | 2026-12-22 10:45 | 2026-12-24 01:36 |  |
-| 981 | Song model and editing | Medium | Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-24 01:18 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -321,10 +316,10 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Audio engine](review/audio-engine.md) (2)
 - [Security and network](review/security-and-network.md) (1)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (6)
-- [Files](review/files.md) (2)
+- [Interface](review/interface.md) (5)
+- [Files](review/files.md) (0)
 - [Instruments and effects](review/instruments-and-effects.md) (1)
-- [Song model and editing](review/song-model-and-editing.md) (2)
+- [Song model and editing](review/song-model-and-editing.md) (0)
 - [Tests and startup](review/tests-and-startup.md) (2)
 - [Build and release](review/build-and-release.md) (13)
 - [CI](review/ci.md) (2)

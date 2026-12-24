@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(36).md`](ISSUES(36).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(31).md`](ISSUES(31).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 960 findings: 39 High, 467 Medium, 453 Low and 1 Info.
+On 2026-12-22 this list holds 965 findings: 39 High, 470 Medium, 455 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -219,7 +219,7 @@ of the commit that took the finding off the open list (named after it).
 | 857 | Low | Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) | 2026-12-23 03:07 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `queued_lights_never_reach_a_port_that_is_no_longer_theirs` fails with the fix's non-test code taken out at `de7c6b81` and passes with it in. |
 | 972 | Low | With two Sync inputs both sending MIDI clock, the tempo never follows | 2026-12-23 14:48 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `two_clock_inputs_still_set_the_tempo` fails with the fix's non-test code (`065b27f6`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 
-## Interface (238)
+## Interface (239)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -461,8 +461,9 @@ of the commit that took the finding off the open list (named after it).
 | 977 | Low | Shift+Left from the insert marker grows the Arrangement time selection one step and then stops | 2026-12-23 16:19 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `shift_left_keeps_growing_the_time_selection` fails with the fix's non-test code (`5aafcde2`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 978 | Low | Delete on a Shift-picked slot block makes an undo step even when nothing is deleted | 2026-12-23 16:12 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `deleting_a_block_with_nothing_to_delete_makes_no_step` fails with the fix's non-test code (`ffd9c4db`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 979 | Low | Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off | 2026-12-23 16:06 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_gate_clips_launch_keeps_the_selection_with_select_on_launch_off` fails with the fix's non-test code (`5bf6c223`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
+| 982 | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | 2026-12-24 01:24 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `detail::envelope_drag_tests::a_click_on_a_point_adds_no_undo_step` fails with the fix's non-test code (`b9f42bfb`) taken out and passes with it in. |
 
-## Files (93)
+## Files (95)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -554,11 +555,13 @@ of the commit that took the finding off the open list (named after it).
 | 975 | Medium | An SFZ instrument that keeps its regions in `#include`d files loads as 'no samples in it' | 2026-12-23 16:01 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `an_instrument_with_its_regions_in_an_include_loads_them` fails with the fix's non-test code (`f50e7825`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 974 | Medium | On Windows a launch can take a busy pipe for 'nothing running' and start a second full copy | 2026-12-23 15:56 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_launch_waits_out_a_busy_pipe_and_hands_over` passes at `38f5d500` and fails with the fix broken by hand (the busy-pipe retry taken out); CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 609 | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | 2026-12-13 01:30 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `desktop::atomic_tests::the_shared_mime_cache_is_replaced_not_rewritten_in_place` (a hard link to the old mimeinfo.cache keeps the old bytes) passes at `f7375684` and fails with `put()` writing through `std::fs::write` again. |
+| 713 | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | 2026-12-24 01:48 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `missing::portable_tests::a_portable_export_asks_first_naming_the_plug_ins_that_stay_live` passes, and fails with `plugins_left_live` finding nothing (the person's decision: ask before export); taking the fix out whole doesn't compile. |
 | 716 | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | 2026-12-20 18:34 | 2026-12-20 21:05 | Test `library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad`, checked by a separate validation to fail with the fix's code taken out (commit `ffd1d292` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 773 | Low | On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good | 2026-12-21 07:11 | 2026-12-21 21:15 UTC | Test `single::tests::many_silent_connections_dont_stop_the_hand_overs_for_good` (fix `e3e66248`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); the test runs on Windows only in effect (the pipe), checked on Windows |
 | 846 | Low | Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket | 2026-12-22 21:10 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `two_launches_at_once_make_one_first` fails with the fix's non-test code taken out at `2d5a6de0` and passes with it in. |
 | 964 | Low | A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) | 2026-12-23 13:14 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_launch_that_opens_its_sets_beside_leaves_the_window_alone` fails with the fix's non-test code (`3ba1d248`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 506 | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | 2026-12-09 14:20 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `single::broken_handover_tests::a_hand_over_broken_off_leaves_the_running_copys_socket` (a fake running copy drops the connection unread while about 1 MB of paths is handed over) passes at `f7375684` and fails with the `return Start::Beside` after the failed write taken out (First(None)); the copy's socket still answers afterwards. |
+| 772 | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | 2026-12-24 01:30 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `single::tests::a_pipe_of_another_users_sid_gets_nothing` passes, and fails both with `sids_match` always saying yes (another account's pipe handed over) and always saying no (own pipe refused); taking the fix out whole doesn't compile. |
 
 ## Instruments and effects (109)
 
@@ -674,7 +677,7 @@ of the commit that took the finding off the open list (named after it).
 | 253 | Low | The spectral effects move their whole input window every sample | 2026-12-08 00:13 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `fx4::stft_cost_tests::between_frames_a_sample_in_costs_less_than_moving_the_window` (timing, run by hand with --ignored: 0.54 ns a sample against 19 ns a window move) passes at `f7375684` and fails, twice out of two, with the old `copy_within` window move back in `Stft::tick`. |
 | 992 | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | 2026-12-23 23:59 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `375a0e91` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
 
-## Song model and editing (101)
+## Song model and editing (103)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -776,6 +779,8 @@ of the commit that took the finding off the open list (named after it).
 | 921 | Medium | Moving a track out of a nested group splits the outer group's run of tracks | 2026-12-23 09:10 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `leaving_a_nested_group_keeps_the_outer_group_in_one_run` fails with the fix's non-test code taken out at `4b94cba4` and passes with it in. |
 | 920 | Medium | Paste Time changes automation before the paste point on a lane with points after it | 2026-12-23 13:07 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `paste_time_keeps_the_automation_before_the_paste_point` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the framing point before the paste point left out). |
 | 851 | Medium | Import MIDI File puts a multi-part file's tracks in reverse order and selects the wrong one |  | 2026-12-23 18:40 | Not a bug, closed at the person's request (2026-12-23): `insert_track` has selected each new track since 0.3.0 (`0d02913e`), so each part goes after the one before and `first_new` names the first; the builder could not reproduce it twice, and `app::app_tests::a_multi_part_midi_import_keeps_the_files_order` and `a_multi_part_import_after_the_first_track_keeps_the_order` (the review's exact case) pass on the unchanged import code. |
+| 981 | Medium | Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) | 2026-12-24 01:18 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `model::routing_tests::duplicate_loop_keeps_a_bend_that_runs_past_the_loop_end` fails with the fix's non-test code (`2bbb4307`) taken out and passes with it in. |
+| 810 | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | 2026-12-24 01:36 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `app::app_tests::slicing_makes_a_plain_track_with_one_instrument` fails with the fix's non-test code (`45c43600`) taken out and passes with it in (the person's decision: slices go plain). |
 | 667 | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | 2026-12-20 19:23 | 2026-12-20 21:20 | Test `consolidated_clips_keep_their_own_grooves`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (the per-clip groove step in Consolidate switched off; fix commit `06e6cab1`) and to pass in CI run 50671274029 (all four platforms) |
 | 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 | 922 | Low | After Consolidate a same-sized clip on another track can end up selected | 2026-12-23 09:15 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `consolidate_picks_its_own_new_clip` fails with the fix's non-test code taken out at `84665646` and passes with it in. |

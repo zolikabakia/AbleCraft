@@ -1802,6 +1802,6 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     per-sample pan, oversampling (private). (Trim, Pitch Shifter and Channel EQ, once on this
     list, moved later the same day, each keeping a small part of its own: a second effect, the
     dry/wet Mix, the Low Cut - #992.) The FFT is the item above. No open finding in
-    `ISSUES(36).md` concerned the moved code.
+    `ISSUES(31).md` concerned the moved code.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).
