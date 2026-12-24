@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
+progress and the Work list of every finding are in [`ISSUES(38).md`](../ISSUES(38).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -27,3 +27,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
+
+### - [ ] 1029. every_kind_is_made_on_craft_libs' reverse check walks fx::all_devices(), which leaves out every NOT_OFFERED kind, so a create arm for one of those left out of KINDS is still never caught (#1017 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+
+`src/craftfx.rs:735`: #1017's fix loops over `crate::fx::all_devices()`, which filters out `NOT_OFFERED` (src/fx.rs:1559); seven of the 13 KINDS (ring_mod, signal_generator, gain, dither, invert, eq_1band, trim) are NOT_OFFERED. Taking "gain" out of KINDS while keeping its arm in create still passes. #1017's validation dropped channel_eq, an offered kind, so it didn't catch this.
+
+**Fix:** Walk every kind there is (`all_devices()` ids chained with `fx::NOT_OFFERED`, or soundcraft-dsp's plugins plus `fx::OWN`) and assert `create(id).is_some() == KINDS.contains(&id)`. Test: "gain" taken out of KINDS with its arm kept fails the fixed test (passes today).

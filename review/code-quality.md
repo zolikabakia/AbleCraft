@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
+progress and the Work list of every finding are in [`ISSUES(38).md`](../ISSUES(38).md).
 
 ### - [ ] 329. The fix commits reached `main` without a pull request (Info)
 
@@ -14,3 +14,21 @@ progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(3
 `ISSUES.md` (then `REVIEW.md`) rule 8 and CLAUDE.md ask for work on a branch and a pull request. Commits `ead2d30e` to `7cc27361` (the third review round and its fixes) went to `main` by fast-forward, with no merge commit or pull request. The person asked by name on 2026-12-04 for these changes to be pushed to `main`, so this is by design. Nothing to fix; noted so the history is clear.
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
+
+### - [ ] 1033. The new model::TEMPO range is applied by spelling out `.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end())` eleven times instead of through one helper (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+
+`src/model.rs:2107`: The same clamp is written out at src/als.rs:518, src/als.rs:1213, src/app.rs:2643, src/app.rs:7580, src/controlbar.rs:254, src/controlbar.rs:443, src/engine.rs:3999, src/mcp.rs:325, src/mcp.rs:348, src/model.rs:2112 and src/model.rs:3375; als.rs and app.rs already `use crate::model::*` and still write the full path.
+
+**Fix:** One `model::clamp_tempo(bpm)` beside TEMPO, used at all 11 (keeping the rounding around it at app.rs:2643 and controlbar.rs:443); the `TEMPO.contains` checks stay. The tempo tests pass unchanged; grep finds `TEMPO.start()` only in the helper.
+
+### - [ ] 1034. glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+
+`src/glkeep.rs:481`: #1024 moved `fake(egl, glx)`/`now(api)` into `mod fake` but left `/// The stand-in: EGL's and GLX's state on this thread, AbleCraft's API not yet known.` behind; it now documents `fn fresh()` (glkeep.rs:482), which only resets the counters. The same text already sits on `fake::set`.
+
+**Fix:** Delete the line or replace it with a true one (forgets AbleCraft's API and zeroes the counters). Comment only.
