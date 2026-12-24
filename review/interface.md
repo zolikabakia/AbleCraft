@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
+progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -82,3 +82,12 @@ progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(3
 `src/engine.rs (Rt::rebuild_at) and the plug-in editor windows`: `rebuild_at` builds a new engine with new hosted plug-in instances when the sample rate changes, but an editor window already open keeps talking to the old instance, which is dropped or no longer heard: turning its knobs changes nothing. Seen by the builder in fix run 11b (2026-12-24); older than that run.
 
 **Fix:** On a rebuild, close the open editors of hosted plug-ins and reopen them on the new instances (or hand the new instance to the open window). Test: a stand-in hosted plug-in with an open editor, a sample-rate change through rebuild_at: the editor is bound to the instance the engine plays.
+
+### - [ ] 1022. Esc to stop opening a Set, to leave Hot-Swap and to let go of a Key Map control reads only egui's Escape key, which the runtime takes away when it turns Escape into a Cancel (#1013's fix missed three handlers) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+
+`src/app.rs:4490`: craftui::escape's doc says the runtime takes Escape out of egui's input when it turns it into a Cancel. #1013 moved eight handlers to `craftui::escape_pressed`, but `poll_opening` (the Esc #799 added to stop a slow open, app.rs:4490), the key loop's `Key::Escape if self.hot_swap.is_some()` (app.rs:7359) and Key Map mode's `Key::Escape => self.map_sel = None` (app.rs:7220) still read only egui's key. With the focus on the canvas sink, Esc while a big Set loads does nothing, and doesn't leave Hot-Swap.
+
+**Fix:** `escape_pressed(ctx)` in `poll_opening`; also check `craftui::escape(ctx)` for the Hot-Swap and Key Map cases. Test (as the canvas test at app.rs:12171): a pending open, a frame with an Escape key event: `opening` is None and 'Stopped opening' is shown (fails today).
