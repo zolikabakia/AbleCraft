@@ -84,6 +84,14 @@ impl DryWet {
     }
 }
 
+impl LowCut {
+    /// Its high-pass at `hz`, for `sample_rate`, on both channels (fresh).
+    fn design(&mut self, sample_rate: f32) {
+        let f = soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::HighPass, self.hz, std::f32::consts::FRAC_1_SQRT_2, 0.0, sample_rate);
+        self.f = [f, f];
+    }
+}
+
 impl CraftFx {
     pub fn new(info: &'static PluginInfo, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect)) -> Self {
         Self { p: Params::new(info), effect, fx: None, map, dirty: true, key: [Vec::new(), Vec::new()], key_n: 0, offline: false, make: craft_audio_dsp::create_effect, then: None, low_cut: None, mix: None }
@@ -97,8 +105,8 @@ impl CraftFx {
 
     /// With AbleCraft's own high-pass at `hz` in front, while the toggle `toggle` is on.
     pub fn low_cut(mut self, toggle: &'static str, hz: f32) -> Self {
-        let f = soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::HighPass, hz, std::f32::consts::FRAC_1_SQRT_2, 0.0, 48_000.0);
-        self.low_cut = Some(LowCut { toggle, hz, f: [f, f] });
+        // (designed in `prepare`, at the rate it plays at: nothing runs before it)
+        self.low_cut = Some(LowCut { toggle, hz, f: Default::default() });
         self
     }
 
@@ -231,8 +239,7 @@ impl Plugin for CraftFx {
         }
         self.key_n = 0;
         if let Some(lc) = self.low_cut.as_mut() {
-            let f = soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::HighPass, lc.hz, std::f32::consts::FRAC_1_SQRT_2, 0.0, sample_rate);
-            lc.f = [f, f];
+            lc.design(sample_rate);
         }
         let lat = self.latency();
         let on = self.then.as_ref().is_some_and(|t| (t.on)(&self.p));

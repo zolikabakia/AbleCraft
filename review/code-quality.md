@@ -26,10 +26,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** One private `effects_mut(&mut self)` iterator used at all three places (copy `self.offline` to a local first in `prepare`). Nothing changes: craftfx's tests and the golden sound tests pass unchanged.
 
-### - [ ] 1005. Channel EQ's Low Cut high-pass is designed twice, and the first design (at 48 kHz) is always thrown away (Low)
+### - [x] 1005. Channel EQ's Low Cut high-pass is designed twice, and the first design (at 48 kHz) is always thrown away (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:44 UTC. CraftFx::low_cut stores Biquad::default() (nothing runs before prepare: process returns until the effect is made); the one design is LowCut::design(sample_rate), called in prepare. No behaviour change
+- **To verify:** the_channel_eq_boosts_its_mid_and_cuts_its_lows and the golden test pass (full suite 1130); one Biquad::design(HighPass ...) left in craftfx.rs
 
 `src/craftfx.rs:99`: `CraftFx::low_cut` (src/craftfx.rs:99) and `prepare` (:231) both call the same `Biquad::design(FilterType::HighPass, hz, FRAC_1_SQRT_2, 0.0, sr)`; the builder's copy uses a fixed 48 kHz, and `prepare` always replaces it before `process` runs, so it is never used.
 
