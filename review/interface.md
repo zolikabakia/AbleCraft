@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(31).md`](../ISSUES(31).md).
+progress and the Work list of every finding are in [`ISSUES(30).md`](../ISSUES(30).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
