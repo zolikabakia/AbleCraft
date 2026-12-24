@@ -344,6 +344,8 @@ struct Includes {
     room: u64,
     tries: usize,
     cut: usize,
+    /// the `#define`s met so far, longest name first, with `parse`'s limits (#1039)
+    defines: Vec<(String, String)>,
 }
 
 #[cfg(test)]
@@ -367,6 +369,14 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
         // line goes on as it is, `parse` leaving its comments out)
         let clean = strip_comments(line, &mut in_block);
         let t = clean.trim_start();
+        if let Some(d) = t.strip_prefix("#define") {
+            let mut parts = d.split_whitespace();
+            if let (Some(k), Some(v)) = (parts.next(), parts.next())
+                && left.defines.len() < 256 && v.len() <= 4096 {
+                    left.defines.push((k.to_string(), v.to_string()));
+                    left.defines.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+                }
+        }
         let Some(rest) = t.strip_prefix("#include") else {
             out.push_str(line);
             out.push('\n');
@@ -379,7 +389,15 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
         left.tries += 1;
         // (written with backslashes on Windows, as sample paths are: read the same everywhere -
         // #1019; the plain-path check below still applies)
-        let name = include_name(rest).replace('\\', "/");
+        // (its #define'd names put in first, as `parse` puts them in everywhere else - #1039)
+        let mut name = include_name(rest).to_string();
+        for (k, v) in &left.defines {
+            if name.len() > 4096 {
+                break;
+            }
+            name = name.replace(k.as_str(), v);
+        }
+        let name = if name.len() > 4096 { String::new() } else { name.replace('\\', "/") };
         let name = name.as_str();
         let rel = Path::new(name);
         let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
@@ -422,7 +440,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     // (the files it `#include`s put in where they are named: many instruments keep their
     // regions there, and they loaded as "no samples in it" - #975)
     let mut skipped = vec![];
-    let mut left = Includes { room: SFZ_LIMIT.saturating_sub(text.len() as u64), tries: 0, cut: 0 };
+    let mut left = Includes { room: SFZ_LIMIT.saturating_sub(text.len() as u64), tries: 0, cut: 0, defines: vec![] };
     let text = with_includes(&text, dir, 0, &mut left, &mut skipped);
     if left.cut > 0 {
         skipped.push(format!("{} more #includes (skipped: the size limit was used up, or too many were tried)", left.cut));
@@ -708,6 +726,14 @@ mod tests {
         assert_eq!(dev.zones.len(), 1, "only the live include's region");
         assert_eq!(dev.zones[0].root, 60, "the one from b.sfz");
         assert_eq!(INCLUDE_READS.with(|n| n.get()), 1, "the commented-out file isn't even read");
+    }
+
+    /// An #include naming its file through a #define'd variable finds it, the name put in first
+    /// as parse puts it in elsewhere (#1039: a literal `$D/r.sfz` was looked for).
+    #[test]
+    fn an_include_named_with_a_define_is_found() {
+        let (dev, missing) = load_with_include("sfz-include-define", "#define $D sub\n#include \"$D/r.sfz\"\n", &[]).expect("its region loads");
+        assert_eq!(dev.zones.len(), 1, "the included region: {missing:?}");
     }
 
     #[test]

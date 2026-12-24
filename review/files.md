@@ -14,10 +14,12 @@ progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(3
 
 **Fix:** Keep parse()'s open-block state while walking lines in with_includes and skip #include lines inside a block. Test: Main.sfz with the commented-out include of a.sfz and a live one of b.sfz, one region each: 1 zone, not 2 (fails today).
 
-### - [ ] 1039. An SFZ #include whose file name uses a #define'd variable ($NAME) is never found (Low)
+### - [x] 1039. An SFZ #include whose file name uses a #define'd variable ($NAME) is never found (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 09:09 UTC. with_includes collects #define lines as it walks (parse's limits: 256 of them, values up to 4 KB, longest name first) and puts them into an include's name before the backslash fix and the plain-path check; a name that grows past 4 KB that way counts as unreadable
+- **To verify:** sfz::tests::an_include_named_with_a_define_is_found (#define $D sub then #include "$D/r.sfz": 1 zone); with the substitution taken out it fails - tried 2026-12-24; full suite 1144
 
 `src/sfz.rs:369`: Includes are expanded in with_includes before parse() collects and applies #define values, so `#define $DIR Piano` then `#include "$DIR/regions.sfz"` looks for a literal `$DIR/regions.sfz`, which doesn't exist: the include is skipped and the instrument loads as 'no samples in it' or with regions missing.
 
