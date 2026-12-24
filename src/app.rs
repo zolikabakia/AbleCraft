@@ -4488,7 +4488,9 @@ impl App {
     pub(crate) fn poll_opening(&mut self, ctx: &egui::Context) {
         let Some(o) = self.opening.as_ref() else { return };
         let name = o.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // (egui's Escape key or the runtime's Cancel: with the focus on the canvas the runtime
+        // takes the key away - #1022)
+        if crate::craftui::escape_pressed(ctx) {
             self.opening = None;
             self.notify(&format!("Stopped opening {name}"));
             return;
@@ -7185,6 +7187,16 @@ impl App {
         // sink holds focus the rest of the time, and Tab only switches views.
         let typing = ctx.text_edit_focused() || self.renaming.is_some();
         let events = ctx.input(|i| i.events.clone());
+        // (an Esc the runtime turned into a Cancel never reaches the key loop below, which reads
+        // egui's key for Key Map and Hot-Swap: it lets go of the picked control first, else leaves
+        // Hot-Swap, as the loop's own Escape does - #1022)
+        if !typing && crate::craftui::escape(ctx) {
+            if self.key_map_mode && self.map_sel.is_some() {
+                self.map_sel = None;
+            } else if self.hot_swap.is_some() {
+                self.hot_swap = None;
+            }
+        }
         // Ctrl+C, Ctrl+X and Ctrl+V from a real keyboard arrive as the window's clipboard events,
         // not as keys (a text field takes them as such): outside text fields they are AbleCraft's
         // Copy, Cut and Paste. A Paste event comes only while the system clipboard holds text, so
@@ -12314,6 +12326,39 @@ mod focus_tests {
             frame(&mut ctx, RawInput::default(), &mut |_| {});
             assert!(is_sink(ctx.memory(|m| m.focused())), "after {key:?} focus is still on the sink");
         }
+    }
+
+    /// An Esc the runtime turned into a Cancel (it does with one of its components focused, and
+    /// takes the key out of egui's input) still stops a slow open, lets go of a Key Map control and
+    /// leaves Hot-Swap: those read only egui's key (#1022).
+    #[test]
+    fn esc_as_the_runtimes_cancel_stops_an_open_and_leaves_hot_swap() {
+        use crate::app::{App, OpeningSet};
+        use crate::model::{MapTarget, TrackRef};
+        let mut app = App::for_tests();
+        let (_tx, rx) = std::sync::mpsc::channel();
+        app.opening = Some(OpeningSet { path: "Big.ablecraft".into(), rx, set_gen: app.set_gen, edit_gen: app.edit_gen });
+        app.key_map_mode = true;
+        app.map_sel = Some(MapTarget::Play);
+        app.hot_swap = Some((TrackRef::Track(0), 1));
+        let mut ctx = Context::default();
+        // a pass with no Escape key in egui's input, and the runtime's Cancel
+        let cancel = |ctx: &mut Context, app: &mut App| {
+            crate::craftui::cancel_for_test(true);
+            let c = ctx.clone();
+            ctx.run_ui(RawInput::default(), |_| {
+                app.poll_opening(&c);
+                app.handle_keys(&c);
+            })
+            .drop_without_applying_deltas();
+            crate::craftui::cancel_for_test(false);
+        };
+        cancel(&mut ctx, &mut app);
+        assert!(app.opening.is_none() && app.status.contains("Stopped opening"), "the open stopped: {}", app.status);
+        assert!(app.map_sel.is_none(), "the Key Map control let go of");
+        assert!(app.hot_swap.is_some(), "one Esc does one thing");
+        cancel(&mut ctx, &mut app);
+        assert!(app.hot_swap.is_none(), "the next Esc leaves Hot-Swap");
     }
 
     #[test]

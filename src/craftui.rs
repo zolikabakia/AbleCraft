@@ -50,7 +50,24 @@ pub fn canvas(ctx: &egui::Context, id: egui::Id) {
 /// Whether the runtime turned an Escape into a Cancel this pass (it takes Escape out of egui's
 /// input when it does): AbleCraft's Escape handlers read this as well as egui's key.
 pub fn escape(ctx: &egui::Context) -> bool {
+    #[cfg(test)]
+    if TEST_CANCEL.with(std::cell::Cell::get) {
+        return true;
+    }
     craft_ui_contract::runtime::keys::escape_mods(ctx).is_some()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: the runtime taken to have turned this pass's Escape into a Cancel (it does so
+    /// with one of its own components focused, which a test's window has not).
+    static TEST_CANCEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For tests: whether `escape` says the runtime turned an Escape into a Cancel this pass.
+#[cfg(test)]
+pub(crate) fn cancel_for_test(on: bool) {
+    TEST_CANCEL.with(|c| c.set(on));
 }
 
 /// Whether Escape was pressed this pass, either way it can arrive: egui's key, or the runtime's

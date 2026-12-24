@@ -74,10 +74,12 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 1022. Esc to stop opening a Set, to leave Hot-Swap and to let go of a Key Map control reads only egui's Escape key, which the runtime takes away when it turns Escape into a Cancel (#1013's fix missed three handlers) (Low)
+### - [x] 1022. Esc to stop opening a Set, to leave Hot-Swap and to let go of a Key Map control reads only egui's Escape key, which the runtime takes away when it turns Escape into a Cancel (#1013's fix missed three handlers) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 06:35 UTC. poll_opening reads craftui::escape_pressed (egui's key or the runtime's Cancel); handle_keys checks craftui::escape before its key loop - an Esc the runtime turned into a Cancel never reaches that loop - and lets go of the picked Key Map control first, else leaves Hot-Swap, as the loop's own Escape does (egui's Escape still goes through the loop as before). Test seam: the runtime makes a Cancel only with one of its components focused, which a headless test can't set up, so a cfg(test) craftui::cancel_for_test stands in for it
+- **To verify:** app::focus_tests::esc_as_the_runtimes_cancel_stops_an_open_and_leaves_hot_swap (no egui key, the runtime's Cancel: the open stops with 'Stopped opening', the Key Map control is let go, the next Esc leaves Hot-Swap); with poll_opening on egui's key only it fails at the open, without the Cancel check at the Key Map control - tried 2026-12-24; full suite 1139
 
 `src/app.rs:4490`: craftui::escape's doc says the runtime takes Escape out of egui's input when it turns it into a Cancel. #1013 moved eight handlers to `craftui::escape_pressed`, but `poll_opening` (the Esc #799 added to stop a slow open, app.rs:4490), the key loop's `Key::Escape if self.hot_swap.is_some()` (app.rs:7359) and Key Map mode's `Key::Escape => self.map_sel = None` (app.rs:7220) still read only egui's key. With the focus on the canvas sink, Esc while a big Set loads does nothing, and doesn't leave Hot-Swap.
 
