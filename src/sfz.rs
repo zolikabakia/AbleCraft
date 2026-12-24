@@ -314,12 +314,33 @@ fn read_sfz_text(path: &Path) -> Result<String, String> {
 /// How deep `#include`s may go (one including another...).
 const INCLUDE_DEPTH: usize = 8;
 
+/// The most `#include` lines one instrument tries, each a file looked at: past it the rest are
+/// skipped unread and said once (#1000).
+const INCLUDE_TRIES: usize = 256;
+
+/// What one instrument's includes may still use: `room` bytes (what the size limit leaves),
+/// `tries` include lines tried so far, and `cut`, the lines skipped unread once the room was used
+/// up or the tries were.
+struct Includes {
+    room: u64,
+    tries: usize,
+    cut: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: the included files read on this thread.
+    static INCLUDE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `text` with each `#include "file"` line replaced by that file's text (its own includes too),
 /// the file named relative to the instrument's folder `root`: a plain relative path inside it
 /// (no `..`, no drive, no link out of it), at most `INCLUDE_DEPTH` deep, and all of it within
-/// `room` bytes (what the size limit leaves). An include that can't be used is left out and
-/// named in `skipped`, said with the missing samples.
-fn with_includes(text: &str, root: &Path, depth: usize, room: &mut u64, skipped: &mut Vec<String>) -> String {
+/// what the size limit leaves. A file too big for what is left is skipped before it is read;
+/// once nothing is left, or `INCLUDE_TRIES` lines have been tried, the rest are counted in
+/// `cut`, not read (#1000: many lines naming one big file read it again for every line). An
+/// include that can't be used is left out and named in `skipped`, said with the missing samples.
+fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, skipped: &mut Vec<String>) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
         let Some(rest) = line.trim_start().strip_prefix("#include") else {
@@ -327,16 +348,34 @@ fn with_includes(text: &str, root: &Path, depth: usize, room: &mut u64, skipped:
             out.push('\n');
             continue;
         };
+        if left.room == 0 || left.tries >= INCLUDE_TRIES {
+            left.cut += 1;
+            continue;
+        }
+        left.tries += 1;
         let name = rest.trim().trim_matches('"').trim();
         let rel = Path::new(name);
         let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
         let file = if plain && depth < INCLUDE_DEPTH { crate::files::inside_without_links(root, rel).ok() } else { None };
-        match file.map(|f| read_sfz_text(&f)) {
-            Some(Ok(t)) if (t.len() as u64) <= *room => {
-                *room -= t.len() as u64;
-                out.push_str(&with_includes(&t, root, depth + 1, room, skipped));
+        // (its size first: one that can't fit isn't read)
+        let file = file.filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() <= left.room));
+        let read = file.map(|f| {
+            #[cfg(test)]
+            INCLUDE_READS.with(|n| n.set(n.get() + 1));
+            read_sfz_text(&f)
+        });
+        match read {
+            Some(Ok(t)) if (t.len() as u64) <= left.room => {
+                left.room -= t.len() as u64;
+                out.push_str(&with_includes(&t, root, depth + 1, left, skipped));
             }
-            _ => skipped.push(format!("{name} (an #include that couldn't be read)")),
+            _ => {
+                // (named once, however many lines name it)
+                let why = format!("{name} (an #include that couldn't be read)");
+                if !skipped.contains(&why) {
+                    skipped.push(why);
+                }
+            }
         }
     }
     out
@@ -356,8 +395,11 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     // (the files it `#include`s put in where they are named: many instruments keep their
     // regions there, and they loaded as "no samples in it" - #975)
     let mut skipped = vec![];
-    let mut room = SFZ_LIMIT.saturating_sub(text.len() as u64);
-    let text = with_includes(&text, dir, 0, &mut room, &mut skipped);
+    let mut left = Includes { room: SFZ_LIMIT.saturating_sub(text.len() as u64), tries: 0, cut: 0 };
+    let text = with_includes(&text, dir, 0, &mut left, &mut skipped);
+    if left.cut > 0 {
+        skipped.push(format!("{} more #includes (skipped: the size limit was used up, or too many were tried)", left.cut));
+    }
     let regions = parse(&text);
     if regions.is_empty() {
         return Err(format!("{}: no samples in it", path.display()));
@@ -571,6 +613,31 @@ mod tests {
         assert_eq!(dev.zones.len(), 1, "the included region");
         assert!(dev.zones[0].sample.data.is_some());
         assert!(missing.iter().any(|m| m.contains("../outside.sfz")), "the include out of the folder is said: {missing:?}");
+    }
+
+    /// Many `#include` lines naming one big file: once the size limit is used up the file isn't
+    /// read again for every line - a bounded number of reads - and the instrument still loads,
+    /// with the skipped includes said in a few lines (#1000: it read the file for every line,
+    /// 1,000 reads here, and named each).
+    #[test]
+    fn many_includes_of_a_big_file_read_it_a_bounded_number_of_times() {
+        let td = crate::test_dir::TestDir::new("sfz-many-includes");
+        write_tone(&td.join("tone.wav"), 4800);
+        // (a sparse file of 8 MB: only a few fit in the 64 MB limit)
+        std::fs::File::create(td.join("big.sfz")).and_then(|f| f.set_len(8 << 20)).unwrap();
+        let mut main = String::from("<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n");
+        for _ in 0..1000 {
+            main.push_str("#include \"big.sfz\"\n");
+        }
+        std::fs::write(td.join("Main.sfz"), main).unwrap();
+        INCLUDE_READS.with(|n| n.set(0));
+        let mut song = Song::default_set_with(1);
+        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("it loads");
+        let reads = INCLUDE_READS.with(|n| n.get());
+        assert_eq!(dev.zones.len(), 1, "its region");
+        assert!(reads <= 16, "the big file read {reads} times");
+        let said: Vec<&String> = missing.iter().filter(|m| m.contains("#include")).collect();
+        assert!(!said.is_empty() && said.len() <= 3, "the skipped includes said in a few lines: {said:?}");
     }
 
     #[test]
