@@ -951,6 +951,17 @@ impl AutoLane {
         let c = if m <= 0.5 { (m.ln() / half - 1.0) / 4.0 } else { (1.0 - (1.0 - m).ln() / half) / 4.0 };
         c.clamp(-1.0, 1.0) as f32
     }
+
+    /// Bends for a point list cut from this lane, `orig[k]` the beat of this lane point `k`
+    /// stands for: each point's curve becomes the bend of this lane between the beats it and the
+    /// next stand for (`piece_curve`: a whole segment keeps its own curve, a cut one the bend of
+    /// what was cut, a seam that runs backwards none) - one rule for every edit that cuts a lane
+    /// up and puts the pieces together again (#665, #981).
+    pub fn rebend(&self, pts: &mut [AutoPoint], orig: &[f64]) {
+        for k in 0..pts.len().saturating_sub(1) {
+            pts[k].curve = self.piece_curve(orig[k], orig[k + 1]);
+        }
+    }
 }
 
 /// `find_device_deep`, to change it (inside racks and kit returns, at any depth).
@@ -2142,20 +2153,34 @@ pub fn duplicate_loop(c: &mut Clip) {
         c.end_marker = e + span;
     }
     // linked envelopes repeat in the new half, as the notes do (they held their last value);
-    // their points after the part move on with it
+    // their points after the part move on with it. Each new point is noted with the beat of the
+    // lane it stands for, and every bend is then taken from the lane as it was (`rebend`): a
+    // bent segment the loop end or the copy cuts keeps its shape (#981)
     for env in c.envelopes.iter_mut().filter(|env| env.unlinked <= 0.0 && !env.points.is_empty()) {
         let (from, to) = (env.value_at(a), env.value_at(e));
         let at_start = env.points.iter().any(|p| (p.beat - a).abs() < 1e-9);
-        let again: Vec<AutoPoint> = env.points.iter().filter(|p| p.beat >= a - 1e-9 && p.beat < e - 1e-9).map(|p| AutoPoint { beat: p.beat + span, ..*p }).collect();
-        let tail: Vec<AutoPoint> = env.points.iter().filter(|p| p.beat > e + 1e-9).map(|p| AutoPoint { beat: p.beat + span, ..*p }).collect();
-        env.points.retain(|p| p.beat < e - 1e-9);
-        env.points.push(AutoPoint { beat: e, value: to, curve: 0.0 });
-        if !at_start {
-            env.points.push(AutoPoint { beat: e, value: from, curve: 0.0 });
+        let mut new: Vec<AutoPoint> = vec![];
+        let mut orig: Vec<f64> = vec![];
+        let mut put = |p: AutoPoint, o: f64| {
+            new.push(p);
+            orig.push(o);
+        };
+        for p in env.points.iter().filter(|p| p.beat < e - 1e-9) {
+            put(*p, p.beat);
         }
-        env.points.extend(again);
-        env.points.push(AutoPoint { beat: e + span, value: to, curve: 0.0 });
-        env.points.extend(tail);
+        put(AutoPoint { beat: e, value: to, curve: 0.0 }, e);
+        if !at_start {
+            put(AutoPoint { beat: e, value: from, curve: 0.0 }, a);
+        }
+        for p in env.points.iter().filter(|p| p.beat >= a - 1e-9 && p.beat < e - 1e-9) {
+            put(AutoPoint { beat: p.beat + span, ..*p }, p.beat);
+        }
+        put(AutoPoint { beat: e + span, value: to, curve: 0.0 }, e);
+        for p in env.points.iter().filter(|p| p.beat > e + 1e-9) {
+            put(AutoPoint { beat: p.beat + span, ..*p }, p.beat);
+        }
+        env.rebend(&mut new, &orig);
+        env.points = new;
     }
 }
 
@@ -4006,9 +4031,8 @@ fn piece_of(t: &Track, uid: u64, a: f64, len: f64) -> ChunkTrack {
             v.extend(l.points.iter().filter(|p| p.beat > a + 1e-9 && p.beat < b - 1e-6).map(|p| AutoPoint { beat: p.beat - a, ..*p }));
             v.push(AutoPoint { beat: (len - 1e-6).max(0.0), value: l.value_at(b), curve: 0.0 });
             // (each piece keeps its bend; those the edges cut, the bend of what was cut - #665)
-            for k in 0..v.len() - 1 {
-                v[k].curve = l.piece_curve(v[k].beat + a, v[k + 1].beat + a);
-            }
+            let orig: Vec<f64> = v.iter().map(|p| p.beat + a).collect();
+            l.rebend(&mut v, &orig);
             (l.target, v)
         })
         .collect();
@@ -5725,6 +5749,32 @@ mod routing_tests {
         let e = &c.envelopes[0];
         for (at, want) in [(2.0, 0.5), (4.5, 0.125), (6.0, 0.5), (7.9, 0.975)] {
             assert!((e.value_at(at) - want).abs() < 1e-3, "at {at}: {} not {want}", e.value_at(at));
+        }
+    }
+
+    /// Duplicate Loop keeps a clip envelope's bends where the loop end and the copy cut a bent
+    /// segment: the first half plays as before, and the new half replays the loop, within 0.03
+    /// (each cut piece was bent again by the whole segment's curve, or straightened - #981).
+    #[test]
+    fn duplicate_loop_keeps_a_bend_that_runs_past_the_loop_end() {
+        let p = |beat: f64, value: f32, curve: f32| AutoPoint { beat, value, curve };
+        for points in [vec![p(2.0, 0.0, -0.8), p(10.0, 1.0, 0.0)], vec![p(0.0, 0.0, 0.0), p(5.0, 0.2, -0.8), p(11.0, 1.0, 0.0)]] {
+            let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+            c.looping = true;
+            c.loop_start = 4.0;
+            c.envelopes.push(AutoLane { target: AutoTarget::Volume, points: points.clone(), unlinked: 0.0 });
+            let old = c.envelopes[0].clone();
+            duplicate_loop(&mut c);
+            let new = &c.envelopes[0];
+            for k in 0..400 {
+                let t = 4.0 + k as f64 * 0.01;
+                let d = (new.value_at(t) - old.value_at(t)).abs();
+                assert!(d < 0.03, "{points:?}: the first half at {t}: {} against {}", new.value_at(t), old.value_at(t));
+                if k > 0 {
+                    let d = (new.value_at(t + 4.0) - old.value_at(t)).abs();
+                    assert!(d < 0.03, "{points:?}: the new half at {}: {} against the loop's {}", t + 4.0, new.value_at(t + 4.0), old.value_at(t));
+                }
+            }
         }
     }
 

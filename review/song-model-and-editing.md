@@ -17,10 +17,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Use `insert_plain_track(TrackKind::Midi)`, as stems do (#779), if the person agrees.
 
-### - [ ] 981. Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) (Medium)
+### - [x] 981. Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-24 01:18 UTC. As review/solutions.md: AutoLane::rebend(pts, orig) sets each point's curve from the original lane (piece_curve between the beats a point and the next stand for); duplicate_loop builds its new point list with the original beat of each point beside it and rebends it from the lane as it was; piece_of uses rebend too (the same curves as before). Same family, not changed here: consolidate_midi samples clip envelopes with curve 0 between its points, and frame_piece's (at-1e-6, v_in, 0) point doesn't rebend the point before it
+- **To verify:** model::routing_tests::duplicate_loop_keeps_a_bend_that_runs_past_the_loop_end (both cases: first half and new half within 0.03 of the loop as it was; without the rebend call it fails, 0.815 against 0.701 at beat 4); the other duplicate_loop tests and the full suite pass (1119)
 
 `src/model.rs:2075`: Duplicate Loop cuts the envelope at `e` but leaves the last kept point's `curve`, and the copied points keep theirs; the bend now covers a shorter span, so the shape changes in both halves.
 
