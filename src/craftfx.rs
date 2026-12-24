@@ -159,6 +159,12 @@ pub fn create(kind: &str) -> Option<CraftFx> {
     })
 }
 
+/// The map of craft-libs' invert flipping every channel (its Channels set to All): Invert's,
+/// and Trim's second effect.
+fn invert_all(_: &Params, fx: &mut dyn AudioEffect) {
+    fx.set_param("channels", 0.0); // All
+}
+
 /// The map of a device whose controls the craft effect takes as they are: each of the device's
 /// parameters set under its own id, in the device's order.
 fn same_ids(p: &Params, fx: &mut dyn AudioEffect) {
@@ -472,9 +478,7 @@ pub fn dither() -> CraftFx {
 
 /// The Invert (no controls) on craft-libs' invert, flipping all channels.
 pub fn invert() -> CraftFx {
-    CraftFx::new(&soundcraft_dsp::plugins::utility::INVERT_INFO, "invert", |_, fx| {
-        fx.set_param("channels", 0.0); // All
-    })
+    CraftFx::new(&soundcraft_dsp::plugins::utility::INVERT_INFO, "invert", invert_all)
 }
 
 /// The EQ 1-Band on band 1 of craft-libs' parametric EQ (the other seven bands off). The same
@@ -504,13 +508,7 @@ pub fn trim() -> CraftFx {
     CraftFx::new(&soundcraft_dsp::plugins::utility::TRIM_INFO, "amplify", |p, fx| {
         fx.set_param("gain", p.get("gain").unwrap_or(0.0));
     })
-    .then(
-        "invert",
-        |_, fx| {
-            fx.set_param("channels", 0.0); // All
-        },
-        |p| p.get("invert").unwrap_or(0.0) >= 0.5,
-    )
+    .then("invert", invert_all, |p| p.get("invert").unwrap_or(0.0) >= 0.5)
 }
 
 // ------------------------------------------------------------------ Pitch Shifter

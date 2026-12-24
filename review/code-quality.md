@@ -37,10 +37,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** Store `Biquad::default()` in `low_cut()` and keep the one design in `prepare` (or a small `LowCut::design(sr)`). Nothing changes: `the_channel_eq_boosts_its_mid_and_cuts_its_lows` and the golden tests pass.
 
-### - [ ] 1006. The 'invert all channels' map is written out twice in craftfx.rs (Low)
+### - [x] 1006. The 'invert all channels' map is written out twice in craftfx.rs (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:47 UTC. One fn invert_all (craft-libs' invert, Channels set to All) beside same_ids, used by invert() and by trim()'s second effect. No behaviour change
+- **To verify:** the Trim and Invert tests (the_trim_sets_its_level_and_phase, trims_invert_switched_back_mid_fade_turns_round_smoothly, every_kind_is_made_on_craft_libs) and the golden test pass (full suite 1130)
 
 `src/craftfx.rs:465`: `invert()` (src/craftfx.rs:465-467) and the second effect of `trim()` (:499-501) have the same closure setting craft-libs' invert `channels` to 0 (All).
 
