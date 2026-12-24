@@ -14,10 +14,12 @@ progress and the Work list of every finding are in [`ISSUES(38).md`](../ISSUES(3
 
 **Fix:** Normalise the name as sample paths are (`replace('\\', "/")`) before `Path::new`, keeping the plain-path check after it. Test: Main.sfz with `#include "sub\\r.sfz"`, sub/r.sfz holding a region for tone.wav: load() gives 1 zone (fails on Linux and macOS today; CI's runners catch it).
 
-### - [ ] 1030. An SFZ #include line with a trailing // comment is not found, so the regions in that file are missing (Low)
+### - [x] 1030. An SFZ #include line with a trailing // comment is not found, so the regions in that file are missing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 06:58 UTC. with_includes takes the name through include_name: the text between the line's first pair of quotes, or - written without quotes - the text up to a // comment; then the backslash fix (#1019) and the plain-path check as before
+- **To verify:** sfz::tests::an_include_with_a_comment_after_it_is_found (#include "sub/r.sfz" // regions: 1 zone, no 'couldn't be read' note); on the old code it fails (no samples in it) - tried 2026-12-24; the other include tests and the full suite pass (1140)
 
 `src/sfz.rs:358`: `with_includes` takes the name from the raw line with `rest.trim().trim_matches('"').trim()`: for `#include "map/keys.sfz" // key switches` that leaves `map/keys.sfz" // key switches`, so the include is skipped and its regions don't load. parse() strips // comments on every other line, but with_includes runs before parse() on uncleaned text.
 

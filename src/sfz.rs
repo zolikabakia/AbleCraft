@@ -318,6 +318,17 @@ const INCLUDE_DEPTH: usize = 8;
 /// skipped unread and said once (#1000).
 const INCLUDE_TRIES: usize = 256;
 
+/// The file an `#include` line names (`rest`, what follows `#include`): the text between its
+/// first pair of quotes, or - written without quotes - the text up to a `//` comment. A comment
+/// after the name was taken as part of it, and the include skipped (#1030).
+fn include_name(rest: &str) -> &str {
+    let r = rest.trim();
+    match r.strip_prefix('"') {
+        Some(q) => q.split('"').next().unwrap_or("").trim(),
+        None => r.split("//").next().unwrap_or("").trim(),
+    }
+}
+
 /// What one instrument's includes may still use: `room` bytes (what the size limit leaves),
 /// `tries` include lines tried so far, and `cut`, the lines skipped unread once the room was used
 /// up or the tries were.
@@ -355,7 +366,7 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
         left.tries += 1;
         // (written with backslashes on Windows, as sample paths are: read the same everywhere -
         // #1019; the plain-path check below still applies)
-        let name = rest.trim().trim_matches('"').trim().replace('\\', "/");
+        let name = include_name(rest).replace('\\', "/");
         let name = name.as_str();
         let rel = Path::new(name);
         let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
@@ -656,6 +667,22 @@ mod tests {
         let mut song = Song::default_set_with(1);
         let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its region loads");
         assert_eq!(dev.zones.len(), 1, "the included region: {missing:?}");
+    }
+
+    /// An #include line with a comment after it (`// regions`) still finds its file: the name is
+    /// what is between the quotes (#1030: the comment was taken as part of the name, the include
+    /// skipped and the instrument had no samples).
+    #[test]
+    fn an_include_with_a_comment_after_it_is_found() {
+        let td = crate::test_dir::TestDir::new("sfz-include-comment");
+        write_tone(&td.join("tone.wav"), 4800);
+        std::fs::create_dir_all(td.join("sub")).unwrap();
+        std::fs::write(td.join("sub").join("r.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
+        std::fs::write(td.join("Main.sfz"), "#include \"sub/r.sfz\" // regions\n").unwrap();
+        let mut song = Song::default_set_with(1);
+        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its region loads");
+        assert_eq!(dev.zones.len(), 1, "the included region");
+        assert!(!missing.iter().any(|m| m.contains("couldn't be read")), "no include left out: {missing:?}");
     }
 
     #[test]
