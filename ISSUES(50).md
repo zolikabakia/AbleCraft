@@ -325,7 +325,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1010 | Code quality | Low | model::has_hosted repeats missing::uses_plugins word for word, and the portable export picks its unfreezable tracks in two copies | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:58 |  |
 | 1011 | Code quality | Low | A portable-export test renames plug_named to plug with a local alias | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
 | 1012 | Code quality | Low | knob_at's doc still points at the knob function, which was deleted | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
-| 1013 | Code quality | Low | 'Escape was pressed' is written out as egui's key plus craftui::escape eight times | Open | 2026-12-24 03:30 |  |  |
+| 1013 | Code quality | Low | 'Escape was pressed' is written out as egui's key plus craftui::escape eight times | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 04:01 |  |
 | 1014 | Code quality | Low | The arrangement's lane-height drag and reset is written twice, with its 20-300 range as bare numbers three times | Open | 2026-12-24 03:30 |  |  |
 | 1015 | Code quality | Low | glkeep's real-GL test module declares dlopen and dlsym again | Open | 2026-12-24 03:30 |  |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |

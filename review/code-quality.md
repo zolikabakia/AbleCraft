@@ -114,10 +114,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** Describe `knob_at` itself (a rotary knob on a 0..1 travel, drag up/down, double-click resets, named for screen readers). Comment only.
 
-### - [ ] 1013. 'Escape was pressed' is written out as egui's key plus craftui::escape eight times (Low)
+### - [x] 1013. 'Escape was pressed' is written out as egui's key plus craftui::escape eight times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 04:01 UTC. One craftui::escape_pressed(ctx) (egui's Escape key or the runtime's Cancel) used at the eight places that wrote both out: dialogs.rs (six), arrange.rs's pan menu, rackview.rs's mapping. Same check, same order. No behaviour change
+- **To verify:** The dialog and menu Escape tests and the full suite pass (1130); no 'key_pressed(Key::Escape)) || crate::craftui::escape' left
 
 `src/dialogs.rs:157`: `ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx)` appears at src/dialogs.rs:157, 190, 235, 919, 1025, 1175, src/arrange.rs:3078 and src/rackview.rs:350; craftui::escape's doc says every Escape handler must read both, so one left out would miss a Cancel.
 

@@ -53,6 +53,13 @@ pub fn escape(ctx: &egui::Context) -> bool {
     craft_ui_contract::runtime::keys::escape_mods(ctx).is_some()
 }
 
+/// Whether Escape was pressed this pass, either way it can arrive: egui's key, or the runtime's
+/// Cancel (`escape`) - every Escape handler reads both, and one that read only egui's missed a
+/// Cancel.
+pub fn escape_pressed(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.key_pressed(egui::Key::Escape)) || escape(ctx)
+}
+
 // ---- AbleCraft's colours as a craft theme --------------------------------------------------
 //
 // The craft-design-theme file (craft-libs' `craft-theme` format) of the AbleCraft theme shown now,

@@ -154,7 +154,7 @@ impl App {
             ];
             let mut close = false;
             crate::craftdlg::carrier("about").show(ctx, |ui| crate::craftdlg::info(ui, "About AbleCraft", &heading, &lines, &mut close));
-            if close || ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx) {
+            if close || crate::craftui::escape_pressed(ctx) {
                 self.show_about = false;
             }
         }
@@ -187,7 +187,7 @@ impl App {
         if choice == 0 && ctx.input(|i| i.key_pressed(Key::Enter)) {
             choice = 1;
         }
-        if choice == 0 && (ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx)) {
+        if choice == 0 && (crate::craftui::escape_pressed(ctx)) {
             choice = 3;
         }
         if clicked_away && choice == 0 {
@@ -232,7 +232,7 @@ impl App {
             crate::craftdlg::question(ui, "Export Portable Set?", "These plug-ins are on return tracks, groups, Main or tracks without clips, which can't be frozen:", &lines, &["Cancel", "Export Anyway"], 1, &mut pick);
         });
         let go = pick == 2 || (pick == 0 && ctx.input(|i| i.key_pressed(Key::Enter)));
-        let stop = pick == 1 || (pick == 0 && (ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx) || clicked_away));
+        let stop = pick == 1 || (pick == 0 && (crate::craftui::escape_pressed(ctx) || clicked_away));
         if go {
             self.portable_ask = None;
             self.export_portable_now();
@@ -916,7 +916,7 @@ impl App {
             });
             });
         });
-        if settings_closed || ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx) {
+        if settings_closed || crate::craftui::escape_pressed(ctx) {
             open = false;
         }
         if let Some(c) = restart {
@@ -1022,7 +1022,7 @@ impl App {
             self.show_export = false;
             self.export_now();
         }
-        if close || ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx) {
+        if close || crate::craftui::escape_pressed(ctx) {
             self.show_export = false;
         }
     }
@@ -1172,7 +1172,7 @@ impl App {
             done |= keys.0;
             cancel |= keys.1;
         });
-        cancel |= ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx);
+        cancel |= crate::craftui::escape_pressed(ctx);
         if done {
             match what {
                 Rename::Track(r) => {

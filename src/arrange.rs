@@ -3075,7 +3075,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     }
                 });
             });
-            if close || ui.input(|i| i.pointer.primary_clicked() && !i.pointer.hover_pos().is_some_and(|pp| r.expand(40.0).contains(pp))) || ui.input(|i| i.key_pressed(egui::Key::Escape)) || crate::craftui::escape(ui.ctx()) {
+            if close || ui.input(|i| i.pointer.primary_clicked() && !i.pointer.hover_pos().is_some_and(|pp| r.expand(40.0).contains(pp))) || crate::craftui::escape_pressed(ui.ctx()) {
                 ui.ctx().data_mut(|d| d.insert_temp(Id::new(("arrpanmenu", uid)), false));
             }
         }
