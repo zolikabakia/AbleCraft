@@ -6326,7 +6326,13 @@ impl App {
             return;
         }
         use craft_midi::sync::SyncMessage;
-        match SyncMessage::parse(&m) {
+        let msg = SyncMessage::parse(&m);
+        // (Start, Continue, Stop and Song Position only from the input whose clock is followed -
+        // another Sync input's worked the transport, and its Start handed it the tempo - #1018)
+        if !matches!(msg, Some(SyncMessage::Clock) | None) && !self.clock_follow.follows(port, at) {
+            return;
+        }
+        match msg {
             Some(SyncMessage::Clock) => {
                 if let Some(bpm) = self.clock_follow.tick(port, stamp, at) {
                     let bpm = (bpm * 100.0).round() / 100.0;
@@ -6338,7 +6344,7 @@ impl App {
                 }
             }
             Some(SyncMessage::Start) => {
-                self.clock_follow.reset();
+                self.clock_follow.start(port, at);
                 self.set_position(0.0);
                 if !self.engine.lock().playing {
                     self.play();
@@ -9553,6 +9559,42 @@ mod app_tests {
             app.follow_clock(1, [0xF8, 0, 0], 1_000_000 + o, last0 + 300_000 + o);
         }
         assert!((app.song.tempo - 100.0).abs() < 0.5, "the second input took over: {}", app.song.tempo);
+    }
+
+    /// With two Sync inputs, Start, Stop and Song Position from the one not followed leave the
+    /// transport and the tempo alone: the followed input's tempo stays, the position isn't sent
+    /// home and playback goes on (#1018: they worked the transport, and the Start handed the tempo
+    /// to the other input).
+    #[test]
+    fn the_input_not_followed_leaves_the_transport_alone() {
+        let mut app = App::for_tests();
+        app.ext_sync = true;
+        app.song.tempo = 90.0;
+        let marker = 8.0 * app.song.bar_len();
+        app.set_position(marker);
+        app.play();
+        let (a, b) = (60_000_000.0 / 128.0 / 24.0, 60_000_000.0 / 100.0 / 24.0);
+        // port 0 at 128 BPM, followed
+        for k in 0..97u64 {
+            let t = 1_000_000 + (k as f64 * a) as u64;
+            app.follow_clock(0, [0xF8, 0, 0], t, t);
+        }
+        assert!((app.song.tempo - 128.0).abs() < 0.5);
+        let after = 1_000_000 + (97.0 * a) as u64;
+        // port 1: Start, then its clock at 100 BPM interleaved with port 0's (port 1's first tick
+        // before port 0's next), a Song Position, then Stop
+        app.follow_clock(1, [0xFA, 0, 0], after, after);
+        let mut ticks: Vec<(u64, usize)> = (0..96).map(|k| (after + 2_000 + (k as f64 * a) as u64, 0)).chain((0..74).map(|k| (after + 1_000 + (k as f64 * b) as u64, 1))).collect();
+        ticks.sort();
+        for (t, p) in ticks {
+            app.follow_clock(p, [0xF8, 0, 0], t, t);
+        }
+        let end = after + (96.0 * a) as u64;
+        app.follow_clock(1, [0xF2, 0, 0], end, end);
+        app.follow_clock(1, [0xFC, 0, 0], end + 1, end + 1);
+        assert!((app.song.tempo - 128.0).abs() < 0.5, "the followed input's tempo stays: {}", app.song.tempo);
+        assert_eq!(app.start_marker, marker, "not sent home by the other input's Start or Song Position");
+        assert!(app.engine.lock().playing, "the other input's Stop doesn't stop playback");
     }
 
     /// Rescan MIDI Inputs starts the clock follower afresh: the port numbers can point at other

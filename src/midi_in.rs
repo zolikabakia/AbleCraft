@@ -191,6 +191,23 @@ impl ClockFollow {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+
+    /// Whether a transport message (Start, Continue, Stop, Song Position) from `port`, arrived at
+    /// `at` on the shared clock, is from the input followed: none is followed yet, it is the
+    /// followed one, or the followed one has been quiet for `CLOCK_QUIET` (#1018: another Sync
+    /// input's Start or Stop worked the transport and took the tempo over).
+    pub fn follows(&self, port: usize, at: u64) -> bool {
+        match self.port {
+            Some(p) if p != port => self.last_at.is_none_or(|l| at.saturating_sub(l) > CLOCK_QUIET),
+            _ => true,
+        }
+    }
+
+    /// A Start from `port` (one `follows` lets in): its clock is followed from here, the count
+    /// begun again.
+    pub fn start(&mut self, port: usize, at: u64) {
+        *self = Self { port: Some(port), last_at: Some(at), ..Self::default() };
+    }
 }
 
 /// One per-note expression entry for the engine (`Rt::live_note_expr`): the track, the note's
