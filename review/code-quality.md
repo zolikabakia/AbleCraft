@@ -46,10 +46,12 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 
 **Fix:** One set in the `fake` module (`set(egl, glx)`, `now(api)`, start/switch_egl/egl/end on them); `mod tests` uses it and keeps `fresh()` only for the counters. Every glkeep test and the engine's GlKeep test pass unchanged.
 
-### - [ ] 1025. Whether a track has clips to render (arrangement or a filled slot) is written out in seven places (Low)
+### - [x] 1025. Whether a track has clips to render (arrangement or a filled slot) is written out in seven places (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 05:53 UTC. Track::has_clips() (a clip on the timeline or in a slot) used at all seven places - freeze_track, the arrangement and session freeze menus, command_run's Freeze, menus' freezable check, and missing.rs's tracks_to_freeze_in and unfreezable - each keeping its own is_group / frozen part. No behaviour or text change
+- **To verify:** The freeze, portable_tests and menu tests and the full suite pass (1137); no 'arrangement.is_empty() ... slots.iter().any(Option::is_some)' pair left outside has_clips
 
 `src/missing.rs:350`: `!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some)` (or its negation) is at src/missing.rs:334, src/missing.rs:350, src/app.rs:5372-5373, src/arrange.rs:2122, src/session.rs:1759, src/menus.rs:467 and src/command_run.rs:106 - the freeze rules, copied again by hand for the portable export.
 

@@ -464,7 +464,7 @@ impl App {
             self.arm_selected();
         }
         ui.separator();
-        let freezable = sel_ti.filter(|&ti| self.song.tracks.get(ti).is_some_and(|t| !t.is_group && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some))));
+        let freezable = sel_ti.filter(|&ti| self.song.tracks.get(ti).is_some_and(|t| !t.is_group && t.has_clips()));
         let frozen = sel_ti.is_some_and(|ti| self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()));
         if frozen {
             if item(ui, "Unfreeze Track", &crate::commands::keys("edit.freeze_track"), true)

@@ -996,6 +996,11 @@ pub fn find_device_deep(devs: &[Device], uid: u64) -> Option<&Device> {
 }
 
 impl Track {
+    /// Whether the track holds clips to play or render: on the timeline or in a slot.
+    pub fn has_clips(&self) -> bool {
+        !self.arrangement.is_empty() || self.slots.iter().any(Option::is_some)
+    }
+
     /// A device on this track by id, inside racks too.
     pub fn device_deep(&self, uid: u64) -> Option<&Device> {
         find_device_deep(&self.devices, uid)

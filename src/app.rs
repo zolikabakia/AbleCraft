@@ -5372,8 +5372,7 @@ impl App {
         if t.frozen.is_some() {
             return;
         }
-        let has_session = t.slots.iter().any(Option::is_some);
-        if t.arrangement.is_empty() && !has_session {
+        if !t.has_clips() {
             self.notify("The track has no clips to render");
             return;
         }

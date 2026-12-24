@@ -2119,7 +2119,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         if let TrackRef::Track(ti) = tr {
             let t = &self.song.tracks[ti];
             let frozen = t.frozen.is_some();
-            let has_clips = !t.is_group && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some));
+            let has_clips = !t.is_group && t.has_clips();
             let is_audio = t.kind == TrackKind::Audio && !t.is_group;
             if frozen {
                 if ctx_item(ui, "Unfreeze Track", &crate::commands::keys("edit.freeze_track"), true) {

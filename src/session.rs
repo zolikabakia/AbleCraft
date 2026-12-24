@@ -1756,7 +1756,7 @@ impl App {
         if let TrackRef::Track(ti) = tr {
             let frozen = t.frozen.is_some();
             // the arrangement and the session clips are both rendered; a group has none of its own
-            let has_clips = !t.is_group && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some));
+            let has_clips = !t.is_group && t.has_clips();
             if frozen {
                 if item(ui, "Unfreeze Track", &crate::commands::keys("edit.freeze_track"), true) {
                     self.unfreeze_track(ti);

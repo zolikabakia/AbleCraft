@@ -331,7 +331,7 @@ pub fn tracks_to_freeze_in(song: &Song, known: &[String]) -> (Vec<usize>, Vec<St
     }
     let (mut freeze, mut left) = (vec![], vec![]);
     for (i, t) in song.tracks.iter().enumerate() {
-        if t.frozen.is_some() || t.is_group || !uses_plugins(&t.devices) || (t.arrangement.is_empty() && !t.slots.iter().any(Option::is_some)) {
+        if t.frozen.is_some() || t.is_group || !uses_plugins(&t.devices) || !t.has_clips() {
             continue;
         }
         if missing(&t.devices, known) {
@@ -347,7 +347,7 @@ pub fn tracks_to_freeze_in(song: &Song, known: &[String]) -> (Vec<usize>, Vec<St
 /// frozen (they play live input or another track's sound - #1001), return tracks and the Main
 /// track - they play what reaches them, so there is nothing of their own to render.
 fn unfreezable(song: &Song) -> impl Iterator<Item = &Track> {
-    let tracks = song.tracks.iter().filter(|t| t.is_group || (t.frozen.is_none() && t.arrangement.is_empty() && !t.slots.iter().any(Option::is_some)));
+    let tracks = song.tracks.iter().filter(|t| t.is_group || (t.frozen.is_none() && !t.has_clips()));
     tracks.chain(song.returns.iter()).chain(std::iter::once(&song.master))
 }
 

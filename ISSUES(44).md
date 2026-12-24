@@ -318,7 +318,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1017 | Code quality | Low | every_kind_is_made_on_craft_libs checks only one direction, so a kind added to create's match but not to KINDS is never caught, though KINDS' doc says the test keeps the two in step | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:45 |  |
 | 1023 | Code quality | Low | Leftovers from #1013's escape_pressed: stray parentheses, a stale doc on craftui::escape, and a test that spells escape_pressed out again (#1013 again) | Open (held back: #1013 again) | 2026-12-24 05:30 |  |  |
 | 1024 | Code quality | Low | glkeep's new test-only fake module repeats the stand-in helpers glkeep's own tests already have | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:48 |  |
-| 1025 | Code quality | Low | Whether a track has clips to render (arrangement or a filled slot) is written out in seven places | Open | 2026-12-24 05:30 |  |  |
+| 1025 | Code quality | Low | Whether a track has clips to render (arrangement or a filled slot) is written out in seven places | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:53 |  |
 | 1026 | Code quality | Low | The 'empty MIDI track' test for a dropped sample is written out twice in app.rs | Open | 2026-12-24 05:30 |  |  |
 | 1027 | Code quality | Low | The tempo range 20 to 999 BPM is written out as a literal in nine places | Open | 2026-12-24 05:30 |  |  |
 | 1028 | Code quality | Low | soundcraft-dsp still re-exports Waveform and derives Serialize/Deserialize/Hash on it, though nothing outside the synth uses it (#1008 again) | Open (held back: #1008 again) | 2026-12-24 05:30 |  |  |

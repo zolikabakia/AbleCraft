@@ -103,7 +103,7 @@ impl App {
                 if let Some(ti) = sel_ti {
                     if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
                         self.unfreeze_track(ti);
-                    } else if self.song.tracks.get(ti).is_some_and(|t| !t.is_group && (!t.arrangement.is_empty() || t.slots.iter().any(Option::is_some))) {
+                    } else if self.song.tracks.get(ti).is_some_and(|t| !t.is_group && t.has_clips()) {
                         self.freeze_track(ti, true);
                     } else {
                         did = false;
