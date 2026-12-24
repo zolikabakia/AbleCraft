@@ -74,10 +74,12 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 1016. After a sample-rate change, plug-in windows that are already open stay connected to the old plug-in instances, so they no longer control the sound (Medium)
+### - [x] 1016. After a sample-rate change, plug-in windows that are already open stay connected to the old plug-in instances, so they no longer control the sound (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:10 UTC, commit `7122d621` (Seen by the builder in fix run 11b; recorded by the reviewer)
+- **Fixed:** 2026-12-24 05:41 UTC. Rt counts its rebuilds (Rt::rebuilds, carried and bumped by rebuild_at); an editor opened notes the count it belongs to (App::editors_rebuild); App::rebind_plugin_windows, run each frame where the windows are serviced, sees a changed count and moves every open window onto the instance the engine now plays - the old window closed (inside a GlKeep) and the plug-in's window opened again on the new instance; one whose plug-in has no window now is closed with a notice. Covers every rebuild path (Settings, Audio Engine on, output reconnect)
+- **To verify:** app::app_tests::an_open_plugin_window_follows_its_plugin_through_a_rate_change (a stand-in hosted plug-in's window open, rebuild_at(44.1 kHz), a new stand-in instance: the old window closed and the new one opened, [1, -1, 2], nothing more on the next frame; with the rebind doing nothing it fails, [1]); full suite 1137
 
 `src/engine.rs (Rt::rebuild_at) and the plug-in editor windows`: `rebuild_at` builds a new engine with new hosted plug-in instances when the sample rate changes, but an editor window already open keeps talking to the old instance, which is dropped or no longer heard: turning its knobs changes nothing. Seen by the builder in fix run 11b (2026-12-24); older than that run.
 

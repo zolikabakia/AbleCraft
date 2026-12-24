@@ -1502,6 +1502,9 @@ pub struct Rt {
     pub followed: Option<f64>,
     /// The hand-over count of the Set playing now, and of the one the follower last moved.
     pub song_syncs: u64,
+    /// How often this engine was built again for a new sample rate (`rebuild_at`): the screen's
+    /// open plug-in windows are then moved onto the new instances (#1016).
+    pub rebuilds: u64,
     followed_syncs: u64,
     /// Set when playback starts or the position jumps; the next block chases.
     pub chase_pending: bool,
@@ -2910,6 +2913,7 @@ impl Rt {
             follower: None,
             followed: None,
             song_syncs: 0,
+            rebuilds: 0,
             followed_syncs: 0,
             chase_pending: false,
             clock: 0.0,
@@ -3005,6 +3009,19 @@ impl Rt {
         match self.device_mut(uid) {
             Some(d) => d.plugin.open_editor(),
             None => Err("that device is not running".into()),
+        }
+    }
+
+    /// For tests: puts `p` in as the running instance of device `uid` (a stand-in hosted plug-in);
+    /// false when no such device runs.
+    #[cfg(test)]
+    pub(crate) fn put_plugin(&mut self, uid: u64, p: Box<dyn Plugin>) -> bool {
+        match self.device_mut(uid) {
+            Some(d) => {
+                d.plugin = p;
+                true
+            }
+            None => false,
         }
     }
 
@@ -3572,6 +3589,7 @@ impl Rt {
         let metronome = self.metronome;
         let readout = self.readout.clone();
         let syncs = self.song_syncs;
+        let rebuilds = self.rebuilds + 1;
         // (kept across the rebuild: the MIDI outputs and their names, Chase MIDI Notes,
         // and each hosted plug-in's own state - its patch, which its new instance at the
         // new rate is given back)
@@ -3613,6 +3631,7 @@ impl Rt {
         self.metronome = metronome;
         // (the same Set: its hand-over count stays)
         self.song_syncs = syncs;
+        self.rebuilds = rebuilds;
         self.midi_out = midi_out;
         self.out_ports = out_ports;
         self.chase = chase;

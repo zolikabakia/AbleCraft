@@ -779,6 +779,8 @@ pub struct App {
     /// Open hosted plug-in editor windows (device uid, handle): polled every frame while open,
     /// dropped when the plug-in's own window closes or its device is deleted.
     pub(crate) plug_editors: Vec<(u64, Box<dyn soundcraft_dsp::PluginEditor>)>,
+    /// The engine's rebuild count (`Rt::rebuilds`) the open plug-in windows belong to.
+    pub(crate) editors_rebuild: u64,
     /// View > Second Window: the mixer in a window of its own (for a second screen).
     pub second_window: bool,
     /// Plug-ins just added whose windows open once the engine has made them.
@@ -1116,6 +1118,7 @@ impl App {
             shot_requested: false,
             shot_done: Arc::new(AtomicBool::new(false)),
             plug_editors: vec![],
+            editors_rebuild: 0,
             second_window: false,
             plugin_open_queue: vec![],
         };
@@ -6044,6 +6047,32 @@ impl App {
         self.open_plugin_window(uid, name);
     }
 
+    /// After the engine was built again for a new sample rate, the open plug-in windows are
+    /// moved onto the new instances: each old window (its instance no longer played) is closed
+    /// and the plug-in's window opened again on the one the engine plays - its knobs changed
+    /// nothing before (#1016). One whose plug-in has no window now is closed and said.
+    pub(crate) fn rebind_plugin_windows(&mut self) {
+        if self.plug_editors.is_empty() {
+            return;
+        }
+        let now = self.engine.lock().rebuilds;
+        if now == self.editors_rebuild {
+            return;
+        }
+        self.editors_rebuild = now;
+        let _keep = crate::glkeep::GlKeep::new();
+        for (uid, mut old) in std::mem::take(&mut self.plug_editors) {
+            old.close();
+            drop(old);
+            let handle = self.engine.lock().editor_handle(uid);
+            match handle.map(|mut h| h.open().map(|()| h)) {
+                Some(Ok(h)) => self.plug_editors.push((uid, h)),
+                Some(Err(e)) => self.notify(&format!("A plug-in's window couldn't open again at the new sample rate: {e}")),
+                None => self.notify("A plug-in's window closed: it isn't running at the new sample rate"),
+            }
+        }
+    }
+
     /// Opens (or raises) a hosted plug-in's own editor window.
     pub fn open_plugin_window(&mut self, uid: u64, name: &str) {
         let _keep = crate::glkeep::GlKeep::new();
@@ -6057,11 +6086,15 @@ impl App {
             }
             return;
         }
-        let handle = self.engine.lock().editor_handle(uid);
+        let (handle, rebuilds) = {
+            let mut rt = self.engine.lock();
+            (rt.editor_handle(uid), rt.rebuilds)
+        };
         match handle {
             Some(mut h) => match h.open() {
                 Ok(()) => {
                     log::info!("{name}: its window opened");
+                    self.editors_rebuild = rebuilds;
                     self.plug_editors.push((uid, h));
                 }
                 Err(e) => {
@@ -7572,6 +7605,7 @@ impl App {
             }
         }
         let mp = g.master;
+        self.rebind_plugin_windows();
         // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user
         // closed, and take the parameter edits made in them (clamped into range by Device::set)
         let Self { plug_editors, song, .. } = self;
@@ -9595,6 +9629,72 @@ mod app_tests {
         assert!((app.song.tempo - 128.0).abs() < 0.5, "the followed input's tempo stays: {}", app.song.tempo);
         assert_eq!(app.start_marker, marker, "not sent home by the other input's Start or Song Position");
         assert!(app.engine.lock().playing, "the other input's Stop doesn't stop playback");
+    }
+
+    /// A plug-in window open when the output's sample rate changes is moved onto the instance the
+    /// rebuilt engine plays: the old window is closed and the plug-in's window opened again on the
+    /// new instance (#1016: it stayed on the old one, whose knobs changed nothing).
+    #[test]
+    fn an_open_plugin_window_follows_its_plugin_through_a_rate_change() {
+        thread_local!(static OPENED: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) });
+        struct Ed(i32);
+        impl soundcraft_dsp::PluginEditor for Ed {
+            fn open(&mut self) -> Result<(), String> {
+                OPENED.with(|o| o.borrow_mut().push(self.0));
+                Ok(())
+            }
+            fn close(&mut self) {
+                OPENED.with(|o| o.borrow_mut().push(-self.0));
+            }
+            fn is_open(&self) -> bool {
+                true
+            }
+            fn idle(&mut self) -> Vec<(String, f32)> {
+                vec![]
+            }
+        }
+        /// A stand-in hosted plug-in instance numbered `.0`, with an editor.
+        struct WithEditor(i32);
+        impl soundcraft_dsp::Plugin for WithEditor {
+            fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+                crate::fx::info("gain").unwrap()
+            }
+            fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+            fn set_param(&mut self, _: &str, _: f32) -> bool {
+                false
+            }
+            fn param(&self, _: &str) -> Option<f32> {
+                None
+            }
+            fn reset(&mut self) {}
+            fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+            fn editor(&mut self) -> Option<Box<dyn soundcraft_dsp::PluginEditor>> {
+                Some(Box::new(Ed(self.0)))
+            }
+        }
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let d = app.song.device("gain").unwrap();
+        let uid = d.uid;
+        app.song.tracks[t].devices.push(d);
+        app.changed();
+        app.finish_edit();
+        app.engine.sync_song(&app.song);
+        assert!(app.engine.lock().put_plugin(uid, Box::new(WithEditor(1))));
+        app.open_plugin_window(uid, "Stand-in");
+        assert_eq!(app.plug_editors.len(), 1);
+        // the output comes back at another rate: a new engine, a new instance
+        {
+            let mut rt = app.engine.lock();
+            rt.rebuild_at(44_100.0);
+            assert!(rt.put_plugin(uid, Box::new(WithEditor(2))));
+        }
+        app.rebind_plugin_windows();
+        assert_eq!(OPENED.with(|o| o.borrow().clone()), vec![1, -1, 2], "the old window closed, the new instance's opened");
+        assert_eq!(app.plug_editors.len(), 1);
+        // and nothing more until the next rebuild
+        app.rebind_plugin_windows();
+        assert_eq!(OPENED.with(|o| o.borrow().len()), 3);
     }
 
     /// Rescan MIDI Inputs starts the clock follower afresh: the port numbers can point at other

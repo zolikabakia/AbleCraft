@@ -291,7 +291,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1018 | MIDI | Low | With two Sync inputs, Start, Stop, Continue and Song Position from the input that is not followed still work the transport, and its Start hands the tempo over to it | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:35 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
-| 1016 | Interface | Medium | After a sample-rate change, plug-in windows that are already open stay connected to the old plug-in instances, so they no longer control the sound | Open | 2026-12-24 05:10 |  |  |
+| 1016 | Interface | Medium | After a sample-rate change, plug-in windows that are already open stay connected to the old plug-in instances, so they no longer control the sound | Fixed, not yet verified | 2026-12-24 05:10 | 2026-12-24 05:41 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
