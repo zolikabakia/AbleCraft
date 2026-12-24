@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(34).md`](../ISSUES(34).md).
+progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -38,6 +38,7 @@ progress and the Work list of every finding are in [`ISSUES(34).md`](../ISSUES(3
 **Fix:** check that the foreground window is one of the open plug-in editors (compare with the `plug_editors` handles), or exclude every egui viewport's window.
 
 ### - [x] 727. The fix for the window going black after a plug-in editor opens or closes works only on Windows (Medium)
+- **Note:** 2026-12-24 (validation): the real EGL/GLX tests pass on the Linux CI job tests (ubuntu-24.04) at `7122d621` (step 'Real OpenGL keep (EGL and GLX under Xvfb)'); still to show: the same step failing with the fix undone, and the by-hand look at a real plug-in editor on Wayland.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-20 11:02 UTC, commit `156ab2cb` (medium review of part 6b, files as they stand, asked for one part at a time)
@@ -73,13 +74,11 @@ progress and the Work list of every finding are in [`ISSUES(34).md`](../ISSUES(3
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [x] 997. Since #970's fix, removed hosted plug-ins are dropped in let_go_now with no GlKeep, so closing their windows can blank AbleCraft's window again (came with #970; the #727 symptom) (Medium)
+### - [ ] 1016. After a sample-rate change, plug-in windows that are already open stay connected to the old plug-in instances, so they no longer control the sound (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
-- **Fixed:** 2026-12-24 04:44 UTC. As review/solutions.md: let_go_now holds a GlKeep while it drops what syncs put aside (only when something goes, so a knob drag's per-frame sync pays nothing); sync_song_counted holds one over the whole of it (making hosted plug-ins outside the lock, dropping unused prepared ones, letting go of removed ones - the keeps inside then find none of ours current); Rt::rebuild_at holds one while the old engine is dropped. glkeep::fake (cfg(test)) lets other modules' tests use the stand-in EGL/GLX. Not changed here (pre-existing): after rebuild_at the open editors in App::plug_editors still hold the old instances
-- **To verify:** engine::routing_engine_tests::a_removed_plug_in_closing_its_window_leaves_ablecrafts_context_current (a stand-in plug-in whose drop makes another context current: through sync_song, Rt::sync and rebuild_at AbleCraft's context is current after; without let_go_now's keep the Rt::sync case fails, without rebuild_at's the rebuild case, without let_go_now's and sync_song_counted's the sync_song case - tried 2026-12-24); full suite 1131
+- **Status:** Open
+- **Found:** 2026-12-24 05:10 UTC, commit `7122d621` (Seen by the builder in fix run 11b; recorded by the reviewer)
 
-`src/engine.rs:5375`: `Rt::sync_with` holds a `GlKeep` (engine.rs:3046) because a removed plug-in closes its window there and can switch the drawing context away. After #970 removed devices are put aside and dropped by `let_go_now()` at the end of `sync_song_counted` (engine.rs:5494), on the UI thread, after `_keep` has already put the context back, with no GlKeep around the drop. Example: deleting a track whose hosted OpenGL plug-in has its editor open switches the thread's current context, and AbleCraft's window draws black.
+`src/engine.rs (Rt::rebuild_at) and the plug-in editor windows`: `rebuild_at` builds a new engine with new hosted plug-in instances when the sample rate changes, but an editor window already open keeps talking to the old instance, which is dropped or no longer heard: turning its knobs changes nothing. Seen by the builder in fix run 11b (2026-12-24); older than that run.
 
-**Fix:** In `let_go_now`, hold a `crate::glkeep::GlKeep::new()` while dropping when `gone` is non-empty (or move the keep to cover the whole of `sync_song_counted`). Test with the glkeep stand-ins: a fake context current, a DevRt whose plug-in's Drop switches the fake state put aside, `let_go_now()`, assert the original context is current again (fails without the keep).
+**Fix:** On a rebuild, close the open editors of hosted plug-ins and reopen them on the new instances (or hand the new instance to the open window). Test: a stand-in hosted plug-in with an open editor, a sample-rate change through rebuild_at: the editor is bound to the instance the engine plays.

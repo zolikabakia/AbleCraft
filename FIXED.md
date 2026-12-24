@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(34).md`](ISSUES(34).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(32).md`](ISSUES(32).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 981 findings: 39 High, 471 Medium, 470 Low and 1 Info.
+On 2026-12-22 this list holds 984 findings: 39 High, 472 Medium, 472 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -199,7 +199,7 @@ of the commit that took the finding off the open list (named after it).
 | 769 | Low | An assistant can grow the Set without limit while undo keeps 100 full copies of it (#361's caps are per call) | 2026-12-21 06:39 | 2026-12-21 21:15 UTC | Test `mcp::tests::many_calls_cant_flood_the_set_or_the_undo` (fix `188b00d1`), checked by a separate validation to fail with a targeted mutation of the fix (no total cap: the notes added; and, in a second build, no size trim of the undo: 3,000,000 notes held) and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel) |
 | 842 | Low | A LAN computer can make Network Sync send packets to any port on this computer's loopback | 2026-12-22 20:03 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `another_computers_loopback_addresses_are_not_taken` fails with the fix's non-test code taken out at `603324cf` and passes with it in. |
 
-## MIDI (15)
+## MIDI (16)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -218,8 +218,9 @@ of the commit that took the finding off the open list (named after it).
 | 845 | Medium | MIDI clock out sends Song Position only at start, so slaved hardware drifts after a loop wrap or a locate | 2026-12-22 20:29 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `midi_clock_follows_a_loop_wrap_and_a_locate` fails with the fix's non-test code taken out at `680a5592` and passes with it in. |
 | 857 | Low | Queued pad-grid and surface lights can go out on the wrong MIDI port after the output list changes (came in with #827's fix) | 2026-12-23 03:07 | 2026-12-23 05:20 | Validation 2026-12-23 (separate reviewer): `queued_lights_never_reach_a_port_that_is_no_longer_theirs` fails with the fix's non-test code taken out at `de7c6b81` and passes with it in. |
 | 972 | Low | With two Sync inputs both sending MIDI clock, the tempo never follows | 2026-12-23 14:48 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `two_clock_inputs_still_set_the_tempo` fails with the fix's non-test code (`065b27f6`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
+| 999 | Low | #972's fix compares MIDI clock time stamps from two different ports, but on Windows and Linux each port counts its stamps from its own start, so the second clock may never take over or may take over at once (#972 again, in part) | 2026-12-24 04:54 | 2026-12-24 05:20 | Validation 2026-12-24 (separate reviewer, local test run at `7122d621`): `midi_in::tests::a_second_clock_takes_over_by_the_shared_clock_not_its_own_stamps` passes, and fails with the handover decided on the port's own stamps again (taking the fix out whole doesn't compile). |
 
-## Interface (239)
+## Interface (240)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -426,6 +427,7 @@ of the commit that took the finding off the open list (named after it).
 | 935 | Medium | A clip or sample dropped on an Arrangement lane lands on top of what is there (#618/#538 again) | 2026-12-23 13:49 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_dropped_sample_or_clip_takes_the_place_it_lands_on` fails with the fix's non-test code (`e991269c`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 936 | Medium | A browser clip or sample sent to the device chain lands on a frozen track or a group (#669 again: its guard skips DropTarget::Chain) | 2026-12-23 13:55 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `frozen_and_group_tracks_take_no_new_clips` fails with the fix's non-test code (`81a50d1d`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 937 | Medium | Comping, the Clip View, Follow Action Chain and Activate still change a frozen track's clips (#815 again: siblings outside its list) | 2026-12-23 14:05 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `nothing_changes_a_frozen_tracks_clips` fails with the fix's non-test code (`42757730`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
+| 997 | Medium | Since #970's fix, removed hosted plug-ins are dropped in let_go_now with no GlKeep, so closing their windows can blank AbleCraft's window again (came with #970; the #727 symptom) | 2026-12-24 04:44 | 2026-12-24 05:20 | Validation 2026-12-24 (separate reviewer, local test run at `7122d621`): `engine::routing_engine_tests::a_removed_plug_in_closing_its_window_leaves_ablecrafts_context_current` passes, and fails with `let_go_now`'s GlKeep taken out (taking the fix out whole doesn't compile). |
 | 76 | Low | Show Similar Files freezes the window while it analyses every sample | 2026-12-05 21:59 | 2026-12-16 | Test browser::tag_filter_tests::show_similar_files_looks_on_a_thread_of_its_own: App::start_similar (the menu's action, now a method) returns at once with the work in a job, and the job's answer lists the folder's other samples; done in the call itself, as before the fix, it fails (no job) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 175 | Low | Cycle Blend's view caches analyses by memory address | 2026-12-08 17:22 | 2026-12-16 | Test cycleblend::tests::a_new_sample_is_analysed_off_the_window_thread: asking for a 60-second sample's analysis returns in a fraction of the time the analysis takes, the analysis is ready later, and a new sample made after the first is let go isn't given its analysis (kept by a Weak, not an address). Analysing in the call, as before the fix, fails it (11 ms against 11 ms) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. |
 | 448 | Low | The MPE tab builds a curve for every note with expression each frame, visible or not | 2026-12-17 | 2026-12-18 | Checked by a separate review (the proof checkup of 2026-12-18; worktree at `81db5c7`, `src/` as on main): the tests pass, and each fails with its fix taken out: `mpe::huge_clip_tests::tiny_mpe_notes_draw_no_curves_and_wide_ones_do` (curve_steps always 16) |
@@ -949,7 +951,7 @@ of the commit that took the finding off the open list (named after it).
 | 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
 | 636 | Low | single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/single_try.sh) with a stand-in AbleCraft: a second launch that never hands over, and a first copy that dies, each end with FAIL and no traceback; the old checker gave tracebacks for both |
 
-## Code quality (100)
+## Code quality (101)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -1053,6 +1055,7 @@ of the commit that took the finding off the open list (named after it).
 | 1012 | Low | knob_at's doc still points at the knob function, which was deleted | 2026-12-24 03:50 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer): read-only check of `87719e99` at origin/main (`f80b78b9`) finds the duplicate/dead/stale code or text gone everywhere the finding names, with no change in behaviour, sound or text; the builder's local full suite passed before each commit. |
 | 1013 | Low | 'Escape was pressed' is written out as egui's key plus craftui::escape eight times | 2026-12-24 04:01 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer): read-only check of `17e58f68` at origin/main (`f80b78b9`) finds the duplicate/dead/stale code or text gone everywhere the finding names, with no change in behaviour, sound or text; the builder's local full suite passed before each commit. |
 | 1014 | Low | The arrangement's lane-height drag and reset is written twice, with its 20-300 range as bare numbers three times | 2026-12-24 04:03 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer): read-only check of `f80b78b9` at origin/main (`f80b78b9`) finds the duplicate/dead/stale code or text gone everywhere the finding names, with no change in behaviour, sound or text; the builder's local full suite passed before each commit. |
+| 1015 | Low | glkeep's real-GL test module declares dlopen and dlsym again | 2026-12-24 04:19 | 2026-12-24 05:20 | Validation 2026-12-24 (separate reviewer): read-only check of `b53bfbb4` finds `real_gl_tests` using `sys`'s dlopen/dlsym with its own extern block gone; it builds, passes clippy and runs (the Real OpenGL keep step) on the Linux CI job tests (ubuntu-24.04) at `7122d621`. |
 
 ## Dependencies (1)
 
