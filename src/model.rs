@@ -1001,6 +1001,12 @@ impl Track {
         !self.arrangement.is_empty() || self.slots.iter().any(Option::is_some)
     }
 
+    /// An empty MIDI track: no devices and no clips (a sample dropped on one makes it an audio
+    /// track).
+    pub fn is_empty_midi(&self) -> bool {
+        self.kind == TrackKind::Midi && self.devices.is_empty() && !self.has_clips()
+    }
+
     /// A device on this track by id, inside racks too.
     pub fn device_deep(&self, uid: u64) -> Option<&Device> {
         find_device_deep(&self.devices, uid)

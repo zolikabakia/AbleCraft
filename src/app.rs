@@ -2960,7 +2960,7 @@ impl App {
                 _ => false,
             };
         }
-        let empty_midi = t.kind == TrackKind::Midi && t.devices.is_empty() && t.slots.iter().all(Option::is_none) && t.arrangement.is_empty();
+        let empty_midi = t.is_empty_midi();
         match item {
             // (an audio effect rack preset goes anywhere)
             BrowserItem::Kit(p) => t.kind == TrackKind::Midi || crate::als::preset_is_audio_effect(p),
@@ -3915,9 +3915,7 @@ impl App {
                 let audio_track = |s: &Song, i: usize| s.tracks.get(i).map(|t| t.kind == TrackKind::Audio).unwrap_or(false);
                 // like the original: an empty MIDI track (no devices, no clips) turns into an audio
                 // track when a sample is dropped on it; a MIDI track with content refuses the sample
-                let empty_midi = |s: &Song, i: usize| {
-                    s.tracks.get(i).is_some_and(|t| t.kind == TrackKind::Midi && t.devices.is_empty() && t.slots.iter().all(Option::is_none) && t.arrangement.is_empty())
-                };
+                let empty_midi = |s: &Song, i: usize| s.tracks.get(i).is_some_and(Track::is_empty_midi);
                 let ti = match target {
                     DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if audio_track(&self.song, i) => i,
                     DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) | DropTarget::Track(TrackRef::Track(i)) if empty_midi(&self.song, i) => {

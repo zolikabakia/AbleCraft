@@ -57,10 +57,12 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 
 **Fix:** `Track::has_clips()` in model.rs used at all seven, keeping the `!t.is_group`/`frozen` parts. The freeze, portable_tests and menu tests pass; no text changes.
 
-### - [ ] 1026. The 'empty MIDI track' test for a dropped sample is written out twice in app.rs (Low)
+### - [x] 1026. The 'empty MIDI track' test for a dropped sample is written out twice in app.rs (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 05:55 UTC. Track::is_empty_midi() (a MIDI track with no devices and no clips, on has_clips) used by the sample-drop accept check and the drop itself. No behaviour change
+- **To verify:** The sample-drop tests and the full suite pass (1137); the empty-MIDI condition is written once
 
 `src/app.rs:2960`: `t.kind == TrackKind::Midi && t.devices.is_empty() && t.slots.iter().all(Option::is_none) && t.arrangement.is_empty()` is at src/app.rs:2960 (the drop-accept check) and inside the `empty_midi` closure at src/app.rs:3916 (the drop itself).
 
