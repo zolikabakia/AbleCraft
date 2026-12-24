@@ -314,7 +314,8 @@ pub fn focus_brackets(p: &egui::Painter, r: Rect) {
     }
 }
 
-/// `knob` at `rect`, named `name` (the slider's name a screen reader speaks).
+/// A rotary knob at `rect` on a 0..1 travel: drag up or down, double-click to reset to
+/// `default`; named `name` (the slider's name a screen reader speaks).
 #[allow(clippy::too_many_arguments)]
 pub fn knob_at(ui: &mut Ui, id: egui::Id, name: &str, rect: Rect, norm: &mut f32, default: f32, color: Color32, bipolar: bool) -> Response {
     // (the drag is CraftLibs': craft-ui's press and gesture, craft-behavior's ValueDrag - 150 points

@@ -97,10 +97,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** Delete the alias; the test passes.
 
-### - [ ] 1012. knob_at's doc still points at the knob function, which was deleted (Low)
+### - [x] 1012. knob_at's doc still points at the knob function, which was deleted (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:50 UTC. knob_at's doc describes knob_at itself: a rotary knob at rect on a 0..1 travel, drag up or down, double-click resets to default, named for screen readers (it pointed at the deleted widgets::knob). Comment only
+- **To verify:** Build, clippy and the full suite pass (1130); knob_at's doc no longer names knob
 
 `src/widgets.rs:317`: `knob_at`'s doc (src/widgets.rs:317) reads '`knob` at `rect`, named `name`', but `widgets::knob` was removed.
 
