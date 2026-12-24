@@ -478,7 +478,7 @@ mod found_once_tests {
 mod tests {
     use super::*;
 
-    /// The stand-in: EGL's and GLX's state on this thread, AbleCraft's API not yet known.
+    /// AbleCraft's API forgotten on this thread and the make-current / let-go counters zeroed.
     fn fresh() {
         OURS.with(|o| o.set(0));
         MADE.with(|m| m.set(0));

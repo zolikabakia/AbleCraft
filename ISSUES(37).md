@@ -314,7 +314,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1033 | Code quality | Low | The new model::TEMPO range is applied by spelling out `.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end())` eleven times instead of through one helper | Fixed, not yet verified | 2026-12-24 07:05 | 2026-12-24 07:01 |  |
-| 1034 | Code quality | Low | glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) | Open (held back: #1024 again) | 2026-12-24 07:05 |  |  |
+| 1034 | Code quality | Low | glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) | Fixed, not yet verified | 2026-12-24 07:05 | 2026-12-24 07:30 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category

@@ -26,10 +26,12 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 
 **Fix:** One `model::clamp_tempo(bpm)` beside TEMPO, used at all 11 (keeping the rounding around it at app.rs:2643 and controlbar.rs:443); the `TEMPO.contains` checks stay. The tempo tests pass unchanged; grep finds `TEMPO.start()` only in the helper.
 
-### - [ ] 1034. glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) (Low)
+### - [x] 1034. glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 07:30 UTC. The stale line above glkeep's tests' fresh() (left from the moved fake helper, and already on fake::set) now says what fresh() does: forgets AbleCraft's API on this thread and zeroes the make-current / let-go counters. Comment only
+- **To verify:** Build, clippy and the full suite pass (1142); fresh()'s doc describes fresh()
 
 `src/glkeep.rs:481`: #1024 moved `fake(egl, glx)`/`now(api)` into `mod fake` but left `/// The stand-in: EGL's and GLX's state on this thread, AbleCraft's API not yet known.` behind; it now documents `fn fresh()` (glkeep.rs:482), which only resets the counters. The same text already sits on `fake::set`.
 
