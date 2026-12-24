@@ -424,12 +424,18 @@ impl App {
             }
         }
         self.collect_all_and_save();
-        let what = if frozen.is_empty() && (!absent.is_empty() || !failed.is_empty()) {
-            "froze no track".to_string()
-        } else if frozen.is_empty() {
-            "no track uses a plug-in".to_string()
-        } else { format!("froze {} (their plug-ins stay in them: Unfreeze to edit)", frozen.join(", ")) };
         let left = chains_not_portable(&self.song);
+        // (plug-ins only on chains that can't be frozen: none was frozen, but it isn't that no
+        // track uses one - said so, then named in `still` - #1020)
+        let what = if !frozen.is_empty() {
+            format!("froze {} (their plug-ins stay in them: Unfreeze to edit)", frozen.join(", "))
+        } else if !absent.is_empty() || !failed.is_empty() {
+            "froze no track".to_string()
+        } else if !left.is_empty() {
+            "froze no track (the plug-ins are on chains that can't be frozen)".to_string()
+        } else {
+            "no track uses a plug-in".to_string()
+        };
         let mut still = if left.is_empty() {
             String::new()
         } else {
@@ -645,6 +651,12 @@ mod portable_tests {
         assert_eq!(app.portable_ask.as_ref().map(|v| v.len()), Some(1), "asked first, naming it");
         assert_eq!(app.dialogs.queued(), queued, "no file dialog yet");
         assert!(chains_not_portable(&app.song).contains(&name), "the closing message names it too");
+        // the export itself: it doesn't say no track uses a plug-in, then name this one (#1020)
+        let tdir = crate::test_dir::TestDir::new("portable-1020");
+        app.portable_ask = None;
+        app.export_portable_to(tdir.join("Song (portable).ablecraft"));
+        assert!(!app.status.contains("no track uses a plug-in"), "{}", app.status);
+        assert!(app.status.contains("froze no track (the plug-ins are on chains that can't be frozen)") && app.status.contains(&name), "{}", app.status);
     }
 
     /// A Set whose plug-ins are all on tracks with clips (frozen by the export): nothing to ask,
