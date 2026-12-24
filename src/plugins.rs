@@ -213,11 +213,22 @@ mod scan_guard {
         matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
     }
 
+    /// The folders whose copy is quitting (`quitting`): the scan thread, still running until the
+    /// forced exit, writes no new note there - one written after `quitting` took the fresh note
+    /// away was found by the next start with its owner gone, and a bundle that never hung was
+    /// left out of every scan (#1037). The lock is held around each note's write and the quit,
+    /// so neither can come between the other's check and its file.
+    static QUIT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
     /// A scan of `host` ("clap", "vst3") is about to load bundle `p` (`Some`), or is through.
     pub fn note(dir: &Path, host: &str, p: Option<&Path>) {
         let m = marker(dir, host, std::process::id());
         match p {
             Some(p) => {
+                let quit = QUIT.lock().unwrap_or_else(|e| e.into_inner());
+                if quit.iter().any(|d| d == dir) {
+                    return;
+                }
                 hold_lock(dir);
                 let _ = std::fs::write(&m, p.to_string_lossy().as_bytes());
             }
@@ -285,6 +296,11 @@ mod scan_guard {
     /// doesn't leave the bundle out of every scan (the note, kept, did - #739). A load going on
     /// longer is kept: that bundle hung. Other copies' notes are theirs (#825).
     pub fn quitting(dir: &Path) {
+        // (from here on the scan writes no new note in `dir` - #1037)
+        let mut quit = QUIT.lock().unwrap_or_else(|e| e.into_inner());
+        if !quit.iter().any(|d| d == dir) {
+            quit.push(dir.to_path_buf());
+        }
         for host in HOSTS {
             let m = marker(dir, host, std::process::id());
             let fresh = std::fs::metadata(&m).and_then(|md| md.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < HUNG_AFTER);
@@ -1010,6 +1026,26 @@ mod tests {
         let skip = scan_guard::take_hung(&dir);
         assert!(!skip.contains(&std::path::PathBuf::from("C:/Plugins/Fresh.clap")), "the load the quit cut short isn't left out: {skip:?}");
         assert!(skip.contains(&std::path::PathBuf::from("C:/Plugins/Hung.vst3")), "the one that hung still is: {skip:?}");
+    }
+
+    /// A bundle whose load the scan thread starts after the quit began (between `quitting` and
+    /// the forced exit) isn't noted, so the next start doesn't leave it out for good (#1037).
+    #[test]
+    fn a_load_begun_after_quitting_isnt_noted() {
+        let td = crate::test_dir::TestDir::new("scan-late");
+        let dir = td.join("home");
+        std::fs::create_dir_all(&dir).unwrap();
+        scan_guard::quitting(&dir);
+        scan_guard::note(&dir, "vst3", Some(std::path::Path::new("C:/Plugins/Late.vst3")));
+        // (the next start is another copy: what this one left is a copy's that ended)
+        for host in ["clap", "vst3"] {
+            let (m, _) = scan_guard::names(&dir, host, std::process::id());
+            if m.exists() {
+                std::fs::rename(&m, scan_guard::names(&dir, host, GONE).0).unwrap();
+            }
+        }
+        let skip = scan_guard::take_hung(&dir);
+        assert!(!skip.contains(&std::path::PathBuf::from("C:/Plugins/Late.vst3")), "a load begun after quitting isn't left out: {skip:?}");
     }
 
     /// Two copies running: a start doesn't count the other copy's live scan as hung, nor take

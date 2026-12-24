@@ -37,10 +37,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Wait on the event itself (a channel, condvar or bounded poll with a generous limit that fails clearly) instead of a fixed sleep, as #994 did for the theme-cache and restart tests; run each 200 times beside the full suite to show neither fails.
 
-### - [ ] 1037. A plug-in bundle whose load starts between scan_guard::quitting and the forced exit stays on the skip list for good (#739 again) (Medium)
+### - [x] 1037. A plug-in bundle whose load starts between scan_guard::quitting and the forced exit stays on the skip list for good (#739 again) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 09:34 UTC. scan_guard keeps the folders whose copy is quitting (QUIT, one mutex): quitting() adds the folder before taking the fresh notes away, and note(.., Some(p)) writes nothing for a quitting folder - the check and the write both under the lock, so a note can't land between quitting and the forced exit. Per folder, so tests in one process don't stop each other
+- **To verify:** plugins::tests::a_load_begun_after_quitting_isnt_noted (quitting, then a note for Late.vst3, the owner gone: take_hung leaves it out of nothing); with the check taken out it fails, Late.vst3 on the skip list - tried 2026-12-24; the other scan-guard tests and the full suite pass (1148)
 
 `src/plugins.rs:820`: `finish_at` calls `scan_guard::quitting(dir)` (removing this copy's fresh note), then `shutdown_hosting()` (VST3 factory release and ExitDll, which can take a while), then terminates. The scan thread keeps running and can write a new note (`vst3_watch(Some(next_bundle))`) after `quitting` removed the old one; on the next start `take_hung` finds it with its owner gone and puts a bundle that never hung on plugin-skip.json until Rescan. #739's test writes its notes before `finish_at`, so it misses this.
 
