@@ -1233,17 +1233,12 @@ impl App {
             p.rect_filled(lr, crate::theme::rr(2.0), crate::theme::g(28));
             let bar = self.song.bar_len();
             p.text(lr.center(), Align2::CENTER_CENTER, format!("{} bars {} beats", (unl / bar).floor() as i64, (unl - (unl / bar).floor() * bar).round() as i64), egui::FontId::proportional(11.0), TEXT());
-            if rr.dragged() {
-                let acc_id = Id::new("cenv_ulen_acc");
-                let acc: f32 = ui.ctx().data(|d| d.get_temp(acc_id).unwrap_or(0.0)) - rr.drag_delta().y;
-                let steps = (acc / 6.0).trunc();
-                ui.ctx().data_mut(|d| d.insert_temp(acc_id, acc - steps * 6.0));
-                if steps != 0.0
-                    && let Some(i) = li0 {
-                        nc.envelopes[i].unlinked = (unl + steps as f64).clamp(1.0, 256.0);
-                        changed = true;
-                    }
-            }
+            let steps = crate::widgets::drag_step_count(ui, &rr, Id::new("cenv_ulen_acc"), rr.drag_delta().y, 6.0);
+            if steps != 0
+                && let Some(i) = li0 {
+                    nc.envelopes[i].unlinked = (unl + steps as f64).clamp(1.0, 256.0);
+                    changed = true;
+                }
             if rr.double_clicked()
                 && let Some(i) = li0 {
                     nc.envelopes[i].unlinked = nc.length.max(0.25);

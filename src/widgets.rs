@@ -799,6 +799,23 @@ pub fn drag_or_reset(resp: &Response, v: f32, drag: impl FnOnce(f32, Vec2) -> f3
     out
 }
 
+/// A drag that moves a value in whole steps (#896): the pointer's move this frame, `dy` (down is
+/// positive), is added up under `key` and handed back as the whole steps of `px` it makes (up is
+/// more); the rest waits for the next frame, and is let go when the drag stops, so a new drag
+/// starts from nothing.
+pub fn drag_step_count(ui: &Ui, resp: &Response, key: egui::Id, dy: f32, px: f32) -> i32 {
+    let mut steps = 0;
+    if resp.dragged() {
+        let acc: f32 = ui.ctx().data(|d| d.get_temp(key).unwrap_or(0.0)) - dy;
+        steps = (acc / px).trunc() as i32;
+        ui.ctx().data_mut(|d| d.insert_temp(key, acc - steps as f32 * px));
+    }
+    if resp.drag_stopped() {
+        ui.ctx().data_mut(|d| d.remove::<f32>(key));
+    }
+    steps
+}
+
 /// A chooser's down chevron, 7 points wide, centred on `c`, in `col` at stroke `width`.
 pub fn chevron(p: &egui::Painter, c: egui::Pos2, col: egui::Color32, width: f32) {
     p.add(egui::Shape::line(vec![egui::pos2(c.x - 3.5, c.y - 1.8), egui::pos2(c.x, c.y + 1.8), egui::pos2(c.x + 3.5, c.y - 1.8)], egui::Stroke::new(width, col)));
@@ -1035,5 +1052,50 @@ mod drag_or_reset_tests {
         h.frame(vec![button(at + vec2(0.0, 40.0), false)], &mut view);
         let v = v.get();
         assert!((-16.0..-4.0).contains(&v), "dragged down 40 points it is lower by up to 16 dB, not {v}");
+    }
+}
+
+#[cfg(test)]
+mod drag_step_tests {
+    use super::*;
+    use egui::{Event, Id, PointerButton, Sense, pos2};
+    use std::cell::Cell;
+
+    /// A whole-step drag (the control bar's, the clip panel's fields, the envelope length): 2.5
+    /// steps up make 2; let go, a new drag of 0.6 steps makes none - the half step left over
+    /// from the first drag doesn't carry into it (#896).
+    #[test]
+    fn a_new_drag_starts_from_no_leftover() {
+        let dy = Cell::new(0.0f32);
+        let steps = Cell::new(0i32);
+        let mut h = crate::testui::Harness::new(400.0, 400.0);
+        let r = Rect::from_min_size(pos2(100.0, 100.0), vec2(60.0, 20.0));
+        let mut view = |ui: &mut egui::Ui| {
+            let resp = ui.interact(r, Id::new("step_field"), Sense::CLICK | Sense::DRAG);
+            steps.set(steps.get() + drag_step_count(ui, &resp, Id::new("step_field_acc"), dy.get(), 6.0));
+        };
+        let at = r.center();
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        // one drag: the pointer goes well past egui's drag threshold first (no move counted),
+        // then the frames count `moves` pixels up between them
+        let mut drag = |moves: &[f32], h: &mut crate::testui::Harness| {
+            h.frame(vec![Event::PointerMoved(at)], &mut view);
+            h.frame(vec![button(at, true)], &mut view);
+            dy.set(0.0);
+            for k in 1..=3 {
+                h.frame(vec![Event::PointerMoved(at + vec2(0.0, k as f32 * 10.0))], &mut view);
+            }
+            let start = steps.get();
+            for (k, m) in moves.iter().enumerate() {
+                dy.set(-*m);
+                h.frame(vec![Event::PointerMoved(at + vec2(0.0, 30.0 + k as f32 * 10.0))], &mut view);
+            }
+            dy.set(0.0);
+            h.frame(vec![button(at + vec2(0.0, 90.0), false)], &mut view);
+            h.frame(vec![], &mut view);
+            steps.get() - start
+        };
+        assert_eq!(drag(&[5.0, 5.0, 5.0], &mut h), 2, "2.5 steps up: 2");
+        assert_eq!(drag(&[3.6], &mut h), 0, "then 0.6 of a step: none");
     }
 }

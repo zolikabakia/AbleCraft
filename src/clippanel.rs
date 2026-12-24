@@ -69,14 +69,9 @@ fn set_btn(ui: &mut egui::Ui, col_x: f32, half: f32, y: f32, id: &str, enabled: 
 /// A dark field showing a value; drag up/down to change. Returns the step count.
 fn drag_field(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, px: f32) -> (egui::Response, i32) {
     let resp = ui.interact(r, id, Sense::CLICK | Sense::DRAG);
-    let mut steps = 0;
     // (like the control bar's: an endless drag, quicker when the mouse moves quickly)
     let dy = crate::widgets::endless_drag_dy(ui, &resp, id);
-    if resp.dragged() {
-        let acc: f32 = ui.ctx().data(|d| d.get_temp(id.with("acc")).unwrap_or(0.0)) - dy * crate::widgets::drag_speed(dy);
-        steps = (acc / px).trunc() as i32;
-        ui.ctx().data_mut(|d| d.insert_temp(id.with("acc"), acc - steps as f32 * px));
-    }
+    let steps = crate::widgets::drag_step_count(ui, &resp, id.with("acc"), dy * crate::widgets::drag_speed(dy), px);
     let p = ui.painter();
     let fill = if resp.hovered() { crate::theme::g(44) } else { FLD() };
     p.rect_filled(r, crate::theme::rr(2.0), fill);
@@ -855,25 +850,18 @@ impl App {
                 };
                 let col = if sel.is_empty() { crate::theme::g(150) } else { crate::theme::readable(crate::theme::hot(), crate::theme::g(24), 3.0) };
                 p.text(br.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), col);
-                let acc_id = Id::new("cp_pitchbox_acc");
-                if bresp.dragged() && !sel.is_empty() {
-                    let mut acc: f32 = ui.ctx().data(|d| d.get_temp(acc_id).unwrap_or(0.0));
-                    acc -= bresp.drag_delta().y;
-                    let steps = (acc / 6.0).trunc() as i32;
-                    if steps != 0 {
-                        acc -= steps as f32 * 6.0;
-                        // (each picked note once: the selection can hold one twice, and it
-                        // moved two semitones a step - #863)
-                        for &k in &tgt {
-                            if let Some(n) = nc.notes.get_mut(k) {
-                                n.pitch = (n.pitch as i32 + steps).clamp(0, 127) as u8;
-                            }
+                // (nothing picked: nothing to move, and nothing added up)
+                let dy = if sel.is_empty() { 0.0 } else { bresp.drag_delta().y };
+                let steps = crate::widgets::drag_step_count(ui, &bresp, Id::new("cp_pitchbox_acc"), dy, 6.0);
+                if steps != 0 {
+                    // (each picked note once: the selection can hold one twice, and it moved two
+                    // semitones a step - #863)
+                    for &k in &tgt {
+                        if let Some(n) = nc.notes.get_mut(k) {
+                            n.pitch = (n.pitch as i32 + steps).clamp(0, 127) as u8;
                         }
-                        *changed = true;
                     }
-                    ui.ctx().data_mut(|d| d.insert_temp(acc_id, acc));
-                } else if bresp.drag_stopped() {
-                    ui.ctx().data_mut(|d| d.remove::<f32>(acc_id));
+                    *changed = true;
                 }
                 if bresp.hovered() || bresp.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);

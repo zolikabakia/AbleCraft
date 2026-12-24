@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(4
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 896. Drag pixels to whole steps with a stored remainder is written 4 times (Low)
+### - [x] 896. Drag pixels to whole steps with a stored remainder is written 4 times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 18:00 UTC, commit `5588ec64` (Cycle 6 medium review and duplicate-code check)
+- **Fixed:** 2026-12-24 00:08 UTC. One widgets::drag_step_count(ui, resp, key, dy, px) adds a drag's move up under its key, hands back the whole steps and keeps the rest, letting it go when the drag stops; the control bar's drag_steps, the clip panel's drag_field and pitch box and the envelope's own length use it with their own step sizes and moves (the endless, speed-curved drag where they had it, the plain one elsewhere). The clip panel field and the envelope length no longer carry a drag's leftover pixels into the next drag, as the control bar and the pitch box already did
+- **To verify:** widgets::drag_step_tests::a_new_drag_starts_from_no_leftover (2.5 steps then, after letting go, 0.6: 2 then 0; with the leftover kept it gives 1); the control bar's tests and the full suite pass (1117)
 - **Note:** 2026-12-23 00:20 UTC (Fix run 7). Skipped as not a pure cleanup: the clip panel's drag fields and the envelope length keep a drag's leftover pixels for the next drag, and the shared helper would clear them when a drag stops, as the control bar does - a change in how those fields respond. For the person to decide, or a fix run that may change behaviour.
 
 `src/controlbar.rs:56`: controlbar drag_steps (src/controlbar.rs:62-72, cleared on drag stop), clippanel drag_field (src/clippanel.rs:72-79, never cleared), clippanel pitch box (830-845), detail envelope length (src/detail.rs:1224-1233, never cleared).

@@ -55,19 +55,10 @@ fn craft_tile(p: &egui::Painter, r: Rect, on: bool, hovered: bool) -> Color32 {
 /// A drag-to-change control. Returns the response and how many steps it moved.
 fn drag_steps(ui: &mut egui::Ui, id: Id, name: &str, r: Rect, px_per_step: f32) -> (egui::Response, i32) {
     let resp = crate::craftpress::press(ui, id, r, name, crate::craftpress::Kind::Button, None, true);
-    let mut steps = 0;
     // (as on the person's running copy of the original) a drag never runs out, and a quick
     // drag covers more ground than a slow one
     let dy = crate::widgets::endless_drag_dy(ui, &resp, id);
-    if resp.dragged() {
-        let acc: f32 = ui.ctx().data(|d| d.get_temp(id.with("acc")).unwrap_or(0.0)) - dy * crate::widgets::drag_speed(dy);
-        steps = (acc / px_per_step).trunc() as i32;
-        let rest = acc - steps as f32 * px_per_step;
-        ui.ctx().data_mut(|d| d.insert_temp(id.with("acc"), rest));
-    }
-    if resp.drag_stopped() {
-        ui.ctx().data_mut(|d| d.remove::<f32>(id.with("acc")));
-    }
+    let mut steps = crate::widgets::drag_step_count(ui, &resp, id.with("acc"), dy * crate::widgets::drag_speed(dy), px_per_step);
     if resp.hovered() {
         let scroll: f32 = ui.input(|i| i.raw.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
         if scroll != 0.0 {
