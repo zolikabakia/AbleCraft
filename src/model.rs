@@ -4079,14 +4079,14 @@ fn frame_piece(l: &mut AutoLane, at: f64, end: f64, v_in: f32, v_out: f32) {
     l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
 }
 
-/// A `TimeChunk` piece pasted into track `t` at `at` (up to `end`), into the gap `insert_time`
-/// opened.
 /// A piece's lanes of a device (`device`) or of the mixer (not): Unfreeze takes the first from the
 /// kept original and keeps the second from the frozen track (#1031).
 fn lanes_of(lanes: &[(AutoTarget, Vec<AutoPoint>)], device: bool) -> Vec<(AutoTarget, Vec<AutoPoint>)> {
     lanes.iter().filter(|(t, _)| matches!(t, AutoTarget::Device { .. }) == device).cloned().collect()
 }
 
+/// A `TimeChunk` piece pasted into track `t` at `at` (up to `end`), into the gap `insert_time`
+/// opened.
 fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
     let (_, clips, lanes) = piece;
     for c in clips {

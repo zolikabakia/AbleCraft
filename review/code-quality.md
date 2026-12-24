@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(4
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 1043. paste_piece's doc comment now sits above the new lanes_of helper, and paste_piece itself has none (Low)
+### - [x] 1043. paste_piece's doc comment now sits above the new lanes_of helper, and paste_piece itself has none (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 08:15 UTC. paste_piece's two doc lines moved back directly above fn paste_piece; lanes_of keeps only its own doc. Comments only
+- **To verify:** Build, clippy and the full suite pass (1142); paste_piece's doc sits on paste_piece, lanes_of's on lanes_of
 
 `src/model.rs:4082`: #1031's fix put `lanes_of` between paste_piece's doc lines (4082-4083) and `fn paste_piece` (4090): lanes_of's doc now opens by describing another function, and paste_piece has no doc.
 
