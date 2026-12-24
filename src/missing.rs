@@ -352,13 +352,52 @@ pub fn chains_not_portable(song: &Song) -> Vec<String> {
     groups.chain(song.returns.iter()).chain(std::iter::once(&song.master)).filter(|t| uses_plugins(&t.devices)).map(|t| t.name.clone()).collect()
 }
 
+/// The plug-ins a portable export leaves live, one line a chain: "Return A: Valhalla Room (VST3),
+/// ..." for each return track, group track and the Main track that uses any (racks included).
+/// Their sound can't be frozen - they play what reaches them, there is nothing of their own to
+/// render - so the export asks before it goes on, naming them (#713, the person's decision).
+pub fn plugins_left_live(song: &Song) -> Vec<String> {
+    fn names(ds: &[Device], out: &mut Vec<String>) {
+        for d in ds {
+            if crate::plugins::is_hosted(&d.kind) {
+                out.push(plugin_label(d));
+            }
+            for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                names(&c.devices, out);
+            }
+        }
+    }
+    let groups = song.tracks.iter().filter(|t| t.is_group);
+    groups
+        .chain(song.returns.iter())
+        .chain(std::iter::once(&song.master))
+        .filter_map(|t| {
+            let mut n = vec![];
+            names(&t.devices, &mut n);
+            (!n.is_empty()).then(|| format!("{}: {}", t.name, n.join(", ")))
+        })
+        .collect()
+}
+
 impl App {
-    /// File > Export Portable Set...: a copy of the Set that plays anywhere - on a computer
-    /// without its plug-ins too. It is saved under the chosen name, every track with a plug-in
-    /// is frozen (its sound rendered to audio in the Set's folder; the plug-ins stay in the
-    /// frozen track, shown in its device view, and Unfreeze brings them back where they are
-    /// installed), and every sample is copied into the folder. The open Set becomes the copy.
+    /// File > Export Portable Set...: a copy of the Set that plays on a computer without its
+    /// plug-ins. It is saved under the chosen name, every track with a plug-in is frozen (its
+    /// sound rendered to audio in the Set's folder; the plug-ins stay in the frozen track, shown
+    /// in its device view, and Unfreeze brings them back where they are installed), and every
+    /// sample is copied into the folder. The open Set becomes the copy. Plug-ins on return
+    /// tracks, groups and Main can't be frozen: when there are any, it first asks, naming them
+    /// (`plugins_left_live`) - the person goes on or cancels (#713).
     pub fn export_portable(&mut self) {
+        let live = plugins_left_live(&self.song);
+        if !live.is_empty() {
+            self.portable_ask = Some(live);
+            return;
+        }
+        self.export_portable_now();
+    }
+
+    /// Export Portable Set's file dialog, then the export (`export_portable_to`).
+    pub(crate) fn export_portable_now(&mut self) {
         let stem = self.path.as_ref().and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
         let dialog = craft_dialogs::FileDialog::save().filter("AbleCraft Set", &["ablecraft"]).file_name(format!("{stem} (portable).ablecraft"));
         self.ask_file(dialog, |app, _, p| app.export_portable_to(p));
@@ -572,5 +611,78 @@ mod portable_tests {
         assert_eq!(chains_not_portable(&app.song), vec![ret.clone(), main.clone()]);
         app.export_portable_to(tdir.join("Song (portable).ablecraft"));
         assert!(app.status.contains("Still needs its plug-ins") && app.status.contains(&ret) && app.status.contains(&main), "{}", app.status);
+    }
+
+    /// A stand-in hosted plug-in named `name` (for the question's text).
+    fn plug_named(app: &mut App, name: &str) -> Device {
+        let mut d = app.song.device("auto_filter").unwrap();
+        d.kind = "vst3:01EFCDAB8291EBFA566D624153675854".into();
+        d.params = vec![];
+        d.plugin = Some(crate::model::PluginTag { name: name.into(), format: "VST3".into(), ..Default::default() });
+        d
+    }
+
+    /// A Set whose plug-ins are all on ordinary tracks (frozen by the export): nothing to ask,
+    /// straight to the file dialog (#713).
+    #[test]
+    fn a_portable_export_with_plug_ins_on_tracks_only_asks_nothing() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let d = plug_named(&mut app, "Track Verb");
+        app.song.tracks[t].devices.push(d);
+        app.finish_edit();
+        assert!(plugins_left_live(&app.song).is_empty());
+        let queued = app.dialogs.queued();
+        app.export_portable();
+        assert!(app.portable_ask.is_none(), "nothing to ask");
+        assert_eq!(app.dialogs.queued(), queued + 1, "straight to the file dialog");
+    }
+
+    /// Export Portable Set asks before it goes on when a return, a group (here inside a rack's
+    /// chain) or Main uses a plug-in, naming each: no file dialog until the person says so;
+    /// Cancel ends it, Export Anyway goes on to the file dialog (#713, the person's decision).
+    #[test]
+    fn a_portable_export_asks_first_naming_the_plug_ins_that_stay_live() {
+        let plug = plug_named;
+        // on a group (inside a rack), Return A and Main: asked first, each named
+        let mut app = App::for_tests();
+        let g = app.song.add_track(TrackKind::Audio, 0);
+        app.song.tracks[g].is_group = true;
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { devices: vec![plug(&mut app, "Glue")], ..Default::default() }];
+        app.song.tracks[g].devices.push(rack);
+        let d = plug(&mut app, "Hall");
+        app.song.returns[0].devices.push(d);
+        let d = plug(&mut app, "Limiter");
+        app.song.master.devices.push(d);
+        app.finish_edit();
+        let (gn, rn, mn) = (app.song.tracks[g].name.clone(), app.song.returns[0].name.clone(), app.song.master.name.clone());
+        let want = vec![format!("{gn}: Glue (VST3)"), format!("{rn}: Hall (VST3)"), format!("{mn}: Limiter (VST3)")];
+        assert_eq!(plugins_left_live(&app.song), want);
+        let queued = app.dialogs.queued();
+        app.export_portable();
+        assert_eq!(app.portable_ask.as_ref(), Some(&want), "the question names them");
+        assert_eq!(app.dialogs.queued(), queued, "no file dialog before the person says so");
+        // the question itself: Cancel ends it with nothing asked; Export Anyway goes on to the
+        // file dialog
+        let mut h = crate::testui::Harness::new(1200.0, 800.0);
+        {
+            let mut view = |ui: &mut egui::Ui| app.windows(&ui.ctx().clone());
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(h.shows(&want[1]), "the plug-ins are named in it: {:?}", h.painted);
+            assert!(h.click_label("Cancel", &mut view), "a Cancel button: {:?}", h.labels());
+        }
+        assert!(app.portable_ask.is_none(), "Cancel ends it");
+        assert_eq!(app.dialogs.queued(), queued, "and asks for no file");
+        app.export_portable();
+        {
+            let mut view = |ui: &mut egui::Ui| app.windows(&ui.ctx().clone());
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(h.click_label("Export Anyway", &mut view), "an Export Anyway button: {:?}", h.labels());
+        }
+        assert!(app.portable_ask.is_none());
+        assert_eq!(app.dialogs.queued(), queued + 1, "Export Anyway goes on to the file dialog");
     }
 }

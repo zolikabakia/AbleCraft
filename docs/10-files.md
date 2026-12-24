@@ -9,6 +9,10 @@ recordings, renders, slices and consolidations go into `Samples/...` beside the 
 - **Autosave** keeps unsaved work (Settings > File & Folder) and offers it back after a crash.
 - **File > Manage Files** lists every file the Set uses and finds missing ones by name in the
   Set's folder and your Places; **Collect All and Save** copies everything beside the Set.
+- **File > Export Portable Set** saves a copy that plays on a computer without your plug-ins:
+  every track with a plug-in is frozen to audio and every sample is copied beside it. Plug-ins
+  on return tracks, groups and Main can't be frozen; when there are any, AbleCraft asks first and
+  names them - they stay in the copy and are missing where they aren't installed.
 - **Templates** (browser > Templates) start a new Set from a layout; any track can be saved as
   the default for new tracks.
 

@@ -292,7 +292,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 982 | Interface | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | Fixed, not yet verified | 2026-12-23 13:20 | 2026-12-24 01:24 |  |
-| 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Open | 2026-12-20 10:42 | 2026-12-20 16:03 |  |
+| 713 | Files | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | Fixed, not yet verified | 2026-12-20 10:42 | 2026-12-24 01:48 |  |
 | 772 | Files | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | Fixed, not yet verified | 2026-12-21 04:05 | 2026-12-24 01:30 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 810 | Song model and editing | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | Fixed, not yet verified | 2026-12-22 10:45 | 2026-12-24 01:36 |  |

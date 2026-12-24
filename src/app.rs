@@ -674,6 +674,9 @@ pub struct App {
     pub export_opts: crate::engine::ExportOpts,
     /// An action waiting on "Save changes?".
     pub pending: Option<Pending2>,
+    /// Export Portable Set waiting on the person: the plug-ins it would leave live, named in its
+    /// question (`missing::plugins_left_live`, #713).
+    pub portable_ask: Option<Vec<String>>,
     pub recover: Option<craft_platform::autosave::RecoveryEntry>,
     allow_close: bool,
     last_autosave: f64,
@@ -1059,6 +1062,7 @@ impl App {
             show_groove_pool: false,
             export_opts: crate::engine::ExportOpts { sr: prefs.export_sr, bits: prefs.export_bits, normalize: prefs.export_normalize, format: crate::engine::ExportFormat::from_key(&prefs.export_format).unwrap_or(if prefs.export_mp3 { crate::engine::ExportFormat::Mp3 } else if prefs.export_flac { crate::engine::ExportFormat::Flac } else { crate::engine::ExportFormat::Wav }), kbps: if [128, 192, 224, 256, 320].contains(&prefs.export_kbps) { prefs.export_kbps } else { 320 }, ..Default::default() },
             pending: None,
+            portable_ask: None,
             recover,
             allow_close: false,
             last_autosave: 0.0,

@@ -135,6 +135,7 @@ impl App {
         self.key_map_overlay(ctx);
         self.key_mappings_window(ctx);
         self.save_prompt(ctx);
+        self.portable_prompt(ctx);
         self.recover_prompt(ctx);
         self.prefs_window(ctx);
         self.export_window(ctx);
@@ -216,6 +217,27 @@ impl App {
             }
             3 => self.pending = None,
             _ => {}
+        }
+    }
+
+    /// Export Portable Set with plug-ins on returns, groups or Main: a question naming them -
+    /// they stay live in the copy and are missing on a computer without them. Export Anyway goes
+    /// on to the file dialog; Cancel, Escape or a click away ends it (#713).
+    fn portable_prompt(&mut self, ctx: &egui::Context) {
+        let Some(live) = self.portable_ask.clone() else { return };
+        let clicked_away = modal_backdrop(ctx, "portable");
+        let lines: Vec<(&str, bool)> = live.iter().map(|l| (l.as_str(), false)).chain(std::iter::once(("They stay in the copy as they are and are missing on a computer without them.", true))).collect();
+        let mut pick = 0;
+        crate::craftdlg::carrier("portable").show(ctx, |ui| {
+            crate::craftdlg::question(ui, "Export Portable Set?", "These plug-ins are on return tracks, groups or Main, which can't be frozen:", &lines, &["Cancel", "Export Anyway"], 1, &mut pick);
+        });
+        let go = pick == 2 || (pick == 0 && ctx.input(|i| i.key_pressed(Key::Enter)));
+        let stop = pick == 1 || (pick == 0 && (ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx) || clicked_away));
+        if go {
+            self.portable_ask = None;
+            self.export_portable_now();
+        } else if stop {
+            self.portable_ask = None;
         }
     }
 
