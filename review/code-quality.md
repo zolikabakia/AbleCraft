@@ -68,10 +68,12 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 
 **Fix:** One `is_empty_midi(t)` helper (on `has_clips` if added) used at both. The sample-drop tests pass.
 
-### - [ ] 1027. The tempo range 20 to 999 BPM is written out as a literal in nine places (Low)
+### - [x] 1027. The tempo range 20 to 999 BPM is written out as a literal in nine places (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 05:58 UTC. One model::TEMPO range (20..=999 BPM) used at every tempo clamp and check - als.rs (import, its test), app.rs (tap tempo, the clock follower, the Tempo Follower, whose comment names it), controlbar.rs (typed tempo, nudges), engine.rs (Tempo Follower), mcp.rs (two), model.rs (set_warp_bpm, Song::fix) and netsync.rs: a few more than the nine counted. No behaviour change
+- **To verify:** The tempo, als import, clock and tap tests and the full suite pass unchanged (1137); no 20..999 literal left outside model::TEMPO
 
 `src/engine.rs:3980`: `clamp(20.0, 999.0)` or `(20.0..=999.0).contains(..)` on a tempo is at src/als.rs:518, src/als.rs:1213, src/app.rs:2640, src/app.rs:6335, src/app.rs:7532, src/controlbar.rs:254, src/controlbar.rs:443, src/engine.rs:3980 and src/netsync.rs:132 (plus a test at src/als.rs:1482); nothing ties them together.
 

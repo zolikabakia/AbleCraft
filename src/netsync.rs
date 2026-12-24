@@ -129,7 +129,7 @@ impl Packet {
         // session's clock into NaN)
         // (stamps a real session reaches - a forged one near the top would freeze the tempo for
         // good - and no more gossiped addresses than a copy sends)
-        let ok = p.tempo_st.0 <= MAX_STAMP && p.run_st.0 <= MAX_STAMP && n <= MAX_GOSSIP && (20.0..=999.0).contains(&p.tempo) && (0.0..=20.0).contains(&p.bps) && p.quantum > 0.0 && p.quantum <= 1024.0 && (0.0..=p.quantum).contains(&p.phase);
+        let ok = p.tempo_st.0 <= MAX_STAMP && p.run_st.0 <= MAX_STAMP && n <= MAX_GOSSIP && crate::model::TEMPO.contains(&p.tempo) && (0.0..=20.0).contains(&p.bps) && p.quantum > 0.0 && p.quantum <= 1024.0 && (0.0..=p.quantum).contains(&p.phase);
         ok.then_some(p)
     }
 }

@@ -2102,10 +2102,14 @@ pub fn bpm_from_name(name: &str) -> Option<f64> {
     digits.parse::<f64>().ok().filter(|b| (40.0..=300.0).contains(b))
 }
 
+/// The tempos a Set (and a warped clip) can have, in BPM: every place that sets or takes one
+/// holds it to this.
+pub const TEMPO: std::ops::RangeInclusive<f64> = 20.0..=999.0;
+
 /// Changes a warped clip's tempo, keeping the same stretch of audio between its markers (they
 /// are in beats, so they scale with it).
 pub fn set_warp_bpm(c: &mut Clip, bpm: f64) {
-    let bpm = bpm.clamp(20.0, 999.0);
+    let bpm = bpm.clamp(*TEMPO.start(), *TEMPO.end());
     // (no tempo yet: the one asked for, as it will be kept - a 10 asked for is 20)
     let old = if c.warp_bpm > 0.0 { c.warp_bpm } else { bpm };
     let k = bpm / old;
@@ -3368,7 +3372,7 @@ impl Song {
         if !self.tempo.is_finite() {
             self.tempo = 120.0;
         }
-        self.tempo = self.tempo.clamp(20.0, 999.0);
+        self.tempo = self.tempo.clamp(*TEMPO.start(), *TEMPO.end());
         let sig = |num: &mut u32, den: &mut u32| {
             *num = (*num).clamp(1, 99);
             *den = if den.is_power_of_two() { (*den).clamp(1, 64) } else { 4 };

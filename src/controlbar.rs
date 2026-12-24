@@ -251,7 +251,7 @@ fn type_in(ui: &mut egui::Ui, id: Id, r: Rect, open_with: Option<String>) -> Opt
 /// A typed tempo (a comma for the decimal point too), held to 20..999 BPM; only a finite
 /// number: "nan" parses, and passes through `clamp`.
 pub fn parse_tempo(s: &str) -> Option<f64> {
-    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(20.0, 999.0))
+    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end()))
 }
 
 /// Reads "bar.beat.sixteenth" (dots, commas, spaces or colons between; missing parts count as 1)
@@ -440,7 +440,7 @@ impl App {
         if steps_total != 0.0 {
             let fine = ui.input(|i| i.modifiers.shift) && isteps != 0;
             let delta = if fine { isteps as f64 * 0.01 } else { steps_total };
-            self.song.tempo = ((self.song.tempo + delta).clamp(20.0, 999.0) * 100.0).round() / 100.0;
+            self.song.tempo = ((self.song.tempo + delta).clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end()) * 100.0).round() / 100.0;
             self.changed();
         }
         // double-click resets to the default tempo, like the original

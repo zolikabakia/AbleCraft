@@ -322,7 +322,7 @@ impl Studio {
             "new_set" => {
                 self.replace_song(Song::empty());
                 if let Some(t) = f("tempo") {
-                    self.song.tempo = t.clamp(20.0, 999.0);
+                    self.song.tempo = t.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end());
                 }
                 Ok("A new, empty Set (no tracks yet; two returns: reverb and delay).".into())
             }
@@ -345,7 +345,7 @@ impl Studio {
             }
             "set_tempo_key" => self.edit(|s| {
                 if let Some(t) = f("tempo") {
-                    s.tempo = t.clamp(20.0, 999.0);
+                    s.tempo = t.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end());
                 }
                 if let Some(k) = text("key") {
                     let k = KEYS.iter().position(|n| n.eq_ignore_ascii_case(k.trim())).ok_or(format!("{k}: a key is one of {}", KEYS.join(" ")))?;

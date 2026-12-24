@@ -2640,7 +2640,7 @@ impl App {
             let n = self.tap_times.len();
             let avg = (self.tap_times[n - 1] - self.tap_times[0]) / (n - 1) as f64;
             if avg > 0.2 {
-                self.song.tempo = (60.0 / avg).clamp(20.0, 999.0).round();
+                self.song.tempo = (60.0 / avg).clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end()).round();
                 self.changed();
             }
         }
@@ -6368,7 +6368,7 @@ impl App {
                     let bpm = (bpm * 100.0).round() / 100.0;
                     // (a tempo followed from outside, not an edit: no undo step every few clocks -
                     // as Network Sync and the Tempo Follower)
-                    if (bpm - self.song.tempo).abs() >= 0.1 && (20.0..=999.0).contains(&bpm) {
+                    if (bpm - self.song.tempo).abs() >= 0.1 && crate::model::TEMPO.contains(&bpm) {
                         self.tempo_outside_history(bpm);
                     }
                 }
@@ -7564,8 +7564,8 @@ impl App {
         self.rv.load = g.load;
         // Tempo Follower: the engine moved the tempo - the Set takes it (not as an undo step)
         if let Some(t) = g.followed {
-            // (the tempo the engine plays: clamped as it clamps it)
-            let t = t.clamp(20.0, 999.0);
+            // (the tempo the engine plays: held to model::TEMPO, as the engine holds it)
+            let t = t.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end());
             // (the engine set it itself; the Set goes again only when one was handed over after
             // the follower moved the tempo - that one had the old tempo. Not on every followed
             // beat, not for hand-overs from before)

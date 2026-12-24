@@ -515,7 +515,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     if let Some(m) = main
         && let Some(mixer) = m.descendants().find(|d| d.has_tag_name("Mixer")) {
             if let Some(t) = manual(mixer, "Tempo").and_then(|v| fin::<f64>(&v)) {
-                song.tempo = t.clamp(20.0, 999.0);
+                song.tempo = t.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end());
             }
             if let Some(v) = manual(mixer, "TimeSignature").and_then(|v| v.parse::<i64>().ok()) {
                 (song.sig_num, song.sig_den) = decode_sig(v);
@@ -1210,7 +1210,7 @@ pub fn clip_bpm(marks: &[(f64, f64)]) -> Option<f64> {
     let (a, b) = (marks.first()?, marks.last()?);
     let ds = b.0 - a.0;
     let db = b.1 - a.1;
-    (ds > 1e-6 && db > 1e-6).then(|| (60.0 * db / ds).clamp(20.0, 999.0))
+    (ds > 1e-6 && db > 1e-6).then(|| (60.0 * db / ds).clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end()))
 }
 
 /// The file's warp markers (seconds, beats) as AbleCraft's pins ([beat, second]) on a clip
@@ -1479,7 +1479,7 @@ pub(crate) mod tests {
 </Tracks><MainTrack><AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0"><EnvelopeTarget><PointeeId Value="77"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="1"/><FloatEvent Time="1e300" Value="0.1"/></Events></Automation></AutomationEnvelope></Envelopes></AutomationEnvelopes>
 <DeviceChain><Mixer><Volume><Manual Value="1"/><AutomationTarget Id="77"/></Volume><Tempo><Manual Value="nan"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#;
         let (song, _) = parse_als_with(set, Path::new("."), &[], false).expect("opens");
-        assert!(song.tempo.is_finite() && (20.0..=999.0).contains(&song.tempo), "tempo {}", song.tempo);
+        assert!(song.tempo.is_finite() && crate::model::TEMPO.contains(&song.tempo), "tempo {}", song.tempo);
         let t = &song.tracks[0];
         assert!(t.volume_db.is_finite(), "volume {}", t.volume_db);
         let c = t.slots[0].as_ref().expect("the MIDI clip");
