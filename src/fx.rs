@@ -1430,7 +1430,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
             }
         };
     }
-    // (the devices on craft-libs' effects: src/craftfx.rs, its one list)
+    // (the devices on craft-libs' effects: src/craftfx.rs, `create`)
     if let Some(fx) = crate::craftfx::create(kind) {
         return Some(Box::new(fx));
     }

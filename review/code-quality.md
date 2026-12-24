@@ -48,10 +48,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** One `fn invert_all(_: &Params, fx: &mut dyn AudioEffect)` beside `same_ids`, used in both. Nothing changes: the Trim/Invert tests and golden runs pass.
 
-### - [ ] 1007. KINDS' doc calls it 'the one list' though it is test-only and create's match is the real list (Low)
+### - [x] 1007. KINDS' doc calls it 'the one list' though it is test-only and create's match is the real list (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:50 UTC. KINDS' doc now says it is the tests' copy of the kinds create makes (create's match is the list the program uses; every_kind_is_made_on_craft_libs keeps them in step), and fx.rs's comment points at craftfx's create instead of 'its one list'. Comments only
+- **To verify:** Build, clippy and the full suite pass (1130); the comments read as described
 
 `src/craftfx.rs:123`: The doc on `KINDS` (src/craftfx.rs:123-126) says 'the one list', but `KINDS` is `#[cfg(test)]` and the list the program uses is `create`'s match (:129-146); fx.rs:1433 also calls craftfx.rs 'its one list'.
 

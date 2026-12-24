@@ -319,7 +319,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1004 | Code quality | Low | CraftFx writes out the same 'main effect, then the second effect' iterator three times | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:42 |  |
 | 1005 | Code quality | Low | Channel EQ's Low Cut high-pass is designed twice, and the first design (at 48 kHz) is always thrown away | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:44 |  |
 | 1006 | Code quality | Low | The 'invert all channels' map is written out twice in craftfx.rs | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:47 |  |
-| 1007 | Code quality | Low | KINDS' doc calls it 'the one list' though it is test-only and create's match is the real list | Open | 2026-12-24 03:30 |  |  |
+| 1007 | Code quality | Low | KINDS' doc calls it 'the one list' though it is test-only and create's match is the real list | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
 | 1008 | Code quality | Low | soundcraft-dsp's noise waveforms, Waveform::ALL/from_index and PinkNoise have had no caller since the Signal Generator moved to craft-libs (#983) | Open | 2026-12-24 03:30 |  |  |
 | 1009 | Code quality | Low | soundcraft_dsp::midi_to_hz has no caller | Open | 2026-12-24 03:30 |  |  |
 | 1010 | Code quality | Low | model::has_hosted repeats missing::uses_plugins word for word, and the portable export picks its unfreezable tracks in two copies | Open | 2026-12-24 03:30 |  |  |

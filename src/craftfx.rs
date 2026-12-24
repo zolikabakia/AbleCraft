@@ -134,8 +134,9 @@ impl CraftFx {
     }
 }
 
-/// The devices that play on craft-libs' effects, by kind: the one list (`fx::create` asks
-/// `create` first).
+/// The kinds `create` makes on craft-libs' effects, as the tests' copy: `create`'s match is the
+/// list the program uses (`fx::create` asks it first), and `every_kind_is_made_on_craft_libs`
+/// keeps the two in step.
 #[cfg(test)]
 pub const KINDS: &[&str] = &["phaser", "flanger", "expander_gate", "maximizer", "ring_mod", "signal_generator", "gain", "dither", "invert", "eq_1band", "trim", "pitch_shifter", "channel_eq"];
 
