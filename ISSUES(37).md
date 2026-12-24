@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(44).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(37).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 984 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 26 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 991 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 27 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 17 | Nothing to verify yet |
-| Numbered findings | 1028 | 984 fully verified (96 %) |
+| Open, not fixed (here) | 9 | Nothing to verify yet |
+| Numbered findings | 1028 | 991 fully verified (96 %) |
 
 Separately:
 
@@ -268,8 +268,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-20 the list holds 4 High, 14 Medium and 25 Low findings
-and 1 Info: 17 open, 1 fixed in part and 26 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-20 the list holds 4 High, 13 Medium and 19 Low findings
+and 1 Info: 9 open, 1 fixed in part and 27 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -288,10 +288,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1018 | MIDI | Low | With two Sync inputs, Start, Stop, Continue and Song Position from the input that is not followed still work the transport, and its Start hands the tempo over to it | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:35 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
-| 1016 | Interface | Medium | After a sample-rate change, plug-in windows that are already open stay connected to the old plug-in instances, so they no longer control the sound | Fixed, not yet verified | 2026-12-24 05:10 | 2026-12-24 05:41 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -315,12 +313,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 1017 | Code quality | Low | every_kind_is_made_on_craft_libs checks only one direction, so a kind added to create's match but not to KINDS is never caught, though KINDS' doc says the test keeps the two in step | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:45 |  |
 | 1023 | Code quality | Low | Leftovers from #1013's escape_pressed: stray parentheses, a stale doc on craftui::escape, and a test that spells escape_pressed out again (#1013 again) | Open (held back: #1013 again) | 2026-12-24 05:30 |  |  |
-| 1024 | Code quality | Low | glkeep's new test-only fake module repeats the stand-in helpers glkeep's own tests already have | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:48 |  |
-| 1025 | Code quality | Low | Whether a track has clips to render (arrangement or a filled slot) is written out in seven places | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:53 |  |
-| 1026 | Code quality | Low | The 'empty MIDI track' test for a dropped sample is written out twice in app.rs | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:55 |  |
-| 1027 | Code quality | Low | The tempo range 20 to 999 BPM is written out as a literal in nine places | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:58 |  |
 | 1028 | Code quality | Low | soundcraft-dsp still re-exports Waveform and derives Serialize/Deserialize/Hash on it, though nothing outside the synth uses it (#1008 again) | Open (held back: #1008 again) | 2026-12-24 05:30 |  |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
@@ -328,8 +321,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 - [Audio engine](review/audio-engine.md) (2)
 - [Security and network](review/security-and-network.md) (1)
-- [MIDI](review/midi.md) (5)
-- [Interface](review/interface.md) (7)
+- [MIDI](review/midi.md) (4)
+- [Interface](review/interface.md) (6)
 - [Files](review/files.md) (2)
 - [Instruments and effects](review/instruments-and-effects.md) (1)
 - [Song model and editing](review/song-model-and-editing.md) (1)
@@ -337,4 +330,4 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Build and release](review/build-and-release.md) (13)
 - [CI](review/ci.md) (2)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
-- [Code quality](review/code-quality.md) (8)
+- [Code quality](review/code-quality.md) (3)

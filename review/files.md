@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
+progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
 
 ### - [x] 1019. An SFZ #include written with backslashes (sub\file.sfz) is not found on Linux and macOS, so the instrument loads there as 'no samples in it' or with regions missing (Medium)
 

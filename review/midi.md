@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(44).md).
+progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,14 +42,3 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
-
-### - [x] 1018. With two Sync inputs, Start, Stop, Continue and Song Position from the input that is not followed still work the transport, and its Start hands the tempo over to it (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
-- **Fixed:** 2026-12-24 05:35 UTC. ClockFollow::follows(port, at) - no port followed yet, the followed port, or the followed one quiet past CLOCK_QUIET on the shared clock; follow_clock lets Start, Continue, Stop and Song Position through only when it says yes. A Start begins following its own port afresh (ClockFollow::start), instead of a reset that let any port's next tick claim the follow
-- **To verify:** app::app_tests::the_input_not_followed_leaves_the_transport_alone (port 0 followed at 128; Start, interleaved ticks at 100, Song Position and Stop from port 1: tempo 128, position not sent home, still playing; with the check taken out and Start resetting as before it fails, tempo 100 - tried 2026-12-24); the other clock tests and the full suite pass (1136)
-
-`src/app.rs:6338`: #972/#999 make ClockFollow follow one port and ignore another's ticks while the first runs, but `follow_clock` filters only Clock ticks: Start, Continue, Stop and Song Position from any Sync port act at once (app.rs:6338-6352), and Start calls `clock_follow.reset()` whatever port sent it, so the next tick claims the follow. Example: drum machine A (128 BPM) followed, sequencer B (100 BPM) also on Sync: Start on B jumps to bar 1 and the tempo moves to 100; Stop on B stops playback while A is still followed.
-
-**Fix:** A `ClockFollow::follows(port, at)` check (no port followed, the followed port, or the followed one quiet past CLOCK_QUIET on the shared clock); `follow_clock` ignores Start/Continue/Stop/Position from other ports and resets on Start only from the followed port (or none). Test: port 0 ticks at 128 until followed, Start from port 1, interleaved ticks (port 1 at 100), Stop from port 1: the tempo stays 128, the position isn't reset, playback goes on (today: position 0, tempo 100, stopped).
