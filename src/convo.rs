@@ -641,14 +641,16 @@ mod tests {
         let (allocs, _, _) = crate::alloc_count::count(|| c.set_param("lowcut", 300.0));
         assert_eq!(allocs, 0, "the hand-over asks for nothing on the audio thread");
         assert!(c.building.is_some() && c.built != c.key(), "playing: handed to the builder");
-        let mut heard = 0.0f32;
+        // (the builder's result waited for itself, playing nothing meanwhile: blocks played while
+        // waiting let the tail die away when a loaded machine made the build slow - #1035)
         let t0 = std::time::Instant::now();
-        while c.built != c.key() && t0.elapsed() < std::time::Duration::from_secs(20) {
-            let mut io = vec![vec![0.0f32; 512]; 2];
-            c.process(&mut io, 512);
-            heard = io[0].iter().fold(heard, |m, v| m.max(v.abs()));
+        while c.done.lock().unwrap().is_none() {
+            assert!(t0.elapsed() < std::time::Duration::from_secs(120), "the builder never finished");
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        c.process(&mut io, 512);
+        let heard = io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert_eq!(c.built, c.key(), "the new response is swapped in");
         // the tail goes on after the swap
         let mut io = vec![vec![0.0f32; 512]; 2];

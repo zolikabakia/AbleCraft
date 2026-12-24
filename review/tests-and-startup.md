@@ -28,10 +28,12 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 1035. Two more tests fail now and then under load: they wait for another thread with fixed time limits (as #994's did) (Low)
+### - [x] 1035. Two more tests fail now and then under load: they wait for another thread with fixed time limits (as #994's did) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 07:55 UTC, commit `89724def` (Seen by the builder in fix run 13b; recorded by the reviewer)
+- **Fixed:** 2026-12-24 10:03 UTC. Both tests now wait on the event, not a fixed time. convo: the builder's result is waited for itself (the done slot, a bounded 120 s poll that fails clearly) playing nothing meanwhile - the blocks played while waiting let the tail die away when the build was slow (that was the line that failed). single: a test-only record of each hand-over reader's first line and start time (READ_BEGAN); the test waits until its reader has begun (bounded 60 s poll) and closes after that reader's own HANDOVER_WAIT - on a loaded machine the reader began late and a close inside its wait read as an older launch's hand-over. Closing when the reader gives up was tried first and doesn't work on Windows (the listener cancels a stalled read only at the next connection and keeps a second handle)
+- **To verify:** convo::tests::a_control_moved_while_playing_builds_off_the_audio_thread and single::tests::a_hand_over_cut_off_partway_opens_nothing pass; 200 rounds of both beside the full suite running again and again (17 rounds): no failure (done 2026-12-24); full suite 1149
 
 `src/convo.rs (a_control_moved_while_playing_builds_off_the_audio_thread), src/single.rs (a_hand_over_cut_off_partway_opens_nothing)`: Seen by the builder in fix run 13b (2026-12-24): under heavy machine load `convo::tests::a_control_moved_while_playing_builds_off_the_audio_thread` and `single::tests::a_hand_over_cut_off_partway_opens_nothing` each failed once and pass alone and on a rerun. Both wait for another thread with a fixed time limit, so they depend on machine speed; a test that fails at random gets re-run until green and stops guarding anything.
 

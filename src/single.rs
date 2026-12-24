@@ -524,6 +524,12 @@ fn acknowledged(conn: Stream) -> bool {
 /// What one launch sends, up to `HANDOVER_MAX` bytes; `None` when its time ran out with nothing
 /// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
 /// "closed", which would take a slow launch's Sets for a bare "come to the front".)
+/// For tests: each hand-over reader's first line and when that reader began - a test closes its
+/// connection only once that reader's own wait is over, not after a fixed time a loaded machine
+/// could overrun (#1035).
+#[cfg(test)]
+static READ_BEGAN: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
 fn read_handover(conn: Stream) -> Option<(Vec<u8>, bool)> {
     let began = std::time::Instant::now();
     let _ = conn.set_recv_timeout(Some(HANDOVER_WAIT));
@@ -554,6 +560,10 @@ fn read_handover(conn: Stream) -> Option<(Vec<u8>, bool)> {
                 if line.trim_ascii() == END.as_bytes() {
                     ended = true;
                     break;
+                }
+                #[cfg(test)]
+                if out.is_empty() {
+                    READ_BEGAN.lock().unwrap_or_else(|e| e.into_inner()).push((String::from_utf8_lossy(line.trim_ascii()).to_string(), began));
                 }
                 out.extend_from_slice(&line);
             }
@@ -952,8 +962,20 @@ mod tests {
         let mut conn = Stream::connect(name()).expect("connects");
         conn.write_all(format!("{}\n", set.display()).as_bytes()).and_then(|_| conn.flush()).expect("writes");
         // (the launch stalls past the wait, sending no END - then, with no ACK, it gives up, opens
-        // its Set itself and goes: its end of the connection closes)
-        std::thread::sleep(HANDOVER_WAIT + std::time::Duration::from_millis(800));
+        // its Set itself and goes: its end of the connection closes. Closed once the running
+        // copy's reader of it has waited its HANDOVER_WAIT out - that reader's own start, waited
+        // for, not a fixed time from here: on a loaded machine the reader started late, and a close
+        // still inside its wait read as an older launch's hand-over - #1035)
+        let line = set.display().to_string();
+        let t0 = std::time::Instant::now();
+        let began = loop {
+            if let Some(&(_, b)) = READ_BEGAN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(l, _)| *l == line) {
+                break b;
+            }
+            assert!(t0.elapsed() < std::time::Duration::from_secs(60), "the running copy never read the hand-over");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        std::thread::sleep((began + HANDOVER_WAIT + std::time::Duration::from_millis(300)).saturating_duration_since(std::time::Instant::now()));
         drop(conn);
         let mut got = vec![];
         for _ in 0..100 {

@@ -301,7 +301,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1037 | Tests and startup | Medium | A plug-in bundle whose load starts between scan_guard::quitting and the forced exit stays on the skip list for good (#739 again) | Fixed, not yet verified | 2026-12-24 08:20 | 2026-12-24 09:34 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1035 | Tests and startup | Low | Two more tests fail now and then under load: they wait for another thread with fixed time limits (as #994's did) | Open | 2026-12-24 07:55 |  |  |
+| 1035 | Tests and startup | Low | Two more tests fail now and then under load: they wait for another thread with fixed time limits (as #994's did) | Fixed, not yet verified | 2026-12-24 07:55 | 2026-12-24 10:03 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
