@@ -841,6 +841,7 @@ impl App {
     pub fn insert_silence(&mut self) {
         let (a, len) = self.time_range();
         self.song.insert_time(a, len);
+        self.time_edit_settle = true;
         self.sel.set_clip(None);
         self.notify("Inserted silence");
         self.changed();

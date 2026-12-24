@@ -18,10 +18,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** In `Song::fix`, also pad `fz.slots` for a frozen track (as `insert_scene` and `duplicate_selected` already do), or compare slots without trailing Nones. Test: freeze a track, `capture_midi`/`append_scene` on another, `finish_edit`: no notice names the frozen track (fails today).
 
-### - [ ] 1003. Insert, Delete or Paste Time inside a frozen track's render tail is undone on that track with a 'frozen' notice (Low)
+### - [x] 1003. Insert, Delete or Paste Time inside a frozen track's render tail is undone on that track with a 'frozen' notice (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:39 UTC. A one-settle flag, App::time_edit_settle, set by Insert Silence and Cut / Duplicate / Delete / Paste Time; keep_frozen_clips takes it first (so it never lingers) and lets that settle through: a whole-Set time edit may move a frozen track's render, its tail included, as it moves every other track
+- **To verify:** app::app_tests::a_time_edit_in_a_frozen_tracks_render_tail_goes_through (original 0..4, render 0..8, Insert Silence 6..10: no frozen notice, the render's tail starts at 10; with the flag ignored it fails, '1 MIDI is frozen...'); full suite 1130
 
 `src/app.rs:1772`: Freeze renders the arrangement as one clip from beat 0 to `beats` (app.rs:5393), past the original's last clip by the effects' tail. A time edit in that tail splits and shifts the frozen clip but changes nothing in the kept original, so `keep_frozen_clips` puts the frozen clip back and notifies '<track> is frozen', though the person made a whole-Set time edit. Example: original 0..4, reverb tail rendered to 0..8, Insert Time at beat 6: every other track moves, the frozen one doesn't.
 

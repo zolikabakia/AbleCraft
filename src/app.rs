@@ -674,6 +674,10 @@ pub struct App {
     pub export_opts: crate::engine::ExportOpts,
     /// An action waiting on "Save changes?".
     pub pending: Option<Pending2>,
+    /// The edit settled next is a whole-Set time edit (Insert Silence, Cut / Duplicate / Delete /
+    /// Paste Time): it may move a frozen track's render as it moves every other track, even where
+    /// the kept original has nothing to move - its render tail (#1003).
+    pub(crate) time_edit_settle: bool,
     /// Export Portable Set waiting on the person: the plug-ins it would leave live, named in its
     /// question (`missing::plugins_left_live`, #713).
     pub portable_ask: Option<Vec<String>>,
@@ -1062,6 +1066,7 @@ impl App {
             show_groove_pool: false,
             export_opts: crate::engine::ExportOpts { sr: prefs.export_sr, bits: prefs.export_bits, normalize: prefs.export_normalize, format: crate::engine::ExportFormat::from_key(&prefs.export_format).unwrap_or(if prefs.export_mp3 { crate::engine::ExportFormat::Mp3 } else if prefs.export_flac { crate::engine::ExportFormat::Flac } else { crate::engine::ExportFormat::Wav }), kbps: if [128, 192, 224, 256, 320].contains(&prefs.export_kbps) { prefs.export_kbps } else { 320 }, ..Default::default() },
             pending: None,
+            time_edit_settle: false,
             portable_ask: None,
             recover,
             allow_close: false,
@@ -1757,7 +1762,9 @@ impl App {
     /// original, so the change was lost. Each command had to remember a check of its own, and many
     /// didn't (#815, #937).
     fn keep_frozen_clips(&mut self) {
-        if !self.song.tracks.iter().any(|t| t.frozen.is_some()) {
+        // (a whole-Set time edit moves a frozen track's render with the rest: let through, not put
+        // back with a false notice - #1003)
+        if std::mem::take(&mut self.time_edit_settle) || !self.song.tracks.iter().any(|t| t.frozen.is_some()) {
             return;
         }
         let key = |t: &crate::model::Track| serde_json::to_string(&(&t.slots, &t.arrangement, &t.takes)).unwrap_or_default();
@@ -5142,6 +5149,7 @@ impl App {
             }
             _ => return,
         }
+        self.time_edit_settle = true;
         self.sel.set_clip(None);
         self.changed();
     }
@@ -5213,6 +5221,7 @@ impl App {
                 // Paste Time: the copied range goes in at the insert marker on every track
                 let at = self.start_marker;
                 self.song.paste_time(at, &chunk);
+                self.time_edit_settle = true;
                 self.notify("Pasted time");
                 self.changed();
             }
@@ -10206,6 +10215,28 @@ mod app_tests {
         assert!(!app.status.contains("is frozen"), "no frozen notice: {}", app.status);
         let fz = app.song.tracks[t].frozen.as_deref().unwrap();
         assert_eq!(fz.slots.len(), app.song.scenes.len(), "the kept original has a slot for the new scene");
+    }
+
+    /// Insert Silence inside a frozen track's render tail (its original ends at beat 4, the render
+    /// with the effects' tail at 8) moves the render as it moves every track, with no "frozen"
+    /// notice (#1003: the change matched nothing in the original, so it was put back).
+    #[test]
+    fn a_time_edit_in_a_frozen_tracks_render_tail_goes_through() {
+        let mut app = App::for_tests();
+        app.view = View::Arrange;
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("orig", [0, 0, 0], 4.0))];
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 8.0, Clip::midi("render", [0, 0, 0], 8.0))];
+        app.changed();
+        app.finish_edit();
+        app.status.clear();
+        app.arr_sel = Some((6.0, 10.0, t, t));
+        app.insert_silence();
+        app.finish_edit();
+        assert!(!app.status.contains("is frozen"), "no frozen notice: {}", app.status);
+        let starts: Vec<f64> = app.song.tracks[t].arrangement.iter().map(|a| a.start).collect();
+        assert!(starts.iter().any(|&s| (s - 10.0).abs() < 1e-9), "the render's tail moved on by 4: {starts:?}");
     }
 
     /// A groove taken out of the Groove Pool renumbers the grooves of a frozen track's kept
