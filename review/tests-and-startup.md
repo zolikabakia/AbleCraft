@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
+progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -36,3 +36,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/convo.rs (a_control_moved_while_playing_builds_off_the_audio_thread), src/single.rs (a_hand_over_cut_off_partway_opens_nothing)`: Seen by the builder in fix run 13b (2026-12-24): under heavy machine load `convo::tests::a_control_moved_while_playing_builds_off_the_audio_thread` and `single::tests::a_hand_over_cut_off_partway_opens_nothing` each failed once and pass alone and on a rerun. Both wait for another thread with a fixed time limit, so they depend on machine speed; a test that fails at random gets re-run until green and stops guarding anything.
 
 **Fix:** Wait on the event itself (a channel, condvar or bounded poll with a generous limit that fails clearly) instead of a fixed sleep, as #994 did for the theme-cache and restart tests; run each 200 times beside the full suite to show neither fails.
+
+### - [ ] 1037. A plug-in bundle whose load starts between scan_guard::quitting and the forced exit stays on the skip list for good (#739 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+
+`src/plugins.rs:820`: `finish_at` calls `scan_guard::quitting(dir)` (removing this copy's fresh note), then `shutdown_hosting()` (VST3 factory release and ExitDll, which can take a while), then terminates. The scan thread keeps running and can write a new note (`vst3_watch(Some(next_bundle))`) after `quitting` removed the old one; on the next start `take_hung` finds it with its owner gone and puts a bundle that never hung on plugin-skip.json until Rescan. #739's test writes its notes before `finish_at`, so it misses this.
+
+**Fix:** A quit flag in scan_guard (with a mutex around `note`'s write and `quitting`'s removal); once set, `note(.., Some(p))` writes nothing. Test: `quitting(&dir)`, then `note(&dir, "vst3", Some("C:/Plugins/Late.vst3"))`, markers renamed to the GONE pid as the #739 test does: `take_hung` doesn't contain Late.vst3 (fails today).

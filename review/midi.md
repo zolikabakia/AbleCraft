@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
+progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,3 +42,12 @@ progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(3
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
+
+### - [ ] 1036. A Mackie Control motor fader gets its own position echoed back while the person is still moving it, so the motor pulls against their finger (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+
+`src/surface.rs:186`: `Feedback::update` sends a pitch-bend fader position whenever the value differs from the last one sent, and fader touch notes (104-112) are ignored in `decode`, so nothing holds feedback back while a fader is held. Moving fader 1 sets `volume_db` via `surface_act`, and the next `surface_feedback` (app.rs ~8221) sends the position from up to a frame earlier back out, driving the motor backwards as the fader moves; near the bottom incoming 1..8 map to -70 dB and come back as 0, so the fader snaps down. Mackie hosts send no positions for a touched fader.
+
+**Fix:** Decode touch notes 104-112 into a per-channel touch state; while touched, `Feedback::update` sends no pitch bend for that channel and leaves `faders[ch]` alone, sending the current value once on release. Test: touch strip 0, update with a changed db: no 0xE0 goes out; release: exactly one 0xE0 with the new value (fails today).
