@@ -120,6 +120,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Run the tests
         run: cargo test --release --offline --locked
+      - name: Real OpenGL keep (EGL and GLX under Xvfb)
+        # (#727: as in build.yml)
+        shell: bash
+        run: |
+          ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24" cargo test --release --offline --locked glkeep::real_gl_tests -- --ignored --test-threads=1 2>&1 | tee real-gl.log
+          grep -q "test result: ok. 2 passed" real-gl.log
 
   close-branch-list:
     # a deleted branch's fix list is closed (not deleted), so its history stays readable

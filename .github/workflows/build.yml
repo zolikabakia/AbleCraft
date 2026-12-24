@@ -176,6 +176,14 @@ jobs:
       - name: Run the tests
         shell: bash
         run: cargo test --release --offline --locked
+      - name: Real OpenGL keep (EGL and GLX under Xvfb)
+        # (#727: glkeep's real EGL and GLX calls, on Mesa's software renderer with libglvnd's
+        # dispatch; ABLECRAFT_REAL_GL makes a set-up that fails a failure, and both tests must run)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24" cargo test --release --offline --locked glkeep::real_gl_tests -- --ignored --test-threads=1 2>&1 | tee real-gl.log
+          grep -q "test result: ok. 2 passed" real-gl.log
 
   release:
     # puts the builds on the Releases page, one release per commit: v<version>-<commit>, marked

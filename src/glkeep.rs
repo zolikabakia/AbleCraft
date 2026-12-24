@@ -121,6 +121,15 @@ impl GlKeep {
         for (slot, &a) in others.iter_mut().zip(apis().iter().filter(|&&a| a != ours)) {
             *slot = (a, state(a));
         }
+        // (with libglvnd one thread can't have an EGL and a GLX context current at once: while
+        // AbleCraft's is current, a plug-in's own make-current in the other API fails - BadAccess
+        // from GLX, which Xlib's default handler ends the program on, EGL_BAD_ACCESS from EGL.
+        // So where both exist AbleCraft's is let go of for the call, and `drop` makes it current
+        // again - found by the real EGL/GLX tests, #727)
+        if let Some(s) = saved
+            && apis().len() > 1 {
+                release(s.0, s.1);
+            }
         GlKeep { saved, others }
     }
 
@@ -486,10 +495,29 @@ mod tests {
         }
         assert_eq!(MADE.with(|m| m.get()), 1, "AbleCraft's EGL context made current again");
         assert_eq!(now(GLX), None, "the plug-in's GLX context let go of");
-        // nothing changed at all: nothing to do
+        // a call that did nothing: AbleCraft's, let go of for it, is current again after it
         MADE.with(|m| m.set(0));
         drop(GlKeep::new());
-        assert_eq!(MADE.with(|m| m.get()), 0, "left alone when nothing changed");
+        assert_eq!(MADE.with(|m| m.get()), 1, "made current again after a call that did nothing");
+        assert_eq!(now(EGL), Some(ours));
+        FAKE.with(|f| f.set(None));
+    }
+
+    /// Where EGL and GLX both exist (Linux), AbleCraft's context is let go of for the plug-in
+    /// call - with libglvnd a plug-in can't make a context of the other API current while it is
+    /// (BadAccess, and Xlib's default handler ends the program) - and current again after it
+    /// (#727: found by the real EGL/GLX tests).
+    #[test]
+    fn where_both_apis_exist_ours_is_let_go_of_for_the_call() {
+        let ours = [1, 2, 2, 3];
+        fresh();
+        fake(Some(ours), None);
+        {
+            let _keep = GlKeep::new();
+            assert_eq!(now(EGL), None, "nothing current while the plug-in runs");
+            assert_eq!(RELEASED.with(|m| m.get()), 1);
+        }
+        assert_eq!(now(EGL), Some(ours), "AbleCraft's current again after it");
         FAKE.with(|f| f.set(None));
     }
 
@@ -524,5 +552,313 @@ mod tests {
     #[test]
     fn every_shipped_system_keeps_the_context() {
         assert!(std::hint::black_box(KEEPS_CONTEXT), "this system has no way to keep the OpenGL context");
+    }
+}
+
+/// The keep with real EGL and GLX contexts (Mesa's software renderer under Xvfb on the Linux CI
+/// runners, with libglvnd's real dispatch): the calls the stand-in tests above never make (#727,
+/// #788). Ignored in a plain `cargo test`; CI runs them with
+/// `ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24" cargo test glkeep::real_gl_tests -- --ignored`,
+/// and then a setup that fails is a failure, not a skip.
+#[cfg(all(test, target_os = "linux"))]
+mod real_gl_tests {
+    use super::GlKeep;
+    use std::ffi::{CStr, c_char, c_int, c_uint, c_ulong, c_void};
+
+    unsafe extern "C" {
+        fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    const RTLD_NOW: c_int = 2;
+    const RTLD_GLOBAL: c_int = 0x100;
+    const EGL_NONE: i32 = 0x3038;
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    type P = *mut c_void;
+
+    /// The EGL, GLX, X11 and GL calls the tests make, from the system's libraries (loaded here,
+    /// as a plug-in loads libGL: that is what lets the keep's own look-up find them).
+    struct Gl {
+        egl_get_display: unsafe extern "C" fn(P) -> P,
+        egl_initialize: unsafe extern "C" fn(P, *mut i32, *mut i32) -> u32,
+        egl_bind_api: unsafe extern "C" fn(u32) -> u32,
+        egl_choose_config: unsafe extern "C" fn(P, *const i32, *mut P, i32, *mut i32) -> u32,
+        egl_create_pbuffer: unsafe extern "C" fn(P, P, *const i32) -> P,
+        egl_create_context: unsafe extern "C" fn(P, P, P, *const i32) -> P,
+        egl_make_current: unsafe extern "C" fn(P, P, P, P) -> u32,
+        egl_current_context: unsafe extern "C" fn() -> P,
+        x_open_display: unsafe extern "C" fn(*const c_char) -> P,
+        x_default_screen: unsafe extern "C" fn(P) -> c_int,
+        glx_choose_fb_config: unsafe extern "C" fn(P, c_int, *const c_int, *mut c_int) -> *mut P,
+        glx_create_pbuffer: unsafe extern "C" fn(P, P, *const c_int) -> c_ulong,
+        glx_create_new_context: unsafe extern "C" fn(P, P, c_int, P, c_int) -> P,
+        glx_make_context_current: unsafe extern "C" fn(P, c_ulong, c_ulong, P) -> c_int,
+        glx_current_context: unsafe extern "C" fn() -> P,
+        gl_clear_color: unsafe extern "C" fn(f32, f32, f32, f32),
+        gl_clear: unsafe extern "C" fn(c_uint),
+        gl_finish: unsafe extern "C" fn(),
+        gl_read_pixels: unsafe extern "C" fn(c_int, c_int, c_int, c_int, c_uint, c_uint, *mut c_void),
+    }
+
+    /// AbleCraft's side (EGL) and a plug-in's (GLX): each a 4 x 4 off-screen surface with its
+    /// own context.
+    struct Scene {
+        gl: Gl,
+        egl_dpy: P,
+        egl_surf: P,
+        egl_ctx: P,
+        x_dpy: P,
+        glx_pb: c_ulong,
+        glx_ctx: P,
+    }
+
+    fn open(lib: &CStr) -> Result<P, String> {
+        // SAFETY: loading a system library by name, as a plug-in does
+        let h = unsafe { dlopen(lib.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
+        if h.is_null() { Err(format!("{lib:?} isn't there")) } else { Ok(h) }
+    }
+
+    fn sym<T: Copy>(h: P, name: &CStr) -> Result<T, String> {
+        // SAFETY: a look-up in a library this test loaded
+        let p = unsafe { dlsym(h, name.as_ptr()) };
+        if p.is_null() {
+            return Err(format!("no {name:?}"));
+        }
+        assert_eq!(std::mem::size_of::<T>(), std::mem::size_of::<P>());
+        // SAFETY: `T` is the function pointer type of the named entry point (the C signature)
+        Ok(unsafe { std::mem::transmute_copy::<P, T>(&p) })
+    }
+
+    fn load() -> Result<Gl, String> {
+        let (egl, gl, x) = (open(c"libEGL.so.1")?, open(c"libGL.so.1")?, open(c"libX11.so.6")?);
+        Ok(Gl {
+            egl_get_display: sym(egl, c"eglGetDisplay")?,
+            egl_initialize: sym(egl, c"eglInitialize")?,
+            egl_bind_api: sym(egl, c"eglBindAPI")?,
+            egl_choose_config: sym(egl, c"eglChooseConfig")?,
+            egl_create_pbuffer: sym(egl, c"eglCreatePbufferSurface")?,
+            egl_create_context: sym(egl, c"eglCreateContext")?,
+            egl_make_current: sym(egl, c"eglMakeCurrent")?,
+            egl_current_context: sym(egl, c"eglGetCurrentContext")?,
+            x_open_display: sym(x, c"XOpenDisplay")?,
+            x_default_screen: sym(x, c"XDefaultScreen")?,
+            glx_choose_fb_config: sym(gl, c"glXChooseFBConfig")?,
+            glx_create_pbuffer: sym(gl, c"glXCreatePbuffer")?,
+            glx_create_new_context: sym(gl, c"glXCreateNewContext")?,
+            glx_make_context_current: sym(gl, c"glXMakeContextCurrent")?,
+            glx_current_context: sym(gl, c"glXGetCurrentContext")?,
+            gl_clear_color: sym(gl, c"glClearColor")?,
+            gl_clear: sym(gl, c"glClear")?,
+            gl_finish: sym(gl, c"glFinish")?,
+            gl_read_pixels: sym(gl, c"glReadPixels")?,
+        })
+    }
+
+    fn scene() -> Result<Scene, String> {
+        let gl = load()?;
+        // SAFETY: the documented EGL / GLX / Xlib set-up calls, each checked before the next uses
+        // what it made; every attribute list ends with its terminator
+        unsafe {
+            let egl_dpy = (gl.egl_get_display)(std::ptr::null_mut());
+            let (mut major, mut minor) = (0, 0);
+            if egl_dpy.is_null() || (gl.egl_initialize)(egl_dpy, &mut major, &mut minor) == 0 {
+                return Err("no EGL display".into());
+            }
+            if (gl.egl_bind_api)(0x30A2) == 0 {
+                return Err("EGL has no desktop OpenGL".into());
+            }
+            // pbuffer, desktop OpenGL, 8-bit colour
+            let attrs = [0x3033, 1, 0x3040, 8, 0x3024, 8, 0x3023, 8, 0x3022, 8, EGL_NONE];
+            let (mut cfg, mut n) = (std::ptr::null_mut(), 0);
+            if (gl.egl_choose_config)(egl_dpy, attrs.as_ptr(), &mut cfg, 1, &mut n) == 0 || n < 1 {
+                return Err("no EGL pbuffer config".into());
+            }
+            let egl_surf = (gl.egl_create_pbuffer)(egl_dpy, cfg, [0x3057, 4, 0x3056, 4, EGL_NONE].as_ptr());
+            let egl_ctx = (gl.egl_create_context)(egl_dpy, cfg, std::ptr::null_mut(), [EGL_NONE].as_ptr());
+            if egl_surf.is_null() || egl_ctx.is_null() {
+                return Err("no EGL surface or context".into());
+            }
+            let x_dpy = (gl.x_open_display)(std::ptr::null());
+            if x_dpy.is_null() {
+                return Err("no X display (run under xvfb-run)".into());
+            }
+            let fb_attrs = [0x8010, 4, 0x8011, 1, 8, 8, 9, 8, 10, 8, 0];
+            let mut n = 0;
+            let cfgs = (gl.glx_choose_fb_config)(x_dpy, (gl.x_default_screen)(x_dpy), fb_attrs.as_ptr(), &mut n);
+            if cfgs.is_null() || n < 1 {
+                return Err("no GLX pbuffer config".into());
+            }
+            let fb = *cfgs;
+            let glx_pb = (gl.glx_create_pbuffer)(x_dpy, fb, [0x8041, 4, 0x8040, 4, 0].as_ptr());
+            let glx_ctx = (gl.glx_create_new_context)(x_dpy, fb, 0x8014, std::ptr::null_mut(), 1);
+            if glx_pb == 0 || glx_ctx.is_null() {
+                return Err("no GLX pbuffer or context".into());
+            }
+            Ok(Scene { gl, egl_dpy, egl_surf, egl_ctx, x_dpy, glx_pb, glx_ctx })
+        }
+    }
+
+    /// The scene, or - outside CI - None with the reason printed (CI sets ABLECRAFT_REAL_GL=1:
+    /// there a set-up that fails fails the test).
+    fn scene_or_skip() -> Option<Scene> {
+        match scene() {
+            Ok(s) => Some(s),
+            Err(why) if std::env::var_os("ABLECRAFT_REAL_GL").is_some() => panic!("real GL set-up failed: {why}"),
+            Err(why) => {
+                eprintln!("skipped, no real GL here: {why}");
+                None
+            }
+        }
+    }
+
+    impl Scene {
+        fn egl_current(&self) {
+            // SAFETY: this scene's own display, surface and context
+            assert!(unsafe { (self.gl.egl_make_current)(self.egl_dpy, self.egl_surf, self.egl_surf, self.egl_ctx) } != 0, "EGL made current");
+        }
+        fn glx_current(&self) {
+            // SAFETY: this scene's own display, pbuffer and context
+            assert!(unsafe { (self.gl.glx_make_context_current)(self.x_dpy, self.glx_pb, self.glx_pb, self.glx_ctx) } != 0, "GLX made current");
+        }
+        /// Clears whatever surface GL calls go to now to (r, g, b).
+        fn clear(&self, r: f32, g: f32, b: f32) {
+            // SAFETY: plain GL calls on the current context
+            unsafe {
+                (self.gl.gl_clear_color)(r, g, b, 1.0);
+                (self.gl.gl_clear)(0x4000);
+                (self.gl.gl_finish)();
+            }
+        }
+        /// The first pixel of the surface GL calls go to now.
+        fn pixel(&self) -> [u8; 4] {
+            let mut px = [0u8; 4];
+            // SAFETY: one RGBA byte pixel read into a buffer of four bytes
+            unsafe { (self.gl.gl_read_pixels)(0, 0, 1, 1, 0x1908, 0x1401, px.as_mut_ptr() as P) };
+            px
+        }
+        fn egl_now(&self) -> P {
+            // SAFETY: a plain query
+            unsafe { (self.gl.egl_current_context)() }
+        }
+        fn glx_now(&self) -> P {
+            // SAFETY: a plain query
+            unsafe { (self.gl.glx_current_context)() }
+        }
+    }
+
+    /// `f` on a thread of its own: the keep finds AbleCraft's API anew on each thread, as the
+    /// window's thread does on its first keep.
+    fn on_a_fresh_thread(f: impl FnOnce() + Send + 'static) {
+        if let Err(e) = std::thread::spawn(f).join() {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    /// AbleCraft drawing through EGL, a plug-in's editor making its GLX context current and
+    /// drawing (green): once the keep is dropped AbleCraft's EGL context is current, the
+    /// plug-in's GLX one is let go of, and GL calls reach AbleCraft's own surface again (blue:
+    /// green would be the black window of #727).
+    #[test]
+    #[ignore = "real EGL and GLX: run under xvfb-run with ABLECRAFT_REAL_GL=1 (CI)"]
+    fn a_real_glx_editor_beside_egl_gives_the_window_its_context_back() {
+        on_a_fresh_thread(|| {
+            let Some(s) = scene_or_skip() else { return };
+            s.egl_current();
+            s.clear(0.0, 0.0, 1.0);
+            let k = GlKeep::new();
+            assert!(k.saved.is_some(), "the keep found AbleCraft's EGL context");
+            s.glx_current();
+            s.clear(0.0, 1.0, 0.0);
+            drop(k);
+            assert_eq!(s.egl_now(), s.egl_ctx, "AbleCraft's EGL context current again");
+            assert!(s.glx_now().is_null(), "the plug-in's GLX context let go of");
+            assert_eq!(s.pixel(), BLUE, "GL calls reach AbleCraft's own surface");
+        });
+    }
+
+    /// The mirror (#788): AbleCraft drawing through GLX, a plug-in's editor making an EGL context
+    /// current: once the keep is dropped AbleCraft's GLX context is current, the EGL one let go
+    /// of, and GL calls reach AbleCraft's surface.
+    #[test]
+    #[ignore = "real EGL and GLX: run under xvfb-run with ABLECRAFT_REAL_GL=1 (CI)"]
+    fn a_real_egl_editor_beside_glx_gives_the_window_its_context_back() {
+        on_a_fresh_thread(|| {
+            let Some(s) = scene_or_skip() else { return };
+            s.glx_current();
+            s.clear(0.0, 0.0, 1.0);
+            let k = GlKeep::new();
+            assert!(k.saved.is_some(), "the keep found AbleCraft's GLX context");
+            s.egl_current();
+            s.clear(0.0, 1.0, 0.0);
+            drop(k);
+            assert_eq!(s.glx_now(), s.glx_ctx, "AbleCraft's GLX context current again");
+            assert!(s.egl_now().is_null(), "the plug-in's EGL context let go of");
+            assert_eq!(s.pixel(), BLUE, "GL calls reach AbleCraft's own surface");
+        });
+    }
+}
+
+/// The keep with real CGL contexts (they work headless on the macOS runners): a plug-in's
+/// editor making its own context current, or none, and AbleCraft's comes back (#727).
+#[cfg(all(test, target_os = "macos"))]
+mod real_cgl_tests {
+    use super::GlKeep;
+    use std::ffi::c_void;
+
+    #[link(name = "OpenGL", kind = "framework")]
+    unsafe extern "C" {
+        fn CGLChoosePixelFormat(attribs: *const i32, pix: *mut *mut c_void, npix: *mut i32) -> i32;
+        fn CGLCreateContext(pix: *mut c_void, share: *mut c_void, ctx: *mut *mut c_void) -> i32;
+        fn CGLDestroyContext(ctx: *mut c_void) -> i32;
+        fn CGLDestroyPixelFormat(pix: *mut c_void) -> i32;
+        fn CGLGetCurrentContext() -> *mut c_void;
+        fn CGLSetCurrentContext(ctx: *mut c_void) -> i32;
+    }
+
+    /// A new CGL context (offline renderers allowed; else Apple's software renderer).
+    fn context() -> *mut c_void {
+        // kCGLPFAAllowOfflineRenderers; then kCGLPFARendererID = kCGLRendererGenericFloatID
+        for attrs in [[96, 0, 0], [70, 0x0002_0400, 0]] {
+            let (mut pix, mut n) = (std::ptr::null_mut(), 0);
+            // SAFETY: a zero-ended attribute list; the pixel format is freed once the context
+            // holds what it needs
+            unsafe {
+                if CGLChoosePixelFormat(attrs.as_ptr(), &mut pix, &mut n) != 0 || pix.is_null() {
+                    continue;
+                }
+                let mut ctx = std::ptr::null_mut();
+                let err = CGLCreateContext(pix, std::ptr::null_mut(), &mut ctx);
+                CGLDestroyPixelFormat(pix);
+                if err == 0 && !ctx.is_null() {
+                    return ctx;
+                }
+            }
+        }
+        panic!("no CGL context could be made");
+    }
+
+    #[test]
+    fn a_real_cgl_editor_gives_the_window_its_context_back() {
+        let run = std::thread::spawn(|| {
+            let (ours, theirs) = (context(), context());
+            // SAFETY: contexts this test made, made current on this thread and destroyed after
+            unsafe {
+                CGLSetCurrentContext(ours);
+                let k = GlKeep::new();
+                CGLSetCurrentContext(theirs);
+                drop(k);
+                assert_eq!(CGLGetCurrentContext(), ours, "AbleCraft's context back after the editor's own");
+                let k = GlKeep::new();
+                CGLSetCurrentContext(std::ptr::null_mut());
+                drop(k);
+                assert_eq!(CGLGetCurrentContext(), ours, "and after the editor left none current");
+                CGLSetCurrentContext(std::ptr::null_mut());
+                CGLDestroyContext(theirs);
+                CGLDestroyContext(ours);
+            }
+        });
+        if let Err(e) = run.join() {
+            std::panic::resume_unwind(e);
+        }
     }
 }
