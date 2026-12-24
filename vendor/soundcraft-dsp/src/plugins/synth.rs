@@ -224,14 +224,14 @@ struct Voice {
 }
 
 impl Voice {
-    fn new(seed: u32) -> Self {
+    fn new() -> Self {
         Self {
             note: 0,
             vel: 0.0,
             freq: 440.0,
             target: 440.0,
-            osc1: Osc::new(seed),
-            osc2: Osc::new(seed.wrapping_mul(7919)),
+            osc1: Osc::new(),
+            osc2: Osc::new(),
             amp: Adsr::new(),
             filt: Adsr::new(),
             svf: Svf::default(),
@@ -272,10 +272,7 @@ impl Default for SubtractiveSynth {
 
 impl SubtractiveSynth {
     pub fn new() -> Self {
-        let mut voices = [Voice::new(1); VOICES];
-        for (i, v) in voices.iter_mut().enumerate() {
-            *v = Voice::new(0x1000 + i as u32 * 31);
-        }
+        let voices = [Voice::new(); VOICES];
         let mut s = Self {
             p: Params::new(&SYNTH_PARAMS),
             sr: 48_000.0,
@@ -450,9 +447,7 @@ impl Plugin for SubtractiveSynth {
     }
 
     fn reset(&mut self) {
-        for (i, v) in self.voices.iter_mut().enumerate() {
-            *v = Voice::new(0x1000 + i as u32 * 31);
-        }
+        self.voices = [Voice::new(); VOICES];
         self.events.clear();
         self.last_freq = None;
         self.level.snap();

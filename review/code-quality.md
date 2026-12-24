@@ -59,10 +59,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** Reword: KINDS is the test's copy of the kinds `create` matches, kept in step by `every_kind_is_made_on_craft_libs`; drop 'its one list' at fx.rs:1433. Comments only.
 
-### - [ ] 1008. soundcraft-dsp's noise waveforms, Waveform::ALL/from_index and PinkNoise have had no caller since the Signal Generator moved to craft-libs (#983) (Low)
+### - [x] 1008. soundcraft-dsp's noise waveforms, Waveform::ALL/from_index and PinkNoise have had no caller since the Signal Generator moved to craft-libs (#983) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:54 UTC. Deleted from vendor/soundcraft-dsp: the WhiteNoise and PinkNoise waveforms with their Osc::next arms, Waveform::ALL and from_index, util::PinkNoise, and Osc's rng/pink fields - and with them the seeds that only fed that noise (Osc::new and the synth's Voice::new take none; every voice starts the same, as it already sounded). osc.rs's doc names the synth only. No sound change
+- **To verify:** soundcraft-dsp's tests (31) and the golden test pass unchanged - Subtractive Synth bit-identical (full suite 1130)
 
 `vendor/soundcraft-dsp/src/osc.rs:19`: `Waveform::ALL`/`from_index` (osc.rs:19-24) served only the old Signal Generator; the synth's `wave()` (plugins/synth.rs:62-67) picks Square, Sine, Triangle or Saw. So the WhiteNoise/PinkNoise variants and their `Osc::next` arms (osc.rs:79-83), `Osc`'s `pink` field and `util::PinkNoise` (util.rs:201-224) are unreachable, kept only by the `pub use` (lib.rs:25); osc.rs:1's doc is stale.
 
