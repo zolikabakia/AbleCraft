@@ -10499,6 +10499,38 @@ mod app_tests {
         assert!(lane_at(tr, AutoTarget::Volume, 6.0).is_some_and(|v| (v - 0.5).abs() < 0.05), "the render lane has the mixer lane");
     }
 
+    /// Paste Time of a range copied while a track was frozen, pasted after Flatten: the track
+    /// still plays the render, so it gets the render's piece - the audio clip, no lane of the
+    /// synth it no longer has (#1042: it took the kept original's MIDI clip and device lanes, as
+    /// after Unfreeze).
+    #[test]
+    fn paste_time_after_flatten_keeps_the_render() {
+        use crate::model::{AudioRef, AutoLane, AutoPoint};
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let d = app.song.device("subtractive_synth").unwrap();
+        let dev = AutoTarget::Device { dev: d.uid, param: 0 };
+        app.song.tracks[t].devices.push(d);
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("notes", [0, 0, 0], 4.0))];
+        app.song.tracks[t].auto = vec![AutoLane { target: dev, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 4.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 }];
+        // frozen: the original kept; the track an audio track playing its render
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        let mut render = Clip::midi("render", [0, 0, 0], 4.0);
+        render.audio = Some(AudioRef { path: "render.wav".into(), data: None });
+        let tr = &mut app.song.tracks[t];
+        tr.kind = TrackKind::Audio;
+        tr.devices.clear();
+        tr.auto.clear();
+        tr.arrangement = vec![ArrClip::new(0.0, 4.0, render)];
+        let chunk = app.song.copy_time(0.0, 4.0);
+        app.flatten_track(t);
+        app.song.paste_time(4.0, &chunk);
+        let tr = &app.song.tracks[t];
+        let at4 = tr.arrangement.iter().find(|a| (a.start - 4.0).abs() < 1e-9).expect("a clip pasted at 4");
+        assert!(at4.clip.audio.is_some(), "the render's audio, not the original's MIDI clip ({})", at4.clip.name);
+        assert!(!tr.auto.iter().any(|l| matches!(l.target, AutoTarget::Device { .. })), "no lane of a device the track no longer has");
+    }
+
     /// A groove taken out of the Groove Pool renumbers the grooves of a frozen track's kept
     /// original as of its clips - the original kept the old numbers, which pointed at other
     /// grooves after Unfreeze - and that edit, which moves both in step, isn't put back (#937).

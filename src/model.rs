@@ -3706,6 +3706,10 @@ pub struct TimeChunk {
     pub tracks: Vec<ChunkTrack>,
     /// The frozen tracks' kept originals' part, by their track's uid (#749)
     pub frozen: Vec<ChunkTrack>,
+    /// Each of those kept originals' kind and device ids, by track uid: at paste time a track
+    /// with them was Unfrozen, one without them (Flatten keeps the render) still plays its
+    /// render (#1042)
+    pub frozen_from: Vec<(u64, TrackKind, Vec<u64>)>,
     /// The range's time signature changes and locators (relative to its start)
     pub sigs: Vec<SigChange>,
     /// Each track's take lanes in the range: per lane, its clips and comped ranges (relative to
@@ -4122,6 +4126,7 @@ impl Song {
         // (and each frozen track's kept original, by its track's id: Copy and Paste Time left it
         // a silent gap, which Unfreeze brought back - #749)
         let frozen = self.all_tracks().filter_map(|t| t.frozen.as_deref().map(|f| piece_of(f, t.uid, a, len))).collect();
+        let frozen_from = self.all_tracks().filter_map(|t| t.frozen.as_deref().map(|f| (t.uid, f.kind, f.devices.iter().map(|d| d.uid).collect()))).collect();
         // (with the signature in force at its start, so it is pasted in that one)
         let (num, den) = self.sig_at(a);
         let mut sigs: Vec<SigChange> = vec![SigChange { beat: 0.0, num, den }];
@@ -4146,7 +4151,7 @@ impl Song {
                 (t.uid, lanes)
             })
             .collect();
-        TimeChunk { len, tracks, frozen, sigs, locators, takes }
+        TimeChunk { len, tracks, frozen, frozen_from, sigs, locators, takes }
     }
 
     /// Removes `[a, a+len)` from every track - the returns, the Main track (its tempo lane),
@@ -4231,8 +4236,16 @@ impl Song {
         for piece in &chunk.tracks {
             let uid = piece.0;
             // (the original's piece, when it was copied frozen)
-            let kept = chunk.frozen.iter().find(|f| f.0 == uid);
+            let mut kept = chunk.frozen.iter().find(|f| f.0 == uid);
             let Some(t) = self.all_tracks_mut().find(|t| t.uid == uid) else { continue };
+            // (unfrozen now only if it is the kept original again - its kind and devices; a
+            // Flattened track still plays the render, and takes the render's piece - #1042)
+            if t.frozen.is_none() && kept.is_some() {
+                let back = chunk.frozen_from.iter().find(|f| f.0 == uid).is_some_and(|(_, kind, devs)| t.kind == *kind && t.devices.iter().map(|d| d.uid).eq(devs.iter().copied()));
+                if !back {
+                    kept = None;
+                }
+            }
             // (lanes split as Unfreeze splits them: the devices' lanes go with the kept original,
             // the mixer's - volume, pan, sends - stay with the track; clip envelopes travel inside
             // their clips - #1031)
