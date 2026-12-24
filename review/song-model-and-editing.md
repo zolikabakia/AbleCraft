@@ -7,10 +7,12 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 1040. The Chop and Ornament transforms ignore MAX_GEN_NOTES, so repeating them on a big clip can grow it to hundreds of thousands of notes and freeze the window (Low)
+### - [x] 1040. The Chop and Ornament transforms ignore MAX_GEN_NOTES, so repeating them on a big clip can grow it to hundreds of thousands of notes and freeze the window (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 09:21 UTC. chop() leaves a note whole (and stops) once cutting it would take the clip past MAX_GEN_NOTES - a whole note at a time, so no note is left half cut; ornament() stops adding grace notes at MAX_GEN_NOTES; both add '(stopped at 100000 notes in the clip)' to their status line, as Connect does
+- **To verify:** transform::tests::chop_and_ornament_stop_at_the_limit (20,000 four-beat notes chopped at 16 parts: at most MAX_GEN_NOTES; Ornament on a full clip adds none); without chop's limit it fails at 320,000 notes, without ornament's at the grace-note check - tried 2026-12-24; full suite 1146
 
 `src/transform.rs:107`: Every generator, Connect and Arpeggiate stop at MAX_GEN_NOTES (100,000); chop() adds up to Parts-1 (15) notes per target note and ornament() one per note, with no limit. A clip of 50,000 one-beat notes chopped at 16 parts becomes 800,000 notes, which the views and engine sync then walk on every edit.
 

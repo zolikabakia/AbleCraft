@@ -113,11 +113,18 @@ fn chop(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let mut added = vec![];
     // (the notes really cut: one whose parts would be under 1/64 beat is left alone)
     let mut chopped = 0;
+    let mut full = false;
     for &i in tgt {
         let Some(n) = c.notes.get(i).cloned() else { continue };
         let slot = n.len / parts as f64;
         if slot < 1.0 / 64.0 {
             continue;
+        }
+        // (a whole note at a time, up to MAX_GEN_NOTES in the clip - a big clip chopped again
+        // and again grew past what the views and the engine walk on every edit - #1040)
+        if c.notes.len() + added.len() + parts - 1 > MAX_GEN_NOTES {
+            full = true;
+            break;
         }
         chopped += 1;
         for k in 0..parts {
@@ -136,7 +143,8 @@ fn chop(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     }
     let n = added.len();
     c.notes.extend(added);
-    format!("Chopped {chopped} notes into {parts} parts ({n} new)")
+    let stop = if full { format!(" (stopped at {MAX_GEN_NOTES} notes in the clip)") } else { String::new() };
+    format!("Chopped {chopped} notes into {parts} parts ({n} new){stop}")
 }
 
 fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
@@ -219,16 +227,23 @@ fn ornament(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     };
     let vel = v[2] as f32 / 100.0;
     let mut added = vec![];
+    let mut full = false;
     for &i in tgt {
         let n = c.notes[i];
         if n.start < gap {
             continue;
         }
+        // (up to MAX_GEN_NOTES in the clip, as every generator - #1040)
+        if c.notes.len() + added.len() >= MAX_GEN_NOTES {
+            full = true;
+            break;
+        }
         added.push(Note { pitch: (n.pitch as i32 + interval).clamp(0, 127) as u8, start: n.start - gap, len: gap.min(n.len), vel: ((n.vel as f32) * vel).round().clamp(1.0, 127.0) as u8, prob: n.prob, vel_dev: 0, expr: Default::default(), off: false });
     }
     let k = added.len();
     c.notes.extend(added);
-    format!("Added {k} grace notes")
+    let stop = if full { format!(" (stopped at {MAX_GEN_NOTES} notes in the clip)") } else { String::new() };
+    format!("Added {k} grace notes{stop}")
 }
 
 fn recombine(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
@@ -622,6 +637,29 @@ mod tests {
 
     /// On a clip a billion beats long, the generators stop at their limits at once, and Connect
     /// across a gap of 900,000 beats does too (#134, #250).
+    /// Chop and Ornament stop at MAX_GEN_NOTES, as the generators do: 20,000 four-beat notes
+    /// chopped into 16 parts end with at most that many, and an Ornament on a full clip adds
+    /// nothing (#1040: 320,000 notes).
+    #[test]
+    fn chop_and_ornament_stop_at_the_limit() {
+        let mut c = clip(&[]);
+        c.length = 1e6;
+        for k in 0..20_000 {
+            c.notes.push(Note { pitch: 60, start: k as f64 * 4.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        }
+        run(tool("Chop"), &mut c, Some(vec![16, 80, 0]));
+        assert!(c.notes.len() <= MAX_GEN_NOTES, "chopped to {} notes", c.notes.len());
+        let before = c.notes.len();
+        let mut full = clip(&[]);
+        full.length = 1e6;
+        for k in 0..MAX_GEN_NOTES {
+            full.notes.push(Note { pitch: 60, start: 1.0 + k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+        }
+        run(tool("Ornament"), &mut full, None);
+        assert_eq!(full.notes.len(), MAX_GEN_NOTES, "no grace note past the limit");
+        assert!(before > 20_000, "it did chop up to the limit: {before}");
+    }
+
     #[test]
     fn generators_stop_at_their_limits() {
         let t0 = std::time::Instant::now();
