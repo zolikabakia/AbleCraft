@@ -612,18 +612,27 @@ mod tests {
         assert!((heard(1) + 10.0).abs() < 1e-3, "{}", heard(1));
     }
 
+    /// For the include tests: an instrument folder with tone.wav, sub/r.sfz holding one region
+    /// for it, the `extra` files (path, text) and Main.sfz holding `main` - loaded.
+    fn load_with_include(tag: &str, main: &str, extra: &[(&str, &str)]) -> Result<(crate::model::Device, Vec<String>), String> {
+        let td = crate::test_dir::TestDir::new(tag);
+        write_tone(&td.join("tone.wav"), 4800);
+        std::fs::create_dir_all(td.join("sub")).unwrap();
+        std::fs::write(td.join("sub").join("r.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
+        for (path, text) in extra {
+            std::fs::write(td.join(path), text).unwrap();
+        }
+        std::fs::write(td.join("Main.sfz"), main).unwrap();
+        let mut song = Song::default_set_with(1);
+        load(&mut song, &td.join("Main.sfz"))
+    }
+
     /// An instrument whose main file only `#include`s its mapping loads that mapping's regions:
     /// every `#` line but `#define` was dropped, and it loaded as "no samples in it". An include
     /// out of the instrument's folder isn't read, and is said (#975).
     #[test]
     fn an_instrument_with_its_regions_in_an_include_loads_them() {
-        let td = crate::test_dir::TestDir::new("sfz-include");
-        write_tone(&td.join("tone.wav"), 4800);
-        std::fs::create_dir_all(td.join("map")).unwrap();
-        std::fs::write(td.join("map").join("keys.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
-        std::fs::write(td.join("Main.sfz"), "// the mapping\n#include \"map/keys.sfz\"\n#include \"../outside.sfz\"\n").unwrap();
-        let mut song = Song::default_set_with(1);
-        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its regions load");
+        let (dev, missing) = load_with_include("sfz-include", "// the mapping\n#include \"sub/r.sfz\"\n#include \"../outside.sfz\"\n", &[]).expect("its regions load");
         assert_eq!(dev.zones.len(), 1, "the included region");
         assert!(dev.zones[0].sample.data.is_some());
         assert!(missing.iter().any(|m| m.contains("../outside.sfz")), "the include out of the folder is said: {missing:?}");
@@ -659,13 +668,7 @@ mod tests {
     /// backslash, so the regions in it were missing).
     #[test]
     fn an_include_written_with_backslashes_is_found() {
-        let td = crate::test_dir::TestDir::new("sfz-backslash");
-        write_tone(&td.join("tone.wav"), 4800);
-        std::fs::create_dir_all(td.join("sub")).unwrap();
-        std::fs::write(td.join("sub").join("r.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
-        std::fs::write(td.join("Main.sfz"), "#include \"sub\\r.sfz\"\n").unwrap();
-        let mut song = Song::default_set_with(1);
-        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its region loads");
+        let (dev, missing) = load_with_include("sfz-backslash", "#include \"sub\\r.sfz\"\n", &[]).expect("its region loads");
         assert_eq!(dev.zones.len(), 1, "the included region: {missing:?}");
     }
 
@@ -674,13 +677,7 @@ mod tests {
     /// skipped and the instrument had no samples).
     #[test]
     fn an_include_with_a_comment_after_it_is_found() {
-        let td = crate::test_dir::TestDir::new("sfz-include-comment");
-        write_tone(&td.join("tone.wav"), 4800);
-        std::fs::create_dir_all(td.join("sub")).unwrap();
-        std::fs::write(td.join("sub").join("r.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
-        std::fs::write(td.join("Main.sfz"), "#include \"sub/r.sfz\" // regions\n").unwrap();
-        let mut song = Song::default_set_with(1);
-        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its region loads");
+        let (dev, missing) = load_with_include("sfz-include-comment", "#include \"sub/r.sfz\" // regions\n", &[]).expect("its region loads");
         assert_eq!(dev.zones.len(), 1, "the included region");
         assert!(!missing.iter().any(|m| m.contains("couldn't be read")), "no include left out: {missing:?}");
     }

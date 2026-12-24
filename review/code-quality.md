@@ -26,10 +26,12 @@ progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(4
 
 **Fix:** Move lines 4082-4083 down directly above `fn paste_piece`. Comments only.
 
-### - [ ] 1044. The new SFZ include-with-a-comment test copies the backslash-include test line for line; only the #include line differs (Low)
+### - [x] 1044. The new SFZ include-with-a-comment test copies the backslash-include test line for line; only the #include line differs (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 08:15 UTC. One test helper load_with_include(tag, main, extra) writes tone.wav, sub/r.sfz with one region, any extra files and Main.sfz and loads it; the three include tests use it, each keeping its own Main.sfz text and asserts (the first one's include moved from map/keys.sfz to sub/r.sfz, the same check). Test-only
+- **To verify:** The SFZ tests pass (16; full suite 1142); with #1030's name parsing taken out an_include_with_a_comment_after_it_is_found still fails - tried 2026-12-24
 
 `src/sfz.rs:676`: `an_include_with_a_comment_after_it_is_found` (sfz.rs:676-686) repeats `an_include_written_with_backslashes_is_found` (661-671): TestDir, tone.wav, sub/r.sfz with the same region line, Main.sfz, load, one zone; `an_instrument_with_its_regions_in_an_include_loads_them` (619-630) builds the same under map/keys.sfz.
 

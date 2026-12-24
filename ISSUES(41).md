@@ -318,7 +318,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1043 | Code quality | Low | paste_piece's doc comment now sits above the new lanes_of helper, and paste_piece itself has none | Fixed, not yet verified | 2026-12-24 08:20 | 2026-12-24 08:15 |  |
-| 1044 | Code quality | Low | The new SFZ include-with-a-comment test copies the backslash-include test line for line; only the #include line differs | Open | 2026-12-24 08:20 |  |  |
+| 1044 | Code quality | Low | The new SFZ include-with-a-comment test copies the backslash-include test line for line; only the #include line differs | Fixed, not yet verified | 2026-12-24 08:20 | 2026-12-24 08:15 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
