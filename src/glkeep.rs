@@ -217,8 +217,8 @@ mod sys {
 
     // (in the C library - libdl on older systems - which every Rust program on Linux links)
     unsafe extern "C" {
-        fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
-        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+        pub(super) fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+        pub(super) fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
     }
     const RTLD_LAZY: c_int = 1;
     const RTLD_NOLOAD: c_int = 4;
@@ -563,12 +563,9 @@ mod tests {
 #[cfg(all(test, target_os = "linux"))]
 mod real_gl_tests {
     use super::GlKeep;
+    use super::sys::{dlopen, dlsym};
     use std::ffi::{CStr, c_char, c_int, c_uint, c_ulong, c_void};
 
-    unsafe extern "C" {
-        fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
-        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    }
     const RTLD_NOW: c_int = 2;
     const RTLD_GLOBAL: c_int = 0x100;
     const EGL_NONE: i32 = 0x3038;

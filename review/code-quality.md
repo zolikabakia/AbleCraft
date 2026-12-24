@@ -136,10 +136,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** One `LANE_H` range constant and one `drag_lane_height` helper (keeping the header's `r.height() + 1.0`). The lane-height tests pass.
 
-### - [ ] 1015. glkeep's real-GL test module declares dlopen and dlsym again (Low)
+### - [x] 1015. glkeep's real-GL test module declares dlopen and dlsym again (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 04:19 UTC. real_gl_tests no longer declares dlopen/dlsym itself: the Linux sys module's two are pub(super) and the test module uses them. Test-only
+- **To verify:** Built and run on Linux (WSL Fedora, 2026-12-24): no warnings, the 9 glkeep tests pass including both real_gl_tests (software GL); the CI 'Real OpenGL keep' step passes; Windows full suite 1130
 
 `src/glkeep.rs:568`: `real_gl_tests` (src/glkeep.rs:568-571) declares its own extern `dlopen`/`dlsym`, which the Linux `sys` module (:219-222) already declares under the same cfg.
 

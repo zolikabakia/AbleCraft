@@ -327,7 +327,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1012 | Code quality | Low | knob_at's doc still points at the knob function, which was deleted | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
 | 1013 | Code quality | Low | 'Escape was pressed' is written out as egui's key plus craftui::escape eight times | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 04:01 |  |
 | 1014 | Code quality | Low | The arrangement's lane-height drag and reset is written twice, with its 20-300 range as bare numbers three times | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 04:03 |  |
-| 1015 | Code quality | Low | glkeep's real-GL test module declares dlopen and dlsym again | Open | 2026-12-24 03:30 |  |  |
+| 1015 | Code quality | Low | glkeep's real-GL test module declares dlopen and dlsym again | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 04:19 |  |
 | 329 | Code quality | Info | The fix commits reached `main` without a pull request | Open | 2026-12-04 11:50 | | |
 
 ## Findings in full, by category
