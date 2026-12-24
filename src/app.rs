@@ -10443,6 +10443,62 @@ mod app_tests {
         assert!(starts.iter().any(|&s| (s - 10.0).abs() < 1e-9), "the render's tail moved on by 4: {starts:?}");
     }
 
+    /// Paste Time splits a track's lanes as Unfreeze does: copied frozen and pasted after Unfreeze,
+    /// the mixer lanes drawn while frozen (volume, pan, a send) come with the paste and the clips -
+    /// their envelopes inside them - come from the kept original; copied unfrozen and pasted after
+    /// Freeze, the render lane gets no lane of a device it no longer has, the kept original does
+    /// (#1031: the pre-freeze mixer automation came back, and device lanes landed on the render).
+    #[test]
+    fn paste_time_splits_lanes_as_unfreeze_does() {
+        use crate::model::{AutoLane, AutoPoint};
+        let ramp = |target: AutoTarget| AutoLane { target, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }, AutoPoint { beat: 4.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 };
+        let lane_at = |t: &Track, target: AutoTarget, beat: f64| t.auto.iter().find(|l| l.target == target).map(|l| l.value_at(beat));
+        // (1) copied frozen, pasted after Unfreeze
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let d = app.song.device("subtractive_synth").unwrap();
+        let dev = AutoTarget::Device { dev: d.uid, param: 0 };
+        app.song.tracks[t].devices.push(d);
+        let mut c = Clip::midi("notes", [0, 0, 0], 4.0);
+        c.envelopes.push(ramp(AutoTarget::Volume));
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        app.song.tracks[t].auto = vec![ramp(dev)];
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        // the render: its own clip, and the mixer automation drawn while frozen
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("render", [0, 0, 0], 4.0))];
+        app.song.tracks[t].auto = vec![ramp(AutoTarget::Volume), ramp(AutoTarget::Pan), ramp(AutoTarget::Send(0))];
+        let chunk = app.song.copy_time(0.0, 4.0);
+        app.unfreeze_track(t);
+        app.song.paste_time(4.0, &chunk);
+        let tr = &app.song.tracks[t];
+        for target in [AutoTarget::Volume, AutoTarget::Pan, AutoTarget::Send(0)] {
+            let v = lane_at(tr, target, 6.0).expect("the lane");
+            assert!((v - 0.5).abs() < 0.05, "{target:?} at beat 6: the ramp drawn while frozen, {v}");
+        }
+        let pasted = tr.arrangement.iter().find(|a| (a.start - 4.0).abs() < 1e-9).expect("a clip pasted at 4");
+        assert_eq!(pasted.clip.name, "notes", "the original's clip");
+        assert!(!pasted.clip.envelopes.is_empty(), "with its envelope");
+        assert!(lane_at(tr, dev, 6.0).is_some_and(|v| (v - 0.5).abs() < 0.05), "the device's lane from the original");
+        // (2) copied unfrozen, pasted after Freeze
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let d = app.song.device("subtractive_synth").unwrap();
+        let dev = AutoTarget::Device { dev: d.uid, param: 0 };
+        app.song.tracks[t].devices.push(d);
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("notes", [0, 0, 0], 4.0))];
+        app.song.tracks[t].auto = vec![ramp(dev), ramp(AutoTarget::Volume)];
+        let chunk = app.song.copy_time(0.0, 4.0);
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("render", [0, 0, 0], 4.0))];
+        app.song.tracks[t].auto.retain(|l| !matches!(l.target, AutoTarget::Device { .. }));
+        app.song.paste_time(4.0, &chunk);
+        let tr = &app.song.tracks[t];
+        assert!(!tr.auto.iter().any(|l| l.target == dev && l.points.iter().any(|p| p.beat >= 4.0 && p.beat < 8.0)), "no device lane on the render lane");
+        let fz = tr.frozen.as_deref().unwrap();
+        assert!(lane_at(fz, dev, 6.0).is_some_and(|v| (v - 0.5).abs() < 0.05), "the kept original has the device's lane");
+        assert!(lane_at(tr, AutoTarget::Volume, 6.0).is_some_and(|v| (v - 0.5).abs() < 0.05), "the render lane has the mixer lane");
+    }
+
     /// A groove taken out of the Groove Pool renumbers the grooves of a frozen track's kept
     /// original as of its clips - the original kept the old numbers, which pointed at other
     /// grooves after Unfreeze - and that edit, which moves both in step, isn't put back (#937).

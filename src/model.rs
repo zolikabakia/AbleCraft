@@ -4081,6 +4081,12 @@ fn frame_piece(l: &mut AutoLane, at: f64, end: f64, v_in: f32, v_out: f32) {
 
 /// A `TimeChunk` piece pasted into track `t` at `at` (up to `end`), into the gap `insert_time`
 /// opened.
+/// A piece's lanes of a device (`device`) or of the mixer (not): Unfreeze takes the first from the
+/// kept original and keeps the second from the frozen track (#1031).
+fn lanes_of(lanes: &[(AutoTarget, Vec<AutoPoint>)], device: bool) -> Vec<(AutoTarget, Vec<AutoPoint>)> {
+    lanes.iter().filter(|(t, _)| matches!(t, AutoTarget::Device { .. }) == device).cloned().collect()
+}
+
 fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
     let (_, clips, lanes) = piece;
     for c in clips {
@@ -4227,16 +4233,24 @@ impl Song {
             // (the original's piece, when it was copied frozen)
             let kept = chunk.frozen.iter().find(|f| f.0 == uid);
             let Some(t) = self.all_tracks_mut().find(|t| t.uid == uid) else { continue };
+            // (lanes split as Unfreeze splits them: the devices' lanes go with the kept original,
+            // the mixer's - volume, pan, sends - stay with the track; clip envelopes travel inside
+            // their clips - #1031)
             if let Some(fz) = t.frozen.as_deref_mut() {
                 paste_piece(fz, at, end, kept.unwrap_or(piece));
-                // the render lane: its own piece when it was copied frozen; else its automation
-                // only - the clips copied unfrozen aren't in the render
+                // the render lane: its own piece when it was copied frozen; else the piece's mixer
+                // lanes only - its clips aren't in the render, nor are its devices
                 match kept {
                     Some(_) => paste_piece(t, at, end, piece),
-                    None => paste_piece(t, at, end, &(uid, vec![], piece.2.clone())),
+                    None => paste_piece(t, at, end, &(uid, vec![], lanes_of(&piece.2, false))),
                 }
             } else {
-                paste_piece(t, at, end, kept.unwrap_or(piece));
+                match kept {
+                    // copied frozen: the original's clips and device lanes, the render's mixer
+                    // lanes (drawn while frozen, kept by Unfreeze)
+                    Some(k) => paste_piece(t, at, end, &(uid, k.1.clone(), [lanes_of(&k.2, true), lanes_of(&piece.2, false)].concat())),
+                    None => paste_piece(t, at, end, piece),
+                }
             }
         }
         // the range's time signature changes and locators come with it
