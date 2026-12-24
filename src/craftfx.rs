@@ -45,10 +45,11 @@ struct Then {
     map: fn(&Params, &mut dyn AudioEffect),
     on: fn(&Params) -> bool,
     fx: Option<Box<dyn AudioEffect>>,
-    /// on as of the last block, the fade's samples left and its length, and room for the sound
+    /// where the crossfade stands, 0 (the sound without the effect) to `fade_len` (with it),
+    /// moved a sample at a time toward the end `on` asks for - so a switch back halfway turns the
+    /// fade round where it is, never restarting it from the far end (#998); and room for the sound
     /// before it during a fade (made in `prepare`)
-    was_on: bool,
-    fade_left: usize,
+    pos: usize,
     fade_len: usize,
     buf: [Vec<f32>; 2],
 }
@@ -90,7 +91,7 @@ impl CraftFx {
 
     /// With a second craft effect `effect` after the first, set by `map`, working while `on`.
     pub fn then(mut self, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect), on: fn(&Params) -> bool) -> Self {
-        self.then = Some(Then { effect, map, on, fx: None, was_on: false, fade_left: 0, fade_len: 1, buf: [Vec::new(), Vec::new()] });
+        self.then = Some(Then { effect, map, on, fx: None, pos: 0, fade_len: 1, buf: [Vec::new(), Vec::new()] });
         self
     }
 
@@ -170,12 +171,9 @@ fn run(fx: &mut Box<dyn AudioEffect>, io: &mut [Vec<f32>], nc: usize, s: usize, 
 /// `on` changed (the sound without it kept in its buffer meanwhile).
 fn run_then(t: &mut Then, on: bool, io: &mut [Vec<f32>], nc: usize, s: usize, e: usize) {
     let Some(fx) = t.fx.as_mut() else { return };
-    if on != t.was_on {
-        t.was_on = on;
-        t.fade_left = t.fade_len;
-    }
+    let to = if on { t.fade_len } else { 0 };
     let none: [&[f32]; 2] = [&[], &[]];
-    if t.fade_left == 0 {
+    if t.pos == to {
         if on {
             run(fx, io, nc, s, e, &none);
         }
@@ -190,13 +188,12 @@ fn run_then(t: &mut Then, on: bool, io: &mut [Vec<f32>], nc: usize, s: usize, e:
         }
         run(fx, io, nc, a, b, &none);
         for i in 0..b - a {
-            let k = if t.fade_left > 0 {
-                t.fade_left -= 1;
-                1.0 - t.fade_left as f32 / t.fade_len as f32
-            } else {
-                1.0
-            };
-            let w = if on { k } else { 1.0 - k };
+            if t.pos < to {
+                t.pos += 1;
+            } else if t.pos > to {
+                t.pos -= 1;
+            }
+            let w = t.pos as f32 / t.fade_len as f32;
             for c in 0..nc {
                 io[c][a + i] = t.buf[c][i] * (1.0 - w) + io[c][a + i] * w;
             }
@@ -236,7 +233,7 @@ impl Plugin for CraftFx {
         if let Some(t) = self.then.as_mut() {
             t.buf = [vec![0.0; room], vec![0.0; room]];
             t.fade_len = ((sample_rate.max(1.0) * 0.01) as usize).max(1);
-            (t.was_on, t.fade_left) = (on, 0);
+            t.pos = if on { t.fade_len } else { 0 };
         }
         if let Some(m) = self.mix.as_mut() {
             m.dry = [vec![0.0; room], vec![0.0; room]];
@@ -598,6 +595,29 @@ mod tests {
         // (and the switch fades, no step: from -0.25 to 0.25 over 10 ms)
         let step = io[0].windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
         assert!(step < 0.01, "no click when Phase Invert is switched: {step}");
+    }
+
+    /// Phase Invert switched back halfway through its 10 ms fade turns the fade round where it
+    /// is: the next sample moves by one fade step, not from half-inverted to fully inverted
+    /// (the fade restarted from the far end - #998).
+    #[test]
+    fn trims_invert_switched_back_mid_fade_turns_round_smoothly() {
+        fn run(fx: &mut CraftFx, n: usize) -> Vec<f32> {
+            let mut io = vec![vec![1.0f32; n]; 2];
+            fx.process(&mut io, n);
+            io[0].clone()
+        }
+        let mut fx = trim();
+        fx.prepare(48_000.0, 512, 2);
+        let fade_len = 480.0f32;
+        run(&mut fx, 64);
+        fx.set_param("invert", 1.0);
+        let half = run(&mut fx, 240);
+        let before = *half.last().unwrap();
+        assert!(before.abs() < 0.05, "halfway: about silent, {before}");
+        fx.set_param("invert", 0.0);
+        let after = run(&mut fx, 1)[0];
+        assert!((after - before).abs() <= 2.0 / fade_len + 1e-4, "switched back halfway: from {before} to {after} (one fade step is {})", 2.0 / fade_len);
     }
 
     /// The Pitch Shifter's Mix meets the dry sound with the shifted one in step: at Mix 0 the

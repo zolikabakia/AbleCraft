@@ -26,10 +26,12 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [ ] 998. Switching Trim's Phase Invert back during its 10 ms crossfade restarts the fade from the far end, so the level jumps (a click) (Low)
+### - [x] 998. Switching Trim's Phase Invert back during its 10 ms crossfade restarts the fade from the far end, so the level jumps (a click) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:19 UTC. Then keeps where its crossfade stands (pos, 0 = without the effect .. fade_len = with it) and run_then moves it one sample at a time toward the end on/off asks for, instead of restarting fade_left on every change; a switch back halfway turns the fade round where it is. A whole fade gives the same weights as before (pos/len), and the golden sounds pass unchanged
+- **To verify:** craftfx::tests::trims_invert_switched_back_mid_fade_turns_round_smoothly (invert on 240 samples, off, one sample: a step of one fade step, 2/480; with the old restart it fails, 0 to -0.996); the_trim_sets_its_level_and_phase and the golden test pass; full suite 1126
 
 `src/craftfx.rs:173`: `run_then` sets `fade_left = fade_len` whenever `on` changes and works the weight out from scratch (`w = k` on, `1 - k` off). Invert switched on and half-way in (w = 0.5), then off: `k` restarts near 0, `w = 1 - k` is about 1, so the mix jumps from half-inverted to fully inverted and then fades out - the discontinuity the fade was added to avoid.
 

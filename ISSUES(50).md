@@ -296,7 +296,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 998 | Instruments and effects | Low | Switching Trim's Phase Invert back during its 10 ms crossfade restarts the fade from the far end, so the level jumps (a click) | Open | 2026-12-24 03:30 |  |  |
+| 998 | Instruments and effects | Low | Switching Trim's Phase Invert back during its 10 ms crossfade restarts the fade from the far end, so the level jumps (a click) | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:19 |  |
 | 1002 | Song model and editing | Low | Adding a scene at the end while any track is frozen shows a false '<track> is frozen: unfreeze it first to change its clips' notice | Open | 2026-12-24 03:30 |  |  |
 | 1003 | Song model and editing | Low | Insert, Delete or Paste Time inside a frozen track's render tail is undone on that track with a 'frozen' notice | Open | 2026-12-24 03:30 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
