@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(38).md`](../ISSUES(3
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 1033. The new model::TEMPO range is applied by spelling out `.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end())` eleven times instead of through one helper (Low)
+### - [x] 1033. The new model::TEMPO range is applied by spelling out `.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end())` eleven times instead of through one helper (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 07:01 UTC. One model::clamp_tempo(bpm) beside TEMPO, used at the 11 clamps that spelled the range out (als.rs x2, app.rs x2, controlbar.rs x2, engine.rs, mcp.rs x2, model.rs x2), keeping the rounding around it at tap tempo and the tempo nudge; the TEMPO.contains checks stay. No behaviour change
+- **To verify:** The tempo, als import, clock and tap tests and the full suite pass unchanged (1140); TEMPO.start() appears only in clamp_tempo
 
 `src/model.rs:2107`: The same clamp is written out at src/als.rs:518, src/als.rs:1213, src/app.rs:2643, src/app.rs:7580, src/controlbar.rs:254, src/controlbar.rs:443, src/engine.rs:3999, src/mcp.rs:325, src/mcp.rs:348, src/model.rs:2112 and src/model.rs:3375; als.rs and app.rs already `use crate::model::*` and still write the full path.
 

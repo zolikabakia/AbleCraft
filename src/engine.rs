@@ -3996,7 +3996,7 @@ impl Rt {
             if let Some(t) = f.feed(&mono[..m]) {
                 let lane = self.playing && crate::model::tempo_at(&self.song, self.beat).is_some();
                 if !lane {
-                    Arc::make_mut(&mut self.song).tempo = t.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end());
+                    Arc::make_mut(&mut self.song).tempo = clamp_tempo(t);
                     self.followed = Some(t);
                     self.followed_syncs = self.song_syncs;
                 }

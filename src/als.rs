@@ -515,7 +515,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     if let Some(m) = main
         && let Some(mixer) = m.descendants().find(|d| d.has_tag_name("Mixer")) {
             if let Some(t) = manual(mixer, "Tempo").and_then(|v| fin::<f64>(&v)) {
-                song.tempo = t.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end());
+                song.tempo = clamp_tempo(t);
             }
             if let Some(v) = manual(mixer, "TimeSignature").and_then(|v| v.parse::<i64>().ok()) {
                 (song.sig_num, song.sig_den) = decode_sig(v);
@@ -1210,7 +1210,7 @@ pub fn clip_bpm(marks: &[(f64, f64)]) -> Option<f64> {
     let (a, b) = (marks.first()?, marks.last()?);
     let ds = b.0 - a.0;
     let db = b.1 - a.1;
-    (ds > 1e-6 && db > 1e-6).then(|| (60.0 * db / ds).clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end()))
+    (ds > 1e-6 && db > 1e-6).then(|| clamp_tempo(60.0 * db / ds))
 }
 
 /// The file's warp markers (seconds, beats) as AbleCraft's pins ([beat, second]) on a clip
