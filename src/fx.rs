@@ -1355,10 +1355,13 @@ impl Plugin for KitPlayer {
                 continue;
             };
             let m = self.mix[v.pad];
-            let len = src.frames();
             let step = src.sample_rate() as f64 / self.sr as f64 * pitch * 2f64.powf(m.tune as f64 / 12.0);
             let l = src.channel(0).unwrap_or(&[]);
             let r = src.channel(1).unwrap_or(l);
+            // (each channel read only within its own length: a source's frames() is a promise
+            // it may not keep - one giving its first channel's length read past a shorter right
+            // channel and panicked on the audio thread - #808)
+            let len = src.frames().min(l.len()).min(r.len());
             let g = v.gain * level * m.gain;
             // equal-power pan per pad
             let a = (m.pan + 1.0) * std::f32::consts::FRAC_PI_4;
@@ -1656,6 +1659,44 @@ mod kit_tests {
         assert!(played.is_ok(), "the short right channel was read past its end");
         assert!(io[1][..90].iter().all(|v| v.abs() > 0.0), "it plays while both channels have sound");
         assert!(!k.voices.iter().any(|v| v.on && v.pad == 0), "and stops at the shorter end");
+    }
+
+    /// A pad from a source whose `frames()` is its first channel's length (as `AudioData::frames`
+    /// is), with a shorter right channel, played to the end: the kit reads each channel only
+    /// within its own length and stops at the shorter one, rather than trusting `frames()` and
+    /// panicking on the audio thread (#808).
+    #[test]
+    fn a_pad_whose_source_overstates_its_length_plays_to_the_end() {
+        struct FirstChannelLength(Vec<Vec<f32>>);
+        impl soundcraft_dsp::SampleSource for FirstChannelLength {
+            fn sample_rate(&self) -> f32 {
+                48000.0
+            }
+            fn num_channels(&self) -> usize {
+                self.0.len()
+            }
+            fn channel(&self, ch: usize) -> Option<&[f32]> {
+                self.0.get(ch).map(Vec::as_slice)
+            }
+            fn frames(&self) -> usize {
+                self.0[0].len()
+            }
+        }
+        let mut k = KitPlayer::new();
+        k.prepare(48000.0, 512, 2);
+        let src = std::sync::Arc::new(FirstChannelLength(vec![vec![0.5; 4000], vec![0.5; 100]]));
+        k.set_param("target_pad", 0.0);
+        k.set_sample(Some(src as std::sync::Arc<dyn soundcraft_dsp::SampleSource>));
+        k.note_on(0, KIT_BASE_NOTE, 127);
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let played = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for _ in 0..10 {
+                io.iter_mut().for_each(|c| c.fill(0.0));
+                k.process(&mut io, 512);
+            }
+        }));
+        assert!(played.is_ok(), "the short right channel was read past its end");
+        assert!(!k.voices.iter().any(|v| v.on && v.pad == 0), "it stops at the shorter end");
     }
 
     #[test]

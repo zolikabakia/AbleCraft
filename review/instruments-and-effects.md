@@ -24,10 +24,12 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [ ] 808. The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left (Medium)
+### - [x] 808. The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:35 UTC, commit `16377d7c` (Cycle 4 medium review, part 4)
+- **Fixed:** 2026-12-24 00:12 UTC. The kit's voice end is src.frames() held within both channels' own lengths (src.frames().min(l.len()).min(r.len())), so it never trusts a source's frames() past a shorter channel; for every source that keeps the trait's promise (SampleBuffer, all the app gives it) the end is unchanged, and the golden sounds pass
+- **To verify:** fx::kit_tests::a_pad_whose_source_overstates_its_length_plays_to_the_end (a source whose frames() is its 4000-frame left channel, right 100 frames, played 10 blocks: no panic, the voice stops; on the old code it panics: index out of bounds, len 100, index 100); a_pad_with_a_short_right_channel_plays_without_reading_past_it and the golden test pass
 - **Re-checked:** 2026-12-22 11:30 UTC (fix run 5), not reproduced, so not fixed: the kit (`KitPlayer`, `src/fx.rs`) takes a voice's end from `SampleSource::frames()`, which by the trait's promise and its default is the *shortest* channel's length (`vendor/soundcraft-dsp/src/lib.rs`), and every source it is given is a `SampleBuffer` using that default. (`AudioData::frames()` is channel 0's length, but the kit doesn't use it.) The test `fx::kit_tests::a_pad_with_a_short_right_channel_plays_without_reading_past_it` (a 4000-frame left and 100-frame right channel) passes on the unchanged code: the voice stops at frame 100 with no read past it. Only a `SampleSource` that overrides `frames()` against the trait's promise could break it; there is none. Kept as a guard. For the reviewer: close it as not a bug, or say which source reaches the kit with a longer `frames()`.
 
 `src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
