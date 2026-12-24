@@ -97,3 +97,120 @@ A section is deleted when its finding moves to `FIXED.md`.
   4. macOS, same idea, no X needed: `glkeep::real_cgl_tests` (`cfg(all(test, target_os = "macos"))`, not ignored - CGL works headless on the runners): two contexts from `CGLChoosePixelFormat([kCGLPFAAllowOfflineRenderers 96, 0])` + `CGLCreateContext`; ours current, keep, `CGLSetCurrentContext(other)`, drop: `CGLGetCurrentContext() == ours`; and `CGLSetCurrentContext(NULL)` inside: ours back. Link `OpenGL.framework` (already linked by glkeep's extern block).
 - **Siblings:** every `GlKeep::new()` caller (plug-in editor open/idle/close in the hosts) is covered by the type; nothing else to change. If the Linux test reads green, the fix in the 2026-12-21 05:05 re-check is needed for real: release the other API, then make AbleCraft's *not* current and current again (`eglMakeCurrent(dpy, NO_SURFACE, NO_SURFACE, NO_CONTEXT)` before the restore) so glvnd can't short-circuit; the same test then proves it.
 - **Test (what must fail without the fix):** with `release()` made a no-op, or `Drop` comparing only AbleCraft's own API (the pre-#727-rest code), `a_real_glx_editor_beside_egl_gives_the_window_its_context_back` must fail on the `glXGetCurrentContext().is_null()` assertion and - if glvnd dispatches to the API made current last, as the review suspected - on the blue pixel. If the pixel stays blue even with `release` off, record that: the glvnd concern is then disproved on Mesa, and the state assertions are the proof. The try-out with a real plug-in editor on Wayland stays as the final check the person does; the finding can move to FIXED.md on CI proof if the person accepts that (their call).
+
+## #997 Removed hosted plug-ins are dropped in `let_go_now` with no GlKeep since #970 (#727 again)
+- **Why the earlier fix missed it:** #727 put the keep in `Rt::sync_with` (engine.rs:3046) because removed devices used to be dropped *inside* it. #970 then moved those drops out (`put_aside`, engine.rs:5371) to `let_go_now()` (engine.rs:5376), which runs after `sync_with` has returned and its `_keep` has already put the context back: in `sync_song_counted` (engine.rs:5494) and in `Rt::sync` (engine.rs:3031-3036). #970's test (`removed_devices_are_let_go_after_the_lock`, engine.rs:8808) checks only that `LET_GO` empties, never the drawing context. So the keep and the drops it guarded drifted apart.
+- **Root cause:** the plug-in instance (`DevRt::plugin`, a `Box<dyn Plugin>`) does its last teardown where it is dropped. A deleted track/device with a hosted OpenGL plug-in, its editor open or freshly closed (the editor handle in `App::plug_editors` and the `DevRt` share the instance; whichever goes last tears down the GUI), switches the thread's current context in `drop(gone)`, with no keep around it.
+- **Other places devices are dropped or made outside a keep (checked):**
+  1. `let_go_now` (engine.rs:5376): every caller - `sync_song_counted`, `Rt::sync`, `stress.rs:903`, tests. **Needs a keep.**
+  2. `sync_song_counted` (engine.rs:5465-5495): `prepare_devices` (engine.rs:5392) *creates* hosted plug-ins outside the lock and outside any keep (instantiation can make hidden windows/contexts on this thread); and `drop(left)` (engine.rs:5492-5493) drops prepared devices the sync didn't use (hosted plug-ins too) with no keep. **Needs a keep** (both predate #970 but are the same family).
+  3. `Rt::rebuild_at` (engine.rs:3567, the `*self = Rt::new(&song, sr)` at 3607): when the output's sample rate changes (`Engine::open`, engine.rs:7088, UI thread via Settings/restart; also library.rs:1756 and tests) the whole old `Rt` - every hosted plug-in - is dropped here, under the engine lock and with no keep. `Rt::new` makes the new ones inside `sync_with`'s keep, but the old ones go after it. **Needs a keep.** (Dropping under the lock is fine here: the stream is already stopped, `self.stream = None` in `restart`.)
+  4. `put_aside` paths inside `sync_with` (deleted track, engine.rs:3129; leftovers in `sync_devices`, 5553; rack chain pools in `sync_devices_from`, 5771/5804; kind / Hi-Quality changes land in the leftovers): all go to `LET_GO`, so all covered by (1).
+  5. Set close/open, undo, MCP track/device delete: all go through `App` edits -> `engine.sync_song` -> `sync_song_counted` (mcp_live.rs only reads the engine: 1109, 1782), so covered by (1)+(2). No path removes `rt.tracks`/`devs` directly outside tests (grep `devs.remove|devs.clear|tracks.retain|.plugin =` in engine.rs/app.rs/mcp_live.rs: tests only).
+  6. Engine shutdown: the `Rt` (and `plug_editors`) are dropped when the App is dropped, after `on_exit` and after eframe has destroyed its painter - a blank window can't be seen then. **No change.** Offline engines (export/freeze `Rt::new_offline`) run on threads with no context and never open editors; a keep there is harmless (`keeping_with_no_context_is_harmless`) anyway.
+- **Is a keep over the whole of `sync_song_counted` safer?** Yes, as an addition, not instead: it is the only way to cover (2), and it costs nothing extra. On Linux `GlKeep::new` lets go of AbleCraft's context and `drop` makes it current again (glkeep.rs:126-131, 150-170) - today `sync_with` already does that once per sync. With an outer keep, the inner ones (`sync_with`'s, `let_go_now`'s) find no context of ours current, so `saved` is None and they only query state (glkeep.rs:120-121, 151): still one release/make-current per sync. Nothing in `sync_song_counted` draws, and it is never called inside a paint callback. But keep the guard in `let_go_now` itself too, because `Rt::sync`, `stress.rs` and any future caller reach it without `sync_song_counted`.
+- **The change:**
+  1. engine.rs `let_go_now`:
+     ```rust
+     pub(crate) fn let_go_now() {
+         let gone = LET_GO.with(|v| std::mem::take(&mut *v.borrow_mut()));
+         if gone.is_empty() {
+             return;
+         }
+         // (a hosted plug-in shuts down its window and drawing context when dropped, which can
+         // switch the thread's context away from AbleCraft's window: it is put back - #997, as #727)
+         let _keep = crate::glkeep::GlKeep::new();
+         drop(gone);
+     }
+     ```
+     (The `is_empty` guard keeps the Linux release/make-current off syncs that remove nothing: a knob drag syncs every frame.)
+  2. engine.rs `sync_song_counted`: first line `let _keep = crate::glkeep::GlKeep::new();` with a comment that it covers making plug-ins (`prepare_devices`), dropping unused prepared ones (`left`) and letting go of removed ones (#997). Leave `sync_with`'s keep as it is (it is what covers `Rt::sync` / `Rt::new`; nested it is a no-op).
+  3. engine.rs `Rt::rebuild_at`: `let _keep = crate::glkeep::GlKeep::new();` at its top (covers dropping the old `Rt` at `*self = Rt::new(..)`).
+- **Test seams needed:** `FAKE`/`OURS` in glkeep.rs are private. Add, under `#[cfg(test)]` in glkeep.rs:
+  ```rust
+  #[cfg(test)]
+  pub(crate) mod fake {
+      use super::*;
+      /// AbleCraft's EGL context `ours` current on this thread (EGL and GLX stand-ins, API not yet known).
+      pub fn start(ours: [usize; 4]) { OURS.with(|o| o.set(0)); let mut f = [None; 5]; f[EGL as usize] = Some(ours); FAKE.with(|x| x.set(Some(f))); }
+      /// What a plug-in's teardown leaves current in EGL (its own context, or none).
+      pub fn switch_egl(to: Option<[usize; 4]>) { FAKE.with(|x| { let mut f = x.get().expect("fake started"); f[EGL as usize] = to; x.set(Some(f)) }); }
+      pub fn egl() -> Option<[usize; 4]> { FAKE.with(|f| f.get()).and_then(|f| f[EGL as usize]) }
+      pub fn end() { FAKE.with(|x| x.set(None)); OURS.with(|o| o.set(0)); }
+  }
+  ```
+- **Test:** `engine::routing_engine_tests::a_removed_plug_in_closing_its_window_leaves_ablecrafts_context_current` beside `removed_devices_are_let_go_after_the_lock` (engine.rs:8808), using `stub_basics!` (engine.rs:8121) and the `devs[0].plugin = Box::new(..)` pattern (as engine.rs:12127):
+  ```rust
+  thread_local!(static CLOSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+  struct ClosesItsWindow;
+  impl Plugin for ClosesItsWindow {
+      stub_basics!(crate::fx::info("gain").unwrap());
+      fn reset(&mut self) {}
+      fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+  }
+  impl Drop for ClosesItsWindow {
+      fn drop(&mut self) {
+          // the editor's teardown makes its own context current
+          crate::glkeep::fake::switch_egl(Some([7, 70, 70, 77]));
+          CLOSED.with(|c| c.set(c.get() + 1));
+      }
+  }
+  ```
+  Body: Song with track A `[gain, gain]`, track B `[gain]`; `s.fix()`; `engine = Mutex::new(Rt::new(&s, 48_000.0))`; `sync_song(&engine, &s)`; put `ClosesItsWindow` into B's `devs[0]` and A's `devs[1]`. `let ours = [1, 2, 2, 3]; fake::start(ours);`
+  (a) `s2` = A truncated to 1 device, B removed; `sync_song(&engine, &s2)`; assert `CLOSED == 2` (so it can't pass vacuously) and `fake::egl() == Some(ours)`.
+  (b) the same through `Rt::sync` on a plain `Rt` (put a `ClosesItsWindow` in, sync a Set without that device): restored.
+  (c) `rebuild_at`: an `Rt` with a `ClosesItsWindow` device, `fake::start(ours)`, `rt.rebuild_at(44_100.0)`: `CLOSED` +1 and `fake::egl() == Some(ours)`.
+  End with `fake::end()`. Without the fix each case leaves `Some([7,70,70,77])` current (the `sync_with` keep is gone before `let_go_now`; `rebuild_at` has none) - deterministic, no GL, runs on every OS (the stand-ins take over `apis()`).
+- **Not part of this finding, worth a note in the Fixed line:** after `rebuild_at` the editors in `App::plug_editors` still hold the *old* instances (pre-existing; the person would see a window that no longer drives the sound).
+
+## #999 #972's clock handover compares time stamps from two different MIDI ports
+- **Why the earlier fix missed it:** #972 needed "has the followed port gone quiet?" and used the only time on hand, midir's per-message stamp. midir documents it as relative to an unspecified point, and on WinMM (`midiInStart` of that connection) and ALSA (a queue started per connection) each `MidiInput` connection - AbleCraft opens one per port (midi_in.rs:44-56) - counts from its own start; `MidiIn::poll`'s own doc says "counted per port" (midi_in.rs:82-83). The test `two_clock_inputs_still_set_the_tempo` (app.rs:9510) feeds both ports from one timeline, the one case where it works (CoreMIDI and JACK happen to share one).
+- **Root cause:** `ClockFollow::tick` (midi_in.rs:138-145): `stamp.saturating_sub(last) <= CLOCK_QUIET` with `stamp` from the new port, `last` from the followed one. Port B opened later (or by Rescan) has smaller stamps -> saturates to 0 -> ignored for good; epochs the other way -> takes over at once while A still runs, and A, now "other", is then ignored the same way.
+- **The change:** decide the handover on a clock both ports share; keep per-port stamps for tempo within a port only.
+  1. midi_in.rs: a process-wide monotonic clock and the arrival time in each message:
+     ```rust
+     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+     /// Microseconds on a clock every port shares (since the first call): when a message arrived.
+     pub fn now_us() -> u64 { EPOCH.get_or_init(std::time::Instant::now).elapsed().as_micros() as u64 }
+     ```
+     Channel type `(usize, [u8; 3], u64, u64)` - port, message, the port's own stamp, the arrival time (a `pub type InMsg = ...` alias for the three places: `rx` field :19, `channel` :38, `poll` :84). In the callback (:53) take `let at = now_us();` first and send it with the stamp. Fix `poll`'s doc ("the port's own stamp, counted per port, and when it arrived on a clock all ports share").
+  2. `ClockFollow`: add `last_at: Option<u64>` (arrival of the followed port's last tick); `tick(&mut self, port: usize, stamp: u64, at: u64)`:
+     ```rust
+     Some(p) if p != port => {
+         // (quiet or not is told by when the ticks arrived, on a clock both ports share: each
+         // port's own stamps count from its own connection's start on Windows and Linux - #999)
+         if self.last_at.is_some_and(|l| at.saturating_sub(l) <= CLOCK_QUIET) {
+             return None;
+         }
+         self.reset();
+         self.port = Some(port);
+     }
+     ```
+     and `self.last_at = Some(at);` right after the match (every tick of the followed port). The rest (dt gap check, tempo over `stamps`) stays on `stamp`. `reset()` clears `last_at` (it resets to Default). Update the doc of `tick` and of `CLOCK_QUIET` (now "on the shared clock").
+     (Out-of-order arrival across the two callbacks makes `at < last` possible; `saturating_sub` -> 0 -> "not quiet", the safe side.)
+  3. app.rs `follow_clock(port, m, stamp, at)` (6312) passing `at` to `tick`; `handle_midi` (6691, 6706) destructures four fields (`|(i, _, _, _)|`).
+- **Every user of the stamps (checked):** only `follow_clock` -> `ClockFollow::tick`. `handle_midi` drops the stamp for notes, CCs, surfaces and grids; `live_key`/`live_midi` take none - MIDI recording and live play are timed by the engine at the block the event reaches it, not by midir's stamp, so nothing else changes. `follow_clock`'s Start (app.rs:6329) and the EXT button (controlbar.rs:378) reset the follower: unchanged. Callers to update: app.rs:9518 (`two_clock_inputs_still_set_the_tempo`: pass `stamp` as `at` too - one shared timeline, still valid), 11233 (Stop: `0, 0`), 11413 (`t, t`).
+- **Sibling:** `App::midi_rescanned` (app.rs:4050) doesn't reset `clock_follow`. After Rescan the port numbers can point at other devices and every connection's stamps start again near 0, so the follower kept "port 0" (maybe now another device) and its stamp history. Add `self.clock_follow.reset();` there.
+- **Test:** `midi_in::tests::a_second_clock_takes_over_by_the_shared_clock_not_its_own_stamps` beside `an_external_clock_sets_the_tempo` (midi_in.rs ~427), `at` given explicitly (no timing):
+  ```rust
+  let (a, b) = (60_000_000.0 / 128.0 / 24.0, 60_000_000.0 / 100.0 / 24.0);
+  // (1) port 0 at 128 BPM, its own stamps from 5_000 s, arriving from 10 s; then it stops
+  let mut c = ClockFollow::default();
+  let mut bpm = None;
+  for k in 0..97u64 { let o = (k as f64 * a) as u64; bpm = c.tick(0, 5_000_000_000 + o, 10_000_000 + o).or(bpm); }
+  assert!((bpm.unwrap() - 128.0).abs() < 0.5);
+  let last0 = 10_000_000 + (96.0 * a) as u64;
+  // port 1 at 100 BPM, its own stamps from 1 s, arriving 300 ms after port 0's last tick: followed
+  let mut got = None;
+  for k in 0..49u64 { let o = (k as f64 * b) as u64; got = c.tick(1, 1_000_000 + o, last0 + 300_000 + o).or(got); }
+  assert!((got.expect("the second clock takes over") - 100.0).abs() < 0.5);
+  // (2) the other way round: port 1's stamps far ahead while port 0 still runs: no takeover
+  let mut c = ClockFollow::default();
+  let mut ticks: Vec<(u64, usize, u64)> = (0..96).map(|k| { let o = (k as f64 * a) as u64; (1_000_000 + o, 0, 1_000_000 + o) })
+      .chain((0..74).map(|k| { let o = (k as f64 * b) as u64; (1_003_000 + o, 1, 9_000_000_000 + o) })).collect();
+  ticks.sort();
+  let mut last = None;
+  for (at, p, st) in ticks { last = c.tick(p, st, at).or(last); }
+  assert!((last.unwrap() - 128.0).abs() < 0.5, "the first clock stays followed");
+  ```
+  The old rule (compare `stamp` with the followed port's last stamp; a mutant of the new code that ignores `at`) fails both: (1) `1_000_000 - 5e9` saturates to 0 -> port 1 ignored, `expect` panics; (2) `9e9 - 1e6 > CLOCK_QUIET` -> port 1 takes over at once and port 0 is then ignored -> 100, not 128. Also an app-level twin `app::tests::a_second_clock_input_takes_over_when_the_first_stops` beside app.rs:9510 through `follow_clock` (`ext_sync = true`, tempo 90 -> 128 after phase 1, 100 after phase 2), and in `midi_rescanned`'s test (or a new one) assert `clock_follow` is reset after `midi_rescanned()` (follow port 0, rescan, port 1's first ticks with `at` 1 ms later are followed).
