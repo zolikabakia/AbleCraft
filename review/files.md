@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(41).md`](../ISSUES(41).md).
+progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(39).md).
 
 ### - [ ] 1038. An SFZ #include line inside a /* ... */ block comment is still read, so regions the author commented out load as well (Low)
 

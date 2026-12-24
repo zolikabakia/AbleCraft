@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(41).md`](ISSUES(41).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(39).md`](ISSUES(39).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 1003 findings: 39 High, 476 Medium, 487 Low and 1 Info.
+On 2026-12-22 this list holds 1005 findings: 39 High, 476 Medium, 489 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -961,7 +961,7 @@ of the commit that took the finding off the open list (named after it).
 | 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
 | 636 | Low | single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/single_try.sh) with a stand-in AbleCraft: a second launch that never hands over, and a first copy that dies, each end with FAIL and no traceback; the old checker gave tracebacks for both |
 
-## Code quality (110)
+## Code quality (112)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -1075,6 +1075,8 @@ of the commit that took the finding off the open list (named after it).
 | 1028 | Low | soundcraft-dsp still re-exports Waveform and derives Serialize/Deserialize/Hash on it, though nothing outside the synth uses it (#1008 again) | 2026-12-24 06:39 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer): read-only check of `7fe83d49`: `pub use osc::Waveform` and the unused Hash/serde derives are gone; nothing outside soundcraft-dsp names Waveform (git grep); the builder's local full suite and golden runs pass. |
 | 1033 | Low | The new model::TEMPO range is applied by spelling out `.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end())` eleven times instead of through one helper | 2026-12-24 07:01 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer): read-only check of `2f928c3e`: all 11 spelled-out clamps go through `model::clamp_tempo` (git grep finds `TEMPO.start()` only in the helper), with the rounding kept where it was; no behaviour change. |
 | 1034 | Low | glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) | 2026-12-24 07:30 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer): read-only check of `89724def`: the stale stand-in doc line above `fresh()` is replaced by one true to it; comment only. |
+| 1043 | Low | paste_piece's doc comment now sits above the new lanes_of helper, and paste_piece itself has none | 2026-12-24 08:15 | 2026-12-24 08:35 | Validation 2026-12-24 (separate reviewer): read-only check of `6956d175`: paste_piece's two doc lines moved down onto `fn paste_piece`, lanes_of keeps only its own; comments only. |
+| 1044 | Low | The new SFZ include-with-a-comment test copies the backslash-include test line for line; only the #include line differs | 2026-12-24 08:15 | 2026-12-24 08:35 | Validation 2026-12-24 (separate reviewer): read-only check of `ebf4af70`: the three include tests share one `load_with_include` helper with their own Main.sfz text and asserts; all 16 sfz tests pass locally at `ebf4af70`; test-only. |
 
 ## Dependencies (1)
 
