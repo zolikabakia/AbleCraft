@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 /// Oscillator waveforms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Waveform {
     Sine,
     Square,

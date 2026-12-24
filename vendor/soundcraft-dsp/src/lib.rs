@@ -22,7 +22,6 @@ mod util;
 
 // the host's tuning (added for AbleCraft)
 pub use util::{set_tuning, set_tuning_table, tune_cents, with_tuning};
-pub use osc::Waveform;
 pub use plugins::eq::{eq1_response, eq7_response};
 
 use std::sync::Arc;

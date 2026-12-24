@@ -26,10 +26,12 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 
 **Fix:** Drop the parentheses; the test calls escape_pressed for Escape; make `escape` private or fold it into escape_pressed and reword its doc. The build, clippy and the Escape tests pass.
 
-### - [ ] 1028. soundcraft-dsp still re-exports Waveform and derives Serialize/Deserialize/Hash on it, though nothing outside the synth uses it (#1008 again) (Low)
+### - [x] 1028. soundcraft-dsp still re-exports Waveform and derives Serialize/Deserialize/Hash on it, though nothing outside the synth uses it (#1008 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 06:39 UTC. soundcraft-dsp no longer re-exports Waveform (lib.rs's pub use osc::Waveform is gone: the synth imports it from crate::osc), and its derive is trimmed to Debug, Clone, Copy, PartialEq, Eq (Hash, Serialize and Deserialize had no use). No sound change
+- **To verify:** soundcraft-dsp's clippy and tests (31) pass; the golden test passes unchanged (Subtractive Synth bit-identical); full suite 1139
 
 `vendor/soundcraft-dsp/src/lib.rs:25`: After #1008 Waveform is used only inside the crate (osc.rs:47-63, plugins/synth.rs:4, 62-67), but `pub use osc::Waveform;` (lib.rs:25) still exports it and its `Hash, serde::Serialize, serde::Deserialize` derives (osc.rs:6) are unused.
 
