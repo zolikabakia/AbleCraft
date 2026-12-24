@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(48).md`](ISSUES(48).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(36).md`](ISSUES(36).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 948 findings: 39 High, 465 Medium, 443 Low and 1 Info.
+On 2026-12-22 this list holds 960 findings: 39 High, 467 Medium, 453 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -560,7 +560,7 @@ of the commit that took the finding off the open list (named after it).
 | 964 | Low | A launch that opens its own Sets beside the running copy still brings that copy's window to the front (came in with #913's fix) | 2026-12-23 13:14 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `a_launch_that_opens_its_sets_beside_leaves_the_window_alone` fails with the fix's non-test code (`3ba1d248`) taken out at `df0fcb33` and passes with it in (CI green on all four platforms). |
 | 506 | Low | A launch whose hand-over write fails takes the single-instance socket from the copy still running | 2026-12-09 14:20 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `single::broken_handover_tests::a_hand_over_broken_off_leaves_the_running_copys_socket` (a fake running copy drops the connection unread while about 1 MB of paths is handed over) passes at `f7375684` and fails with the `return Start::Beside` after the failed write taken out (First(None)); the copy's socket still answers afterwards. |
 
-## Instruments and effects (106)
+## Instruments and effects (109)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -662,6 +662,8 @@ of the commit that took the finding off the open list (named after it).
 | 244 | Medium | One NaN sample in an impulse response makes the Convolution Reverb output NaN for good | 2026-12-05 15:30 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `model::nan_audio_tests::an_ogg_vorbis_file_decoding_to_infinity_loads_as_numbers` (an Ogg file whose codebook minimum is finite as f64 but infinite as f32, so craft-audio's decoder gives non-finite samples, asserted) passes at `f7375684` and fails without `load_audio`'s non-finite-to-0 loop; `response_of`'s line is a backstop the vendored Biquad already covers. |
 | 394 | Medium | The granular instruments look up controls by name inside per-sample and per-grain loops | 2026-12-08 00:13 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `grain::lookup_tests::the_filter_type_is_read_per_stretch_not_per_sample` (an exact count, 4160 reads for 4096 frames without the fix, limit 128) passes at `f7375684` and fails with the read moved back into the sample loop; `a_control_is_found_in_the_same_time_wherever_it_sits` (timing, run by hand with --ignored) fails with `g()` back to a scan (21x spread against 1.65x). |
 | 915 | Medium | The Looper stops in Play when its input and output are silent for three blocks |  | 2026-12-24 00:50 | Not a bug, closed at the person's request (2026-12-24): the engine has never put the Looper to rest (`may_rest` has excluded "looper" since 0.3.0, `0d02913e`; rack, kit-pad, pool, return, Main and offline paths all run `process`, and the Looper has no silence logic of its own). Validation (separate reviewer) at `323549a3`: `a_looper_plays_on_through_a_rest_in_its_loop` passes, and fails with "looper" taken out of `may_rest`. |
+| 996 | Medium | Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) | 2026-12-23 23:31 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): `craftfx::tests::the_pitch_shifters_mix_glides_instead_of_jumping` fails with the fix's non-test code (`b5232544`) taken out at `59c9322f` and passes with it in; the golden sound tests pass; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 808 | Medium | The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left | 2026-12-24 00:12 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): `fx::kit_tests::a_pad_whose_source_overstates_its_length_plays_to_the_end` fails (index out of bounds) with the fix's non-test code (`59c9322f`) taken out and passes with it in; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
 | 611 | Low | After one failed background build, the Convolution Reverb stops following Decay, Predelay and its cuts (#389's fix doesn't cover it) | 2026-12-12 19:40 | 2026-12-12 19:40 | Test convo::builder_panic_tests::the_reverb_follows_its_controls_after_a_failed_build: after a build that panics the reverb stops waiting, and Low Cut moved afterwards is built and used; not reporting the failed build fails it |
 | 659 | Low | Stutter Repeat skips the boundary playback starts on, so its first repeat comes one Interval late | 2026-12-20 18:29 | 2026-12-20 21:05 | Test `fx3::tests::a_stutter_starts_on_the_line_playback_starts_on`, checked by a separate validation to fail with the fix's code taken out (commit `d6baa799` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 658 | Low | A burst of note-ons can overload one String Physics block (#397 again, in another instrument) | 2026-12-20 18:22 | 2026-12-20 22:45 | Test `inst::tests::a_string_note_on_writes_only_its_pluck` (rewritten in `61699b1c` to count every write), checked by a separate validation to fail with the full buffer clear put back after the note-on and to pass in CI run 50684847398 at `17e1f24d` (all four platforms) |
@@ -670,6 +672,7 @@ of the commit that took the finding off the open list (named after it).
 | 917 | Low | Duo Synth expression sent by pitch also bends older voices of that pitch that are fading out | 2026-12-23 08:54 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `a_pitch_expression_leaves_a_fading_note_of_that_pitch_alone` passes at `364cf673` and fails with the fix broken by hand (the releasing-voice check off); taking the fix out whole doesn't compile. |
 | 969 | Low | Expander / Gate Release above 3 s is cut to 3 s without a sign (came in with the CraftLibs move) | 2026-12-23 14:36 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `controls_handed_on_as_they_are_fit_the_effects_ranges` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the Gate's Release range back to 4000 ms). |
 | 253 | Low | The spectral effects move their whole input window every sample | 2026-12-08 00:13 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `fx4::stft_cost_tests::between_frames_a_sample_in_costs_less_than_moving_the_window` (timing, run by hand with --ignored: 0.54 ns a sample against 19 ns a window move) passes at `f7375684` and fails, twice out of two, with the old `copy_within` window move back in `Stft::tick`. |
+| 992 | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | 2026-12-23 23:59 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `375a0e91` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
 
 ## Song model and editing (101)
 
@@ -777,7 +780,7 @@ of the commit that took the finding off the open list (named after it).
 | 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 | 922 | Low | After Consolidate a same-sized clip on another track can end up selected | 2026-12-23 09:15 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `consolidate_picks_its_own_new_clip` fails with the fix's non-test code taken out at `84665646` and passes with it in. |
 
-## Tests and startup (69)
+## Tests and startup (71)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -850,6 +853,8 @@ of the commit that took the finding off the open list (named after it).
 | 840 | Low | A block quote that crosses a page break in the PDF manual gets a bar down most of the page, or none | 2026-12-22 22:43 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `a_quote_near_a_page_break_has_its_bar_beside_its_lines` fails with the fix's non-test code taken out at `7153d3a0` and passes with it in. |
 | 904 | Low | `arpeggiate_is_bounded` fails on a slow CI runner: a 0.5 s wall-clock limit | 2026-12-23 03:30 | 2026-12-23 08:50 | Validation 2026-12-23 (separate reviewer): `arpeggiate_is_bounded` passes on every CI runner at `d7a83a3e`, the macOS Intel one included (where it failed at 548 ms before); Build run fully green on Windows, Linux and both Macs. |
 | 938 | Low | The torture run still builds device chains the app can't make (#867 again: its fix covers `edit` only) | 2026-12-23 14:13 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `the_fuzz_puts_devices_only_where_the_app_lets_them_go` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the torture run moving devices by hand again, not through `Track::move_device`). |
+| 994 | Low | Two tests fail now and then under load: the shared theme-cache test and the MCP restart test | 2026-12-23 23:40 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): at `59c9322f` the full suite ran 6 times and the theme-cache and both MCP restart tests 100 times in a row with no failure (they failed now and then before `323549a3`); CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 993 | Low | The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) | 2026-12-23 23:48 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): `python tools/mcp-check.py` on the release build of `59c9322f` prints PASS, and FAIL (woken by another assistant's playback) with `absorb_own` taken out of mcp_live.rs. |
 
 ## Build and release (30)
 
@@ -934,7 +939,7 @@ of the commit that took the finding off the open list (named after it).
 | 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
 | 636 | Low | single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/single_try.sh) with a stand-in AbleCraft: a second launch that never hands over, and a first copy that dies, each end with FAIL and no traceback; the old checker gave tracebacks for both |
 
-## Code quality (82)
+## Code quality (89)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -1020,6 +1025,13 @@ of the commit that took the finding off the open list (named after it).
 | 986 | Low | Stereo Utility's Balance hand-writes the mixer's pan law, which now comes from craft-libs | 2026-12-23 19:15 | 2026-12-23 22:05 | Validation 2026-12-23 (separate reviewer): read-only check of `dc888ab9` finds the duplicate/dead/wrong code or text gone at `53102911` with no change in behaviour, sound or text (`pan_law_tests` asserts the same gains bit for bit); the full test suite and the golden sound tests pass on CI at `53102911` on Windows, Linux, macOS arm64 and Intel. |
 | 987 | Low | Coeffs::design narrows the craft-libs coefficients to f32 and checks them for NaN in two copied blocks | 2026-12-23 19:20 | 2026-12-23 22:05 | Validation 2026-12-23 (separate reviewer): read-only check of `54f24a58` finds the duplicate/dead/wrong code or text gone at `53102911` with no change in behaviour, sound or text; the full test suite and the golden sound tests pass on CI at `53102911` on Windows, Linux, macOS arm64 and Intel. |
 | 988 | Low | soundcraft_dsp::is_generator has no caller | 2026-12-23 19:18 | 2026-12-23 22:05 | Validation 2026-12-23 (separate reviewer): read-only check of `dcc8f562` finds the duplicate/dead/wrong code or text gone at `53102911` with no change in behaviour, sound or text; the full test suite and the golden sound tests pass on CI at `53102911` on Windows, Linux, macOS arm64 and Intel. |
+| 897 | Low | The chooser chevron is drawn by the same polyline in 5 places | 2026-12-23 23:51 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `b353f9a5` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 903 | Low | Forwarding-only wrappers and local aliases in widgets.rs | 2026-12-23 23:53 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `77f3d75a` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 995 | Low | chevron's doc comment now sits on drag_or_reset, and chevron has none | 2026-12-23 23:55 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `f01f33da` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 901 | Low | Workflow repeats the build-error step 3 times and the apt list twice, with dead matrix.arch terms | 2026-12-23 23:58 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `489e5c10` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 989 | Low | docs/AUDIO-MATHS.md contradicts itself and the code in three places since the CraftLibs move | 2026-12-23 23:58 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `6aaace63` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 905 | Low | About 50 tests still build temp folders by hand instead of `TestDir` | 2026-12-24 00:02 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `c6e887cf` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
+| 896 | Low | Drag pixels to whole steps with a stored remainder is written 4 times | 2026-12-24 00:08 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `7a0a2e93` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text (#896: the leftover pixels let go when a drag stops, as its Fix asked, tested by `a_new_drag_starts_from_no_leftover`); CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
 
 ## Dependencies (1)
 

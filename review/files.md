@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
+progress and the Work list of every finding are in [`ISSUES(36).md`](../ISSUES(36).md).
 
 ### - [x] 713. Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them (Medium)
 - **Decision:** The person's decision (2026-12-24): option (c) - ask before exporting: when a return, group or Main uses a plug-in, warn before Export Portable Set and name the plug-ins that stay live (review/solutions.md #713).

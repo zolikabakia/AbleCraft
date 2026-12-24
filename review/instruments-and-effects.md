@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(48).md).
+progress and the Work list of every finding are in [`ISSUES(36).md`](../ISSUES(36).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -23,38 +23,3 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
-
-### - [x] 808. The Drum Sampler Kit can panic on the audio thread when a pad's right channel is shorter than its left (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-22 10:35 UTC, commit `16377d7c` (Cycle 4 medium review, part 4)
-- **Fixed:** 2026-12-24 00:12 UTC. The kit's voice end is src.frames() held within both channels' own lengths (src.frames().min(l.len()).min(r.len())), so it never trusts a source's frames() past a shorter channel; for every source that keeps the trait's promise (SampleBuffer, all the app gives it) the end is unchanged, and the golden sounds pass
-- **To verify:** fx::kit_tests::a_pad_whose_source_overstates_its_length_plays_to_the_end (a source whose frames() is its 4000-frame left channel, right 100 frames, played 10 blocks: no panic, the voice stops; on the old code it panics: index out of bounds, len 100, index 100); a_pad_with_a_short_right_channel_plays_without_reading_past_it and the golden test pass
-- **Re-checked:** 2026-12-22 11:30 UTC (fix run 5), not reproduced, so not fixed: the kit (`KitPlayer`, `src/fx.rs`) takes a voice's end from `SampleSource::frames()`, which by the trait's promise and its default is the *shortest* channel's length (`vendor/soundcraft-dsp/src/lib.rs`), and every source it is given is a `SampleBuffer` using that default. (`AudioData::frames()` is channel 0's length, but the kit doesn't use it.) The test `fx::kit_tests::a_pad_with_a_short_right_channel_plays_without_reading_past_it` (a 4000-frame left and 100-frame right channel) passes on the unchanged code: the voice stops at frame 100 with no read past it. Only a `SampleSource` that overrides `frames()` against the trait's promise could break it; there is none. Kept as a guard. For the reviewer: close it as not a bug, or say which source reaches the kit with a longer `frames()`.
-
-`src/fx.rs:1371`: `process` checks only `idx + 1 >= src.frames()`, and `frames()` is channel 0's length, then reads `r[idx + 1]` from channel 1. A stereo pad sample whose channel 1 has fewer frames (a truncated or odd file, or a SampleSource built by hand) indexes out of bounds once the voice passes channel 1's end, and the audio thread panics. Grain checks every channel's length for this (src/grain.rs:1121).
-
-**Fix:** Limit the end to the shortest channel (`src.frames().min(l.len()).min(r.len())`), or skip a pad whose channels differ.
-
-### - [x] 992. Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ (Low)
-- **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `53102911`): the moves themselves check out (controls map into craft-libs' ranges, ids unchanged, moved golden runs re-recorded and not silent, docs updated), but docs/CRAFT-LIBS-REFACTOR.md:1795-1797 still lists Pitch Shifter and Trim among the effects kept for lack of an equivalent; and the move dropped Pitch Shifter's Mix smoothing (#996).
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 13:50 UTC, commit `d934abc2` (Cycle 8 duplicate/filler check and the effects-vs-CraftLibs comparison (read-only))
-- **Fixed:** 2026-12-23 18:51 UTC. Trim, Pitch Shifter and Channel EQ run on craft-libs, one commit each, with the same parameters, names, ranges, Set keys and screen-reader names (src/craftfx.rs, src/fx.rs): Trim on `amplify` then `invert` (the adapter's new second effect, crossfading 10 ms when switched so Phase Invert doesn't click), Pitch Shifter on `voice_pitch` with Keep Formants off and AbleCraft's own Mix (the dry delayed by the reported latency), Channel EQ on `simple_eq` with AbleCraft's own 80 Hz Low Cut in front. Their golden runs were re-recorded (the guard checked them not silent); docs/AUDIO-MATHS.md has their rows and the 'what stays and why' list with the closer matches named (surround_reverb, parametric_eq_full, voice_pitch). The rest, 2026-12-23 23:59 UTC: docs/CRAFT-LIBS-REFACTOR.md's 2026-12-23 'done' paragraph no longer lists Pitch Shifter and Trim among the effects kept for lack of an equivalent; it says the three moved later that day, each keeping a small part of its own. (Pitch Shifter's Mix smoothing is #996, fixed separately.)
-- **To verify:** Read docs/CRAFT-LIBS-REFACTOR.md's 2026-12-23 paragraph: Trim and Pitch Shifter appear only as moved; README 'How it's built' and AUDIO-MATHS agree
-
-`src/fx*.rs (trim, pitch_shifter, channel_eq), src/craftfx.rs`: Read-only comparison of all 56 effects not on craft-libs (2026-12-23): 45 have no craft-libs equivalent; of 11 partial matches, only these lose nothing a Set uses: trim = craft `amplify` + `invert` (gain -96..+12 fits -96..+24; needs craftfx to chain two effects); pitch_shifter = craft `voice_pitch` with Keep Formants off (semitones, cents; keep AbleCraft's Mix, with the dry signal delayed by its reported 10 ms latency); channel_eq = craft `simple_eq` (low/mid/high gains and mid_freq fit; keep AbleCraft's Low Cut high-pass in front; shelf shapes differ). The others stay (Room/Plate Reverb lack Diffusion; 7-band EQ lacks 6/18 dB slopes; Saturator lacks Medium/Digital Clip; Lo-Fi lacks noise and non-divider rates; Bus Comp lacks Auto release and Soft Clip; Multiband Dynamics lacks Amount; DC offset's 5 Hz is below craft's 20 Hz; Compressor, De-Esser, Convolution (no user impulse files), delays, Chorus and the rest lack controls). The person's rule (2026-12-23): every effect craft-libs covers moves; keep ours where it doesn't.
-
-**Fix:** Move the three as the CraftLibs job did (one per commit, same parameters, names, ranges, Set keys and screen-reader names; re-record the golden sound and note what changed in docs/AUDIO-MATHS.md; latency reported correctly for Pitch Shifter). Add the 'what stays and why' list above to AUDIO-MATHS.md's 'What did not move' with the better matches named (surround_reverb, parametric_eq_full, voice_pitch). Tests: golden, a parameter-mapping test per device, the latency test for Pitch Shifter.
-
-### - [x] 996. Pitch Shifter's Mix is no longer smoothed since its move onto craft-libs: turning or automating it steps once per block (clicks) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-23 22:05 UTC, commit `53102911` (Fix run 9 validation (separate reviewers))
-- **Fixed:** 2026-12-23 23:31 UTC. DryWet keeps the wet share heard (cur) and moves it a sample at a time toward the Mix control, the whole way in 20 ms (step = 1/(0.02 sr)), the same glide on every channel; snapped to the control in prepare and reset (#968). Golden: only pitch_shifter@moved changed (its Mix moves during the run), re-recorded with pitch_shifter (identical), not silent (RMS 0.11 / 0.14)
-- **To verify:** craftfx::tests::the_pitch_shifters_mix_glides_instead_of_jumping (Mix 0/100 switched four times between blocks: no output step above the sound's own + 0.002; with the glide made instant it fails, a step of 0.76 against 0.022); golden::every_device_sounds_as_recorded passes
-
-`src/craftfx.rs:312,337 (DryWet, added in bcbb8c26, used by the Pitch Shifter since 72c63eb9)`: The old Pitch Shifter ran Mix through a 20 ms Smoother. The adapter's DryWet reads `wet` once per block and applies it as a constant, so every Mix change is a hard jump at the block edge; dry and wet are pitch-shifted against each other, so the jump is audible.
-
-**Fix:** Keep the current wet in DryWet and ramp it per sample toward the target over about 20 ms (snapped in prepare/reset, as #968 does). Test: a Mix jump from 0 to 100 within a block gives no step larger than the signal's own.
