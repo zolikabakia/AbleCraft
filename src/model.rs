@@ -4212,15 +4212,27 @@ impl Song {
                 }
             }
         }
+        // each track's pieces go by whether it is frozen now, not when it was copied: frozen or
+        // unfrozen in between, its clips went onto the render lane and the kept original got the
+        // gap, or the render's audio landed on the MIDI track (#1021). A frozen track's kept
+        // original gets its own piece - or the track's, copied before it was frozen - so Unfreeze
+        // brings back the pasted part, not the silent gap `insert_time` left (#749)
         for piece in &chunk.tracks {
-            let Some(t) = self.all_tracks_mut().find(|t| t.uid == piece.0) else { continue };
-            paste_piece(t, at, end, piece);
-        }
-        // (a frozen track's kept original gets its own piece, so Unfreeze brings back the
-        // pasted part, not the silent gap `insert_time` left - #749)
-        for piece in &chunk.frozen {
-            let Some(fz) = self.all_tracks_mut().find(|t| t.uid == piece.0).and_then(|t| t.frozen.as_deref_mut()) else { continue };
-            paste_piece(fz, at, end, piece);
+            let uid = piece.0;
+            // (the original's piece, when it was copied frozen)
+            let kept = chunk.frozen.iter().find(|f| f.0 == uid);
+            let Some(t) = self.all_tracks_mut().find(|t| t.uid == uid) else { continue };
+            if let Some(fz) = t.frozen.as_deref_mut() {
+                paste_piece(fz, at, end, kept.unwrap_or(piece));
+                // the render lane: its own piece when it was copied frozen; else its automation
+                // only - the clips copied unfrozen aren't in the render
+                match kept {
+                    Some(_) => paste_piece(t, at, end, piece),
+                    None => paste_piece(t, at, end, &(uid, vec![], piece.2.clone())),
+                }
+            } else {
+                paste_piece(t, at, end, kept.unwrap_or(piece));
+            }
         }
         // the range's time signature changes and locators come with it
         let end = at + chunk.len;
@@ -4723,6 +4735,42 @@ mod time_tests {
         s.duplicate_time(0.0, 4.0);
         let a: Vec<(f64, f64)> = s.tracks[0].arrangement.iter().map(|c| (c.start, c.len)).collect();
         assert_eq!(a, vec![(0.0, 4.0), (4.0, 4.0), (8.0, 4.0)]);
+    }
+
+    /// Paste Time goes by whether each track is frozen when it is pasted, not when it was copied:
+    /// copied unfrozen and frozen since, the MIDI clip goes into the kept original and none onto
+    /// the render lane; copied frozen and unfrozen since, the original's MIDI clip comes back and
+    /// none of the render's audio lands on the MIDI track (#1021).
+    #[test]
+    fn paste_time_matches_each_track_as_it_is_now() {
+        let render = || {
+            let mut r = Clip::midi("render", [0, 0, 0], 4.0);
+            r.audio = Some(AudioRef { path: "render.wav".into(), data: None });
+            r
+        };
+        let has = |clips: &[ArrClip], audio: bool, at: f64| clips.iter().any(|c| c.clip.audio.is_some() == audio && (c.start - at).abs() < 1e-9);
+        // (1) copied unfrozen, frozen since
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("notes", [0, 0, 0], 4.0))];
+        let chunk = s.copy_time(0.0, 4.0);
+        s.tracks[t].frozen = Some(Box::new(s.tracks[t].clone()));
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, render())];
+        s.paste_time(4.0, &chunk);
+        assert!(!s.tracks[t].arrangement.iter().any(|c| c.clip.audio.is_none()), "no MIDI clip on the render lane");
+        assert!(has(&s.tracks[t].frozen.as_ref().unwrap().arrangement, false, 4.0), "the kept original holds the pasted MIDI clip");
+        // (2) copied frozen, unfrozen since
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, Clip::midi("notes", [0, 0, 0], 4.0))];
+        s.tracks[t].frozen = Some(Box::new(s.tracks[t].clone()));
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, render())];
+        let chunk = s.copy_time(0.0, 4.0);
+        let original = *s.tracks[t].frozen.take().unwrap();
+        s.tracks[t] = original;
+        s.paste_time(4.0, &chunk);
+        assert!(!s.tracks[t].arrangement.iter().any(|c| c.clip.audio.is_some()), "no audio from the render on the MIDI track");
+        assert!(has(&s.tracks[t].arrangement, false, 4.0), "the original's MIDI clip pasted");
     }
 
     #[test]
