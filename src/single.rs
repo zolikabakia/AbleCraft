@@ -203,6 +203,8 @@ mod owner {
         fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
         fn GetTokenInformation(token: *mut c_void, class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
         fn EqualSid(a: *mut c_void, b: *mut c_void) -> i32;
+        fn IsValidSid(sid: *mut c_void) -> i32;
+        fn GetLengthSid(sid: *mut c_void) -> u32;
     }
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const TOKEN_QUERY: u32 = 0x0008;
@@ -233,23 +235,90 @@ mod owner {
         }
     }
 
+    /// The user SID of `process`, as its bytes.
+    fn sid_of(process: *mut c_void) -> Option<Vec<u8>> {
+        let buf = user_of(process)?;
+        // (TOKEN_USER's first field is the pointer to the SID, inside its own buffer, which lives
+        // until the copy is made)
+        let p = buf[0] as *mut c_void;
+        // SAFETY: `p` points at the SID inside `buf`, checked valid before its length is read
+        unsafe {
+            if p.is_null() || IsValidSid(p) == 0 {
+                return None;
+            }
+            let n = GetLengthSid(p) as usize;
+            Some(std::slice::from_raw_parts(p as *const u8, n).to_vec())
+        }
+    }
+
+    /// This program's own user SID.
+    pub fn own_sid() -> Option<Vec<u8>> {
+        // SAFETY: the pseudo-handle of this process, which needs no closing
+        sid_of(unsafe { GetCurrentProcess() })
+    }
+
+    /// Whether `s` has a SID's shape (revision 1, at most 15 sub-authorities, as long as they
+    /// say), so Windows never reads past it.
+    fn well_formed(s: &[u8]) -> bool {
+        s.len() >= 8 && s[0] == 1 && s[1] <= 15 && s.len() == 8 + 4 * s[1] as usize
+    }
+
+    /// Whether two SIDs (their bytes) name the same account (#772).
+    pub fn sids_match(a: &[u8], b: &[u8]) -> bool {
+        if !well_formed(a) || !well_formed(b) {
+            return false;
+        }
+        let (mut a, mut b) = (a.to_vec(), b.to_vec());
+        let (pa, pb) = (a.as_mut_ptr() as *mut c_void, b.as_mut_ptr() as *mut c_void);
+        // SAFETY: both buffers hold whole SIDs (checked above) and live through the calls
+        unsafe { IsValidSid(pa) != 0 && IsValidSid(pb) != 0 && EqualSid(pa, pb) != 0 }
+    }
+
     /// Whether process `pid` runs as this program's user: a process this user can't look into
     /// (another account's) is not.
     pub fn same_user(pid: u32) -> bool {
         // SAFETY: the other process is opened for querying only and closed here
-        unsafe {
+        let theirs = unsafe {
             let other = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if other.is_null() {
                 return false;
             }
-            let theirs = user_of(other);
+            let t = sid_of(other);
             CloseHandle(other);
-            let ours = user_of(GetCurrentProcess());
-            match (theirs, ours) {
-                // (TOKEN_USER's first field is the pointer to the SID, inside its own buffer)
-                (Some(t), Some(o)) => EqualSid(t[0] as *mut c_void, o[0] as *mut c_void) != 0,
-                _ => false,
-            }
+            t
+        };
+        own_sid().zip(theirs).is_some_and(|(o, t)| sids_match(&t, &o))
+    }
+
+    #[cfg(test)]
+    pub use tests::{SYSTEM, next_account};
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// This user's SID with its last sub-authority (the account's number) one more: another
+        /// account of the same machine or domain.
+        pub fn next_account(own: &[u8]) -> Vec<u8> {
+            let mut s = own.to_vec();
+            let n = s.len();
+            let rid = u32::from_le_bytes([s[n - 4], s[n - 3], s[n - 2], s[n - 1]]).wrapping_add(1);
+            s[n - 4..].copy_from_slice(&rid.to_le_bytes());
+            s
+        }
+
+        /// LocalSystem, S-1-5-18.
+        pub const SYSTEM: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+
+        /// SIDs are compared by what they say: this user's own matches itself, and neither
+        /// another account's nor LocalSystem's (#772).
+        #[test]
+        fn sids_compare_by_value() {
+            let own = own_sid().expect("this user's SID");
+            assert!(sids_match(&own, &own.clone()), "the same account");
+            assert!(!sids_match(&own, &next_account(&own)), "another account");
+            assert!(!sids_match(&own, &SYSTEM), "LocalSystem");
+            assert!(!sids_match(&own, &own[..own.len() - 1]), "a cut-off SID is none");
         }
     }
 }
@@ -258,6 +327,9 @@ mod owner {
 thread_local! {
     /// For tests: the process taken to serve the pipe, in place of the one Windows names.
     static SERVER_PID: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    /// For tests: the user SID taken for the pipe's server, in place of its process's (so a test
+    /// can name another account's, which no test can run as - #772).
+    static SERVER_SID: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Whether the AbleCraft answering on `conn` runs as this user. On Windows any account can list
@@ -271,6 +343,10 @@ fn server_is_ours(conn: &Stream) -> bool {
         #[cfg(test)]
         if let Some(p) = SERVER_PID.with(|s| s.get()) {
             return owner::same_user(p);
+        }
+        #[cfg(test)]
+        if let Some(theirs) = SERVER_SID.with(|s| s.borrow().clone()) {
+            return owner::own_sid().is_some_and(|o| owner::sids_match(&theirs, &o));
         }
         use std::os::windows::io::{AsHandle, AsRawHandle};
         let Stream::NamedPipe(p) = conn;
@@ -810,6 +886,35 @@ mod tests {
         assert!(intake.take().is_empty(), "and nothing arrived");
         // this user's own AbleCraft: handed over
         assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
+        settle_front();
+    }
+
+    /// The owner check decides by the pipe server's account: a server taken to run as another
+    /// account of this machine (this user's SID, its number one more) or as LocalSystem gets
+    /// nothing and the launch opens its Set beside it; one taken to run as this user gets the Set
+    /// (#772: the earlier test's server could not be looked into at all, so the comparison
+    /// itself was never reached).
+    #[cfg(windows)]
+    #[test]
+    fn a_pipe_of_another_users_sid_gets_nothing() {
+        // (the window-forward flag is the process's own: tests that set or read it take turns)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let name = test_name("sid");
+        let Start::First(Some(intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let set = std::env::temp_dir().join("Sid.ablecraft");
+        let own = owner::own_sid().expect("this user's SID");
+        for (theirs, who) in [(owner::next_account(&own), "another account"), (owner::SYSTEM.to_vec(), "LocalSystem")] {
+            SERVER_SID.with(|s| *s.borrow_mut() = Some(theirs));
+            let start = claim_at(name(), std::slice::from_ref(&set), true);
+            SERVER_SID.with(|s| *s.borrow_mut() = None);
+            assert!(matches!(start, Start::Beside), "nothing handed to {who}'s pipe");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(intake.take().is_empty(), "and nothing arrived");
+        SERVER_SID.with(|s| *s.borrow_mut() = Some(own));
+        let start = claim_at(name(), std::slice::from_ref(&set), true);
+        SERVER_SID.with(|s| *s.borrow_mut() = None);
+        assert!(matches!(start, Start::Handed), "this user's own pipe gets the Set");
         settle_front();
     }
 
