@@ -6,6 +6,9 @@ use crate::model::*;
 use crate::widgets::*;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
+/// The heights a track's lane can be dragged to, and Fit gives (points).
+const LANE_H: std::ops::RangeInclusive<f32> = 20.0..=300.0;
+
 /// The empty band under the last Arrangement track (points): drops for a new track land there.
 const EMPTY_BAND: f32 = 64.0;
 
@@ -1500,7 +1503,7 @@ impl App {
                         let n = vis.len().max(1) as f32;
                         let autos: f32 = vis.iter().filter(|&&i| self.auto_show.contains(&self.song.tracks[i].uid)).count() as f32 * AUTO_H;
                         let avail = lanes_rect.height() - bottom_h - autos - 12.0;
-                        let h = (avail / n).floor().clamp(20.0, 300.0);
+                        let h = (avail / n).floor().clamp(*LANE_H.start(), *LANE_H.end());
                         for i in vis {
                             self.lane_h.insert(self.song.tracks[i].uid, h);
                         }
@@ -1809,13 +1812,7 @@ impl App {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                     painter.line_segment([pos2(area.left(), r.bottom()), pos2(area.right(), r.bottom())], Stroke::new(1.5, shade(ACCENT(), 0.7)));
                 }
-                if er.dragged() {
-                    let nh = (h + er.drag_delta().y).clamp(20.0, 300.0);
-                    self.lane_h.insert(uid, nh);
-                }
-                if er.double_clicked() {
-                    self.lane_h.remove(&uid);
-                }
+                self.drag_lane_height(&er, uid, h);
             }
         }
     }
@@ -2580,13 +2577,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             if gresp.hovered() || gresp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
             }
-            if gresp.dragged() {
-                let nh = (r.height() + 1.0 + gresp.drag_delta().y).clamp(20.0, 300.0);
-                self.lane_h.insert(t.uid, nh);
-            }
-            if gresp.double_clicked() {
-                self.lane_h.remove(&t.uid);
-            } else if gresp.clicked() {
+            if !self.drag_lane_height(&gresp, t.uid, r.height() + 1.0) && gresp.clicked() {
                 let mods = ui.input(|i| i.modifiers);
                 self.pick_track_header(tr, mods);
             }
@@ -3020,6 +3011,20 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             }
             self.changed();
         }
+    }
+
+    /// A drag on a track's lane height (the lane's lower edge, the header's grey area): dragged,
+    /// track `uid`'s lane becomes `from` plus the drag, within `LANE_H`; double-clicked, it goes
+    /// back to its usual height. Whether it was double-clicked.
+    fn drag_lane_height(&mut self, resp: &egui::Response, uid: u64, from: f32) -> bool {
+        if resp.dragged() {
+            self.lane_h.insert(uid, (from + resp.drag_delta().y).clamp(*LANE_H.start(), *LANE_H.end()));
+        }
+        let reset = resp.double_clicked();
+        if reset {
+            self.lane_h.remove(&uid);
+        }
+        reset
     }
 
     /// A horizontal volume field (drag sideways, double-click for 0 dB), filled in `col`.

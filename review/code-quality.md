@@ -125,10 +125,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** One `craftui::escape_pressed(ctx)` used at the eight places. The dialog Escape tests pass.
 
-### - [ ] 1014. The arrangement's lane-height drag and reset is written twice, with its 20-300 range as bare numbers three times (Low)
+### - [x] 1014. The arrangement's lane-height drag and reset is written twice, with its 20-300 range as bare numbers three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 04:03 UTC. One LANE_H range constant (20..=300 points) used by the lane edge, the header's grey area and Fit; one App::drag_lane_height(resp, uid, from) for the two drags (the header keeps its r.height() + 1.0; its click still picks the track only when it wasn't a double-click). No behaviour change
+- **To verify:** The lane-height tests and the full suite pass (1130); no clamp(20.0, 300.0) left in arrange.rs
 
 `src/arrange.rs:1812`: The lane's bottom edge (src/arrange.rs:1812-1818) and the track header's grey area (:2583-2589) both clamp `height + drag_delta().y` to 20..300 and remove `lane_h[uid]` on double-click; the range appears a third time in fit-heights (:1503).
 
