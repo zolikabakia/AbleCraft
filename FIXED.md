@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(38).md`](ISSUES(38).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(37).md`](ISSUES(37).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 996 findings: 39 High, 474 Medium, 482 Low and 1 Info.
+On 2026-12-22 this list holds 997 findings: 39 High, 475 Medium, 482 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -468,7 +468,7 @@ of the commit that took the finding off the open list (named after it).
 | 982 | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | 2026-12-24 01:24 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `detail::envelope_drag_tests::a_click_on_a_point_adds_no_undo_step` fails with the fix's non-test code (`b9f42bfb`) taken out and passes with it in. |
 | 1022 | Low | Esc to stop opening a Set, to leave Hot-Swap and to let go of a Key Map control reads only egui's Escape key, which the runtime takes away when it turns Escape into a Cancel (#1013's fix missed three handlers) | 2026-12-24 06:35 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer, local test run at `7fe83d49`): `app::focus_tests::esc_as_the_runtimes_cancel_stops_an_open_and_leaves_hot_swap` fails with the fix's non-test code (`a5feb903`) taken out and passes with it in. |
 
-## Files (98)
+## Files (99)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -562,6 +562,7 @@ of the commit that took the finding off the open list (named after it).
 | 609 | Medium | The shared mimeinfo.cache and the other Linux registration files are rewritten in place, so a crash can leave them half-written | 2026-12-13 01:30 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): `desktop::atomic_tests::the_shared_mime_cache_is_replaced_not_rewritten_in_place` (a hard link to the old mimeinfo.cache keeps the old bytes) passes at `f7375684` and fails with `put()` writing through `std::fs::write` again. |
 | 713 | Medium | Export Portable Set leaves plug-ins on return tracks, Main and group tracks unfrozen, though it promises a Set that plays without them | 2026-12-24 01:48 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `missing::portable_tests::a_portable_export_asks_first_naming_the_plug_ins_that_stay_live` passes, and fails with `plugins_left_live` finding nothing (the person's decision: ask before export); taking the fix out whole doesn't compile. |
 | 1000 | Medium | An SFZ file with many #include lines naming a large file reads that whole file again for every line, even after the size budget is used up, so loading can hang for hours | 2026-12-24 03:24 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer, local test run at `6cfcbf3e`): `sfz::tests::many_includes_of_a_big_file_read_it_a_bounded_number_of_times` passes, and fails with the size check before reading and the attempt cap both taken out by hand (taking the fix out whole doesn't compile). |
+| 1019 | Medium | An SFZ #include written with backslashes (sub\file.sfz) is not found on Linux and macOS, so the instrument loads there as 'no samples in it' or with regions missing | 2026-12-24 05:28 | 2026-12-24 07:10 | Validation 2026-12-24 (separate reviewer, Linux in WSL Fedora 44 at `7482c972`): `sfz::tests::an_include_written_with_backslashes_is_found` passes, and fails with the backslash replace taken out of the include name (the bug can't show on Windows). |
 | 716 | Low | A drum rack with a drum rack inside a pad puts the wrong samples on the wrong pads | 2026-12-20 18:34 | 2026-12-20 21:05 | Test `library::rack_pad_tests::a_drum_rack_inside_a_pad_stays_on_its_pad`, checked by a separate validation to fail with the fix's code taken out (commit `ffd1d292` reversed but its test) and to pass in CI run 50671274029 (all four platforms) |
 | 773 | Low | On Windows, 64 connections to the hand-over pipe that send nothing stop every later hand-over for good | 2026-12-21 07:11 | 2026-12-21 21:15 UTC | Test `single::tests::many_silent_connections_dont_stop_the_hand_overs_for_good` (fix `e3e66248`), checked by a separate validation to fail with the fix taken out and to pass in CI run 50837278414 at `ef96e81e` (Windows, Linux 22.04/24.04, macOS arm64 and Intel); the test runs on Windows only in effect (the pipe), checked on Windows |
 | 846 | Low | Two AbleCraft launches at the same moment both open a window, and on Linux/macOS the first loses its hand-over socket | 2026-12-22 21:10 | 2026-12-23 01:30 | Validation 2026-12-23 (separate reviewer): `two_launches_at_once_make_one_first` fails with the fix's non-test code taken out at `2d5a6de0` and passes with it in. |
