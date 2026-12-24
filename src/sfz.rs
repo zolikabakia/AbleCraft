@@ -353,7 +353,10 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
             continue;
         }
         left.tries += 1;
-        let name = rest.trim().trim_matches('"').trim();
+        // (written with backslashes on Windows, as sample paths are: read the same everywhere -
+        // #1019; the plain-path check below still applies)
+        let name = rest.trim().trim_matches('"').trim().replace('\\', "/");
+        let name = name.as_str();
         let rel = Path::new(name);
         let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
         let file = if plain && depth < INCLUDE_DEPTH { crate::files::inside_without_links(root, rel).ok() } else { None };
@@ -638,6 +641,21 @@ mod tests {
         assert!(reads <= 16, "the big file read {reads} times");
         let said: Vec<&String> = missing.iter().filter(|m| m.contains("#include")).collect();
         assert!(!said.is_empty() && said.len() <= 3, "the skipped includes said in a few lines: {said:?}");
+    }
+
+    /// An #include written with backslashes (made on Windows) is found on every system, as
+    /// sample paths are (#1019: on Linux and macOS the name was one file name holding a
+    /// backslash, so the regions in it were missing).
+    #[test]
+    fn an_include_written_with_backslashes_is_found() {
+        let td = crate::test_dir::TestDir::new("sfz-backslash");
+        write_tone(&td.join("tone.wav"), 4800);
+        std::fs::create_dir_all(td.join("sub")).unwrap();
+        std::fs::write(td.join("sub").join("r.sfz"), "<region> sample=tone.wav lokey=48 hikey=72 pitch_keycenter=60\n").unwrap();
+        std::fs::write(td.join("Main.sfz"), "#include \"sub\\r.sfz\"\n").unwrap();
+        let mut song = Song::default_set_with(1);
+        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("its region loads");
+        assert_eq!(dev.zones.len(), 1, "the included region: {missing:?}");
     }
 
     #[test]
