@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(37).md).
+progress and the Work list of every finding are in [`ISSUES(32).md`](../ISSUES(32).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -28,13 +28,11 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [x] 1029. every_kind_is_made_on_craft_libs' reverse check walks fx::all_devices(), which leaves out every NOT_OFFERED kind, so a create arm for one of those left out of KINDS is still never caught (#1017 again) (Low)
+### - [ ] 1035. Two more tests fail now and then under load: they wait for another thread with fixed time limits (as #994's did) (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
-- **Fixed:** 2026-12-24 07:11 UTC. every_kind_is_made_on_craft_libs' reverse check walks every kind there is - fx::all_devices' ids chained with fx::NOT_OFFERED (seven of KINDS are NOT_OFFERED, which all_devices leaves out) - and asserts create(id).is_some() == KINDS.contains(id). Test-only
-- **To verify:** craftfx::tests::every_kind_is_made_on_craft_libs passes; with "gain" taken out of KINDS and its create arm kept it fails ('gain: made on craft-libs only when it is in KINDS') - tried 2026-12-24; full suite 1140
+- **Status:** Open
+- **Found:** 2026-12-24 07:55 UTC, commit `89724def` (Seen by the builder in fix run 13b; recorded by the reviewer)
 
-`src/craftfx.rs:735`: #1017's fix loops over `crate::fx::all_devices()`, which filters out `NOT_OFFERED` (src/fx.rs:1559); seven of the 13 KINDS (ring_mod, signal_generator, gain, dither, invert, eq_1band, trim) are NOT_OFFERED. Taking "gain" out of KINDS while keeping its arm in create still passes. #1017's validation dropped channel_eq, an offered kind, so it didn't catch this.
+`src/convo.rs (a_control_moved_while_playing_builds_off_the_audio_thread), src/single.rs (a_hand_over_cut_off_partway_opens_nothing)`: Seen by the builder in fix run 13b (2026-12-24): under heavy machine load `convo::tests::a_control_moved_while_playing_builds_off_the_audio_thread` and `single::tests::a_hand_over_cut_off_partway_opens_nothing` each failed once and pass alone and on a rerun. Both wait for another thread with a fixed time limit, so they depend on machine speed; a test that fails at random gets re-run until green and stops guarding anything.
 
-**Fix:** Walk every kind there is (`all_devices()` ids chained with `fx::NOT_OFFERED`, or soundcraft-dsp's plugins plus `fx::OWN`) and assert `create(id).is_some() == KINDS.contains(&id)`. Test: "gain" taken out of KINDS with its arm kept fails the fixed test (passes today).
+**Fix:** Wait on the event itself (a channel, condvar or bounded poll with a generous limit that fails clearly) instead of a fixed sleep, as #994 did for the theme-cache and restart tests; run each 200 times beside the full suite to show neither fails.

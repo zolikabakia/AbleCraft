@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(37).md`](ISSUES(37).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(32).md`](ISSUES(32).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-22 this list holds 997 findings: 39 High, 475 Medium, 482 Low and 1 Info.
+On 2026-12-22 this list holds 1003 findings: 39 High, 476 Medium, 487 Low and 1 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -221,7 +221,7 @@ of the commit that took the finding off the open list (named after it).
 | 999 | Low | #972's fix compares MIDI clock time stamps from two different ports, but on Windows and Linux each port counts its stamps from its own start, so the second clock may never take over or may take over at once (#972 again, in part) | 2026-12-24 04:54 | 2026-12-24 05:20 | Validation 2026-12-24 (separate reviewer, local test run at `7122d621`): `midi_in::tests::a_second_clock_takes_over_by_the_shared_clock_not_its_own_stamps` passes, and fails with the handover decided on the port's own stamps again (taking the fix out whole doesn't compile). |
 | 1018 | Low | With two Sync inputs, Start, Stop, Continue and Song Position from the input that is not followed still work the transport, and its Start hands the tempo over to it | 2026-12-24 05:35 | 2026-12-24 06:20 | Validation 2026-12-24 (separate reviewer, local test run at `ccb312fd`): `app::app_tests::the_input_not_followed_leaves_the_transport_alone` fails with the fix's non-test code (`917dc925`) taken out and passes with it in. |
 
-## Interface (242)
+## Interface (243)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -467,8 +467,9 @@ of the commit that took the finding off the open list (named after it).
 | 979 | Low | Clips in Gate or Repeat launch mode are selected on launch even with 'Select on Launch' off | 2026-12-23 16:06 | 2026-12-23 17:35 | Validation 2026-12-23 (separate reviewer): `a_gate_clips_launch_keeps_the_selection_with_select_on_launch_off` fails with the fix's non-test code (`5bf6c223`) taken out at `38f5d500` and passes with it in; CI's tests pass at `38f5d500` on Windows, Linux (two), macOS arm64 and Intel. |
 | 982 | Low | A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) | 2026-12-24 01:24 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `detail::envelope_drag_tests::a_click_on_a_point_adds_no_undo_step` fails with the fix's non-test code (`b9f42bfb`) taken out and passes with it in. |
 | 1022 | Low | Esc to stop opening a Set, to leave Hot-Swap and to let go of a Key Map control reads only egui's Escape key, which the runtime takes away when it turns Escape into a Cancel (#1013's fix missed three handlers) | 2026-12-24 06:35 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer, local test run at `7fe83d49`): `app::focus_tests::esc_as_the_runtimes_cancel_stops_an_open_and_leaves_hot_swap` fails with the fix's non-test code (`a5feb903`) taken out and passes with it in. |
+| 1032 | Low | Esc does not let go of a selected Control Bar number field when the runtime turns Esc into a Cancel (#1013/#1022's fixes missed field_focus) | 2026-12-24 07:22 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer, local test run at `6bf30333`): `controlbar::typing_tests::esc_as_the_runtimes_cancel_lets_go_of_a_number_field` fails with the fix's non-test code (`6bf30333`) taken out and passes with it in. |
 
-## Files (99)
+## Files (100)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -571,6 +572,7 @@ of the commit that took the finding off the open list (named after it).
 | 772 | Low | On Windows another account can still take over the hand-over pipe after AbleCraft exits: the pipe's secret name can be listed and never changes (#126 again) | 2026-12-24 01:30 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `single::tests::a_pipe_of_another_users_sid_gets_nothing` passes, and fails both with `sids_match` always saying yes (another account's pipe handed over) and always saying no (own pipe refused); taking the fix out whole doesn't compile. |
 | 1001 | Low | Export Portable Set doesn't name or freeze a track that uses a plug-in but holds no clips (live input or another track's output), and can say 'no track uses a plug-in' | 2026-12-24 03:30 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer, local test run at `1407b2c3`): `missing::portable_tests::a_portable_export_asks_about_a_track_with_a_plug_in_and_no_clips` fails with the fix's non-test code (`b9ef4e6e`) taken out and passes with it in. |
 | 1020 | Low | When the only plug-ins are on a track with no clips, Export Portable Set still says 'no track uses a plug-in', then names that track as still needing its plug-in (#1001 again) | 2026-12-24 06:18 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer, local test run at `cb691951`): `missing::portable_tests::a_portable_export_asks_about_a_track_with_a_plug_in_and_no_clips` (now reading the closing message) fails with the fix's non-test code (`b17d3e34`) taken out and passes with it in. |
+| 1030 | Low | An SFZ #include line with a trailing // comment is not found, so the regions in that file are missing | 2026-12-24 06:58 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer, local test run at `2f928c3e`): `sfz::tests::an_include_with_a_comment_after_it_is_found` fails with the fix's non-test code (`63fe6028`) taken out and passes with it in. |
 
 ## Instruments and effects (110)
 
@@ -687,7 +689,7 @@ of the commit that took the finding off the open list (named after it).
 | 992 | Low | Three effects can move onto craft-libs keeping only a small part of their own: Trim, Pitch Shifter, Channel EQ | 2026-12-23 23:59 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): read-only check of `375a0e91` finds what the earlier validation left now done and the whole finding resolved, with no change in behaviour, sound or text; CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
 | 998 | Low | Switching Trim's Phase Invert back during its 10 ms crossfade restarts the fade from the far end, so the level jumps (a click) | 2026-12-24 03:19 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer, local test run at `6cfcbf3e`): `craftfx::tests::trims_invert_switched_back_mid_fade_turns_round_smoothly` fails with the fix's non-test code (`3c2a4e61`) taken out and passes with it in. |
 
-## Song model and editing (106)
+## Song model and editing (107)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -792,13 +794,14 @@ of the commit that took the finding off the open list (named after it).
 | 981 | Medium | Duplicate Loop changes how a clip envelope sounds when a bent segment runs past the loop end (#665 again: its fix covers the time edits) | 2026-12-24 01:18 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `model::routing_tests::duplicate_loop_keeps_a_bend_that_runs_past_the_loop_end` fails with the fix's non-test code (`2bbb4307`) taken out and passes with it in. |
 | 810 | Medium | Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) | 2026-12-24 01:36 | 2026-12-24 02:50 | Validation 2026-12-24 (separate reviewer, local test run at `629a8c29`): `app::app_tests::slicing_makes_a_plain_track_with_one_instrument` fails with the fix's non-test code (`45c43600`) taken out and passes with it in (the person's decision: slices go plain). |
 | 1021 | Medium | Paste Time puts a track's unfrozen clips into its frozen render, or its render into the unfrozen track, when the track was frozen or unfrozen between Copy and Paste Time (came with #1003) | 2026-12-24 06:24 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer, local test run at `cb691951`): `model::time_tests::paste_time_matches_each_track_as_it_is_now` fails with the fix's non-test code (`cb691951`) taken out and passes with it in. |
+| 1031 | Medium | Paste Time of a range copied while a track was frozen, pasted after it was unfrozen, puts back the mixer automation from before the freeze and drops what was drawn while frozen (came with #1021) | 2026-12-24 07:17 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer, local test run at `6bf30333`): `app::app_tests::paste_time_splits_lanes_as_unfreeze_does` fails with the fix's non-test code (`89b55b5b`) taken out and passes with it in. |
 | 667 | Low | Consolidating MIDI clips with different grooves loses the swing (#154's fix covers only matching grooves) | 2026-12-20 19:23 | 2026-12-20 21:20 | Test `consolidated_clips_keep_their_own_grooves`, checked by a separate validation to fail with a targeted mutation of the fix at commit `6800a772` (the per-clip groove step in Consolidate switched off; fix commit `06e6cab1`) and to pass in CI run 50671274029 (all four platforms) |
 | 836 | Low | The 3-minute demo stacks clips on top of each other on its Drums track | 2026-12-22 13:57 | 2026-12-22 16:00 | Validation 2026-12-22 (separate reviewer): `no_built_in_demo_stacks_clips` fails with the fix's non-test code taken out at `bac84537` and passes with it in. |
 | 922 | Low | After Consolidate a same-sized clip on another track can end up selected | 2026-12-23 09:15 | 2026-12-23 12:35 | Validation 2026-12-23 (separate reviewer): `consolidate_picks_its_own_new_clip` fails with the fix's non-test code taken out at `84665646` and passes with it in. |
 | 1002 | Low | Adding a scene at the end while any track is frozen shows a false '<track> is frozen: unfreeze it first to change its clips' notice | 2026-12-24 03:35 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer, local test run at `1407b2c3`): `app::app_tests::a_scene_added_at_the_end_leaves_a_frozen_track_alone` fails with the fix's non-test code (`4b920715`) taken out and passes with it in. |
 | 1003 | Low | Insert, Delete or Paste Time inside a frozen track's render tail is undone on that track with a 'frozen' notice | 2026-12-24 03:39 | 2026-12-24 04:30 | Validation 2026-12-24 (separate reviewer, local test run at `1407b2c3`): `app::app_tests::a_time_edit_in_a_frozen_tracks_render_tail_goes_through` fails with the fix's non-test code (`5689c924`) taken out and passes with it in. |
 
-## Tests and startup (71)
+## Tests and startup (72)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -873,6 +876,7 @@ of the commit that took the finding off the open list (named after it).
 | 938 | Low | The torture run still builds device chains the app can't make (#867 again: its fix covers `edit` only) | 2026-12-23 14:13 | 2026-12-23 16:10 | Validation 2026-12-23 (separate reviewer): `the_fuzz_puts_devices_only_where_the_app_lets_them_go` passes at `df0fcb33` (CI green on all four platforms) and fails with the fix broken by hand (the torture run moving devices by hand again, not through `Track::move_device`). |
 | 994 | Low | Two tests fail now and then under load: the shared theme-cache test and the MCP restart test | 2026-12-23 23:40 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): at `59c9322f` the full suite ran 6 times and the theme-cache and both MCP restart tests 100 times in a row with no failure (they failed now and then before `323549a3`); CI green at `59c9322f` on Windows, Linux, macOS arm64 and Intel. |
 | 993 | Low | The MCP end-to-end check tools/mcp-check.py fails on main: it still expects one assistant's playback to wake another assistant's wait (#826 changed that) | 2026-12-23 23:48 | 2026-12-24 01:20 | Validation 2026-12-24 (separate reviewer): `python tools/mcp-check.py` on the release build of `59c9322f` prints PASS, and FAIL (woken by another assistant's playback) with `absorb_own` taken out of mcp_live.rs. |
+| 1029 | Low | every_kind_is_made_on_craft_libs' reverse check walks fx::all_devices(), which leaves out every NOT_OFFERED kind, so a create arm for one of those left out of KINDS is still never caught (#1017 again) | 2026-12-24 07:11 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer, local test run at `6bf30333`): `craftfx::tests::every_kind_is_made_on_craft_libs` passes, and fails with "gain" (a NOT_OFFERED kind) taken out of KINDS while its create arm stays - the case #1017's check missed. |
 
 ## Build and release (30)
 
@@ -957,7 +961,7 @@ of the commit that took the finding off the open list (named after it).
 | 310 | Low | capture-popups' startup wait can crash or not wait at all | 2026-12-06 21:36 | 2026-12-12 | A try-out (2026-12-12) against a stand-in that closes the first five connections unanswered, then never says ok: no traceback, a wait on every pass (61 tries over 41 s), then 'FAIL: AbleCraft did not start', exit 1 |
 | 636 | Low | single-instance-check.py still ends with a traceback instead of FAIL when the hand-over fails (#568 again) | 2026-12-12 23:30 | 2026-12-12 23:30 | Try-out in WSL Fedora (target/single_try.sh) with a stand-in AbleCraft: a second launch that never hands over, and a first copy that dies, each end with FAIL and no traceback; the old checker gave tracebacks for both |
 
-## Code quality (108)
+## Code quality (110)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -1069,6 +1073,8 @@ of the commit that took the finding off the open list (named after it).
 | 1027 | Low | The tempo range 20 to 999 BPM is written out as a literal in nine places | 2026-12-24 05:58 | 2026-12-24 06:20 | Validation 2026-12-24 (separate reviewer): read-only check of `ccb312fd` at `ccb312fd` finds the duplicate merged everywhere the finding names (grep finds no copy left), with no change in behaviour or text; the builder's local full suite passed. |
 | 1023 | Low | Leftovers from #1013's escape_pressed: stray parentheses, a stale doc on craftui::escape, and a test that spells escape_pressed out again (#1013 again) | 2026-12-24 06:37 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer): read-only check of `7efd3036`: the parentheses at dialogs.rs and rackview.rs are gone, the test calls escape_pressed, and `craftui::escape` is crate-private with a doc true to its one remaining caller (the key loop's Cancel); no behaviour change. |
 | 1028 | Low | soundcraft-dsp still re-exports Waveform and derives Serialize/Deserialize/Hash on it, though nothing outside the synth uses it (#1008 again) | 2026-12-24 06:39 | 2026-12-24 07:00 | Validation 2026-12-24 (separate reviewer): read-only check of `7fe83d49`: `pub use osc::Waveform` and the unused Hash/serde derives are gone; nothing outside soundcraft-dsp names Waveform (git grep); the builder's local full suite and golden runs pass. |
+| 1033 | Low | The new model::TEMPO range is applied by spelling out `.clamp(*crate::model::TEMPO.start(), *crate::model::TEMPO.end())` eleven times instead of through one helper | 2026-12-24 07:01 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer): read-only check of `2f928c3e`: all 11 spelled-out clamps go through `model::clamp_tempo` (git grep finds `TEMPO.start()` only in the helper), with the rounding kept where it was; no behaviour change. |
+| 1034 | Low | glkeep's tests module keeps the doc comment of the removed fake helper, now sitting above fresh(), which it doesn't describe (#1024 again) | 2026-12-24 07:30 | 2026-12-24 08:00 | Validation 2026-12-24 (separate reviewer): read-only check of `89724def`: the stale stand-in doc line above `fresh()` is replaced by one true to it; comment only. |
 
 ## Dependencies (1)
 
