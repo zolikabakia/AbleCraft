@@ -70,10 +70,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** Delete them and fix the doc. The synth never picks a noise wave, so the golden runs (Subtractive Synth) stay bit-identical.
 
-### - [ ] 1009. soundcraft_dsp::midi_to_hz has no caller (Low)
+### - [x] 1009. soundcraft_dsp::midi_to_hz has no caller (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:56 UTC. soundcraft_dsp::midi_to_hz, called nowhere in src/, vendor/soundcraft-dsp, tests/ or tools/, is deleted
+- **To verify:** Build, clippy (also -p soundcraft-dsp) and the full suite pass (1130); no midi_to_hz left
 
 `vendor/soundcraft-dsp/src/lib.rs:416`: `pub fn midi_to_hz` (vendor/soundcraft-dsp/src/lib.rs:415-418) is called nowhere in src/, vendor/soundcraft-dsp, tests/ or tools/ (as #988's is_generator was).
 
