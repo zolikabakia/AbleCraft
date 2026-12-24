@@ -22,23 +22,29 @@ pub struct Changed {
 /// The applications folder's `mimeinfo.cache` with AbleCraft named for `.ablecraft` Sets, its
 /// other lines kept (`None`: it already says so). Without this line - on a system with no
 /// `update-desktop-database` to write it, such as a plain Fedora - the desktop knew the file
-/// type but no program for it.
-fn cache_with_ablecraft(old: &str) -> Option<String> {
-    const KEY: &str = "application/x-ablecraft=";
-    let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
-    if lines.iter().any(|l| l.strip_prefix(KEY).is_some_and(|v| v.split(';').any(|e| e == "ablecraft.desktop"))) {
+/// type but no program for it. Worked on as bytes: the file is every program's, and a line
+/// another tool wrote that isn't UTF-8 is kept as it is (#1041: read as text it made the whole
+/// file empty, and every other program's defaults were wiped).
+fn cache_with_ablecraft(old: &[u8]) -> Option<Vec<u8>> {
+    const KEY: &[u8] = b"application/x-ablecraft=";
+    // (lines as `str::lines` makes them: split at \n, a \r before it left out, no empty last one)
+    let mut lines: Vec<Vec<u8>> = old.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l).to_vec()).collect();
+    if old.is_empty() || old.ends_with(b"\n") {
+        lines.pop();
+    }
+    if lines.iter().any(|l| l.strip_prefix(KEY).is_some_and(|v| v.split(|&b| b == b';').any(|e| e == b"ablecraft.desktop"))) {
         return None;
     }
     lines.retain(|l| !l.starts_with(KEY));
-    let at = match lines.iter().position(|l| l.trim() == "[MIME Cache]") {
+    let at = match lines.iter().position(|l| l.trim_ascii() == b"[MIME Cache]") {
         Some(i) => i + 1,
         None => {
-            lines.insert(0, "[MIME Cache]".to_string());
+            lines.insert(0, b"[MIME Cache]".to_vec());
             1
         }
     };
-    lines.insert(at, format!("{KEY}ablecraft.desktop;"));
-    Some(lines.iter().map(|l| format!("{l}\n")).collect())
+    lines.insert(at, [KEY, b"ablecraft.desktop;"].concat());
+    Some(lines.iter().flat_map(|l| l.iter().copied().chain(std::iter::once(b'\n'))).collect())
 }
 
 /// The desktop entry, starting `exe` with the file it is given.
@@ -132,9 +138,16 @@ pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
         ch.icon = true;
     }
     let cache = data.join("applications").join("mimeinfo.cache");
-    if let Some(new) = cache_with_ablecraft(&std::fs::read_to_string(&cache).unwrap_or_default()) {
+    // (not there yet: made; there but unreadable: left alone - another program's file, which
+    // would be replaced with AbleCraft's line only - #1041)
+    let old = match std::fs::read(&cache) {
+        Ok(b) => Some(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(vec![]),
+        Err(_) => None,
+    };
+    if let Some(new) = old.and_then(|o| cache_with_ablecraft(&o)) {
         std::fs::create_dir_all(cache.parent().unwrap_or(data))?;
-        put(&cache, new.as_bytes())?;
+        put(&cache, &new)?;
         ch.cache = true;
     }
     Ok(ch)
@@ -202,7 +215,7 @@ mod tests {
             let exec = e.lines().find(|l| l.starts_with("Exec=")).unwrap();
             assert!(exec.match_indices('$').all(|(i, _)| exec[..i].ends_with('\\')) && exec.matches('%').count() % 2 == 1, "escaped: {exec}");
         }
-        let merged = cache_with_ablecraft("[MIME Cache]\ntext/plain=gedit.desktop;\napplication/x-ablecraft=other.desktop;\n").unwrap();
+        let merged = String::from_utf8(cache_with_ablecraft(b"[MIME Cache]\ntext/plain=gedit.desktop;\napplication/x-ablecraft=other.desktop;\n").unwrap()).unwrap();
         assert!(merged.contains("text/plain=gedit.desktop;") && merged.contains("application/x-ablecraft=ablecraft.desktop;") && !merged.contains("other.desktop"));
         let mime = std::fs::read_to_string(dir.join("mime/packages/ablecraft-mime.xml")).unwrap();
         assert!(mime.contains("*.ablecraft") && mime.contains("application/x-ablecraft"));
@@ -232,6 +245,26 @@ mod tests {
 #[cfg(test)]
 mod atomic_tests {
     use super::*;
+
+    /// A mimeinfo.cache holding a line that isn't UTF-8 (another tool's) keeps that line,
+    /// byte for byte, with AbleCraft's added (#1041: read as text it came out empty, and only
+    /// AbleCraft's line was left).
+    #[test]
+    fn a_mime_cache_line_that_isnt_utf8_is_kept() {
+        let td = crate::test_dir::TestDir::new("desktop-bytes");
+        let dir = td.path().to_path_buf();
+        let exe = dir.join("AbleCraft.AppImage");
+        std::fs::write(&exe, b"x").unwrap();
+        let apps = dir.join("applications");
+        std::fs::create_dir_all(&apps).unwrap();
+        let cache = apps.join("mimeinfo.cache");
+        std::fs::write(&cache, b"[MIME Cache]\ntext/plain=g\xffedit.desktop;\n").unwrap();
+        assert!(register(&dir, &exe).unwrap().cache);
+        let new = std::fs::read(&cache).unwrap();
+        let has = |line: &[u8]| new.split(|&b| b == b'\n').any(|l| l == line);
+        assert!(has(b"text/plain=g\xffedit.desktop;"), "the other program's line kept: {:?}", String::from_utf8_lossy(&new));
+        assert!(has(b"application/x-ablecraft=ablecraft.desktop;"), "AbleCraft's added");
+    }
 
     #[test]
     fn the_shared_mime_cache_is_replaced_not_rewritten_in_place() {

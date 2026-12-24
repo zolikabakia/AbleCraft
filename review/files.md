@@ -25,10 +25,12 @@ progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(3
 
 **Fix:** Collect #define lines while walking in with_includes (longest name first, with parse()'s limits) and substitute them into the include name before the plain-path check. Test: `#define $D sub` then `#include "$D/r.sfz"` with a region in sub/r.sfz loads 1 zone (fails today).
 
-### - [ ] 1041. On Linux, a mimeinfo.cache that can't be read as UTF-8 (or at all) is replaced by one holding only AbleCraft's line, wiping every other program's file associations (Low)
+### - [x] 1041. On Linux, a mimeinfo.cache that can't be read as UTF-8 (or at all) is replaced by one holding only AbleCraft's line, wiping every other program's file associations (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 09:28 UTC. register() reads mimeinfo.cache as bytes: not there - made; there but unreadable (any error other than NotFound) - left alone; and cache_with_ablecraft edits it as bytes, so a line another tool wrote that isn't UTF-8 is kept byte for byte (lines split as str::lines did, a \\r before \\n left out, as before)
+- **To verify:** desktop::atomic_tests::a_mime_cache_line_that_isnt_utf8_is_kept (a cache holding text/plain=g\\xffedit.desktop; keeps that line and gets AbleCraft's); with the old read_to_string(..).unwrap_or_default() it fails, only AbleCraft's line left - tried 2026-12-24; the other desktop tests and the full suite pass (1147)
 
 `src/desktop.rs:135`: register() reads ~/.local/share/applications/mimeinfo.cache with `read_to_string(..).unwrap_or_default()`: a non-UTF-8 byte from another tool, or any read failure, makes the old content empty, and `put()` replaces the shared file with only AbleCraft's line. Every other program's per-user defaults are gone until update-desktop-database runs again (register runs it only when the .desktop entry changed).
 
