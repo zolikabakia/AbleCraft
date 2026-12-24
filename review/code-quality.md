@@ -35,10 +35,12 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 
 **Fix:** Drop the parentheses; the test calls escape_pressed for Escape; make `escape` private or fold it into escape_pressed and reword its doc. The build, clippy and the Escape tests pass.
 
-### - [ ] 1024. glkeep's new test-only fake module repeats the stand-in helpers glkeep's own tests already have (Low)
+### - [x] 1024. glkeep's new test-only fake module repeats the stand-in helpers glkeep's own tests already have (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 05:48 UTC. glkeep::fake holds the one set of stand-in helpers - set(egl, glx), now(api), and start / switch_egl / egl / end built on them; glkeep's own tests use fake::set, fake::now and fake::end (their local fake() and now() are gone) and keep fresh() for the counters only. Test-only
+- **To verify:** every glkeep test and engine::routing_engine_tests::a_removed_plug_in_closing_its_window_leaves_ablecrafts_context_current pass unchanged (full suite 1137)
 
 `src/glkeep.rs:113`: `fake::start` (src/glkeep.rs:119-124) is the tests' `fresh()` (:486-490) plus `fake(Some(ours), None)` (:475-480); `fake::egl()` (:136-138) is `now(EGL)` (:482-484); `fake::end()` (:141-144) is the `FAKE.with(|f| f.set(None))` ending tests at :516, :539, :557, :583; `switch_egl` (:127-133) is `fake(theirs, None)` read-modify-write.
 

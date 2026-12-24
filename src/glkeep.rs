@@ -114,27 +114,34 @@ fn release(api: u8, st: [usize; 4]) {
 pub(crate) mod fake {
     use super::*;
 
+    /// The stand-ins' state on this thread: `egl` and `glx` current.
+    pub fn set(egl: State, glx: State) {
+        let mut f = [None; 5];
+        f[EGL as usize] = egl;
+        f[GLX as usize] = glx;
+        FAKE.with(|x| x.set(Some(f)));
+    }
+
+    /// API `api`'s current context in the stand-ins now.
+    pub fn now(api: u8) -> State {
+        FAKE.with(|f| f.get()).and_then(|f| f[api as usize])
+    }
+
     /// AbleCraft's EGL context `ours` current on this thread (EGL and GLX stand-ins, AbleCraft's
     /// API not yet known).
     pub fn start(ours: [usize; 4]) {
         OURS.with(|o| o.set(0));
-        let mut f = [None; 5];
-        f[EGL as usize] = Some(ours);
-        FAKE.with(|x| x.set(Some(f)));
+        set(Some(ours), None);
     }
 
     /// What a plug-in's teardown leaves current in EGL: its own context, or none.
-    pub fn switch_egl(to: Option<[usize; 4]>) {
-        FAKE.with(|x| {
-            let mut f = x.get().expect("fake started");
-            f[EGL as usize] = to;
-            x.set(Some(f));
-        });
+    pub fn switch_egl(to: State) {
+        set(to, now(GLX));
     }
 
     /// EGL's current context on this thread now.
-    pub fn egl() -> Option<[usize; 4]> {
-        FAKE.with(|f| f.get()).and_then(|f| f[EGL as usize])
+    pub fn egl() -> State {
+        now(EGL)
     }
 
     /// Back to the real APIs.
@@ -472,17 +479,6 @@ mod tests {
     use super::*;
 
     /// The stand-in: EGL's and GLX's state on this thread, AbleCraft's API not yet known.
-    fn fake(egl: State, glx: State) {
-        let mut f = [None; 5];
-        f[EGL as usize] = egl;
-        f[GLX as usize] = glx;
-        FAKE.with(|x| x.set(Some(f)));
-    }
-
-    fn now(api: u8) -> State {
-        FAKE.with(|f| f.get()).and_then(|f| f[api as usize])
-    }
-
     fn fresh() {
         OURS.with(|o| o.set(0));
         MADE.with(|m| m.set(0));
@@ -504,16 +500,16 @@ mod tests {
         let ours = [1, 2, 2, 3];
         for theirs in [Some([1, 9, 9, 8]), None] {
             fresh();
-            fake(Some(ours), None);
+            fake::set(Some(ours), None);
             {
                 let keep = GlKeep::new();
                 assert!(keep.had_context());
                 // the plug-in's editor makes its own context current, or none
-                fake(theirs, None);
+                fake::set(theirs, None);
             }
-            assert_eq!(now(EGL), Some(ours), "ours is current again after {theirs:?}");
+            assert_eq!(fake::now(EGL), Some(ours), "ours is current again after {theirs:?}");
         }
-        FAKE.with(|f| f.set(None));
+        fake::end();
     }
 
     /// AbleCraft drawing through EGL, a plug-in's editor making a GLX context current: EGL's
@@ -523,20 +519,20 @@ mod tests {
     fn a_glx_plug_in_beside_egl_gives_the_context_back() {
         let ours = [1, 2, 2, 3];
         fresh();
-        fake(Some(ours), None);
+        fake::set(Some(ours), None);
         {
             let _keep = GlKeep::new();
             // the editor's glXMakeContextCurrent: EGL as it was, GLX now has its context
-            fake(Some(ours), Some([7, 70, 70, 77]));
+            fake::set(Some(ours), Some([7, 70, 70, 77]));
         }
         assert_eq!(MADE.with(|m| m.get()), 1, "AbleCraft's EGL context made current again");
-        assert_eq!(now(GLX), None, "the plug-in's GLX context let go of");
+        assert_eq!(fake::now(GLX), None, "the plug-in's GLX context let go of");
         // a call that did nothing: AbleCraft's, let go of for it, is current again after it
         MADE.with(|m| m.set(0));
         drop(GlKeep::new());
         assert_eq!(MADE.with(|m| m.get()), 1, "made current again after a call that did nothing");
-        assert_eq!(now(EGL), Some(ours));
-        FAKE.with(|f| f.set(None));
+        assert_eq!(fake::now(EGL), Some(ours));
+        fake::end();
     }
 
     /// Where EGL and GLX both exist (Linux), AbleCraft's context is let go of for the plug-in
@@ -547,14 +543,14 @@ mod tests {
     fn where_both_apis_exist_ours_is_let_go_of_for_the_call() {
         let ours = [1, 2, 2, 3];
         fresh();
-        fake(Some(ours), None);
+        fake::set(Some(ours), None);
         {
             let _keep = GlKeep::new();
-            assert_eq!(now(EGL), None, "nothing current while the plug-in runs");
+            assert_eq!(fake::now(EGL), None, "nothing current while the plug-in runs");
             assert_eq!(RELEASED.with(|m| m.get()), 1);
         }
-        assert_eq!(now(EGL), Some(ours), "AbleCraft's current again after it");
-        FAKE.with(|f| f.set(None));
+        assert_eq!(fake::now(EGL), Some(ours), "AbleCraft's current again after it");
+        fake::end();
     }
 
     /// AbleCraft drawing through GLX, a plug-in's editor making an EGL context current: on the
@@ -566,21 +562,21 @@ mod tests {
     fn a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx() {
         let (ours, theirs) = ([5, 50, 50, 55], [8, 80, 80, 88]);
         fresh();
-        fake(None, Some(ours));
+        fake::set(None, Some(ours));
         {
             let keep = GlKeep::new();
             assert_eq!(keep.saved, Some((GLX, ours)));
             // the editor makes its EGL context current
-            fake(Some(theirs), Some(ours));
+            fake::set(Some(theirs), Some(ours));
         }
-        assert_eq!(now(EGL), None, "the plug-in's EGL context let go of");
-        assert_eq!(now(GLX), Some(ours), "AbleCraft's GLX context current");
+        assert_eq!(fake::now(EGL), None, "the plug-in's EGL context let go of");
+        assert_eq!(fake::now(GLX), Some(ours), "AbleCraft's GLX context current");
         // the plug-in's EGL context current again before the next keep
-        fake(Some(theirs), Some(ours));
+        fake::set(Some(theirs), Some(ours));
         let keep = GlKeep::new();
         assert_eq!(keep.saved, Some((GLX, ours)), "AbleCraft's own context is the one kept");
         drop(keep);
-        FAKE.with(|f| f.set(None));
+        fake::end();
     }
 
     /// Every system AbleCraft ships for keeps the context: Linux and both Macs kept nothing, and
