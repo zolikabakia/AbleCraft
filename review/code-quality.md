@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 1004. CraftFx writes out the same 'main effect, then the second effect' iterator three times (Low)
+### - [x] 1004. CraftFx writes out the same 'main effect, then the second effect' iterator three times (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:42 UTC. One private CraftFx::effects_mut() (the main craft effect, then the second) used by prepare (with self.offline copied to a local first), set_offline and reset. latency() keeps its own sum: it reads the two without &mut. No behaviour change
+- **To verify:** craftfx's tests and the golden sound test pass unchanged (full suite 1130); no 'self.fx.iter_mut().chain' left outside effects_mut
 
 `src/craftfx.rs:221`: `self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut()))` appears in `prepare` (src/craftfx.rs:221), `set_offline` (:265) and `reset` (:274); `latency()` (:368) adds up the same pair by hand.
 

@@ -108,6 +108,11 @@ impl CraftFx {
         self
     }
 
+    /// The craft effects made so far: the main one, then the second (`then`).
+    fn effects_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn AudioEffect>> {
+        self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut()))
+    }
+
     /// Every craft effect set from the device's parameters.
     fn apply(&mut self) {
         if let Some(fx) = self.fx.as_mut() {
@@ -215,8 +220,9 @@ impl Plugin for CraftFx {
         // (the device's settings from the first sample: set and snapped, not glided to from the
         // craft effect's own defaults - a Gain at -96 dB opened with ~20 ms at full level - #968)
         self.apply();
-        for fx in self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut())) {
-            fx.set_offline(self.offline);
+        let offline = self.offline;
+        for fx in self.effects_mut() {
+            fx.set_offline(offline);
             fx.reset();
         }
         let room = max_block.max(crate::engine::CHUNK);
@@ -259,7 +265,7 @@ impl Plugin for CraftFx {
     }
     fn set_offline(&mut self, offline: bool) {
         self.offline = offline;
-        for fx in self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut())) {
+        for fx in self.effects_mut() {
             fx.set_offline(offline);
         }
     }
@@ -268,7 +274,7 @@ impl Plugin for CraftFx {
         if self.dirty {
             self.apply();
         }
-        for fx in self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut())) {
+        for fx in self.effects_mut() {
             fx.reset();
         }
         if let Some(lc) = self.low_cut.as_mut() {
