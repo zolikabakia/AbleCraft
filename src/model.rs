@@ -3372,6 +3372,13 @@ impl Song {
             t.slots.resize(n, None);
             t.no_stop.resize(n, false);
             t.sends.resize(r, 0.0);
+            // (a frozen track's kept original gets the new scenes' empty slots with it, never
+            // cut: its slots were left short and the frozen track looked edited, put back with
+            // a false notice - #1002)
+            if let Some(fz) = t.frozen.as_deref_mut()
+                && fz.slots.len() < n {
+                    fz.slots.resize(n, None);
+                }
         }
         for t in &mut self.returns {
             t.slots.clear();

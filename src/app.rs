@@ -10185,6 +10185,29 @@ mod app_tests {
         }
     }
 
+    /// A scene added at the end while a track is frozen gives no false "frozen" notice: the
+    /// frozen track's kept original gets its empty slot with the track's own (#1002: only the
+    /// track's slots grew, so the edit looked like a change to a frozen track's clips and was put
+    /// back with the notice, over the command's own message).
+    #[test]
+    fn a_scene_added_at_the_end_leaves_a_frozen_track_alone() {
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let t = midi_with_clip(&mut app);
+        app.song.tracks[t].frozen = Some(Box::new(app.song.tracks[t].clone()));
+        app.changed();
+        app.finish_edit();
+        app.status.clear();
+        let scenes = app.song.scenes.len();
+        app.append_scene();
+        app.changed();
+        app.finish_edit();
+        assert_eq!(app.song.scenes.len(), scenes + 1);
+        assert!(!app.status.contains("is frozen"), "no frozen notice: {}", app.status);
+        let fz = app.song.tracks[t].frozen.as_deref().unwrap();
+        assert_eq!(fz.slots.len(), app.song.scenes.len(), "the kept original has a slot for the new scene");
+    }
+
     /// A groove taken out of the Groove Pool renumbers the grooves of a frozen track's kept
     /// original as of its clips - the original kept the old numbers, which pointed at other
     /// grooves after Unfreeze - and that edit, which moves both in step, isn't put back (#937).
