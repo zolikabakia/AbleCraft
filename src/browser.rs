@@ -2866,8 +2866,7 @@ mod tag_and_key_tests {
     #[test]
     fn my_tags_show_with_extensions_hidden_or_shown() {
         let mut app = App::for_tests();
-        let dir = std::env::temp_dir().join(format!("ablecraft-tags-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("tags");
         let wav = dir.join("kick.wav");
         std::fs::write(&wav, b"RIFF").unwrap();
         let loc = format!("folder:{}", dir.display());
@@ -2883,7 +2882,6 @@ mod tag_and_key_tests {
         assert_eq!(mine(&app, "kick"), vec!["Dry", "Punchy"], "extensions hidden");
         app.prefs.show_ext = true;
         assert_eq!(mine(&app, "kick.wav"), vec!["Dry", "Punchy"], "extensions shown");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The finer tags are grouped under their main tags once: the same chips as a search per

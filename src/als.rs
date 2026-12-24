@@ -1390,14 +1390,12 @@ pub(crate) mod tests {
     /// never read for it (#237).
     #[test]
     fn only_presets_are_read_for_their_kind() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-presetkind-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("presetkind");
         let body = "<AudioEffectGroupDevice></AudioEffectGroupDevice>";
         let (sf, adg) = (dir.join("big.sf2"), dir.join("fx.adg"));
         std::fs::write(&sf, body).unwrap();
         std::fs::write(&adg, body).unwrap();
         let (a, b) = (preset_is_audio_effect(&sf), preset_is_audio_effect(&adg));
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(!a, "a SoundFont isn't read as a preset");
         assert!(b, "a rack preset is");
     }

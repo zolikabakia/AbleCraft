@@ -63,13 +63,13 @@ progress and the Work list of every finding are in [`ISSUES(48).md`](../ISSUES(4
 
 **Fix:** One `fader` with the rms parameter; drop the aliases; replace text_on with theme::on_fill and delete it. Check: a_fader_with_no_travel_stays_put, every_button_label_reads_in_every_theme, full cargo test.
 
-### - [ ] 905. About 50 tests still build temp folders by hand instead of `TestDir` (Low)
+### - [x] 905. About 50 tests still build temp folders by hand instead of `TestDir` (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `53102911`): tests still build `temp_dir().join(..process::id())` and remove it by hand: src/als.rs:1393, src/browser.rs:2869, src/files.rs:106-107, src/prefs.rs:556, src/single.rs:939, 950, 996 (single files: src/midifile.rs:121, src/files.rs:93): move them onto `TestDir`.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 01:25 UTC, commit `534684f6` (Validation of fix run 7 (CI run and read-only cleanup check))
-- **Fixed:** 2026-12-23 20:36 UTC. 2026-12-23: the tests in app.rs (17 and temp_wavs), engine.rs (8 and the export temp helper), library.rs (6), mcp.rs (6), sfz.rs (3), plugins.rs (3) and codec_tests.rs (1) take their folder from crate::test_dir::TestDir; their own create and remove lines are gone, every assertion unchanged (App::for_tests' screenshot path and the drop test's never-made file stay as they are: no folder is made)
-- **To verify:** the full suite passes (1109 on 2026-12-23) and a run leaves no ablecraft-* folder in the temp folder (none new on 2026-12-23)
+- **Fixed:** 2026-12-23 20:36 UTC. 2026-12-23: the tests in app.rs (17 and temp_wavs), engine.rs (8 and the export temp helper), library.rs (6), mcp.rs (6), sfz.rs (3), plugins.rs (3) and codec_tests.rs (1) take their folder from crate::test_dir::TestDir; their own create and remove lines are gone, every assertion unchanged (App::for_tests' screenshot path and the drop test's never-made file stay as they are: no folder is made) The rest, 2026-12-24 00:02 UTC: The tests named in the validation take their folder from TestDir: als only_presets_are_read_for_their_kind, browser my_tags_show_with_extensions_hidden_or_shown, files text_past_the_limit_is_refused and a_link_inside_the_folder_is_refused (the link itself still removed first), prefs unsaved_work_is_offered_only_when_its_run_is_gone, single each_home_gets_its_own_secret, a_damaged_key_is_replaced_and_kept, the_key_is_kept_without_hard_links, midifile's export round trip; their own create and remove lines are gone, every assertion unchanged
+- **To verify:** The full suite passes (1116); no temp_dir().join(format!("ablecraft-...", process::id())) left in src/ outside test_dir.rs (single.rs's message-only Set paths are never created)
 
 `src/app.rs:8722, 9153, 9347, 9416, 9494, 9685, 10150; src/engine.rs:10138-10263, 12402; src/library.rs:192, 730, 781, 1802; src/mcp.rs:776-1045; src/sfz.rs:510, 531, 609; src/plugins.rs:1100-1142; src/codec_tests.rs:133`: #873 moved the tests it listed onto `crate::test_dir::TestDir`, but these still build `temp_dir().join(..process::id())` and remove it by hand (or not at all), the same pattern #873 removed: duplicate setup, and a failed assertion leaves the folder behind.
 

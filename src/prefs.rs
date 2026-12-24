@@ -552,12 +552,11 @@ mod tests {
     #[test]
     fn unsaved_work_is_offered_only_when_its_run_is_gone() {
         use craft_platform::autosave::{RecoveryMeta, RecoveryStore};
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("ablecraft-recovery-{}-{t}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("recovery");
         let meta = RecoveryMeta { name: "Song".into(), original: None, extension: "ablecraft".into(), revision: 1, protected: false };
-        let first = RecoveryStore::open(&dir).unwrap();
+        let first = RecoveryStore::open(dir.path()).unwrap();
         first.write(1, &meta, b"{}").unwrap();
-        let second = RecoveryStore::open(&dir).unwrap();
+        let second = RecoveryStore::open(dir.path()).unwrap();
         assert!(second.leftovers().is_empty(), "a running copy's autosave is not a crash");
         drop(first); // that run ends without closing normally (its copy stays)
         let left = second.leftovers();
@@ -573,7 +572,7 @@ mod tests {
         // an older AbleCraft's autosave (no note) is offered once no other run is alive
         std::fs::write(dir.join("Autosave-4242.ablecraft"), b"{}").unwrap();
         drop(second);
-        let third = RecoveryStore::open(&dir).unwrap();
+        let third = RecoveryStore::open(dir.path()).unwrap();
         let old = third.leftovers();
         assert!(old.iter().any(|e| e.path.ends_with("Autosave-4242.ablecraft") && e.meta.extension == "ablecraft"), "{old:?}");
         // Discard deletes it
@@ -582,6 +581,5 @@ mod tests {
         }
         assert!(third.leftovers().is_empty());
         drop(third);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

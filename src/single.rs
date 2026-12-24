@@ -936,10 +936,8 @@ mod pipe_secret_tests {
     /// can't work it out to make the pipe first (#126).
     #[test]
     fn each_home_gets_its_own_secret() {
-        let base = std::env::temp_dir().join(format!("ablecraft-keys-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::test_dir::TestDir::new("keys");
         let (a, b) = (super::secret_in(&base.join("a")), super::secret_in(&base.join("b")));
-        let _ = std::fs::remove_dir_all(&base);
         assert_eq!(a.len(), 32);
         assert_ne!(a, b, "two homes, two secrets");
     }
@@ -947,9 +945,7 @@ mod pipe_secret_tests {
     /// An empty or damaged key is replaced by a good one that is then kept (#502).
     #[test]
     fn a_damaged_key_is_replaced_and_kept() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-key-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("key");
         for bad in ["", "not a key", "0123"] {
             std::fs::write(dir.join("instance.key"), bad).unwrap();
             let a = super::secret_in(&dir);
@@ -959,7 +955,6 @@ mod pipe_secret_tests {
         }
         // (no work files left beside it)
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -993,13 +988,10 @@ mod ack_tests {
 mod no_link_tests {
     #[test]
     fn the_key_is_kept_without_hard_links() {
-        let dir = std::env::temp_dir().join(format!("ablecraft-nolink-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("nolink");
         let no_links = |_: &std::path::Path, _: &std::path::Path| Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "no hard links here"));
         let first = super::secret_linked_with(&dir, no_links);
         let second = super::secret_linked_with(&dir, no_links);
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(first.len(), 32);
         assert_eq!(first, second, "the same key on the next launch");
     }

@@ -118,10 +118,10 @@ mod tests {
         // write a clip with the exporter, then read it
         let mut c = crate::model::Clip::midi("Riff", [255, 0, 0], 4.0);
         c.notes = vec![note(60, 0.0, 1.0, 100), note(64, 1.0, 0.5, 90), note(67, 2.5, 1.5, 80)];
-        let path = std::env::temp_dir().join(format!("ablecraft-mid-{}.mid", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("mid");
+        let path = dir.join("riff.mid");
         crate::engine::export_midi(&c, 96.0, &path.to_string_lossy()).unwrap();
         let data = std::fs::read(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
         let f = parse(&data).unwrap();
         assert_eq!(f.parts.len(), 1);
         assert_eq!(f.parts[0].name, "Riff");

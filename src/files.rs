@@ -90,11 +90,11 @@ mod tests {
     /// A text file past the limit is refused before it is read, with "too big" (#378, #408).
     #[test]
     fn text_past_the_limit_is_refused() {
-        let p = std::env::temp_dir().join(format!("ablecraft-limit-{}.txt", std::process::id()));
+        let dir = temp_dir("limit");
+        let p = dir.join("limit.txt");
         std::fs::write(&p, "x".repeat(2_000)).unwrap();
         let big = read_text_limited(&p, 1_000);
         let fine = read_text_limited(&p, 4_000);
-        let _ = std::fs::remove_file(&p);
         assert!(big.unwrap_err().contains("too big"));
         assert_eq!(fine.unwrap().len(), 2_000);
     }
@@ -103,10 +103,8 @@ mod tests {
     /// this system lets a test make links).
     #[test]
     fn a_link_inside_the_folder_is_refused() {
-        let root = std::env::temp_dir().join(format!("ablecraft-links-{}", std::process::id()));
-        let out = std::env::temp_dir().join(format!("ablecraft-links-out-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&root);
-        let _ = std::fs::create_dir_all(&out);
+        let root = temp_dir("links");
+        let out = temp_dir("links-out");
         assert_eq!(inside_without_links(&root, Path::new("a/b.wav")).unwrap(), root.join("a").join("b.wav"));
         let link = root.join("mixes");
         #[cfg(unix)]
@@ -117,10 +115,10 @@ mod tests {
             assert!(inside_without_links(&root, Path::new("mixes/x.wav")).is_err());
             assert!(inside_without_links(&root, Path::new("mixes")).is_err());
         }
+        // (the link itself goes here, before the folders are taken away: their clean-up never
+        // has to walk through it)
         let _ = std::fs::remove_dir(&link);
         let _ = std::fs::remove_file(&link);
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&out);
     }
 
     /// A new, empty folder, taken away when the test ends (#582).
