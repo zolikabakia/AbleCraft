@@ -6768,6 +6768,8 @@ impl App {
             }
         }
         for m in surface_msgs {
+            // (a fader's touch holds its motor's feedback back - #1036)
+            self.surface_fb.touch(m);
             if let Some(a) = crate::surface::decode(m) {
                 self.surface_act(a);
             }

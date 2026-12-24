@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(3
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 1036. A Mackie Control motor fader gets its own position echoed back while the person is still moving it, so the motor pulls against their finger (Medium)
+### - [x] 1036. A Mackie Control motor fader gets its own position echoed back while the person is still moving it, so the motor pulls against their finger (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 09:40 UTC. surface::Feedback keeps which faders are touched (Feedback::touch reads the touch notes 104-112: note-on with velocity is held, velocity 0 or note-off is let go); update() sends no pitch bend to a touched fader and leaves its last-sent value alone, and on release forgets that value so exactly one position - the value then - goes out; the app passes every surface message through touch() before decode
+- **To verify:** surface::tests::a_touched_fader_gets_no_position_until_let_go (touched: no 0xE0 while the value changes twice; let go: exactly one 0xE0 with the value then, none after); with the hold taken out it fails - tried 2026-12-24; the other surface tests and the full suite pass (1149)
 
 `src/surface.rs:186`: `Feedback::update` sends a pitch-bend fader position whenever the value differs from the last one sent, and fader touch notes (104-112) are ignored in `decode`, so nothing holds feedback back while a fader is held. Moving fader 1 sets `volume_db` via `surface_act`, and the next `surface_feedback` (app.rs ~8221) sends the position from up to a frame earlier back out, driving the motor backwards as the fader moves; near the bottom incoming 1..8 map to -70 dB and come back as 0, so the fader snaps down. Mackie hosts send no positions for a touched fader.
 

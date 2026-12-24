@@ -140,9 +140,29 @@ pub struct View {
 pub struct Feedback {
     sent: std::collections::HashMap<(u8, u8), u8>,
     faders: [Option<u16>; 9],
+    /// the faders a finger is on (touch notes 104-112): no position goes to a touched fader -
+    /// its motor pulled against the person's hand (#1036)
+    touched: [bool; 9],
 }
 
 impl Feedback {
+    /// A message from the surface: a fader's touch note (104-112) - pressed, it is held; let go,
+    /// it gets its value once on the next update. Whether it was a touch note.
+    pub fn touch(&mut self, m: [u8; 3]) -> bool {
+        let (status, n) = (m[0] & 0xF0, m[1]);
+        if !(104..=112).contains(&n) || !matches!(status, 0x90 | 0x80) {
+            return false;
+        }
+        let ch = (n - 104) as usize;
+        let on = status == 0x90 && m[2] > 0;
+        if self.touched[ch] && !on {
+            // (the value it ends on goes out once, as Mackie hosts do on release)
+            self.faders[ch] = None;
+        }
+        self.touched[ch] = on;
+        true
+    }
+
     /// Forgets what was sent (a surface newly connected gets everything).
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -189,6 +209,9 @@ impl Feedback {
         }
         values[8] = fader(v.master_db);
         for (ch, &val) in values.iter().enumerate() {
+            if self.touched[ch] {
+                continue;
+            }
             if self.faders[ch] != Some(val) {
                 self.faders[ch] = Some(val);
                 out.push([0xE0 | ch as u8, (val & 0x7F) as u8, (val >> 7) as u8]);
@@ -370,6 +393,28 @@ mod tests {
         assert_eq!(decode([0x90, note::BANK_RIGHT, 127]), Some(Act::BankRight));
         assert_eq!(decode([0x90, note::PLAY, 0]), None);
         assert_eq!(decode([0x90, 104, 127]), None, "a fader touch asks for nothing");
+    }
+
+    /// A fader the person is touching gets no position back while it moves; let go, it gets
+    /// exactly one, its value then (#1036: its own position, a frame late, drove the motor
+    /// against the finger).
+    #[test]
+    fn a_touched_fader_gets_no_position_until_let_go() {
+        let mut fb = Feedback::default();
+        let mut v = View::default();
+        v.strips[0] = Some(Strip { db: 0.0, ..Default::default() });
+        let _ = fb.update(&v);
+        let faders = |out: &[[u8; 3]]| out.iter().filter(|m| m[0] == 0xE0).copied().collect::<Vec<_>>();
+        assert!(fb.touch([0x90, 104, 127]), "fader 1 touched");
+        v.strips[0] = Some(Strip { db: -12.0, ..Default::default() });
+        assert!(faders(&fb.update(&v)).is_empty(), "nothing to the fader while it is touched");
+        v.strips[0] = Some(Strip { db: -18.0, ..Default::default() });
+        assert!(faders(&fb.update(&v)).is_empty());
+        assert!(fb.touch([0x90, 104, 0]), "let go");
+        let t = (crate::widgets::meter_t(-18.0) * 16383.0).round() as u16;
+        assert_eq!(faders(&fb.update(&v)), vec![[0xE0, (t & 0x7F) as u8, (t >> 7) as u8]], "one position, its value now");
+        assert!(faders(&fb.update(&v)).is_empty(), "and no more");
+        assert!(!fb.touch([0x90, 60, 127]), "not a touch note");
     }
 
     #[test]
