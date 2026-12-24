@@ -3565,6 +3565,9 @@ impl Rt {
     /// save at their own rate. The engine's copy of the Set keeps no Groove Pool, so building from
     /// it doesn't groove the notes twice.
     pub(crate) fn rebuild_at(&mut self, sr: f32) {
+        // (the old engine - every hosted plug-in in it - is dropped here: a plug-in's teardown can
+        // switch the drawing context away from AbleCraft's window - #997)
+        let _keep = crate::glkeep::GlKeep::new();
         let song = (*self.song).clone();
         let metronome = self.metronome;
         let readout = self.readout.clone();
@@ -5375,6 +5378,13 @@ fn put_aside(devs: impl IntoIterator<Item = DevRt>) {
 /// Lets go of the devices syncs on this thread put aside: called with the engine's lock released.
 pub(crate) fn let_go_now() {
     let gone = LET_GO.with(|v| std::mem::take(&mut *v.borrow_mut()));
+    if gone.is_empty() {
+        return;
+    }
+    // (a hosted plug-in shuts down its window and drawing context when dropped, which can switch
+    // the thread's context away from AbleCraft's window: it is put back - #997, as #727. Only when
+    // something goes: a knob drag syncs every frame)
+    let _keep = crate::glkeep::GlKeep::new();
     drop(gone);
 }
 
@@ -5463,6 +5473,10 @@ pub fn sync_song(engine: &std::sync::Mutex<Rt>, song: &Song) {
 
 /// As `sync_song`; `n` (the screen's hand-over count) is kept with the Set, under the same lock.
 pub fn sync_song_counted(engine: &std::sync::Mutex<Rt>, song: &Song, n: Option<u64>) {
+    // (over the whole of it: making hosted plug-ins outside the lock, dropping prepared ones the
+    // sync didn't use, letting go of removed ones - each can switch the thread's drawing context
+    // away from AbleCraft's window; the keeps inside find none of ours current then - #997)
+    let _keep = crate::glkeep::GlKeep::new();
     let lock = || match engine.lock() {
         Ok(g) => g,
         Err(p) => p.into_inner(),
@@ -8832,6 +8846,70 @@ mod routing_engine_tests {
         sync_song(&engine, &s);
         sync_song(&engine, &s2);
         assert!(LET_GO.with(|v| v.borrow().is_empty()), "sync_song lets go after its lock");
+    }
+
+    /// A removed hosted plug-in that switches the drawing context when it shuts down (its editor
+    /// closing) leaves AbleCraft's context current: when a sync lets go of it, through
+    /// `sync_song` and `Rt::sync`, and when a new sample rate rebuilds the engine (#997: #970
+    /// moved the drops out of `sync_with`'s keep, and `rebuild_at` had none).
+    #[test]
+    fn a_removed_plug_in_closing_its_window_leaves_ablecrafts_context_current() {
+        use crate::glkeep::fake;
+        thread_local!(static CLOSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+        struct ClosesItsWindow;
+        impl Plugin for ClosesItsWindow {
+            stub_basics!(crate::fx::info("gain").unwrap());
+            fn reset(&mut self) {}
+            fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+        }
+        impl Drop for ClosesItsWindow {
+            fn drop(&mut self) {
+                // the editor's teardown makes its own context current
+                fake::switch_egl(Some([7, 70, 70, 77]));
+                CLOSED.with(|c| c.set(c.get() + 1));
+            }
+        }
+        let closed = || CLOSED.with(|c| c.get());
+        let ours = [1, 2, 2, 3];
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let b = s.add_track(TrackKind::Audio, 1);
+        s.tracks[a].devices = vec![s.device("gain").unwrap(), s.device("gain").unwrap()];
+        s.tracks[b].devices = vec![s.device("gain").unwrap()];
+        s.fix();
+        let (ua, ub) = (s.tracks[a].uid, s.tracks[b].uid);
+        // (a) through sync_song: a device taken out and a deleted track's device
+        let engine = std::sync::Mutex::new(Rt::new(&s, 48_000.0));
+        sync_song(&engine, &s);
+        {
+            let mut rt = engine.lock().unwrap();
+            rt.tracks.get_mut(&ub).unwrap().devs[0].plugin = Box::new(ClosesItsWindow);
+            rt.tracks.get_mut(&ua).unwrap().devs[1].plugin = Box::new(ClosesItsWindow);
+        }
+        let mut s2 = s.clone();
+        s2.tracks[a].devices.truncate(1);
+        s2.tracks.remove(b);
+        fake::start(ours);
+        sync_song(&engine, &s2);
+        assert_eq!(closed(), 2, "both plug-ins let go of");
+        assert_eq!(fake::egl(), Some(ours), "AbleCraft's context current after sync_song");
+        fake::end();
+        // (b) through Rt::sync
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.tracks.get_mut(&ua).unwrap().devs[1].plugin = Box::new(ClosesItsWindow);
+        fake::start(ours);
+        rt.sync(&s2);
+        assert_eq!(closed(), 3);
+        assert_eq!(fake::egl(), Some(ours), "AbleCraft's context current after Rt::sync");
+        fake::end();
+        // (c) a new sample rate: the old engine dropped by rebuild_at
+        let mut rt = Rt::new(&s, 48_000.0);
+        rt.tracks.get_mut(&ua).unwrap().devs[0].plugin = Box::new(ClosesItsWindow);
+        fake::start(ours);
+        rt.rebuild_at(44_100.0);
+        assert_eq!(closed(), 4);
+        assert_eq!(fake::egl(), Some(ours), "AbleCraft's context current after rebuild_at");
+        fake::end();
     }
 
     /// A Dual Reverb with a short Decay and a long Predelay, given one hit and then silence, is

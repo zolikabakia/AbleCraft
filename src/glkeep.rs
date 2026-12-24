@@ -108,6 +108,42 @@ fn release(api: u8, st: [usize; 4]) {
     sys::release(api, st);
 }
 
+/// For other modules' tests: glkeep's stand-in EGL and GLX (as the tests below use), so an engine
+/// test can play a plug-in that switches the context and check it comes back (#997).
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+
+    /// AbleCraft's EGL context `ours` current on this thread (EGL and GLX stand-ins, AbleCraft's
+    /// API not yet known).
+    pub fn start(ours: [usize; 4]) {
+        OURS.with(|o| o.set(0));
+        let mut f = [None; 5];
+        f[EGL as usize] = Some(ours);
+        FAKE.with(|x| x.set(Some(f)));
+    }
+
+    /// What a plug-in's teardown leaves current in EGL: its own context, or none.
+    pub fn switch_egl(to: Option<[usize; 4]>) {
+        FAKE.with(|x| {
+            let mut f = x.get().expect("fake started");
+            f[EGL as usize] = to;
+            x.set(Some(f));
+        });
+    }
+
+    /// EGL's current context on this thread now.
+    pub fn egl() -> Option<[usize; 4]> {
+        FAKE.with(|f| f.get()).and_then(|f| f[EGL as usize])
+    }
+
+    /// Back to the real APIs.
+    pub fn end() {
+        FAKE.with(|x| x.set(None));
+        OURS.with(|o| o.set(0));
+    }
+}
+
 impl GlKeep {
     pub fn new() -> Self {
         let mut ours = OURS.with(|o| o.get());
