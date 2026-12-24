@@ -107,6 +107,49 @@ fn frame(v: f32) -> usize {
     (v as f64).min(crate::model::MAX_ZONE_FRAME as f64) as usize
 }
 
+/// One line of an instrument's text with its comments left out, `in_block` saying whether a
+/// `/* ... */` block is open (before the line, and after it): comments in the order they come -
+/// a `//` ends the line unless a block comment is open, and a `/*` inside a `//` comment opens
+/// nothing; any number of blocks a line. `parse` and the include walk read lines the same way
+/// (#1038: an #include inside a block comment was still read).
+fn strip_comments(line: &str, in_block: &mut bool) -> String {
+    let mut l = String::new();
+    let mut rest = line;
+    loop {
+        if *in_block {
+            match rest.find("*/") {
+                Some(p) => {
+                    rest = &rest[p + 2..];
+                    *in_block = false;
+                    l.push(' ');
+                }
+                None => break,
+            }
+        } else {
+            match (rest.find("/*"), rest.find("//")) {
+                (Some(b), Some(c)) if c < b => {
+                    l.push_str(&rest[..c]);
+                    break;
+                }
+                (None, Some(c)) => {
+                    l.push_str(&rest[..c]);
+                    break;
+                }
+                (Some(b), _) => {
+                    l.push_str(&rest[..b]);
+                    rest = &rest[b + 2..];
+                    *in_block = true;
+                }
+                (None, None) => {
+                    l.push_str(rest);
+                    break;
+                }
+            }
+        }
+    }
+    l
+}
+
 /// Reads an instrument's text: its regions, every level's settings folded in (global, master,
 /// group, then the region's own), with `#define`d names put in and comments left out.
 pub fn parse(text: &str) -> Vec<Region> {
@@ -115,42 +158,7 @@ pub fn parse(text: &str) -> Vec<Region> {
     let mut clean = String::with_capacity(text.len());
     let mut in_block = false;
     for line in text.lines() {
-        // (comments in the order they come: a `//` ends the line unless a block comment is
-        // open, and a `/*` inside a `//` comment opens nothing; any number of blocks a line)
-        let mut l = String::new();
-        let mut rest = line;
-        loop {
-            if in_block {
-                match rest.find("*/") {
-                    Some(p) => {
-                        rest = &rest[p + 2..];
-                        in_block = false;
-                        l.push(' ');
-                    }
-                    None => break,
-                }
-            } else {
-                match (rest.find("/*"), rest.find("//")) {
-                    (Some(b), Some(c)) if c < b => {
-                        l.push_str(&rest[..c]);
-                        break;
-                    }
-                    (None, Some(c)) => {
-                        l.push_str(&rest[..c]);
-                        break;
-                    }
-                    (Some(b), _) => {
-                        l.push_str(&rest[..b]);
-                        rest = &rest[b + 2..];
-                        in_block = true;
-                    }
-                    (None, None) => {
-                        l.push_str(rest);
-                        break;
-                    }
-                }
-            }
-        }
+        let l = strip_comments(line, &mut in_block);
         let t = l.trim_start();
         if let Some(rest) = t.strip_prefix("#define") {
             let mut parts = rest.split_whitespace();
@@ -353,8 +361,13 @@ thread_local! {
 /// include that can't be used is left out and named in `skipped`, said with the missing samples.
 fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, skipped: &mut Vec<String>) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut in_block = false;
     for line in text.lines() {
-        let Some(rest) = line.trim_start().strip_prefix("#include") else {
+        // (read as `parse` reads it: an #include in a block comment is no include - #1038; the
+        // line goes on as it is, `parse` leaving its comments out)
+        let clean = strip_comments(line, &mut in_block);
+        let t = clean.trim_start();
+        let Some(rest) = t.strip_prefix("#include") else {
             out.push_str(line);
             out.push('\n');
             continue;
@@ -680,6 +693,21 @@ mod tests {
         let (dev, missing) = load_with_include("sfz-include-comment", "#include \"sub/r.sfz\" // regions\n", &[]).expect("its region loads");
         assert_eq!(dev.zones.len(), 1, "the included region");
         assert!(!missing.iter().any(|m| m.contains("couldn't be read")), "no include left out: {missing:?}");
+    }
+
+    /// An #include inside a `/* ... */` block comment is left out, as parse leaves the block out:
+    /// only the live include's region loads (#1038: both loaded, two layers).
+    #[test]
+    fn an_include_in_a_block_comment_is_left_out() {
+        // (a.sfz has a comment of its own, as most do: its */ closed the outer block early, and
+        // its region loaded)
+        let region = |k: u8| format!("/* mapping */\n<region> sample=tone.wav key={k}\n");
+        let (a, b) = (region(50), region(60));
+        INCLUDE_READS.with(|n| n.set(0));
+        let (dev, _) = load_with_include("sfz-include-block", "/*\n#include \"a.sfz\"\n*/\n#include \"b.sfz\"\n", &[("a.sfz", a.as_str()), ("b.sfz", b.as_str())]).expect("it loads");
+        assert_eq!(dev.zones.len(), 1, "only the live include's region");
+        assert_eq!(dev.zones[0].root, 60, "the one from b.sfz");
+        assert_eq!(INCLUDE_READS.with(|n| n.get()), 1, "the commented-out file isn't even read");
     }
 
     #[test]

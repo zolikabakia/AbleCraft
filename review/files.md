@@ -3,10 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES(39).md`](../ISSUES(39).md).
 
-### - [ ] 1038. An SFZ #include line inside a /* ... */ block comment is still read, so regions the author commented out load as well (Low)
+### - [x] 1038. An SFZ #include line inside a /* ... */ block comment is still read, so regions the author commented out load as well (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 08:20 UTC, commit `b103adb4` (Cycle 13 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 09:04 UTC. parse()'s comment stripping is one helper, strip_comments(line, &mut in_block), and with_includes walks lines through it too: an #include line inside a /* ... */ block is no include (it goes on unchanged, parse leaving the comment out). The include's own file used to be read and pasted into the block, where its first */ closed the outer block early and its regions loaded; it also used up size and tries
+- **To verify:** sfz::tests::an_include_in_a_block_comment_is_left_out (a commented-out include of a.sfz - which has a comment of its own - and a live one of b.sfz: 1 zone, b's, and only one file read); with the include walk reading raw lines it fails (2 zones) - tried 2026-12-24; full suite 1143
 
 `src/sfz.rs:357`: `with_includes` runs on the raw text before parse() removes comments and handles any line starting with #include, not knowing whether a /* block is open. `/*\n#include "old_mapping.sfz"\n*/\n#include "mapping.sfz"` loads both: overlapping zones play two layers, and the commented-out include uses up size and try budget.
 
