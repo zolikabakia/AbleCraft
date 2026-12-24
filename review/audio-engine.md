@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
+progress and the Work list of every finding are in [`ISSUES(34).md`](../ISSUES(34).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
