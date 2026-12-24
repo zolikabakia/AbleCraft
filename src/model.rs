@@ -3838,10 +3838,7 @@ pub fn remap_track(t: &mut Track, map: &[(u64, u64)]) {
 
 /// Whether the Set holds a hosted plug-in (VST3, CLAP), inside racks and kit returns too.
 pub fn has_hosted(song: &Song) -> bool {
-    fn any(ds: &[Device]) -> bool {
-        ds.iter().any(|d| crate::plugins::is_hosted(&d.kind) || d.chains.iter().chain(d.kit_returns.iter()).any(|c| any(&c.devices)))
-    }
-    song.all_tracks().any(|t| any(&t.devices))
+    song.all_tracks().any(|t| crate::missing::uses_plugins(&t.devices))
 }
 
 /// Every list of lanes a track holds: its automation and each clip's envelopes (slots,

@@ -81,10 +81,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** Delete it; the build and tests pass.
 
-### - [ ] 1010. model::has_hosted repeats missing::uses_plugins word for word, and the portable export picks its unfreezable tracks in two copies (Low)
+### - [x] 1010. model::has_hosted repeats missing::uses_plugins word for word, and the portable export picks its unfreezable tracks in two copies (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:58 UTC. model::has_hosted is song.all_tracks().any(|t| missing::uses_plugins(&t.devices)) - the same recursion, written once; the portable export's two copies of its unfreezable-track selection became one missing::unfreezable iterator with #1001 (b9ef4e6e), used by chains_not_portable and plugins_left_live. No behaviour or text change
+- **To verify:** missing::portable_tests and the MCP plug-in tests pass (full suite 1130); has_hosted has no walk of its own
 
 `src/model.rs:3833`: `has_hosted`'s inner `any` (src/model.rs:3833-3838) is the same recursion as `missing::uses_plugins` (missing.rs:298-300); `chains_not_portable` (missing.rs:350-353) and `plugins_left_live` (missing.rs:359-380) build the same groups+returns+Main selection and each walks the device tree for plug-ins again.
 

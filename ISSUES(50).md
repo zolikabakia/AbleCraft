@@ -322,7 +322,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1007 | Code quality | Low | KINDS' doc calls it 'the one list' though it is test-only and create's match is the real list | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
 | 1008 | Code quality | Low | soundcraft-dsp's noise waveforms, Waveform::ALL/from_index and PinkNoise have had no caller since the Signal Generator moved to craft-libs (#983) | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:54 |  |
 | 1009 | Code quality | Low | soundcraft_dsp::midi_to_hz has no caller | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:56 |  |
-| 1010 | Code quality | Low | model::has_hosted repeats missing::uses_plugins word for word, and the portable export picks its unfreezable tracks in two copies | Open | 2026-12-24 03:30 |  |  |
+| 1010 | Code quality | Low | model::has_hosted repeats missing::uses_plugins word for word, and the portable export picks its unfreezable tracks in two copies | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:58 |  |
 | 1011 | Code quality | Low | A portable-export test renames plug_named to plug with a local alias | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
 | 1012 | Code quality | Low | knob_at's doc still points at the knob function, which was deleted | Fixed, not yet verified | 2026-12-24 03:30 | 2026-12-24 03:50 |  |
 | 1013 | Code quality | Low | 'Escape was pressed' is written out as egui's key plus craftui::escape eight times | Open | 2026-12-24 03:30 |  |  |
