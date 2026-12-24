@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 1023. Leftovers from #1013's escape_pressed: stray parentheses, a stale doc on craftui::escape, and a test that spells escape_pressed out again (#1013 again) (Low)
+### - [x] 1023. Leftovers from #1013's escape_pressed: stray parentheses, a stale doc on craftui::escape, and a test that spells escape_pressed out again (#1013 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 06:37 UTC. The stray grouping parentheses at dialogs.rs (save prompt) and rackview.rs (mapping) are gone; craftui::escape is pub(crate) with its doc saying what it is now - the runtime's Cancel alone, read directly only by the key loop (which reads egui's key events itself, #1022), every other handler calling escape_pressed; the canvas test checks Escape with escape_pressed. Kept rather than folded into escape_pressed because of that one direct reader. No behaviour change
+- **To verify:** Build, clippy and the Escape tests (with_the_craft_runtime_the_keys_still_reach_ablecraft, esc_as_the_runtimes_cancel_stops_an_open_and_leaves_hot_swap, the dialog Escape tests) pass; full suite 1139
 
 `src/dialogs.rs:190`: Old grouping parentheses round one call remain at src/dialogs.rs:190 and src/rackview.rs:350; craftui::escape's doc (src/craftui.rs:50-51) still says the handlers read it as well as egui's key, though they all call escape_pressed; the test at src/app.rs:12173 writes escape_pressed out again.
 

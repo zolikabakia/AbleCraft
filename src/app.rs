@@ -12321,7 +12321,7 @@ mod focus_tests {
         assert!((ctx.zoom_factor() - 0.8).abs() < 1e-4, "zoom kept: {}", ctx.zoom_factor());
         for key in [Key::Space, Key::Escape, Key::Tab, Key::ArrowLeft, Key::ArrowUp, Key::Delete, Key::Enter, Key::F9] {
             let mut got = false;
-            frame(&mut ctx, key_press(key), &mut |ctx| got = ctx.input(|i| i.key_pressed(key)) || (key == Key::Escape && crate::craftui::escape(ctx)));
+            frame(&mut ctx, key_press(key), &mut |ctx| got = if key == Key::Escape { crate::craftui::escape_pressed(ctx) } else { ctx.input(|i| i.key_pressed(key)) });
             assert!(got, "{key:?} reaches AbleCraft with the runtime installed");
             frame(&mut ctx, RawInput::default(), &mut |_| {});
             assert!(is_sink(ctx.memory(|m| m.focused())), "after {key:?} focus is still on the sink");

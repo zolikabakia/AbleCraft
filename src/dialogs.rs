@@ -187,7 +187,7 @@ impl App {
         if choice == 0 && ctx.input(|i| i.key_pressed(Key::Enter)) {
             choice = 1;
         }
-        if choice == 0 && (crate::craftui::escape_pressed(ctx)) {
+        if choice == 0 && crate::craftui::escape_pressed(ctx) {
             choice = 3;
         }
         if clicked_away && choice == 0 {

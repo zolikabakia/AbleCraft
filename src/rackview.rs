@@ -347,7 +347,7 @@ impl App {
         if mresp.clicked() {
             self.macro_map = if mapping.is_some() { None } else { Some((d.uid, Some(0))) };
         }
-        if mapping.is_some() && (crate::craftui::escape_pressed(ui.ctx())) {
+        if mapping.is_some() && crate::craftui::escape_pressed(ui.ctx()) {
             self.macro_map = None;
         }
         self.hint(&mresp, "Macro Map Mode", "Pick a macro number, then click the controls of the chain's devices that it should move (click again to unmap). Click Map again, or press Esc, to finish.");

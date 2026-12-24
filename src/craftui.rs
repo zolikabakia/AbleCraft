@@ -48,8 +48,9 @@ pub fn canvas(ctx: &egui::Context, id: egui::Id) {
 }
 
 /// Whether the runtime turned an Escape into a Cancel this pass (it takes Escape out of egui's
-/// input when it does): AbleCraft's Escape handlers read this as well as egui's key.
-pub fn escape(ctx: &egui::Context) -> bool {
+/// input when it does). An Escape handler reads `escape_pressed`, which is this or egui's key;
+/// only one that reads egui's key events itself (the key loop) reads this for the Cancel.
+pub(crate) fn escape(ctx: &egui::Context) -> bool {
     #[cfg(test)]
     if TEST_CANCEL.with(std::cell::Cell::get) {
         return true;
