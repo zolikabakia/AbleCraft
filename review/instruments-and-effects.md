@@ -7,6 +7,7 @@ The engine calls a device's `set_param` on the audio thread for automation and m
 anything `set_param` does counts as audio-thread work.
 
 ### - [ ] 717. Drum kits that were put in stopped making their sound after an update (High)
+- **The person's answer (2026-12-24):** it is the Core Trap Kit, the only kit in that session, and the whole kit is silent (not single pads). Lead for the next look: in the 2026-12-20 investigation the kit tracks of `F:\METU\1.ablecraft` exported at peak 1.0 but played live at only -28.9 dB through EQ, Grain Delay, Overdrive and Drum Bus: compare live against offline device by device on that chain (a device that behaves differently live, as #967 did for craft-libs devices, or a level/rest path that only runs live), with and without its hosted Surge XT, on a copy of the Set.
 
 - **Status:** Open
 - **Found:** 2026-12-20 11:00 UTC, commit `156ab2cb` (reported by the person)
