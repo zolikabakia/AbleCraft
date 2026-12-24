@@ -720,8 +720,9 @@ mod tests {
         assert!(cut < open * 0.3, "Low Cut takes 30 Hz down: {cut} vs {open}");
     }
 
-    /// `KINDS` and `create` name the same devices, each its own (the list and the match are
-    /// written side by side: one left out of either is caught here).
+    /// `KINDS` and `create` name the same devices, each its own: every kind in KINDS is made
+    /// as its own device, and every device kind there is is made exactly when it is in KINDS (the
+    /// list and the match are written side by side: one left out of either is caught here).
     #[test]
     fn every_kind_is_made_on_craft_libs() {
         for kind in KINDS {
@@ -729,6 +730,11 @@ mod tests {
             assert_eq!(fx.info().id, *kind, "{kind} makes its own device");
         }
         assert!(create("chorus").is_none(), "only those");
+        // (and the other way round: every device kind there is is made here exactly when it is
+        // in KINDS - an arm added to create but not to KINDS was never checked - #1017)
+        for info in crate::fx::all_devices() {
+            assert_eq!(create(info.id).is_some(), KINDS.contains(&info.id), "{}: made on craft-libs only when it is in KINDS", info.id);
+        }
     }
 
     /// A Gain at -96 dB, set before `prepare` as a render does it, is silent from the first

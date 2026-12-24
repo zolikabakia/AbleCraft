@@ -315,7 +315,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 1017 | Code quality | Low | every_kind_is_made_on_craft_libs checks only one direction, so a kind added to create's match but not to KINDS is never caught, though KINDS' doc says the test keeps the two in step | Open | 2026-12-24 05:30 |  |  |
+| 1017 | Code quality | Low | every_kind_is_made_on_craft_libs checks only one direction, so a kind added to create's match but not to KINDS is never caught, though KINDS' doc says the test keeps the two in step | Fixed, not yet verified | 2026-12-24 05:30 | 2026-12-24 05:45 |  |
 | 1023 | Code quality | Low | Leftovers from #1013's escape_pressed: stray parentheses, a stale doc on craftui::escape, and a test that spells escape_pressed out again (#1013 again) | Open (held back: #1013 again) | 2026-12-24 05:30 |  |  |
 | 1024 | Code quality | Low | glkeep's new test-only fake module repeats the stand-in helpers glkeep's own tests already have | Open | 2026-12-24 05:30 |  |  |
 | 1025 | Code quality | Low | Whether a track has clips to render (arrangement or a filled slot) is written out in seven places | Open | 2026-12-24 05:30 |  |  |

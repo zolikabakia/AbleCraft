@@ -15,10 +15,12 @@ progress and the Work list of every finding are in [`ISSUES(44).md`](../ISSUES(4
 
 **Fix:** none needed. Keep using a branch and a pull request unless `main` is asked for by name.
 
-### - [ ] 1017. every_kind_is_made_on_craft_libs checks only one direction, so a kind added to create's match but not to KINDS is never caught, though KINDS' doc says the test keeps the two in step (Low)
+### - [x] 1017. every_kind_is_made_on_craft_libs checks only one direction, so a kind added to create's match but not to KINDS is never caught, though KINDS' doc says the test keeps the two in step (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 05:30 UTC, commit `184dc5f9` (Cycle 11 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 05:45 UTC. every_kind_is_made_on_craft_libs also walks every device kind fx::all_devices knows and asserts create(kind).is_some() == KINDS.contains(kind), so a kind in create's match but not in KINDS (or the other way) fails; its doc says both directions. Test-only
+- **To verify:** craftfx::tests::every_kind_is_made_on_craft_libs passes; with channel_eq dropped from KINDS it fails on the new assertion (the old half alone passed) - tried 2026-12-24; full suite 1137
 
 `src/craftfx.rs:726`: The test loops over KINDS checking create() makes each with its own info id, plus create("chorus") is None. A new arm in create's match (the list fx::create really uses) left out of KINDS passes, and its info().id is never compared to its kind; the doc #1007's fix put on KINDS (craftfx.rs:136-138) claims the test keeps them in step.
 
