@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(31).md`](../ISSUES(31).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -25,3 +25,12 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 998. Switching Trim's Phase Invert back during its 10 ms crossfade restarts the fade from the far end, so the level jumps (a click) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+
+`src/craftfx.rs:173`: `run_then` sets `fade_left = fade_len` whenever `on` changes and works the weight out from scratch (`w = k` on, `1 - k` off). Invert switched on and half-way in (w = 0.5), then off: `k` restarts near 0, `w = 1 - k` is about 1, so the mix jumps from half-inverted to fully inverted and then fades out - the discontinuity the fade was added to avoid.
+
+**Fix:** Keep the current weight in `Then` and move it toward the target (1 on, 0 off) by `1/fade_len` a sample instead of restarting `fade_left`. Test: Trim, constant 1.0 input, invert on, 240 samples (half a 480-sample fade at 48 kHz), invert off, one sample: the step is below 2/fade_len (about 1.0 today).

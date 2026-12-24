@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(31).md`](../ISSUES(31).md).
+progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(50).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,3 +42,12 @@ progress and the Work list of every finding are in [`ISSUES(31).md`](../ISSUES(3
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
+
+### - [ ] 999. #972's fix compares MIDI clock time stamps from two different ports, but on Windows and Linux each port counts its stamps from its own start, so the second clock may never take over or may take over at once (#972 again, in part) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+
+`src/midi_in.rs:141`: `ClockFollow::tick` decides whether the followed port has gone quiet with `stamp.saturating_sub(last) <= CLOCK_QUIET`, where `stamp` comes from the new port and `last` from the followed one. Each input is its own `midir::MidiInput` connection (src/midi_in.rs:44-56), and midir's stamp is relative to that connection's start on WinMM and ALSA, so the two numbers have nothing to do with each other. Example: port B opened by Rescan an hour after port A: B's stamps are about 3.6e9 us smaller, so B is ignored for good after A's clock stops; with the epochs the other way round B takes over at once while A still runs. The test `two_clock_inputs_still_set_the_tempo` feeds both ports from one shared timeline, so it can't catch this.
+
+**Fix:** Decide the quiet-port handover on a clock both ports share: an `Instant` (or the app's monotonic us taken in the MIDI callback, sent with the stamp) for the followed port's last tick; hand over when that is older than CLOCK_QUIET, and use per-port stamps only for tempo within one port. Test: port 0 ticks at 128 BPM with stamps from 5_000_000_000 then stops; port 1 ticks at 100 BPM with stamps from 1_000_000 and arrives (shared clock) 300 ms after port 0's last tick: the tempo becomes 100 (stays 128 today).
