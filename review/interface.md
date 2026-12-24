@@ -73,10 +73,12 @@ progress and the Work list of every finding are in [`ISSUES(36).md`](../ISSUES(3
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 982. A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) (Low)
+### - [x] 982. A single click on an existing clip-envelope point marks the Set changed and adds an empty undo step (#541 again) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-23 13:20 UTC, commit `0b39e885` (Cycle 8 medium review, parts 1-8)
+- **Fixed:** 2026-12-24 01:24 UTC. As review/solutions.md: AutoLane derives PartialEq; clip_envelopes is now a wrapper that keeps the clip's envelopes before the edit (clip_envelopes_edit, the old body) and reports a change only when nc.envelopes differ - a click on a point, a bend that didn't move or a drag back to where it was makes no undo step, on every path of the editor
+- **To verify:** detail::envelope_drag_tests::a_click_on_a_point_adds_no_undo_step (a click on the point at beat 1: undo steps and changes unchanged, points equal; a click on empty space: one point and one step; with the gesture's own answer returned it fails, (1, 1) against (0, 0)); the full suite passes (1120)
 
 `src/detail.rs:1381`: In `clip_envelopes` the `resp.clicked()` branch sets `changed = true` even when `near(pos)` finds an existing point and nothing is added; `commit_now` keeps the step.
 

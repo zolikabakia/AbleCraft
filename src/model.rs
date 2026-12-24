@@ -878,7 +878,7 @@ pub fn tempo_at(song: &Song, beat: f64) -> Option<f64> {
 }
 
 /// A drawn envelope. Points stay sorted by beat; values are normalized.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct AutoLane {
     pub target: AutoTarget,
     pub points: Vec<AutoPoint>,

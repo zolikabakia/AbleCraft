@@ -1107,7 +1107,17 @@ impl App {
     /// chooser above the clip's timeline, and the chosen control's line drawn over the clip
     /// (its notes or waveform faintly behind). Click to add a point, drag one to move it,
     /// double-click it to take it away; right-click for Clear Envelope. The line loops with the clip.
+    /// Whether the clip's envelopes changed: decided by what they are now, not by the gesture
+    /// (a click on a point, a bend that didn't move, a drag back to where it was is no change and
+    /// no undo step - #982, as #541). Everything the editor changes is `nc.envelopes`.
     fn clip_envelopes(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip, sel: ClipSel) -> bool {
+        let before = nc.envelopes.clone();
+        let _ = self.clip_envelopes_edit(ui, r, nc, sel);
+        nc.envelopes != before
+    }
+
+    /// The Envelopes tab itself (`clip_envelopes`).
+    fn clip_envelopes_edit(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip, sel: ClipSel) -> bool {
         let ti = match sel {
             ClipSel::Slot(t, _) | ClipSel::Arr(t, _) => t,
         };
@@ -3639,6 +3649,51 @@ mod envelope_drag_tests {
         let last = ps.last().unwrap();
         assert!(last.value < 0.8, "the last point was dragged down: {ps:?}");
         assert!(ps.windows(2).all(|w| w[0].beat <= w[1].beat), "the points stay in order: {ps:?}");
+    }
+
+    /// A click on an existing envelope point changes nothing: no undo step and the Set not marked
+    /// changed; a click on empty space still adds a point as one step (#982).
+    #[test]
+    fn a_click_on_a_point_adds_no_undo_step() {
+        let mut app = App::for_tests();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let mut clip = Clip::midi("c", [90, 90, 90], 2.0);
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        clip.envelopes.push(AutoLane { target: AutoTarget::Volume, points: vec![pt(0.0, 0.5), pt(1.0, 0.75), pt(2.0, 0.5)], unlinked: 0.0 });
+        app.song.tracks[a].arrangement.push(ArrClip::new(0.0, 2.0, clip));
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(a, 0)));
+        app.detail = DetailMode::Clip;
+        app.clip_tab = 1;
+        app.clip_env_target = AutoTarget::Volume;
+        let mut h = Harness::new(1200.0, 400.0);
+        let points = |app: &App| app.song.tracks[a].arrangement[0].clip.envelopes[0].points.clone();
+        let before = points(&app);
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let click = |app: &mut App, h: &mut Harness, at: egui::Pos2| {
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![press(at, true)], &mut view);
+            h.frame(vec![press(at, false)], &mut view);
+            h.frame(vec![], &mut view);
+            drop(view);
+            app.finish_edit();
+        };
+        {
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+        }
+        let area = h.rect_of(Id::new("cenv_area")).expect("the envelope editor");
+        let steps = (app.undo_steps().0, app.changes);
+        click(&mut app, &mut h, pos2(area.left() + area.width() * 0.5, area.bottom() - 0.75 * area.height()));
+        assert_eq!((app.undo_steps().0, app.changes), steps, "a click on the point at beat 1 is no change");
+        assert_eq!(points(&app), before, "and the points are as they were");
+        // (the same click on empty space adds a point, as one step: the test can't pass by
+        // missing the editor)
+        click(&mut app, &mut h, pos2(area.left() + area.width() * 0.25, area.bottom() - 0.2 * area.height()));
+        assert_eq!(points(&app).len(), before.len() + 1, "a click on empty space adds a point");
+        assert_eq!(app.undo_steps().0, steps.0 + 1, "as one undo step");
     }
 
     /// A device control picked for one track's clip doesn't carry over to a clip on another
