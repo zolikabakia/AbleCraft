@@ -670,17 +670,16 @@ mod portable_tests {
     /// Cancel ends it, Export Anyway goes on to the file dialog (#713, the person's decision).
     #[test]
     fn a_portable_export_asks_first_naming_the_plug_ins_that_stay_live() {
-        let plug = plug_named;
         // on a group (inside a rack), Return A and Main: asked first, each named
         let mut app = App::for_tests();
         let g = app.song.add_track(TrackKind::Audio, 0);
         app.song.tracks[g].is_group = true;
         let mut rack = app.song.device("rack").unwrap();
-        rack.chains = vec![crate::model::Chain { devices: vec![plug(&mut app, "Glue")], ..Default::default() }];
+        rack.chains = vec![crate::model::Chain { devices: vec![plug_named(&mut app, "Glue")], ..Default::default() }];
         app.song.tracks[g].devices.push(rack);
-        let d = plug(&mut app, "Hall");
+        let d = plug_named(&mut app, "Hall");
         app.song.returns[0].devices.push(d);
-        let d = plug(&mut app, "Limiter");
+        let d = plug_named(&mut app, "Limiter");
         app.song.master.devices.push(d);
         app.finish_edit();
         let (gn, rn, mn) = (app.song.tracks[g].name.clone(), app.song.returns[0].name.clone(), app.song.master.name.clone());

@@ -86,10 +86,12 @@ progress and the Work list of every finding are in [`ISSUES(50).md`](../ISSUES(5
 
 **Fix:** `has_hosted` as `song.all_tracks().any(|t| missing::uses_plugins(&t.devices))`; one `unfreezable(song)` iterator for both missing.rs functions. User text unchanged; `portable_tests` and the MCP plug-in check pass.
 
-### - [ ] 1011. A portable-export test renames plug_named to plug with a local alias (Low)
+### - [x] 1011. A portable-export test renames plug_named to plug with a local alias (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 03:50 UTC. The plug alias in a_portable_export_asks_first_naming_the_plug_ins_that_stay_live is gone; its three calls use plug_named as the other test does. Test-only
+- **To verify:** missing::portable_tests pass (full suite 1130); no 'let plug = plug_named' left
 
 `src/missing.rs:646`: `a_portable_export_asks_first_naming_the_plug_ins_that_stay_live` starts with `let plug = plug_named;` (src/missing.rs:646) and calls `plug(...)` three times; the other test calls `plug_named` directly.
 
