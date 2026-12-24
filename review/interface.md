@@ -74,10 +74,12 @@ progress and the Work list of every finding are in [`ISSUES(37).md`](../ISSUES(3
 **Fix:** Remember which API AbleCraft draws through (the one current when the first keep was made), always save and restore that API, and release the other API's context when it changed (eglMakeCurrent with NO_SURFACE and NO_CONTEXT). Needs a Linux try-out.
 - **Checked 2026-12-22 00:20 UTC (fix run 4 validation, `499a0998`): the logic is proven, not moved.** `glkeep::tests::a_plug_ins_egl_context_is_never_taken_for_ablecrafts_glx` fails when the API is picked afresh at every keep, and when the plug-in's context is not let go of. But `state`, `make_current` and `release` are test stand-ins, and the Linux calls (eglMakeCurrent, glXMakeContextCurrent) never run: try-out 727 on Linux is still needed.
 
-### - [ ] 1032. Esc does not let go of a selected Control Bar number field when the runtime turns Esc into a Cancel (#1013/#1022's fixes missed field_focus) (Low)
+### - [x] 1032. Esc does not let go of a selected Control Bar number field when the runtime turns Esc into a Cancel (#1013/#1022's fixes missed field_focus) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 07:05 UTC, commit `7482c972` (Cycle 12 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 07:22 UTC. Control Bar field_focus lets go on craftui::escape_pressed (egui's key or the runtime's Cancel). Grepped every Escape check: two more read only egui's key - the Control Bar's typed-value field (controlbar.rs, its esc) and the browser's new-tag field (browser.rs) - and now use escape_pressed too (a superset of what they read, so no Escape they caught is lost); the key loop's two Escape arms in app.rs are covered by #1022's Cancel check before the loop; craftui.rs's own check is escape_pressed itself
+- **To verify:** controlbar::typing_tests::esc_as_the_runtimes_cancel_lets_go_of_a_number_field (the field selected, a pass with the runtime's Cancel and no Escape key: let go of); with egui's key only it fails, the field stays selected - tried 2026-12-24; full suite 1142
 
 `src/controlbar.rs:100`: `field_focus` releases the grey-selected number field (tempo, signature, loop fields) on `key_pressed(Escape)` alone; the field isn't a TextEdit, so the focus stays on the canvas sink, where the runtime takes Esc out and reports only a Cancel (`craftui::escape`). Click the tempo field, Esc: it stays selected and the next digit still types a new tempo.
 

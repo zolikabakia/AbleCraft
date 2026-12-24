@@ -1441,7 +1441,7 @@ impl App {
                     resp.request_focus();
                 }
                 let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if enter || resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if enter || resp.lost_focus() || crate::craftui::escape_pressed(ui.ctx()) {
                     let tag = buf.trim().to_string();
                     if enter && !tag.is_empty() {
                         let v = self.prefs.user_tags.entry(sel_name).or_default();

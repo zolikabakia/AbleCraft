@@ -97,7 +97,9 @@ fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Optio
     if resp.clicked() {
         ui.ctx().data_mut(|d| d.insert_temp(key, id));
         focused = true;
-    } else if focused && ((ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) || ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    } else if focused && ((ui.input(|i| i.pointer.any_pressed()) && !resp.hovered()) || crate::craftui::escape_pressed(ui.ctx())) {
+        // (Esc as egui's key or the runtime's Cancel: the field isn't a text field, so the focus
+        // stays on the canvas, where the runtime takes Esc out of egui's input - #1032)
         ui.ctx().data_mut(|d| d.remove::<Id>(key));
         focused = false;
     }
@@ -235,7 +237,8 @@ fn type_in(ui: &mut egui::Ui, id: Id, r: Rect, open_with: Option<String>) -> Opt
         .desired_width(r.width() - 6.0)
         .event_filter(egui::EventFilter { tab: true, ..egui::EventFilter::default() });
     let resp = cui.add(te);
-    let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let esc = crate::craftui::escape_pressed(ui.ctx());
     if enter {
         ui.ctx().data_mut(|d| d.remove::<String>(key));
         return Some(s);
@@ -1229,6 +1232,24 @@ pub(crate) fn bbs_text(beat: f64, bl: f64, length: bool) -> String {
 
 #[cfg(test)]
 mod typing_tests {
+    /// Esc as the runtime's Cancel (no Escape key in egui's input) lets go of a selected Control
+    /// Bar number field, as egui's key does (#1032: it stayed selected, and the next digit typed a
+    /// new tempo).
+    #[test]
+    fn esc_as_the_runtimes_cancel_lets_go_of_a_number_field() {
+        let ctx = egui::Context::default();
+        let key = egui::Id::new("cb_field_focus");
+        let field = egui::Id::new("tempo_field_test");
+        ctx.data_mut(|d| d.insert_temp(key, field));
+        crate::craftui::cancel_for_test(true);
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let resp = ui.interact(egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(40.0, 16.0)), field, egui::Sense::click());
+            let _ = super::field_focus(ui, field, &resp);
+        });
+        crate::craftui::cancel_for_test(false);
+        assert_eq!(ctx.data(|d| d.get_temp::<egui::Id>(key)), None, "the field let go of");
+    }
+
     use super::*;
 
     #[test]

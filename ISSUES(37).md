@@ -292,7 +292,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
-| 1032 | Interface | Low | Esc does not let go of a selected Control Bar number field when the runtime turns Esc into a Cancel (#1013/#1022's fixes missed field_focus) | Open (held back: #1013/#1022's fixes missed it) | 2026-12-24 07:05 |  |  |
+| 1032 | Interface | Low | Esc does not let go of a selected Control Bar number field when the runtime turns Esc into a Cancel (#1013/#1022's fixes missed field_focus) | Fixed, not yet verified | 2026-12-24 07:05 | 2026-12-24 07:22 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1031 | Song model and editing | Medium | Paste Time of a range copied while a track was frozen, pasted after it was unfrozen, puts back the mixer automation from before the freeze and drops what was drawn while frozen (came with #1021) | Fixed, not yet verified | 2026-12-24 07:05 | 2026-12-24 07:17 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
