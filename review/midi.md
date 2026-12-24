@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(34).md`](../ISSUES(3
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 999. #972's fix compares MIDI clock time stamps from two different ports, but on Windows and Linux each port counts its stamps from its own start, so the second clock may never take over or may take over at once (#972 again, in part) (Low)
+### - [x] 999. #972's fix compares MIDI clock time stamps from two different ports, but on Windows and Linux each port counts its stamps from its own start, so the second clock may never take over or may take over at once (#972 again, in part) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-24 03:30 UTC, commit `29406bdd` (Cycle 10 medium review (parts 1-8) and duplicate/filler check)
+- **Fixed:** 2026-12-24 04:54 UTC. As review/solutions.md: midi_in::now_us() is a clock every port shares; the MIDI callback takes the arrival time first and sends it with each message (InMsg = port, message, the port's own stamp, the arrival time); ClockFollow keeps last_at (when the followed port's last tick arrived) and hands over when the followed port has been quiet for CLOCK_QUIET on that shared clock - the tempo within a port stays on its own stamps; follow_clock passes the arrival time on; midi_rescanned resets the follower
+- **To verify:** midi_in::tests::a_second_clock_takes_over_by_the_shared_clock_not_its_own_stamps (a second port with stamps far behind takes over once the first stops; one with stamps far ahead doesn't while the first runs), app::app_tests::a_second_clock_input_takes_over_when_the_first_stops and a_rescan_follows_the_clock_afresh; with the old stamp rule the first two fail (no takeover, 128), without the rescan reset the third fails (128) - tried 2026-12-24; two_clock_inputs_still_set_the_tempo passes; full suite 1134
 
 `src/midi_in.rs:141`: `ClockFollow::tick` decides whether the followed port has gone quiet with `stamp.saturating_sub(last) <= CLOCK_QUIET`, where `stamp` comes from the new port and `last` from the followed one. Each input is its own `midir::MidiInput` connection (src/midi_in.rs:44-56), and midir's stamp is relative to that connection's start on WinMM and ALSA, so the two numbers have nothing to do with each other. Example: port B opened by Rescan an hour after port A: B's stamps are about 3.6e9 us smaller, so B is ignored for good after A's clock stops; with the epochs the other way round B takes over at once while A still runs. The test `two_clock_inputs_still_set_the_tempo` feeds both ports from one shared timeline, so it can't catch this.
 

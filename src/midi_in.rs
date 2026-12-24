@@ -14,9 +14,23 @@ pub fn set_waker(ctx: &egui::Context) {
     let _ = WAKE.set(ctx.clone());
 }
 
+/// One incoming MIDI message: the port it came from, the message, the port's own time stamp
+/// (microseconds, counted from that port's connection) and when it arrived (`now_us`, a clock
+/// every port shares).
+pub type InMsg = (usize, [u8; 3], u64, u64);
+
+static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Microseconds on a clock every port shares (since its first use): when a message arrived. Each
+/// port's own stamps count from its own connection's start on Windows and Linux, so two ports'
+/// stamps can't be compared (#999).
+pub fn now_us() -> u64 {
+    EPOCH.get_or_init(std::time::Instant::now).elapsed().as_micros() as u64
+}
+
 pub struct MidiIn {
     _conns: Vec<midir::MidiInputConnection<()>>,
-    rx: Receiver<(usize, [u8; 3], u64)>,
+    rx: Receiver<InMsg>,
     /// The names of the ports that opened.
     pub ports: Vec<String>,
 }
@@ -35,7 +49,7 @@ pub(crate) fn list_ports<T: midir::MidiIO>(io: Option<T>, label: &str) -> Vec<(T
 impl MidiIn {
     /// Opens every MIDI input port there is (none is fine: the list is just empty).
     pub fn open() -> Self {
-        let (tx, rx) = channel::<(usize, [u8; 3], u64)>();
+        let (tx, rx) = channel::<InMsg>();
         let mut conns = vec![];
         let mut ports = vec![];
         // (the ports listed once, each connected from that list: a port plugged in or out
@@ -52,8 +66,9 @@ impl MidiIn {
                 &port,
                 "ablecraft-in",
                 move |stamp, msg, _| {
+                    let at = now_us();
                     if !msg.is_empty() {
-                        let _ = tx.send((idx, [msg[0], msg.get(1).copied().unwrap_or(0), msg.get(2).copied().unwrap_or(0)], stamp));
+                        let _ = tx.send((idx, [msg[0], msg.get(1).copied().unwrap_or(0), msg.get(2).copied().unwrap_or(0)], stamp, at));
                         if wakes(msg[0])
                             && let Some(c) = WAKE.get() {
                                 c.request_repaint();
@@ -79,9 +94,9 @@ impl MidiIn {
         }
     }
 
-    /// The messages that came in since the last look, with the port each came from and when
-    /// (microseconds, counted per port).
-    pub fn poll(&self) -> Vec<(usize, [u8; 3], u64)> {
+    /// The messages that came in since the last look, with the port each came from, the port's
+    /// own stamp (microseconds, counted per port) and when it arrived on a clock all ports share.
+    pub fn poll(&self) -> Vec<InMsg> {
         self.rx.try_iter().take(1024).collect()
     }
 }
@@ -115,8 +130,8 @@ pub fn parse(m: [u8; 3]) -> Msg {
     }
 }
 
-/// How long the followed clock port may go without a tick (microseconds: two of the slowest
-/// ticks, 20 BPM) before another port's clock is followed instead.
+/// How long the followed clock port may go without a tick (microseconds on the shared clock:
+/// two of the slowest ticks, 20 BPM) before another port's clock is followed instead.
 const CLOCK_QUIET: u64 = 250_000;
 
 /// Follows an external MIDI clock: the tempo from the time between ticks (24 a beat, smoothed
@@ -124,21 +139,27 @@ const CLOCK_QUIET: u64 = 250_000;
 #[derive(Default)]
 pub struct ClockFollow {
     port: Option<usize>,
-    /// the times of the latest ticks (up to four beats of them)
+    /// the times of the latest ticks (up to four beats of them), on the followed port's own clock
     stamps: std::collections::VecDeque<u64>,
+    /// when the followed port's last tick arrived, on the clock every port shares
+    last_at: Option<u64>,
 }
 
 impl ClockFollow {
-    /// A tick from `port` at `stamp` (microseconds); returns the tempo once a beat's worth has
-    /// come in, measured over up to the last four beats so jitter averages out.
+    /// A tick from `port`, `stamp` on the port's own clock and arrived at `at` on the clock every
+    /// port shares (microseconds); returns the tempo once a beat's worth has come in, measured
+    /// over up to the last four beats (of `stamp`s) so jitter averages out.
     /// One port is followed, the first heard: another port's ticks are left out while it runs,
     /// and it takes over once the followed one has been quiet for `CLOCK_QUIET` - with two Sync
     /// inputs both sending clock, each tick from the other port started the count again and the
-    /// tempo never followed (#972).
-    pub fn tick(&mut self, port: usize, stamp: u64) -> Option<f64> {
+    /// tempo never followed (#972). Quiet or not is told by `at`: each port's own stamps count
+    /// from its own connection's start, so they can't be compared across ports (#999).
+    pub fn tick(&mut self, port: usize, stamp: u64, at: u64) -> Option<f64> {
         match self.port {
             Some(p) if p != port => {
-                if self.stamps.back().is_some_and(|&last| stamp.saturating_sub(last) <= CLOCK_QUIET) {
+                // (a tick that arrived before the followed port's last - two callbacks racing -
+                // saturates to 0: not quiet, the safe side)
+                if self.last_at.is_some_and(|l| at.saturating_sub(l) <= CLOCK_QUIET) {
                     return None;
                 }
                 self.reset();
@@ -147,6 +168,7 @@ impl ClockFollow {
             None => self.port = Some(port),
             _ => {}
         }
+        self.last_at = Some(at);
         if let Some(&last) = self.stamps.back() {
             // 2 ms to 125 ms a tick is 1250 down to 20 BPM; anything else is a gap (the clock
             // stopped and started again)
@@ -431,14 +453,58 @@ mod tests {
         let mut bpm = None;
         for k in 0..96u64 {
             let jitter = if k % 2 == 0 { 1000.0 } else { -1000.0 };
-            if let Some(b) = c.tick(0, (k as f64 * step + jitter) as u64 + 1_000_000) {
+            let t = (k as f64 * step + jitter) as u64 + 1_000_000;
+            if let Some(b) = c.tick(0, t, t) {
                 bpm = Some(b);
             }
         }
         let bpm = bpm.expect("a tempo after a beat");
         assert!((bpm - 128.0).abs() < 0.5, "{bpm}");
         // a long gap starts over instead of dragging the tempo down
-        assert_eq!(c.tick(0, 99_000_000), None);
+        assert_eq!(c.tick(0, 99_000_000, 99_000_000), None);
+    }
+
+    /// A second clock input takes over by when the ticks arrive on the clock every port shares,
+    /// not by its own stamps: one whose stamps count from long after (or before) the first's
+    /// follows once the first stops, and doesn't while the first still runs (#999: on Windows and
+    /// Linux each port counts from its own connection's start).
+    #[test]
+    fn a_second_clock_takes_over_by_the_shared_clock_not_its_own_stamps() {
+        let (a, b) = (60_000_000.0 / 128.0 / 24.0, 60_000_000.0 / 100.0 / 24.0);
+        // (1) port 0 at 128 BPM, its own stamps from 5,000 s, arriving from 10 s; then it stops
+        let mut c = ClockFollow::default();
+        let mut bpm = None;
+        for k in 0..97u64 {
+            let o = (k as f64 * a) as u64;
+            bpm = c.tick(0, 5_000_000_000 + o, 10_000_000 + o).or(bpm);
+        }
+        assert!((bpm.expect("a tempo") - 128.0).abs() < 0.5);
+        let last0 = 10_000_000 + (96.0 * a) as u64;
+        // port 1 at 100 BPM, its own stamps from 1 s, arriving 300 ms after port 0's last tick
+        let mut got = None;
+        for k in 0..49u64 {
+            let o = (k as f64 * b) as u64;
+            got = c.tick(1, 1_000_000 + o, last0 + 300_000 + o).or(got);
+        }
+        assert!((got.expect("the second clock takes over") - 100.0).abs() < 0.5);
+        // (2) the other way round: port 1's stamps far ahead while port 0 still runs
+        let mut c = ClockFollow::default();
+        let mut ticks: Vec<(u64, usize, u64)> = (0..96)
+            .map(|k| {
+                let o = (k as f64 * a) as u64;
+                (1_000_000 + o, 0, 1_000_000 + o)
+            })
+            .chain((0..74).map(|k| {
+                let o = (k as f64 * b) as u64;
+                (1_003_000 + o, 1, 9_000_000_000 + o)
+            }))
+            .collect();
+        ticks.sort();
+        let mut last = None;
+        for (at, p, st) in ticks {
+            last = c.tick(p, st, at).or(last);
+        }
+        assert!((last.expect("a tempo") - 128.0).abs() < 0.5, "the first clock stays followed");
     }
 }
 

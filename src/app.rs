@@ -4061,6 +4061,9 @@ impl App {
         }
         self.mpe_ports.clear();
         self.midi_held.clear();
+        // (the port numbers can point at other devices now, and every port's stamps start again:
+        // the clock is followed afresh - #999)
+        self.clock_follow.reset();
     }
     /// The tracks live input plays: Monitor In, or Auto and armed; else the selected MIDI track.
     fn live_targets(&self) -> Vec<u64> {
@@ -6318,14 +6321,14 @@ impl App {
     /// computer keyboard does.
     /// One clock message from an input set to Sync: ticks set the tempo, Start plays from the
     /// beginning, Continue from where Song Position put it, Stop stops.
-    pub fn follow_clock(&mut self, port: usize, m: [u8; 3], stamp: u64) {
+    pub fn follow_clock(&mut self, port: usize, m: [u8; 3], stamp: u64, at: u64) {
         if !self.ext_sync {
             return;
         }
         use craft_midi::sync::SyncMessage;
         match SyncMessage::parse(&m) {
             Some(SyncMessage::Clock) => {
-                if let Some(bpm) = self.clock_follow.tick(port, stamp) {
+                if let Some(bpm) = self.clock_follow.tick(port, stamp, at) {
                     let bpm = (bpm * 100.0).round() / 100.0;
                     // (a tempo followed from outside, not an edit: no undo step every few clocks -
                     // as Network Sync and the Tempo Follower)
@@ -6697,13 +6700,13 @@ impl App {
         let sync: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.sync_in.contains(n)).map(|(i, _)| i).collect();
         let surfaces: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.surface_in.contains(n)).map(|(i, _)| i).collect();
         let grids: Vec<usize> = mi.ports.iter().enumerate().filter(|(_, n)| self.prefs.grid_in.contains(n)).map(|(i, _)| i).collect();
-        let all: Vec<(usize, [u8; 3], u64)> = mi.poll().into_iter().filter(|(i, _, _)| !off.contains(i)).collect();
+        let all: Vec<crate::midi_in::InMsg> = mi.poll().into_iter().filter(|(i, _, _, _)| !off.contains(i)).collect();
         // clock, start, stop and song position: followed from inputs set to Sync, otherwise
         // ignored (they do not light the MIDI In indicator)
         let mut msgs: Vec<(usize, [u8; 3])> = vec![];
         let mut surface_msgs: Vec<[u8; 3]> = vec![];
         let mut grid_msgs: Vec<[u8; 3]> = vec![];
-        for (port, m, stamp) in all {
+        for (port, m, stamp, at) in all {
             if m[0] < 0xF0 && grids.contains(&port) {
                 // a pad grid launches clips and scenes
                 grid_msgs.push(m);
@@ -6712,7 +6715,7 @@ impl App {
                 surface_msgs.push(m);
             } else if m[0] >= 0xF0 {
                 if sync.contains(&port) {
-                    self.follow_clock(port, m, stamp);
+                    self.follow_clock(port, m, stamp, at);
                 }
             } else {
                 msgs.push((port, m));
@@ -9524,9 +9527,59 @@ mod app_tests {
         let mut ticks: Vec<(u64, usize)> = (0..96).map(|k| (1_000_000 + (k as f64 * a) as u64, 0)).chain((0..74).map(|k| (1_003_000 + (k as f64 * b) as u64, 1))).collect();
         ticks.sort();
         for (stamp, port) in ticks {
-            app.follow_clock(port, [0xF8, 0, 0], stamp);
+            app.follow_clock(port, [0xF8, 0, 0], stamp, stamp);
         }
         assert!((app.song.tempo - 128.0).abs() < 0.5, "the first input's tempo: {}", app.song.tempo);
+    }
+
+    /// Two Sync inputs whose own stamps count from different starts (as on Windows and Linux,
+    /// each from its own connection): the first sets the tempo, and when it stops the second -
+    /// its stamps far smaller - takes over by when its ticks arrive (#999: it was ignored for
+    /// good, its stamps saturating against the first port's).
+    #[test]
+    fn a_second_clock_input_takes_over_when_the_first_stops() {
+        let mut app = App::for_tests();
+        app.ext_sync = true;
+        app.song.tempo = 90.0;
+        let (a, b) = (60_000_000.0 / 128.0 / 24.0, 60_000_000.0 / 100.0 / 24.0);
+        for k in 0..97u64 {
+            let o = (k as f64 * a) as u64;
+            app.follow_clock(0, [0xF8, 0, 0], 5_000_000_000 + o, 10_000_000 + o);
+        }
+        assert!((app.song.tempo - 128.0).abs() < 0.5, "the first input's tempo: {}", app.song.tempo);
+        let last0 = 10_000_000 + (96.0 * a) as u64;
+        for k in 0..49u64 {
+            let o = (k as f64 * b) as u64;
+            app.follow_clock(1, [0xF8, 0, 0], 1_000_000 + o, last0 + 300_000 + o);
+        }
+        assert!((app.song.tempo - 100.0).abs() < 0.5, "the second input took over: {}", app.song.tempo);
+    }
+
+    /// Rescan MIDI Inputs starts the clock follower afresh: the port numbers can point at other
+    /// devices and every port's stamps start again, so a clock on another port right after the
+    /// rescan is followed - it was left out as "the other port" while the old one counted as
+    /// running (#999).
+    #[test]
+    fn a_rescan_follows_the_clock_afresh() {
+        let mut app = App::for_tests();
+        app.ext_sync = true;
+        app.song.tempo = 90.0;
+        let (a, b) = (60_000_000.0 / 128.0 / 24.0, 60_000_000.0 / 100.0 / 24.0);
+        for k in 0..97u64 {
+            let o = (k as f64 * a) as u64;
+            app.follow_clock(0, [0xF8, 0, 0], 1_000_000 + o, 1_000_000 + o);
+        }
+        assert!((app.song.tempo - 128.0).abs() < 0.5);
+        app.midi_rescanned();
+        // a clock on port 1, its first tick a millisecond after port 0's last
+        let next = 1_000_000 + (96.0 * a) as u64 + 1_000;
+        // (30 ticks: a tempo from them only if they were followed from the first - kept
+        // waiting the quiet time, as before, there would be too few)
+        for k in 0..30u64 {
+            let o = (k as f64 * b) as u64;
+            app.follow_clock(1, [0xF8, 0, 0], 2_000 + o, next + o);
+        }
+        assert!((app.song.tempo - 100.0).abs() < 0.5, "followed after the rescan: {}", app.song.tempo);
     }
 
     /// A sample or a library MIDI clip dropped in the middle of a clip on a lane takes the place
@@ -11284,7 +11337,7 @@ mod app_tests {
         // (c) a clock Stop
         fresh(&mut app);
         app.ext_sync = true;
-        app.follow_clock(0, [0xFC, 0, 0], 0);
+        app.follow_clock(0, [0xFC, 0, 0], 0, 0);
         assert_eq!(app.start_marker, marker, "a clock Stop keeps the marker");
         // (d) Continue Playback
         fresh(&mut app);
@@ -11464,7 +11517,7 @@ mod app_tests {
         for bpm in [100.0f64, 125.0] {
             for _ in 0..24 * 8 {
                 t += (60_000_000.0 / bpm / 24.0) as u64;
-                app.follow_clock(0, [0xF8, 0, 0], t);
+                app.follow_clock(0, [0xF8, 0, 0], t, t);
             }
             h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
         }
