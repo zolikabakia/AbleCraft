@@ -343,19 +343,25 @@ pub fn tracks_to_freeze_in(song: &Song, known: &[String]) -> (Vec<usize>, Vec<St
     (freeze, left)
 }
 
-/// The chains a portable export can't freeze but that use plug-ins: return tracks, the Main
-/// track and group tracks (they play what reaches them, so there is nothing of their own to
-/// render), by name. The export names them: it promised a Set that plays without its plug-ins,
-/// and their effects were silently missing elsewhere (#713).
+/// The chains a portable export can't freeze: group tracks, tracks with no clips that aren't
+/// frozen (they play live input or another track's sound - #1001), return tracks and the Main
+/// track - they play what reaches them, so there is nothing of their own to render.
+fn unfreezable(song: &Song) -> impl Iterator<Item = &Track> {
+    let tracks = song.tracks.iter().filter(|t| t.is_group || (t.frozen.is_none() && t.arrangement.is_empty() && !t.slots.iter().any(Option::is_some)));
+    tracks.chain(song.returns.iter()).chain(std::iter::once(&song.master))
+}
+
+/// The chains a portable export can't freeze but that use plug-ins (`unfreezable`), by name. The
+/// export names them: it promised a Set that plays without its plug-ins, and their effects were
+/// silently missing elsewhere (#713).
 pub fn chains_not_portable(song: &Song) -> Vec<String> {
-    let groups = song.tracks.iter().filter(|t| t.is_group);
-    groups.chain(song.returns.iter()).chain(std::iter::once(&song.master)).filter(|t| uses_plugins(&t.devices)).map(|t| t.name.clone()).collect()
+    unfreezable(song).filter(|t| uses_plugins(&t.devices)).map(|t| t.name.clone()).collect()
 }
 
 /// The plug-ins a portable export leaves live, one line a chain: "Return A: Valhalla Room (VST3),
-/// ..." for each return track, group track and the Main track that uses any (racks included).
-/// Their sound can't be frozen - they play what reaches them, there is nothing of their own to
-/// render - so the export asks before it goes on, naming them (#713, the person's decision).
+/// ..." for each chain it can't freeze (`unfreezable`) that uses any (racks included), so the
+/// export asks before it goes on, naming them (#713, the person's decision; tracks with no clips
+/// too - #1001).
 pub fn plugins_left_live(song: &Song) -> Vec<String> {
     fn names(ds: &[Device], out: &mut Vec<String>) {
         for d in ds {
@@ -367,10 +373,7 @@ pub fn plugins_left_live(song: &Song) -> Vec<String> {
             }
         }
     }
-    let groups = song.tracks.iter().filter(|t| t.is_group);
-    groups
-        .chain(song.returns.iter())
-        .chain(std::iter::once(&song.master))
+    unfreezable(song)
         .filter_map(|t| {
             let mut n = vec![];
             names(&t.devices, &mut n);
@@ -430,7 +433,7 @@ impl App {
         let mut still = if left.is_empty() {
             String::new()
         } else {
-            format!(" Still needs its plug-ins: {} - returns, Main and groups can't be frozen, so their plug-in effects are missing on a computer without them.", left.join(", "))
+            format!(" Still needs its plug-ins: {} - returns, Main, groups and tracks without clips can't be frozen, so their plug-in effects are missing on a computer without them.", left.join(", "))
         };
         // (a track whose plug-in isn't installed here isn't frozen: its render would be silence
         // or miss the effect - #744)
@@ -622,7 +625,29 @@ mod portable_tests {
         d
     }
 
-    /// A Set whose plug-ins are all on ordinary tracks (frozen by the export): nothing to ask,
+    /// A track with a plug-in but no clips - here an audio track playing another track's sound -
+    /// can't be frozen: the export asks first and names it, and its closing message says it still
+    /// needs its plug-in (#1001: it was neither frozen nor named).
+    #[test]
+    fn a_portable_export_asks_about_a_track_with_a_plug_in_and_no_clips() {
+        let mut app = App::for_tests();
+        let src = app.song.add_track(TrackKind::Audio, 0);
+        let fed = app.song.add_track(TrackKind::Audio, 1);
+        let src_name = app.song.tracks[src].name.clone();
+        app.song.tracks[fed].input = src_name;
+        let d = plug_named(&mut app, "Amp Sim");
+        app.song.tracks[fed].devices.push(d);
+        app.finish_edit();
+        let name = app.song.tracks[fed].name.clone();
+        assert_eq!(plugins_left_live(&app.song), vec![format!("{name}: Amp Sim (VST3)")]);
+        let queued = app.dialogs.queued();
+        app.export_portable();
+        assert_eq!(app.portable_ask.as_ref().map(|v| v.len()), Some(1), "asked first, naming it");
+        assert_eq!(app.dialogs.queued(), queued, "no file dialog yet");
+        assert!(chains_not_portable(&app.song).contains(&name), "the closing message names it too");
+    }
+
+    /// A Set whose plug-ins are all on tracks with clips (frozen by the export): nothing to ask,
     /// straight to the file dialog (#713).
     #[test]
     fn a_portable_export_with_plug_ins_on_tracks_only_asks_nothing() {
@@ -630,6 +655,8 @@ mod portable_tests {
         let t = app.song.add_track(TrackKind::Audio, 0);
         let d = plug_named(&mut app, "Track Verb");
         app.song.tracks[t].devices.push(d);
+        // (with a clip: a track the export freezes)
+        app.song.tracks[t].slots = vec![Some(crate::model::Clip::midi("c", [0, 0, 0], 4.0))];
         app.finish_edit();
         assert!(plugins_left_live(&app.song).is_empty());
         let queued = app.dialogs.queued();

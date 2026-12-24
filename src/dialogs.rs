@@ -229,7 +229,7 @@ impl App {
         let lines: Vec<(&str, bool)> = live.iter().map(|l| (l.as_str(), false)).chain(std::iter::once(("They stay in the copy as they are and are missing on a computer without them.", true))).collect();
         let mut pick = 0;
         crate::craftdlg::carrier("portable").show(ctx, |ui| {
-            crate::craftdlg::question(ui, "Export Portable Set?", "These plug-ins are on return tracks, groups or Main, which can't be frozen:", &lines, &["Cancel", "Export Anyway"], 1, &mut pick);
+            crate::craftdlg::question(ui, "Export Portable Set?", "These plug-ins are on return tracks, groups, Main or tracks without clips, which can't be frozen:", &lines, &["Cancel", "Export Anyway"], 1, &mut pick);
         });
         let go = pick == 2 || (pick == 0 && ctx.input(|i| i.key_pressed(Key::Enter)));
         let stop = pick == 1 || (pick == 0 && (ctx.input(|i| i.key_pressed(Key::Escape)) || crate::craftui::escape(ctx) || clicked_away));
