@@ -732,8 +732,11 @@ mod tests {
         assert!(create("chorus").is_none(), "only those");
         // (and the other way round: every device kind there is is made here exactly when it is
         // in KINDS - an arm added to create but not to KINDS was never checked - #1017)
-        for info in crate::fx::all_devices() {
-            assert_eq!(create(info.id).is_some(), KINDS.contains(&info.id), "{}: made on craft-libs only when it is in KINDS", info.id);
+        // (every kind there is: the offered ones and those kept off the browser - seven of KINDS
+        // are NOT_OFFERED, and all_devices leaves those out - #1029)
+        let ids = crate::fx::all_devices().into_iter().map(|i| i.id).chain(crate::fx::NOT_OFFERED);
+        for id in ids {
+            assert_eq!(create(id).is_some(), KINDS.contains(&id), "{id}: made on craft-libs only when it is in KINDS");
         }
     }
 
