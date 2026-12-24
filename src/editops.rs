@@ -673,12 +673,14 @@ impl App {
             self.notify("No slices could be made");
             return;
         }
-        // the new track right after the clip's own
+        // the new track right after the clip's own: a plain one - the slices stand in for the
+        // audio, as stems do, so the saved default MIDI track's effects, level and routing stay
+        // off them (#810, the person's decision; Convert to MIDI and MIDI import keep it)
         self.sel.set_track(TrackRef::Track(ti));
-        let nt = self.insert_track(TrackKind::Midi);
+        let nt = self.insert_plain_track(TrackKind::Midi);
         let t = &mut self.song.tracks[nt];
         t.name = clip.name.clone();
-        // (in the place of the default MIDI track's instrument, if it has one: never two)
+        // (the kit is the track's instrument: in the place of any it came with, never two - #265)
         let _ = t.put_device(kit, None, &[]);
         let n = midi.notes.len();
         if let Some(s) = slot {

@@ -9587,17 +9587,22 @@ mod app_tests {
         }
     }
 
-    /// Slice to New MIDI Track on a Set whose default MIDI track has an instrument and an
-    /// effect: the slicer's kit takes the instrument's place, the effect stays after it - one
-    /// instrument, never two (#265).
+    /// Slice to New MIDI Track on a Set whose default MIDI track has an instrument, an effect,
+    /// its own level, pan and output: the slices' track is a plain one with the kit as its one
+    /// instrument and the new-track mixer - the default track's effect, level and routing stay off
+    /// it, as off stems (#810, the person's decision); never two instruments (#265).
     #[test]
-    fn slicing_puts_one_instrument_on_a_default_track() {
+    fn slicing_makes_a_plain_track_with_one_instrument() {
         let dir = crate::test_dir::TestDir::new("slice-default");
         let mut app = App::for_tests();
         app.path = Some(dir.join("Set.ablecraft"));
         let mut d = crate::model::Track::new(1, "1 MIDI", TrackKind::Midi, [0, 0, 0]);
-        d.devices = vec![app.song.device("subtractive_synth").unwrap(), app.song.device("chorus").unwrap()];
+        d.devices = vec![app.song.device("subtractive_synth").unwrap(), app.song.device("room_reverb").unwrap()];
+        d.volume_db = -6.0;
+        d.pan = -0.3;
+        d.output = "Sends Only".into();
         app.prefs.default_midi_track = Some(serde_json::to_string(&d).unwrap());
+        let fresh = crate::model::Track::new(2, "fresh", TrackKind::Midi, [0, 0, 0]);
         let t = app.song.add_track(TrackKind::Audio, 0);
         let data = Arc::new(AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.01).sin() * 0.5).collect()]));
         let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
@@ -9608,8 +9613,9 @@ mod app_tests {
         app.slice_to_new_midi_track(3);
         let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && tr.name == "loop").expect("the sliced track");
         let kinds: Vec<&str> = nt.devices.iter().map(|d| d.kind.as_str()).collect();
-        assert_eq!(nt.devices.iter().filter(|d| d.is_instrument()).count(), 1, "{kinds:?}");
-        assert_eq!(kinds.last(), Some(&"chorus"), "the effect after the kit: {kinds:?}");
+        assert_eq!(kinds, vec!["drum_kit"], "the kit alone, the one instrument");
+        assert_eq!((nt.volume_db, nt.pan), (fresh.volume_db, fresh.pan), "a new track's level and pan");
+        assert_eq!(nt.output, fresh.output, "routed as a new track is");
     }
 
     /// Slice, Undo, slice another clip of the same name: the first slices' files are left as

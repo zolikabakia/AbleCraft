@@ -7,11 +7,13 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 810. Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) (Medium)
+### - [x] 810. Slice to New MIDI Track puts the default MIDI track's effects, level and routing on the slices (#779's case, for slices) (Medium)
 - **Decision:** The person's decision (2026-12-24): slices go plain - Slice to New MIDI Track makes its track with `insert_plain_track` (the kit only), as stems do; Convert to MIDI and MIDI import keep the default MIDI track. #265's test is rewritten to match (review/solutions.md #810).
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-22 10:45 UTC, commit `42162f48` (Cycle 4 medium review, part 5)
+- **Fixed:** 2026-12-24 01:36 UTC. The person decided slices go plain: Slice to New MIDI Track makes its track with insert_plain_track (as stems, #779), so the saved default MIDI track's effects, level, pan and routing stay off the slices; the kit is put in with put_device, so there is still one instrument (#265). Convert Drums/Melody/Harmony and MIDI import keep the default track, as decided. #265's test rewritten to match
+- **To verify:** app::app_tests::slicing_makes_a_plain_track_with_one_instrument (default MIDI track saved with Subtractive Synth + Room Reverb, -6 dB, 30 % L, Sends Only: the slices' track has exactly drum_kit and a new track's level, pan and output; with insert_track back it fails, [drum_kit, room_reverb]); the full suite passes (1122)
 
 `src/editops.rs:621`: The track comes from `insert_track` (defaults on), so the saved default MIDI track's devices, volume, pan, input and output stay on it; `put_device` only swaps the instrument. With a default MIDI track saved with a Reverb, -6 dB and 30% L, a sliced loop plays through that reverb, quieter and panned. Waits for the person: #265's fix kept the default track on purpose, and whether slices should drop it is an open question (asked 2026-12-21).
 
