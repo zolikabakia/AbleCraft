@@ -1242,10 +1242,11 @@ mod typing_tests {
         let field = egui::Id::new("tempo_field_test");
         ctx.data_mut(|d| d.insert_temp(key, field));
         crate::craftui::cancel_for_test(true);
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
             let resp = ui.interact(egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(40.0, 16.0)), field, egui::Sense::click());
             let _ = super::field_focus(ui, field, &resp);
-        });
+        })
+        .drop_without_applying_deltas();
         crate::craftui::cancel_for_test(false);
         assert_eq!(ctx.data(|d| d.get_temp::<egui::Id>(key)), None, "the field let go of");
     }
