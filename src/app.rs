@@ -1177,6 +1177,16 @@ impl App {
         if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "about") {
             app.show_about = true;
         }
+        // ABLECRAFT_SHOT_DIALOG=script shows the Script window docked, with the example the
+        // manual names in it and a line of its own marked as the assistant's (pictures)
+        if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "script") {
+            app.prefs.show_script = true;
+            app.prefs.script_popped = false;
+            app.script.name = crate::scriptview::EXAMPLES[0].0.to_string();
+            app.script.doc.person_edit(crate::scriptview::FADE_AND_SPREAD.to_string());
+            let v = app.script.doc.version;
+            let _ = app.script.doc.assistant_write(&crate::scriptview::FADE_AND_SPREAD.replace("math.min(0.25, c.beats / 4)", "math.min(0.5, c.beats / 4)"), Some(v), false);
+        }
         if std::env::var("ABLECRAFT_SHOT_DIALOG").is_ok_and(|v| v == "rename")
             && let Some(t) = app.song.tracks.first() {
                 app.renaming = Some((Rename::Track(TrackRef::Track(0)), t.name.clone()));
@@ -8250,6 +8260,7 @@ impl eframe::App for App {
         self.info_last = self.info.take();
         self.second_window_ui(&ctx);
         self.console_window(&ctx);
+        self.script_window(&ctx);
 
         self.edge_resize(&ctx);
         egui::Panel::top("titlebar")
@@ -8271,6 +8282,8 @@ impl eframe::App for App {
             .show(ui, |ui| self.status_bar(ui));
         // View > Console, docked above the status bar (it covers nothing)
         self.console_panel(ui);
+        // View > Script, docked at the right (src/scriptview.rs)
+        self.script_panel(ui);
         let full = ui.max_rect();
         // what is left between the control bar and the status bar
         let free = ui.available_rect_before_wrap();

@@ -25,6 +25,7 @@ Ctrl is Cmd on a Mac. **Help > Keyboard Shortcuts** shows the main ones in the p
 | Ctrl+Shift+K | Computer MIDI keyboard on / off |
 | Ctrl+Shift+C | Capture MIDI |
 | Ctrl+Shift+W | Second window (the mixer) |
+| Ctrl+Alt+P | Script window (write and run scripts) |
 | Ctrl+, | Settings |
 | ? or I | Show / hide the Info View |
 | F11 | Full screen |

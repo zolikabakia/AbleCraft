@@ -675,6 +675,10 @@ impl App {
         if check(ui, self.prefs.show_console, "Console", &crate::commands::keys("view.console")) {
             self.toggle_console();
         }
+        // (scripts the person and AI assistants write and run together: src/scriptview.rs)
+        if check(ui, self.prefs.show_script, "Script", &crate::commands::keys("view.script")) {
+            self.toggle_script();
+        }
         // (layout: the Arrangement's track headers and mixer controls on either side)
         if check(ui, self.prefs.arr_headers_left, "Track Headers on the Left", &crate::commands::keys("view.headers_left")) {
             self.prefs.arr_headers_left = !self.prefs.arr_headers_left;

@@ -28,8 +28,10 @@ Sets and samples stay on your computer.
   [docs/](docs/README.md) and as a PDF with each release.
 - **Demo songs:** **Help > Load 3-Minute Demo Song** plays an original track made only from
   AbleCraft's own instruments (also in [demo/](demo/)).
-- **Scripting and AI:** a local control channel for scripts and tests, and an MCP server so AI
-  assistants can build and export Sets.
+- **Scripting and AI:** a Script window (View > Script) where you and AI assistants write and run
+  the same Luau scripts: a whole edit in one go, one undo step, a trial run that changes nothing.
+  Also a local control channel for tests, and an MCP server so AI assistants can build and export
+  Sets.
 
 ### Screenshots
 
@@ -119,7 +121,9 @@ or piano roll. The devices on CraftLibs' effects keep their controls and saved s
 sound a little different, and what changed in the audio maths, by how much and why (and which
 devices keep their own design because CraftLibs has no match), is in
 [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and the other devices' DSP come from
-the SoundCraft crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). About 1,060 automated tests
+the SoundCraft crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). The Script window's
+language is Luau, run through `mlua` (CraftLibs has no scripting library yet; the engine,
+`src/script.rs`, is kept free of AbleCraft so AudioCraft and later CraftLibs can share it). About 1,170 automated tests
 check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 ## Licence

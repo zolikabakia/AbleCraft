@@ -135,4 +135,4 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** one sandboxed script engine behind both the window and the assistant's tools: one undo step, a trial run, limits
 
-- #1045 (Low - open, a feature the person asked for): a Script window where the person and the AI write and run the same scripts
+- #1045 (Low - fixed, not yet verified; a feature the person asked for): a Script window where the person and the AI write and run the same scripts

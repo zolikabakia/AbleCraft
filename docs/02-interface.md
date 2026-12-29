@@ -52,6 +52,42 @@ make it taller. Chapter 5 and 6.
 The **Info View** (bottom left) explains whatever is under the pointer. The **status line**
 along the bottom reports what just happened; the track name and its CPU share sit at the right.
 
+## Script window
+
+**View > Script** (**Ctrl+Alt+P**) opens a window, docked at the right (**Pop Out** gives it a
+window of its own), where you write short programs that edit the Set in one go: loops and
+conditions instead of a hundred clicks. Scripts are in **Luau**, a small, easy-to-read version
+of Lua. For example, this makes every track pan to the middle:
+
+```lua
+for _, t in ipairs(app.info().tracks) do
+  app.set_mix{track = t.track, pan = 0}
+end
+```
+
+- `app.info()` reads the Set (tracks numbered from 0, their devices and clips). `app.add_track{...}`,
+  `app.add_clip{...}`, `app.set_clip{...}` (a clip's name, gain, pan and fades), `app.set_mix{...}`
+  and the rest change it; `app.command("edit.duplicate")` runs a menu action on what the script
+  selected with `app.select{...}`. `print(...)` writes to the **Output** below the editor.
+- **Run** applies the script as **one undo step**: Ctrl+Z takes all of it back. If the script
+  stops with an error, or you click **Stop**, nothing changes. **Trial Run** lists what it would
+  change and changes nothing. Playing and launching clips happen once it has finished.
+- A script can only use AbleCraft's own actions: it can't open or save files, reach the
+  network or start programs. It stops by itself after 10 seconds or when it uses too much
+  memory, and the window stays usable while it runs. If you edit the Set while a script runs,
+  your edit is kept and the script's result is not applied: run it again.
+- The editor colours the code and numbers its lines; a line with an error is marked red, with
+  the message in the output. **Saved** lists your saved scripts (name one and click **Save**;
+  they go in AbleCraft's `Scripts` folder) and two examples, one of which fades every audio clip
+  shorter than one bar and spreads them across the stereo field. The ▶ beside a saved script
+  opens and runs it.
+- AI assistants connected over MCP (Options > AI Assistants) write into the same window, and you
+  see their code as they write it. The coloured bar beside each line shows who wrote it last (you,
+  or the assistant). An assistant never writes over what you typed since it last read the script:
+  it reads your version first, or puts its own beside yours for you to **Use** or **Dismiss**. With
+  **Ask me before each change** on, a script an assistant wants to run waits for your Allow, and
+  the question shows the whole script.
+
 ## Themes and size
 
 **Options > Settings > Theme & Colors** picks one of 25 themes (the default is AbleCraft's own

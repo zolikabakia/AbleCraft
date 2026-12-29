@@ -167,6 +167,7 @@ impl App {
             "view.show_clip_view" => self.show_detail = !self.show_detail,
             "view.browser" => self.show_browser = !self.show_browser,
             "view.console" => self.toggle_console(),
+            "view.script" => self.toggle_script(),
             "view.headers_left" => {
                 self.prefs.arr_headers_left = !self.prefs.arr_headers_left;
                 self.prefs_dirty = true;

@@ -109,6 +109,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("view.show_clip_view", "View", "Show Clip View", "Ctrl+Alt+L"),
     c("view.browser", "View", "Browser", "Ctrl+Alt+5"),
     c("view.console", "View", "Console", "Ctrl+Alt+K"),
+    c("view.script", "View", "Script", "Ctrl+Alt+P"),
     c("view.headers_left", "View", "Track Headers on the Left", "Ctrl+Alt+J"),
     c("view.groove_pool", "View", "Groove Pool", "Ctrl+Alt+6"),
     c("view.search_browser", "View", "Search in Browser", "Ctrl+F"),

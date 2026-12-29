@@ -1,9 +1,8 @@
-// ROUND-1-ONLY: the Script window (round 2, src/scripteditor.rs) uses what is unused here yet
-#![allow(dead_code)]
 //! Scripts (the Script window, #1045): the person and the AI write and run the same scripts, in
 //! Luau (Lua's sandboxed version, through `mlua`). This file is the part with no AbleCraft in it:
 //! the engine, the shared text and the colours, so AudioCraft can take it over as it is (its
-//! #883). `src/scriptview.rs` connects it to AbleCraft's own actions and draws the window.
+//! #883). `src/scriptview.rs` connects it to AbleCraft's own actions; `src/scripteditor.rs` draws
+//! the window.
 //!
 //! What a script can reach: Luau's own libraries without the ones that reach outside (no `io`,
 //! `os`, `debug`, `require`, `loadstring`, `getfenv`/`setfenv`, `coroutine`), `print`, and one

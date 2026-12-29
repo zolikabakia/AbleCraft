@@ -1,7 +1,6 @@
-// ROUND-1-ONLY: the Script window (round 2, src/scripteditor.rs) uses what is unused here yet
-#![allow(dead_code)]
 //! The Script window (View > Script, #1045): one script the person and AI assistants write and
-//! run together, in Luau (the engine and the shared text are `src/script.rs`).
+//! run together, in Luau (the engine and the shared text are `src/script.rs`; the window is drawn
+//! by `src/scripteditor.rs`).
 //!
 //! Running: the script works on a copy of the open Set. AbleCraft's own actions are its tools -
 //! the MCP tools (`src/mcp.rs`) by the same names and settings, and the menu commands through

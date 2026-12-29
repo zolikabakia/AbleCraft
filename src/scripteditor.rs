@@ -1,0 +1,484 @@
+//! The Script window's face (View > Script, #1045): docked at the right of the main window or
+//! popped out into its own, with Run, Trial Run and Stop, the code editor (Luau in colour, line
+//! numbers, who wrote each line, the error's line marked), the output, and saved scripts that run
+//! from its Saved menu. The running and the shared text are `src/scriptview.rs` and
+//! `src/script.rs`; this file only draws them and passes on what the person does. It works with no
+//! AI connected: an assistant's writing shows here as it happens.
+
+use crate::app::App;
+use crate::script::Author;
+use crate::scriptview::{EXAMPLES, OutKind};
+use egui::{Color32, RichText, Sense, vec2};
+use std::path::PathBuf;
+
+/// The folder saved scripts go in.
+pub fn scripts_dir() -> PathBuf {
+    crate::prefs::app_dir().join("Scripts")
+}
+
+/// A saved script's file name from what the person typed: letters, digits, spaces, '-' and '_'
+/// only, at most 64 characters.
+fn file_name(name: &str) -> Option<String> {
+    let n: String = name.trim().chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).take(64).collect();
+    let n = n.trim().to_string();
+    (!n.is_empty()).then_some(n)
+}
+
+/// The saved scripts, by name (at most 200).
+pub fn saved_scripts() -> Vec<String> {
+    saved_in(&scripts_dir())
+}
+
+fn saved_in(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| d.filter_map(Result::ok).filter_map(|e| e.path().file_name()?.to_str()?.strip_suffix(".luau").map(str::to_string)).take(200).collect())
+        .unwrap_or_default();
+    v.sort_by_key(|n| n.to_lowercase());
+    v
+}
+
+fn read_saved(name: &str) -> Result<String, String> {
+    read_in(&scripts_dir(), name)
+}
+
+fn read_in(dir: &std::path::Path, name: &str) -> Result<String, String> {
+    let n = file_name(name).ok_or("no such script")?;
+    let p = dir.join(format!("{n}.luau"));
+    let len = std::fs::metadata(&p).map_err(|e| format!("could not open {n}: {e}"))?.len();
+    if len as usize > crate::script::MAX_CODE {
+        return Err(format!("{n} is {} KB; a script may be at most {} KB", len / 1024, crate::script::MAX_CODE / 1024));
+    }
+    let bytes = std::fs::read(&p).map_err(|e| format!("could not open {n}: {e}"))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn write_saved(name: &str, text: &str) -> Result<String, String> {
+    write_in(&scripts_dir(), name, text)
+}
+
+fn write_in(dir: &std::path::Path, name: &str, text: &str) -> Result<String, String> {
+    let n = file_name(name).ok_or("give the script a name (letters, digits, spaces)")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+    crate::files::write_atomic(dir.join(format!("{n}.luau")), text)?;
+    Ok(n)
+}
+
+/// The editor's colours for each kind of word, the line author marks, and the error mark.
+fn tok_color(k: crate::script::Tok) -> Color32 {
+    use crate::script::Tok;
+    match k {
+        Tok::Plain => crate::widgets::TEXT(),
+        Tok::Keyword => Color32::from_rgb(0xF0, 0x8A, 0x3C),
+        Tok::Builtin => Color32::from_rgb(0xB9, 0x91, 0xF2),
+        Tok::App => Color32::from_rgb(0xE8, 0xC4, 0x4A),
+        Tok::Str => Color32::from_rgb(0x8F, 0xC8, 0x6A),
+        Tok::Num => Color32::from_rgb(0x6F, 0xB4, 0xEE),
+        Tok::Comment => crate::widgets::DIM(),
+    }
+}
+const PERSON_COL: Color32 = Color32::from_rgb(0x4F, 0xB0, 0x7A);
+const ASSISTANT_COL: Color32 = Color32::from_rgb(0x9B, 0x7C, 0xF0);
+
+fn author_col(a: Author) -> Color32 {
+    match a {
+        Author::Person => PERSON_COL,
+        Author::Assistant => ASSISTANT_COL,
+    }
+}
+
+/// The script coloured for the editor (one row per line: no wrapping).
+fn highlight(src: &str, font: &egui::FontId) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+    for (r, k) in crate::script::tokens(src) {
+        job.append(&src[r], 0.0, egui::TextFormat { font_id: font.clone(), color: tok_color(k), ..Default::default() });
+    }
+    job
+}
+
+/// What the window's controls asked for in a frame (done after it is drawn).
+#[derive(Default)]
+struct Act {
+    run: bool,
+    trial: bool,
+    stop: bool,
+    pop: bool,
+    close: bool,
+    save: bool,
+    open: Option<String>,
+    run_saved: Option<String>,
+    example: Option<usize>,
+    use_beside: bool,
+    dismiss_beside: bool,
+    clear: bool,
+}
+
+impl App {
+    /// View > Script on or off.
+    pub(crate) fn toggle_script(&mut self) {
+        self.prefs.show_script = !self.prefs.show_script;
+        self.prefs_dirty = true;
+    }
+
+    /// The Script window docked at the right of the main window (`script_window` when popped
+    /// out).
+    pub(crate) fn script_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.prefs.show_script || self.prefs.script_popped {
+            return;
+        }
+        let wide = (ui.available_width() * 0.6).max(320.0);
+        let mut act = Act::default();
+        egui::Panel::right("script")
+            .resizable(true)
+            .default_size(460.0)
+            .size_range(300.0..=wide)
+            .frame(egui::Frame::new().fill(crate::widgets::PANEL()).inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 6 }))
+            .show(ui, |ui| act = self.script_contents(ui, false));
+        self.script_act(act);
+    }
+
+    /// The Script window popped out: a window of its own. Closing it hides the window; Dock puts
+    /// it back.
+    pub(crate) fn script_window(&mut self, ctx: &egui::Context) {
+        if !self.prefs.show_script || !self.prefs.script_popped {
+            return;
+        }
+        let vid = egui::ViewportId::from_hash_of("ablecraft_script");
+        let builder = egui::ViewportBuilder::default().with_title("AbleCraft - Script").with_inner_size([720.0, 640.0]).with_min_inner_size([420.0, 300.0]);
+        let mut act = Act::default();
+        ctx.show_viewport_immediate(vid, builder, |ui, _class| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(crate::widgets::PANEL()).inner_margin(egui::Margin::same(8)))
+                .show(ui, |ui| act = self.script_contents(ui, true));
+            if ui.ctx().input(|i| i.viewport().close_requested()) {
+                act.close = true;
+            }
+        });
+        self.script_act(act);
+    }
+
+    /// The window's controls, editor and output, docked or in its own window.
+    fn script_contents(&mut self, ui: &mut egui::Ui, popped: bool) -> Act {
+        let mut act = Act::default();
+        let running = self.script.run.is_some();
+        ui.horizontal(|ui| {
+            if !popped {
+                ui.label(RichText::new("Script").strong());
+                ui.separator();
+            }
+            if ui.add_enabled(!running, egui::Button::new("\u{25B6} Run")).on_hover_text("Runs the script: its edits become one undo step; an error or Stop changes nothing").clicked() {
+                act.run = true;
+            }
+            if ui.add_enabled(!running, egui::Button::new("Trial Run")).on_hover_text("Runs the script on a copy and lists what it would change: the Set stays as it is").clicked() {
+                act.trial = true;
+            }
+            if ui.add_enabled(running, egui::Button::new("\u{25A0} Stop")).on_hover_text("Stops the script: nothing it did is kept").clicked() {
+                act.stop = true;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !popped && ui.button("\u{00D7}").on_hover_text(format!("Hide the Script window ({})", crate::commands::keys("view.script"))).clicked() {
+                    act.close = true;
+                }
+                let (label, hint) = if popped { ("Dock", "Puts the Script window back at the right of the main window") } else { ("Pop Out", "Opens the Script window in a window of its own") };
+                if ui.button(label).on_hover_text(hint).clicked() {
+                    act.pop = true;
+                }
+            });
+        });
+        // saved scripts, and who wrote what (on a row of their own: the docked window is narrow)
+        ui.horizontal(|ui| {
+            ui.menu_button("Saved", |ui| {
+                ui.label(RichText::new("Examples").color(crate::widgets::DIM()));
+                for (i, (title, _)) in EXAMPLES.iter().enumerate() {
+                    if ui.button(*title).on_hover_text("Puts the example in the editor").clicked() {
+                        act.example = Some(i);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let saved = saved_scripts();
+                if saved.is_empty() {
+                    ui.label(RichText::new("No saved scripts yet: name one and click Save").color(crate::widgets::DIM()));
+                }
+                for n in saved {
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!running, egui::Button::new("\u{25B6}")).on_hover_text(format!("Opens {n} and runs it")).clicked() {
+                            act.run_saved = Some(n.clone());
+                            ui.close();
+                        }
+                        if ui.button(&n).on_hover_text("Opens it in the editor").clicked() {
+                            act.open = Some(n.clone());
+                            ui.close();
+                        }
+                    });
+                }
+            })
+            .response
+            .on_hover_text(format!("Saved scripts (in {}) and examples", scripts_dir().display()));
+            ui.add(egui::TextEdit::singleline(&mut self.script.name).desired_width(150.0).hint_text("name"));
+            if ui.button("Save").on_hover_text("Saves the script under this name, to run it again from Saved").clicked() {
+                act.save = true;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new("assistant").size(11.0).color(crate::widgets::DIM()));
+                ui.label(RichText::new("\u{258C}").color(ASSISTANT_COL));
+                ui.label(RichText::new("you").size(11.0).color(crate::widgets::DIM()));
+                ui.label(RichText::new("\u{258C}").color(PERSON_COL));
+            });
+        });
+        // the run's state
+        let status = match &self.script.run {
+            Some(r) => r.status(),
+            None => self.script.note.clone().or_else(|| self.script.result.clone()).unwrap_or_else(|| "Luau. app.<action>{...} runs AbleCraft's actions; print(...) writes below.".into()),
+        };
+        let col = if self.script.error.is_some() && self.script.run.is_none() && self.script.note.is_none() { crate::widgets::RED } else { crate::widgets::DIM() };
+        ui.add(egui::Label::new(RichText::new(status).color(col).size(11.0)).truncate());
+        // an assistant's version beside the person's
+        if let Some(p) = self.script.doc.proposal.clone() {
+            egui::Frame::new().stroke(egui::Stroke::new(1.0, ASSISTANT_COL)).inner_margin(egui::Margin::same(6)).corner_radius(3.0).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("An AI assistant's version, put beside yours (it didn't overwrite your typing)").color(ASSISTANT_COL).size(11.0));
+                    if ui.button("Use It").on_hover_text("Replaces your script with the assistant's version").clicked() {
+                        act.use_beside = true;
+                    }
+                    if ui.button("Dismiss").clicked() {
+                        act.dismiss_beside = true;
+                    }
+                });
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
+                egui::ScrollArea::both().id_salt(("script_beside", popped)).max_height(140.0).show(ui, |ui| {
+                    ui.add(egui::Label::new(highlight(&p, &font)).extend());
+                });
+            });
+        }
+        let out_h = (ui.available_height() * 0.3).clamp(70.0, 240.0);
+        let editor_h = (ui.available_height() - out_h - 30.0).max(80.0);
+        egui::Frame::new().fill(crate::widgets::WIN()).corner_radius(3.0).show(ui, |ui| {
+            ui.set_height(editor_h);
+            ui.set_width(ui.available_width());
+            self.script_editor(ui, popped);
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Output").strong().size(11.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Clear").clicked() {
+                    act.clear = true;
+                }
+            });
+        });
+        let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
+        let n = self.script.output.len();
+        egui::ScrollArea::both().id_salt(("script_output", popped)).auto_shrink([false, false]).stick_to_bottom(true).max_height(out_h).show_rows(ui, row_h, n, |ui, range| {
+            for l in &self.script.output[range] {
+                let col = match l.kind {
+                    OutKind::Error => crate::widgets::RED,
+                    OutKind::Change => crate::widgets::TEXT(),
+                    OutKind::Print => Color32::from_rgb(0xD8, 0xD8, 0xD8),
+                    OutKind::Info => crate::widgets::DIM(),
+                };
+                ui.add(egui::Label::new(RichText::new(&l.text).monospace().color(col)).extend());
+            }
+        });
+        act
+    }
+
+    /// The code editor: line numbers, who wrote each line, the error's line marked, Luau in
+    /// colour. The person's typing goes into the shared text as it is typed.
+    fn script_editor(&mut self, ui: &mut egui::Ui, popped: bool) {
+        let font = egui::TextStyle::Monospace.resolve(ui.style());
+        let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
+        let char_w = ui.painter().layout_no_wrap("0".into(), font.clone(), Color32::WHITE).size().x;
+        let mut buf = self.script.doc.text.clone();
+        let lines = buf.split('\n').count();
+        let gutter_w = (lines.to_string().len().max(2) as f32) * char_w + 16.0;
+        let err = self.script.error.clone();
+        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| ui.painter().layout_job(highlight(text.as_str(), &font));
+        let mut gutter = None;
+        egui::ScrollArea::both().id_salt(("script_editor_scroll", popped)).auto_shrink([false, false]).show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let (grect, _) = ui.allocate_exact_size(vec2(gutter_w, (lines as f32 * row_h + 8.0).max(ui.available_height())), Sense::hover());
+                let out = egui::TextEdit::multiline(&mut buf)
+                    .id(egui::Id::new(("script_editor", popped)))
+                    .code_editor()
+                    .lock_focus(true)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(lines.max(12))
+                    .frame(egui::Frame::NONE)
+                    .hint_text("-- Write a script here, or ask an AI assistant to.\n-- app.info() reads the Set; app.set_mix{track = 0, pan = -0.5} changes it.")
+                    .layouter(&mut layouter)
+                    .show(ui);
+                gutter = Some((grect, out.galley_pos, out.galley.clone(), out.text_clip_rect));
+            });
+        });
+        // the gutter, drawn from where the editor's rows landed
+        if let Some((grect, pos, galley, clip)) = gutter {
+            let painter = ui.painter().with_clip_rect(clip.union(grect).intersect(ui.clip_rect()));
+            let mut line = 0usize;
+            let mut start_row = true;
+            for row in &galley.rows {
+                if start_row {
+                    let r = row.rect().translate(pos.to_vec2());
+                    let y = r.center().y;
+                    let marked = err.as_ref().and_then(|e| e.line) == Some(line + 1);
+                    if marked {
+                        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(grect.left(), r.top()), egui::pos2(ui.max_rect().right(), r.bottom())), 0.0, crate::widgets::RED.gamma_multiply(0.22));
+                        painter.circle_filled(egui::pos2(grect.left() + 5.0, y), 3.5, crate::widgets::RED);
+                    }
+                    if let Some(a) = self.script.doc.authors.get(line).copied().flatten() {
+                        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(grect.right() - 5.0, r.top()), egui::pos2(grect.right() - 2.0, r.bottom())), 0.0, author_col(a));
+                    }
+                    painter.text(egui::pos2(grect.right() - 8.0, y), egui::Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), if marked { crate::widgets::RED } else { crate::widgets::DIM() });
+                    line += 1;
+                }
+                start_row = row.ends_with_newline;
+            }
+            // the error's message where the mark is
+            if let Some(e) = err.as_ref().filter(|e| e.line.is_some())
+                && let Some(row) = galley.rows.iter().filter(|r| r.ends_with_newline).nth(e.line.unwrap_or(1).saturating_sub(2)).or(galley.rows.first()) {
+                    let r = row.rect().translate(pos.to_vec2());
+                    let hit = egui::Rect::from_min_max(egui::pos2(grect.left(), r.top()), egui::pos2(grect.left() + 12.0, r.bottom()));
+                    let _ = ui.interact(hit, egui::Id::new(("script_err", popped)), Sense::hover()).on_hover_text(&e.message);
+                }
+        }
+        if buf != self.script.doc.text {
+            self.script.doc.person_edit(buf);
+            self.script.note = None;
+        }
+    }
+
+    /// What the window's controls asked for.
+    fn script_act(&mut self, act: Act) {
+        if act.stop {
+            self.script_stop();
+        }
+        if act.use_beside {
+            self.script.doc.use_proposal();
+        }
+        if act.dismiss_beside {
+            self.script.doc.proposal = None;
+        }
+        if let Some(i) = act.example {
+            let (title, code) = EXAMPLES[i];
+            self.script.doc.replace(code);
+            self.script.name = title.to_string();
+            self.script.error = None;
+        }
+        for (name, run) in [(act.open, false), (act.run_saved, true)] {
+            let Some(name) = name else { continue };
+            match read_saved(&name) {
+                Ok(code) => {
+                    self.script.doc.replace(&code);
+                    self.script.name = name;
+                    self.script.error = None;
+                    self.script.note = None;
+                    if run {
+                        let _ = self.script_start(false, Author::Person);
+                    }
+                }
+                Err(e) => self.script.note = Some(e),
+            }
+        }
+        if act.save {
+            self.script.note = Some(match write_saved(&self.script.name, &self.script.doc.text) {
+                Ok(n) => {
+                    self.script.name = n.clone();
+                    format!("Saved as {n} (Saved menu).")
+                }
+                Err(e) => e,
+            });
+        }
+        if act.run || act.trial {
+            self.script.note = None;
+            if let Err(e) = self.script_start(act.trial, Author::Person) {
+                self.status = e;
+            }
+        }
+        if act.clear {
+            self.script.output.clear();
+            self.script.output_dropped = 0;
+        }
+        if act.pop {
+            self.prefs.script_popped = !self.prefs.script_popped;
+            self.prefs_dirty = true;
+        }
+        if act.close {
+            self.prefs.show_script = false;
+            self.prefs_dirty = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Song, TrackKind};
+
+    fn app_with_set() -> App {
+        let mut app = App::for_tests();
+        app.mcp.ctx = Some(egui::Context::default());
+        app.song = Song::empty();
+        app.song.add_track(TrackKind::Midi, 0);
+        app.song.fix();
+        app.changed();
+        app.finish_edit();
+        app
+    }
+
+    fn output(app: &App) -> String {
+        app.script.output.iter().map(|l| format!("{:?}: {}\n", l.kind, l.text)).collect()
+    }
+
+    /// The window: Run runs the editor's script and its output shows; the line numbers are
+    /// drawn; a failing script marks its line and says what went wrong; Trial Run and Stop are
+    /// there to click.
+    #[test]
+    fn the_window_runs_the_script_and_marks_its_error() {
+        let mut app = app_with_set();
+        app.prefs.show_script = true;
+        let mut h = crate::testui::Harness::new(900.0, 700.0);
+        app.script.doc.replace("print('hello from the script')\napp.add_track{name = 'From the window'}\n");
+        let mut view = |ui: &mut egui::Ui| {
+            let act = app.script_contents(ui, false);
+            app.script_act(act);
+            app.script_logic(&ui.ctx().clone());
+        };
+        h.frame(vec![], &mut view);
+        assert!(h.find("\u{25B6} Run").is_some() && h.find("Trial Run").is_some() && h.find("\u{25A0} Stop").is_some(), "{:?}", h.labels());
+        assert!(h.painted.iter().any(|t| t == "1") && h.painted.iter().any(|t| t == "2"), "line numbers");
+        assert!(h.click_label("\u{25B6} Run", &mut view));
+        for _ in 0..5 {
+            h.frame(vec![], &mut view);
+        }
+        drop(view);
+        assert!(app.song.tracks.iter().any(|t| t.name == "From the window"), "{}", output(&app));
+        assert!(output(&app).contains("hello from the script"));
+        app.script.doc.replace("local a = 1\napp.set_mix{track = 42}\n");
+        let mut view = |ui: &mut egui::Ui| {
+            let act = app.script_contents(ui, false);
+            app.script_act(act);
+            app.script_logic(&ui.ctx().clone());
+        };
+        assert!(h.click_label("\u{25B6} Run", &mut view));
+        for _ in 0..5 {
+            h.frame(vec![], &mut view);
+        }
+        assert!(h.painted.iter().any(|t| t.contains("Line 2") && t.contains("no track 42")), "the error is said: {:?}", h.painted);
+        drop(view);
+        assert_eq!(app.script.error.as_ref().and_then(|e| e.line), Some(2));
+    }
+
+    /// Saved scripts: saved under a plain name, listed, and opened again; a name can't leave
+    /// the Scripts folder.
+    #[test]
+    fn saved_scripts_come_back() {
+        let dir = crate::test_dir::TestDir::new("scripts-saved");
+        let n = write_in(&dir, "../Fade them!", "print(1)").unwrap();
+        assert_eq!(n, "Fade them");
+        assert!(dir.join("Fade them.luau").is_file(), "inside the folder");
+        assert_eq!(saved_in(&dir), ["Fade them"]);
+        assert_eq!(read_in(&dir, "Fade them").unwrap(), "print(1)");
+        assert!(write_in(&dir, "../..", "x").is_err());
+        assert!(read_in(&dir, "nothing").is_err());
+    }
+}

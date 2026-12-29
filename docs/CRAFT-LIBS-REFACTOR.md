@@ -1805,3 +1805,11 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
     `ISSUES(31).md` concerned the moved code.
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).
+- **Stays for now (craft-libs has no equivalent), 2026-12-29:** the Script window's engine (#1045).
+  CraftLibs at `511f4e8` has no scripting crate, so the Luau engine is AbleCraft's own, on
+  `mlua` with `luau0-src` (vendored in `vendor/crates`). It is written to move: `src/script.rs`
+  holds nothing of AbleCraft (the sandbox, the limits, the shared text with who wrote each line,
+  the colours) and takes the action names it offers from its caller, so AudioCraft's #883 can
+  use the same file, and it can become a craft-libs crate when both apps use it. The window
+  (`src/scripteditor.rs`) is drawn like the Console, with egui's text editor; the actions a
+  script runs are AbleCraft's MCP tools and commands (`src/scriptview.rs`).
