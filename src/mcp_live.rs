@@ -75,7 +75,7 @@ pub fn command_level(id: &str) -> Option<u8> {
         | "view.zoom_in" | "view.zoom_out" | "view.expand_clip_view"
         // (the Console's place, the Arrangement's header side and Follow are saved settings
         // too: #604)
-        | "view.console" | "view.headers_left" | "options.follow"
+        | "view.console" | "view.headers_left" | "options.follow" | "view.script"
         // (and the Info View and History panel switches: #649)
         | "view.info" | "view.history_panel"
     ) {
@@ -106,6 +106,10 @@ fn bearer_token(header: &str) -> Option<&str> {
 pub fn call_level(name: &str, args: &Value) -> Option<u8> {
     if name == "run_command" {
         return command_level(args.get("id").and_then(Value::as_str).unwrap_or(""));
+    }
+    // (a trial run changes nothing: reading level, and nobody is asked)
+    if name == "script_run" && crate::scriptview::is_trial(args) {
+        return Some(0);
     }
     crate::mcp::tool_level(name)
 }
@@ -889,6 +893,12 @@ fn describe_call_upto(name: &str, args: &Value, most: usize) -> String {
         "map_modulator" => "map a modulator",
         "reset_device" => "reset a device to its defaults",
         "select" => "select",
+        "set_clip" => "change a clip",
+        "script_read" => "read the script",
+        "script_write" => "write the script",
+        "script_run" if crate::scriptview::is_trial(args) => "trial-run the script (changes nothing)",
+        "script_run" => "run the script in the Script window",
+        "script_output" => "read the script's output",
         "run_command" => {
             let id = args.get("id").and_then(Value::as_str).unwrap_or("?");
             return match crate::commands::COMMANDS.iter().find(|c| c.id == id) {
@@ -944,7 +954,11 @@ impl App {
             }
             Some(asked) => {
                 // (in full in the window; cut short in the log)
-                let what = asked.iter().map(|(n, a)| describe_call_full(n, a)).collect::<Vec<_>>().join("\n");
+                let mut what = asked.iter().map(|(n, a)| describe_call_full(n, a)).collect::<Vec<_>>().join("\n");
+                // a script to run: the window shows it whole, and it runs only as shown (src/scriptview.rs)
+                if asked.iter().any(|(n, _)| n == "script_run") {
+                    what.push_str(&self.script_asked());
+                }
                 self.mcp_log(format!("waiting for you: {}", asked.iter().map(|(n, a)| describe_call(n, a)).collect::<Vec<_>>().join("; ")));
                 self.mcp.pending.push_back(McpPending { msg: req.msg, reply: req.reply, at: req.at, what, asked });
             }
@@ -1249,8 +1263,10 @@ impl App {
     }
 
     /// The live tools only the running app has: live_state, launch, save_project.
-    fn mcp_live_tool(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
+    pub(crate) fn mcp_live_tool(&mut self, name: &str, args: &Value) -> Option<Result<Value, String>> {
         Some(match name {
+            // the Script window (src/scriptview.rs)
+            "script_read" | "script_write" | "script_run" | "script_output" => self.script_mcp(name, args),
             "live_state" => Ok(self.live_state()),
             // (on its own it is answered at the person's next change, in mcp_logic)
             "wait_for_change" => Err("send wait_for_change on its own, not in a batch: it answers at the person's next change".into()),
@@ -1519,7 +1535,9 @@ impl App {
             return None;
         }
         let level = self.prefs.mcp_level.min(3);
-        let asked: Vec<(String, Value)> = calls_in(msg).into_iter().filter(|(name, args)| call_level(name, args).is_some_and(|l| l >= 2 && l <= level)).collect();
+        // (writing the script changes no Set, never lands over the person's typing, and shows in
+        // the Script window as it is written: running it is what asks)
+        let asked: Vec<(String, Value)> = calls_in(msg).into_iter().filter(|(name, args)| name != "script_write" && call_level(name, args).is_some_and(|l| l >= 2 && l <= level)).collect();
         (!asked.is_empty()).then_some(asked)
     }
 
@@ -1774,17 +1792,7 @@ impl App {
             self.changed();
         }
         if let Some((play, bar)) = transport {
-            if let Some(b) = bar {
-                let beat = b * self.song.bar_len();
-                self.set_position(beat);
-            }
-            match play {
-                Some(true) if !self.engine.lock().playing => self.play(),
-                // (stopping a stopped transport leaves the playhead where it is - at the bar just
-                // given - not sent home as a second press of Stop does: #804)
-                Some(false) => self.stop(),
-                _ => {}
-            }
+            self.apply_transport(play, bar);
         }
         if let Some((name, args)) = calls_in(m).into_iter().next() {
             let failed = reply.as_ref().and_then(|r| r.pointer("/result/isError")).and_then(Value::as_bool).unwrap_or(false);
@@ -1792,6 +1800,33 @@ impl App {
             self.mcp_log(if failed { format!("{}  failed: {said}", describe_call(&name, &args)) } else { format!("{}  ok", describe_call(&name, &args)) });
         }
         reply
+    }
+
+    /// The message being answered is one the person allowed from the Allow window.
+    pub(crate) fn mcp_person_allowed(&self) -> bool {
+        self.mcp.listed.is_some()
+    }
+
+    /// Edit steps an assistant made outside its call (a script it ran that ended later): they
+    /// wake no assistant waiting for the person.
+    pub(crate) fn mcp_count_own_edits(&mut self, n: u64) {
+        self.mcp.own_edits = self.mcp.own_edits.wrapping_add(n);
+    }
+
+    /// What a `transport` call asked for (play or stop, a bar to move to), done: for assistants,
+    /// and for a script once it has ended (src/scriptview.rs).
+    pub(crate) fn apply_transport(&mut self, play: Option<bool>, bar: Option<f64>) {
+        if let Some(b) = bar {
+            let beat = b * self.song.bar_len();
+            self.set_position(beat);
+        }
+        match play {
+            Some(true) if !self.engine.lock().playing => self.play(),
+            // (stopping a stopped transport leaves the playhead where it is - at the bar just
+            // given - not sent home as a second press of Stop does: #804)
+            Some(false) => self.stop(),
+            _ => {}
+        }
     }
 
     /// The rate limit and the permission level for one tool call.

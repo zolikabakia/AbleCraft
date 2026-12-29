@@ -45,9 +45,15 @@ pub struct Studio {
 pub fn tool_level(name: &str) -> Option<u8> {
     Some(match name {
         "set_info" | "list_sounds" | "live_state" | "wait_for_change" | "list_commands" => 0,
+        // (the Script window, src/scriptview.rs: reading it and its output changes nothing; a
+        // trial run changes nothing either - src/mcp_live.rs call_level)
+        "script_read" | "script_output" => 0,
         // (run_command: each action has its own level - src/mcp_live.rs command_level)
         "transport" | "launch" | "select" | "run_command" => 1,
-        "new_set" | "load_demo" | "set_tempo_key" | "add_track" | "add_device" | "set_device_control" | "reset_device" | "map_modulator" | "add_clip" | "set_clip_notes" | "set_mix" | "undo" => 2,
+        "new_set" | "load_demo" | "set_tempo_key" | "add_track" | "add_device" | "set_device_control" | "reset_device" | "map_modulator" | "add_clip" | "set_clip_notes" | "set_clip" | "set_mix" | "undo" => 2,
+        // (writing the person's script, and running it: a script edits the Set, at most as an
+        // Edit-level assistant can - it can't reach files)
+        "script_write" | "script_run" => 2,
         "open_set" | "save_set" | "export_audio" | "save_project" => 3,
         _ => return None,
     })
@@ -277,9 +283,11 @@ impl Studio {
         }
     }
 
-    fn info(&self) -> Value {
+    pub(crate) fn info(&self) -> Value {
         let s = &self.song;
         let bars = s.arrangement_end() / s.bar_len().max(1e-9);
+        // (a clip's steady pan: its Pan envelope when that is one level, as set_clip makes it)
+        let pan = |c: &Clip| c.envelopes.iter().find(|l| l.target == AutoTarget::Pan).filter(|l| l.points.windows(2).all(|w| (w[0].value - w[1].value).abs() < 1e-6)).and_then(|l| l.points.first()).map(|p| (p.value * 2.0 - 1.0) as f64);
         let tracks: Vec<Value> = s
             .tracks
             .iter()
@@ -291,13 +299,17 @@ impl Studio {
                     "kind": if t.kind == TrackKind::Audio { "audio" } else { "midi" },
                     "devices": t.devices.iter().map(|d| d.display_name()).collect::<Vec<_>>(),
                     "volume_db": t.volume_db,
-                    "session_clips": t.slots.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| json!({"scene": k, "name": c.name, "bars": crate::model::clip_end(c) / s.bar_len(), "notes": c.notes.len()}))).collect::<Vec<_>>(),
-                    "arrangement_clips": t.arrangement.iter().map(|a| json!({"bar": a.start / s.bar_len(), "bars": a.len / s.bar_len(), "name": a.clip.name, "notes": a.clip.notes.len()})).collect::<Vec<_>>(),
+                    "session_clips": t.slots.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| json!({"scene": k, "name": c.name, "bars": crate::model::clip_end(c) / s.bar_len(), "notes": c.notes.len(), "audio": c.is_audio(), "gain_db": c.gain_db, "pan": pan(c)}))).collect::<Vec<_>>(),
+                    // (numbered in order on the track, from 0: the `clip` number set_clip_notes and
+                    // set_clip take; fades in beats)
+                    "arrangement_clips": t.arrangement.iter().enumerate().map(|(k, a)| json!({"clip": k, "bar": a.start / s.bar_len(), "bars": a.len / s.bar_len(), "name": a.clip.name, "notes": a.clip.notes.len(), "audio": a.clip.is_audio(), "fade_in": a.fade_in, "fade_out": a.fade_out, "gain_db": a.clip.gain_db, "pan": pan(&a.clip)})).collect::<Vec<_>>(),
                 })
             })
             .collect();
         json!({
             "tempo": s.tempo,
+            // (a bar's length in beats, for the fades and notes given in beats)
+            "beats_per_bar": s.bar_len(),
             "key": KEYS[(s.key as usize) % 12],
             "scale": if s.scale == 1 { "minor" } else { "major" },
             "length_bars": bars,
@@ -309,7 +321,7 @@ impl Studio {
         })
     }
 
-    fn run(&mut self, name: &str, a: &Value) -> Result<String, String> {
+    pub(crate) fn run(&mut self, name: &str, a: &Value) -> Result<String, String> {
         let text = |k: &str| a.get(k).and_then(Value::as_str).map(str::to_string);
         let f = |k: &str| a.get(k).and_then(Value::as_f64);
         match name {
@@ -483,6 +495,81 @@ impl Studio {
                         }
                         _ => Err("give a scene (Session View) or a bar (Arrangement)".into()),
                     }
+                })
+            }
+            "set_clip" => {
+                // (a frozen track plays its render: its clips change only with Unfreeze - #709)
+                let ti = self.editable_track(a)?;
+                let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
+                let arr = a.get("clip").and_then(Value::as_u64).map(|v| v as usize);
+                // every number checked before anything changes
+                let finite = |k: &str| match f(k) {
+                    Some(v) if !v.is_finite() => Err(format!("{k} must be a number")),
+                    v => Ok(v),
+                };
+                let (gain, fin, fout, pan) = (finite("gain_db")?, finite("fade_in")?, finite("fade_out")?, finite("pan")?);
+                let cname = text("name");
+                if cname.as_ref().is_some_and(|n| n.chars().count() > 256) {
+                    return Err("a clip name may be at most 256 characters".into());
+                }
+                if gain.is_none() && fin.is_none() && fout.is_none() && pan.is_none() && cname.is_none() {
+                    return Err("give what to change: name, gain_db, fade_in, fade_out or pan".into());
+                }
+                self.edit(|s| {
+                    let t = &mut s.tracks[ti];
+                    let (c, fades) = match (scene, arr) {
+                        (Some(sc), _) => (t.slots.get_mut(sc).and_then(|c| c.as_mut()).ok_or(format!("track {ti} has no clip in scene {sc}"))?, None),
+                        (None, Some(k)) => {
+                            let a = t.arrangement.get_mut(k).ok_or(format!("track {ti} has no Arrangement clip {k} (set_info lists them in order)"))?;
+                            (&mut a.clip, Some((&mut a.fade_in, &mut a.fade_out, &mut a.fade_in_from, &mut a.fade_out_to, a.len)))
+                        }
+                        _ => return Err("give a scene (Session View) or a clip number (the track's Arrangement clips, in order)".into()),
+                    };
+                    let mut said = vec![];
+                    if let Some(n) = cname {
+                        c.name = n;
+                        said.push(format!("named {}", c.name));
+                    }
+                    if let Some(g) = gain {
+                        if !c.is_audio() {
+                            return Err(format!("{} is a MIDI clip: gain is for audio clips", c.name));
+                        }
+                        // (the clip panel's range)
+                        c.gain_db = (g as f32).clamp(-48.0, 24.0);
+                        said.push(format!("gain {:.1} dB", c.gain_db));
+                    }
+                    if let Some(p) = pan {
+                        // a steady pan for the clip: its Pan envelope, one level (the clip view's
+                        // Envelopes tab shows it and can bend it)
+                        let v = ((p.clamp(-1.0, 1.0) + 1.0) * 0.5) as f32;
+                        c.envelopes.retain(|l| l.target != AutoTarget::Pan);
+                        c.envelopes.push(AutoLane { target: AutoTarget::Pan, points: vec![AutoPoint { beat: 0.0, value: v, curve: 0.0 }], unlinked: 0.0 });
+                        said.push(format!("pan {:.2}", v * 2.0 - 1.0));
+                    }
+                    if fin.is_some() || fout.is_some() {
+                        let audio = c.is_audio();
+                        let name = c.name.clone();
+                        let Some((fi, fo, from, to, len)) = fades else {
+                            return Err("fades are for audio clips in the Arrangement (give its clip number)".into());
+                        };
+                        if !audio {
+                            return Err(format!("{name} is a MIDI clip: fades are for audio clips"));
+                        }
+                        // in beats, as the clip's corners drag them: each within the clip, and
+                        // the two never overlapping (the one given takes only the room the other
+                        // leaves); from and to silence
+                        if let Some(v) = fin {
+                            let other = fout.map(|o| o.clamp(0.0, len)).unwrap_or(*fo);
+                            *fi = v.clamp(0.0, (len - other).max(0.0));
+                            *from = 0.0;
+                        }
+                        if let Some(v) = fout {
+                            *fo = v.clamp(0.0, (len - *fi).max(0.0));
+                            *to = 0.0;
+                        }
+                        said.push(format!("fades {:.3} and {:.3} beats", *fi, *fo));
+                    }
+                    Ok(format!("Clip {}: {}.", c.name, said.join(", ")))
                 })
             }
             "set_mix" => {
@@ -686,7 +773,7 @@ impl Studio {
                 Ok(format!("{}.", said.join(", ")))
             }
             // (the live tools are answered by the running app, src/mcp_live.rs)
-            "live_state" | "wait_for_change" | "launch" | "save_project" | "list_commands" | "run_command" | "select" => Err("only the running AbleCraft can do this (Settings > MCP)".into()),
+            "live_state" | "wait_for_change" | "launch" | "save_project" | "list_commands" | "run_command" | "select" | "script_read" | "script_write" | "script_run" | "script_output" => Err("only the running AbleCraft can do this (Settings > MCP)".into()),
             other => Err(format!("no tool called {other}")),
         }
     }
@@ -701,6 +788,7 @@ impl Tools for Studio {
                  Tracks are numbered from 0 (set_info lists them). Sounds are AbleCraft's own presets (list_sounds). \
                  Clips go in the Session View (a scene) or the Arrangement (a bar); notes are MIDI pitches, start and length in beats (a 4/4 bar is 4 beats). \
                  It is live: transport plays, stops and moves the playhead, launch starts and stops clips and scenes, live_state tells what is playing now, and wait_for_change waits for the person's next edit or move so you can work along with them. \
+                 For a whole edit at once (loops, conditions) write a Luau script into the Script window with script_write and run it with script_run: the person sees it and can change it, and its edits are one undo step. \
                  save_project saves the open Set to its own file; other files are written inside {}.",
                 self.dir.display()
             );
@@ -733,6 +821,7 @@ impl Tools for Studio {
             tool("undo", "Undo", "Undo the last change.", object(json!({}), &[]), Effect::Edits),
         ];
         let clip_note = json!({"type": "object", "properties": {"pitch": int("MIDI note, 60 = middle C"), "start": num("beats from the clip's start"), "length": num("beats"), "velocity": int("1-127")}, "required": ["pitch"]});
+        v.push(tool("set_clip", "Change a clip", "Change an existing clip: its name, an audio clip's gain (dB, -48..24), a steady pan (-1 left..1 right, as a flat Pan clip envelope), and an Arrangement audio clip's fades (fade_in and fade_out in beats, held within the clip and never overlapping). A Session clip by scene, an Arrangement clip by its number on the track (set_info lists them, with their fades).", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "name": string("its new name"), "gain_db": num("an audio clip's gain, -48..24 dB"), "pan": num("-1 (left) .. 1 (right)"), "fade_in": num("beats"), "fade_out": num("beats")}), &["track"]), Effect::Edits));
         v.push(tool("set_clip_notes", "Write a clip's notes", "Replace (or add to, with mode \"add\") the notes of an existing MIDI clip: a Session clip by scene, or an Arrangement clip by its number on the track (set_info lists them in order). bars changes the clip's length.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "notes": {"type": "array", "items": clip_note}, "mode": string("replace (default) or add"), "bars": num("the clip's new length in bars")}), &["track", "notes"]), Effect::Edits));
         if self.live {
             v.push(tool("live_state", "What is playing now", "The live state of the open Set: playing or not, the position (bar and beat), tempo, loop, recording, the selected track and clip, which Session clip each track plays or has queued, each track's level, and whether the Set has unsaved changes.", object(json!({}), &[]), Effect::ReadOnly));
@@ -743,6 +832,11 @@ impl Tools for Studio {
             v.push(tool("select", "Select", "Select a track (and a clip in it: a Session scene or an Arrangement clip number), or pick a scene, or switch between the Session and Arrangement views - what actions such as Duplicate or Delete then work on.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "view": string("session or arrangement")}), &[]), Effect::Edits));
             v.push(tool("save_project", "Save the project", "Save the open Set to its own file (as File > Save). It must have been saved once by the person: assistants never choose where files go.", object(json!({}), &[]), Effect::Files));
             v.push(tool("transport", "Play, stop, move", "Play or stop the Set, and move the playhead to an Arrangement bar (from 0).", object(json!({"action": string("play or stop"), "bar": num("an Arrangement bar, from 0")}), &[]), Effect::Edits));
+            // the Script window (src/scriptview.rs): one script the person and assistants share
+            v.push(tool("script_read", "Read the script", "The script in AbleCraft's Script window, which you and the person write together: its text, its version (give it to script_write), who wrote each line (person or assistant), whether it is running, and the version you put beside the person's, if any.", object(json!({}), &[]), Effect::ReadOnly));
+            v.push(tool("script_write", "Write the script", crate::scriptview::WRITE_HELP, object(json!({"code": string("the whole script (Luau)"), "version": int("the version script_read gave you"), "mode": string("replace (default), or beside: shown next to the person's text for them to use")}), &["code"]), Effect::Edits));
+            v.push(tool("script_run", "Run the script", "Run the script in the Script window, as its Run button does: its edits become one undo step, and an error or Stop puts everything back. mode \"trial\" lists what it would change and changes nothing. A script that takes longer than a moment goes on running: read script_output.", object(json!({"mode": string("run (default) or trial")}), &[]), Effect::Edits));
+            v.push(tool("script_output", "Read the script's output", "The Script window's output: what the last run printed and changed, its error and the line it was on, and whether it is still running.", object(json!({}), &[]), Effect::ReadOnly));
         }
         v.extend([
             tool("save_set", "Save Set", "Save the Set as an .ablecraft file (a plain name, written in AbleCraft's MCP folder).", object(json!({"file": string("file name")}), &["file"]), Effect::Files),
@@ -836,7 +930,7 @@ mod tests {
         assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
         assert!(sv.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string()).is_none());
         let tools = rpc(&mut sv, 2, "tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(17));
+        assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(18));
         let call = |sv: &mut Server<Studio>, id: u64, name: &str, args: Value| {
             let r = rpc(sv, id, "tools/call", json!({"name": name, "arguments": args}));
             (r["result"]["isError"].as_bool().unwrap_or(false), r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string())

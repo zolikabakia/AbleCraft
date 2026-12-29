@@ -308,7 +308,7 @@ pub struct App {
     controller_edit_at: f64,
     /// The In/Out tags as they were when the last edit was handed on (see `retag_routes`):
     /// None after a Set came in or an undo, until the next frame looks again.
-    route_snapshot: Option<Vec<(u64, String)>>,
+    pub(crate) route_snapshot: Option<Vec<(u64, String)>>,
     /// The picked locator as (beat, name), and the index it was seen at, to find it again
     /// when locators are added or removed (see `keep_locator_pick`).
     sel_locator_key: Option<(f64, String)>,
@@ -771,6 +771,8 @@ pub struct App {
     pub prefs_dirty: bool,
     /// View > Console's own state (filter, search, its copy of the lines).
     pub console: crate::console::ConsoleState,
+    /// The Script window (src/scriptview.rs): its text, output and the run going on.
+    pub script: crate::scriptview::ScriptState,
     pub zoom_to_song: bool,
     screenshot: Option<PathBuf>,
     pub(crate) frame_count: u64,
@@ -1112,6 +1114,7 @@ impl App {
             hot_swap: None,
             prefs_dirty: false,
             console: crate::console::ConsoleState { follow: true, ..Default::default() },
+            script: Default::default(),
             zoom_to_song: false,
             screenshot,
             frame_count: 0,
@@ -1730,6 +1733,19 @@ impl App {
         if !self.dirty {
             return;
         }
+        self.repair_edit();
+        self.engine.sync_song(&self.song);
+        self.engine_synced_frame = self.frame_count;
+        self.dirty = false;
+        self.pending_commit = true;
+        self.modified = true;
+        self.edit_gen += 1;
+    }
+
+    /// The repairs every edit gets before the engine has it (`settle_edits`), on their own: a
+    /// script's commands run on its working copy of the Set get them too, with no engine and no
+    /// history (src/scriptview.rs).
+    pub(crate) fn repair_edit(&mut self) {
         self.keep_frozen_clips();
         self.keep_lanes_in_order();
         // (the full check of every note and point - a walk over the whole Set - before the engine
@@ -1750,12 +1766,6 @@ impl App {
             self.song.fix();
             self.unchecked_drag = true;
         }
-        self.engine.sync_song(&self.song);
-        self.engine_synced_frame = self.frame_count;
-        self.dirty = false;
-        self.pending_commit = true;
-        self.modified = true;
-        self.edit_gen += 1;
     }
 
     /// A frozen track's clips change only together with its kept original - the edits that move
@@ -1829,6 +1839,13 @@ impl App {
     /// What the last kept change was ("Add Track", "Change Notes"...), for assistants.
     pub fn last_change(&self) -> Option<&str> {
         self.undo_names.last().map(String::as_str)
+    }
+
+    /// Names the step just kept (a script's whole run: "Script: ...").
+    pub(crate) fn name_last_step(&mut self, name: String) {
+        if let Some(n) = self.undo_names.last_mut() {
+            *n = name;
+        }
     }
 
     pub(crate) fn commit_now(&mut self) {
@@ -8074,6 +8091,8 @@ impl eframe::App for App {
         }
         if self.screenshot.is_none() {
             self.mcp_logic(ctx);
+            // the script running in the Script window: its next slice (src/scriptview.rs)
+            self.script_logic(ctx);
             if self.dirty {
                 self.settle_edits();
             }

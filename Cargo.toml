@@ -103,6 +103,12 @@ flate2 = "1.1"
 # for other crates, so nothing new to download
 ttf-parser = "0.25"
 roxmltree = "0.21"
+# the Script window's language (src/script.rs, #1045): Luau, Lua's sandboxed version, through mlua
+# (MIT). Luau's own C++ source (luau0-src, MIT) is built with the C++ compiler of each system; the
+# five new crates (mlua, mlua-sys, luau0-src, maybe-dangling, bstr) were vendored from crates.io with
+# their checksums (vendor/crates). No "send", "async", "serialize" or "module" features: a script
+# runs on the window's thread and loads nothing
+mlua = { version = "0.12", default-features = false, features = ["luau"] }
 
 [dev-dependencies]
 # the FFT used before craft-audio-dsp's, kept only to check the new one gives the same transforms

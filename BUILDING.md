@@ -102,11 +102,16 @@ The audio and MIDI crates talk to ALSA, and the windows and file dialogs to the 
 their system libraries. Install the development packages first:
 
 - Debian / Ubuntu: `sudo apt install build-essential pkg-config libasound2-dev libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`
-- Fedora: `sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel gtk3-devel libxkbcommon-devel wayland-devel libX11-devel libXcursor-devel libXrandr-devel libXi-devel mesa-libGL-devel`
+- Fedora: `sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel gtk3-devel libxkbcommon-devel wayland-devel libX11-devel libXcursor-devel libXrandr-devel libXi-devel mesa-libGL-devel`
 - Arch: `sudo pacman -S base-devel pkgconf alsa-lib gtk3 libxkbcommon wayland libx11 libxcursor libxrandr libxi mesa`
 
-Then `sh build-linux.sh` - it checks that `vendor/crates`, the compiler and the ALSA files are
-there (and says which is missing), then builds offline and locked.
+Then `sh build-linux.sh` - it checks that `vendor/crates`, the C and C++ compilers and the ALSA
+files are there (and says which is missing), then builds offline and locked.
+
+The C++ compiler builds Luau, the language of the Script window (vendored as `luau0-src`, with
+`mlua` running it): Debian and Ubuntu's `build-essential` and Arch's `base-devel` have it; Fedora
+needs `gcc-c++` beside `gcc`. Checked on 2026-12-29 in WSL Fedora 44 (g++ 16.2): `mlua` with Luau
+built offline and locked from this folder.
 
 Tested on Fedora 44 (round 166, Fedora's own Rust 1.100 and the packages above): this folder,
 as it is, built with `build-linux.sh` in about 7 minutes with no errors or warnings, all 256
@@ -134,11 +139,13 @@ from the window.
 
 ## macOS
 
-Install the Xcode command-line tools (`xcode-select --install`); nothing else is needed.
+Install the Xcode command-line tools (`xcode-select --install`); nothing else is needed (their
+clang++ builds Luau, the Script window's language).
 
 ## Windows
 
-Install Rust with the MSVC toolchain (the Visual Studio Build Tools); nothing else is needed.
+Install Rust with the MSVC toolchain (the Visual Studio Build Tools); nothing else is needed (its
+C++ compiler builds Luau, the Script window's language).
 
 ## Packages to hand out
 

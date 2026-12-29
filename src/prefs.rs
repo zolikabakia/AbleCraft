@@ -18,6 +18,10 @@ pub struct Prefs {
     /// View > Console is shown, and in a window of its own (popped out) rather than docked.
     pub show_console: bool,
     pub console_popped: bool,
+    /// View > Script is shown, and in a window of its own (popped out) rather than docked at the
+    /// right (src/scriptview.rs).
+    pub show_script: bool,
+    pub script_popped: bool,
     pub flush_denormals: bool,
     /// MIDI input ports switched off in Settings > Link, Tempo & MIDI (by name).
     pub midi_off: Vec<String>,
@@ -244,6 +248,8 @@ impl Default for Prefs {
             keep_log_files: true,
             show_console: false,
             console_popped: false,
+            show_script: false,
+            script_popped: false,
             flush_denormals: true,
             core_library_dir: None,
             user_library_dir: None,

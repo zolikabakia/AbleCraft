@@ -103,6 +103,8 @@ mod places;
 mod stress;
 mod mcp;
 mod mcp_live;
+mod script;
+mod scriptview;
 mod device_about;
 mod device_modes;
 mod grainview;

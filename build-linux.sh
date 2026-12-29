@@ -13,6 +13,11 @@ for tool in cargo cc pkg-config; do
         exit 1
     fi
 done
+# (the Script window's language, Luau, is C++: built with the system's C++ compiler)
+if ! command -v c++ >/dev/null 2>&1 && ! command -v g++ >/dev/null 2>&1 && ! command -v clang++ >/dev/null 2>&1; then
+    echo "a C++ compiler is missing (Fedora: gcc-c++, Ubuntu: build-essential or g++): see the Linux section of BUILDING.md" >&2
+    exit 1
+fi
 if ! pkg-config --exists alsa; then
     echo "the ALSA development files are missing (Fedora: alsa-lib-devel, Ubuntu: libasound2-dev)" >&2
     exit 1
