@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
+progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(46).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -218,20 +218,10 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Create a named mutex in AbleCraft at start and name it in `AppMutex`, so the uninstaller asks the person to close AbleCraft first.
 
-### - [x] 1211. The macOS Intel package can't be made: the disk image runs out of space, so no platform gets a release (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-30 18:37 UTC, commit `2a341af0` (GitHub build after cycle 14)
-- **Fixed:** 2026-12-30 18:37 UTC. The image is made with `-size`, the staged files plus 64 MB.
-- **To verify:** the `macos (macos-15-intel, x86_64)` job of the Build run on GitHub makes the .dmg.
-
-`tools/package-macos.sh:124`: `hdiutil create -srcfolder` estimates the image's size itself, and the copy of the program into it stops with 'No space left on device', in all five tries. Example: Build runs 52793499024 (`a0c0fbd5`) and 52804073896 (`2a341af0`) failed in `macos (macos-15-intel, x86_64)`, though `6b303ff1` was packaged; the arm64 image still fits. The release job needs every platform, so it was skipped.
-
-**Fix:** Give the image a size of its own, the staged files plus room to spare (UDZO packs the empty space away), and print the disk's free space when it still fails.
-
 ### - [x] 1305. Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched (High)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2026-12-30 (separate reviewer), unproven:** No Inno Setup here, so the setup itself was not compiled or run; the test only reads the script (it fails with the fix out). Needed: CI compiling the setup, then the try-out in docs/TRY-OUTS.md: script-draft.luau is still there after an uninstall with Yes. (GitHub's windows job in build 52856151831 compiled the changed setup script without errors; what is left is the try-out.)
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
 - **Fixed:** 2026-12-30 20:35 UTC. `KeptAtUninstall` names `script-draft.luau`.
 - **To verify:** `uninstall_keeps_the_audio_sets_may_use` (main.rs) reads the setup script; the uninstall itself is a row in docs/TRY-OUTS.md.
@@ -243,6 +233,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 ### - [x] 1307. Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word (Low)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2026-12-30 (separate reviewer), unproven:** No Inno Setup here, so the setup itself was not compiled or run; the test only reads the script (it fails with the fix out). Needed: CI compiling the setup, then the try-out: with ablecraft-cli running from the old folder, a newer setup into another folder asks to close it or names what is left. (GitHub's windows job in build 52856151831 compiled the changed setup script without errors; what is left is the try-out.)
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
 - **Fixed:** 2026-12-30 22:14 UTC. Both programs of the old folder are asked to close, and the notice names each one that is still there. #1187's fix registered only the window's program. Inno Setup isn't on the computer the fix was made on, so the changed script was not compiled there
 - **To verify:** `the_setup_takes_the_old_copy_from_another_folder_away` (main.rs), a setup built by CI, and the row in docs/TRY-OUTS.md
@@ -254,6 +245,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 ### - [x] 1308. After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone (Low)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2026-12-30 (separate reviewer), unproven:** No Inno Setup here, so the setup itself was not compiled or run; the test only reads the script (it fails with the fix out). Needed: CI compiling the setup, then the try-out: moved with both boxes unticked, a Set and the desktop shortcut open the new copy. (GitHub's windows job in build 52856151831 compiled the changed setup script without errors; what is left is the try-out.)
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
 - **Fixed:** 2026-12-30 22:14 UTC. The setup looks up, before it changes anything, whether the file type and the desktop shortcut open the copy it replaces; those that do are written for the new folder even with their boxes unticked. Not compiled here either (see #1307)
 - **To verify:** `what_opened_the_old_copy_opens_the_new_one` (main.rs), a setup built by CI, and the row in docs/TRY-OUTS.md
@@ -261,14 +253,3 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/ablecraft-setup.iss:156`: CurStepChanged deletes the old program, but the old `AbleCraft.Set` registry command and the desktop shortcut are rewritten only when their tasks are ticked this time. Example: The first install has 'Open .ablecraft Sets with AbleCraft' and the desktop shortcut ticked. The update picks a new folder and the person unticks both. The old ablecraft.exe is deleted, while HKCU\Software\Classes\AbleCraft.Set\shell\open\command and the shortcut still name it, so both fail with a missing program.
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
-
-### - [x] 1309. The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 22:14 UTC. install.sh stops with an error, before anything is copied, when a folder has the program's name; --remove takes out what the old script put inside such a folder, and nothing else of it
-- **To verify:** `a_folder_in_the_programs_place_stops_the_install` (desktop.rs, Linux: the script itself is run)
-
-`assets/linux/install.sh:149`: `mv -f ablecraft.new ablecraft` then moves the program inside that folder instead of replacing a file. Example: The source is cloned to ~/ablecraft and the person runs `sh install.sh --dir ~`. The program lands at ~/ablecraft/ablecraft.new, the menu entry runs the folder ~/ablecraft and does nothing, and the script prints that AbleCraft is in the app menu. A later --remove can't delete it either, as `rm -f` fails on a folder.
-
-**Fix:** Stop with an error before copying when `$bin_dir/ablecraft` is a directory.

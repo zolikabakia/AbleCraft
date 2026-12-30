@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
+progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(46).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -40,9 +40,10 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Give each run its own release group, since Latest is already decided by comparing with the branch head, or use a queue setting that keeps every waiting job if GitHub offers one.
 
-### - [x] 1306. The Rust cache holds nothing, so every CI job compiles all dependencies from scratch (Medium)
+### - [ ] 1306. The Rust cache holds nothing, so every CI job compiles all dependencies from scratch (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2026-12-30 (separate reviewer), partial:** The setting is in all six cache steps, but GitHub's caches after build 52856151831 (commit 265f01ee) are only 21 to 25 MB (tests on ubuntu-22.04, ubuntu-24.04 and macos-15), up from about 0 MB: a full set of built crates would be hundreds of MB. The action keeps only the crates `cargo metadata --no-deps` lists, and that is just `ablecraft`, not the path crates in `vendor/`. To fix: keep the vendored crates' build output too, for example with `actions/cache` on `target/` keyed on Cargo.lock and the vendor folder, leaving out AbleCraft's own output and the incremental folder; mind GitHub's 10 GB limit per repository across the jobs. Check that the script or test reads what is really kept, then that the second build compiles far less.
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
 - **Fixed:** 2026-12-30 22:14 UTC. Every rust-cache step (four jobs in build.yml, two in review.yml) keeps the crates in vendor/ too (`cache-workspace-crates: true`), and the tests' two Ubuntus have a cache each. The saved size shows only on GitHub: a row in docs/TRY-OUTS.md
 - **To verify:** `the_rust_cache_holds_the_vendored_crates` (main.rs), then the caches' size on GitHub
@@ -54,6 +55,7 @@ the Rust install or the cache step fails, the annotation reads
 ### - [x] 1310. A deleted branch's fix-list issue can come back open and stay open (Low)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2026-12-30 (separate reviewer), unproven:** The step's own shell code ran in Linux with a stand-in `gh`: a missing branch leaves the list alone, any other answer updates it, and the test fails with the check out. Only GitHub can show its real answer: delete a branch while its Review run goes and look for "The branch ... is gone" in the log and a list that stays closed.
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
 - **Fixed:** 2026-12-30 22:14 UTC. The step asks GitHub for the branch first and leaves the list alone when it is gone (only a "not found" counts: with no answer it is updated as before)
 - **To verify:** `a_deleted_branchs_fix_list_stays_closed` (main.rs, Linux and Mac: the step's own script run with a stand-in `gh`), and the row in docs/TRY-OUTS.md

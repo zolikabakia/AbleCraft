@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(151).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(46).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 147 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed and verified (in `FIXED.md`) | 1273 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 1319 | 1168 fully verified (88 %) |
+| Numbered findings | 1319 | 1273 fully verified (96 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-30 the list holds 18 High, 74 Medium and 59 Low findings
-and 0 Info: 116 open, 1 fixed in part and 34 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-30 the list holds 7 High, 19 Medium and 20 Low findings
+and 0 Info: 3 open, 6 fixed in part and 37 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -279,103 +279,32 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1213 | Audio engine | High | Grouping a hosted plug-in into a rack while it runs puts its patch back to the one last stored in the Set, or to its defaults if none was stored | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 19:47 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1212 | Audio engine | Medium | Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1214 | Audio engine | Medium | Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1215 | Audio engine | Medium | Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1216 | Audio engine | Medium | A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1217 | Audio engine | Medium | With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1218 | Audio engine | Medium | After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1219 | Audio engine | Medium | A note passed from another track hangs if the receiving track stops hearing its input while the note is down | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1220 | Audio engine | Medium | Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1221 | Audio engine | Medium | A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1222 | Audio engine | Medium | Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1227 | Audio engine | Medium | Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:30 |  |
-| 1223 | Audio engine | Low | The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1224 | Audio engine | Low | A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1225 | Audio engine | Low | A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1226 | Audio engine | Low | A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1228 | Security and network | Medium | An assistant's script_write can replace what the person typed, even though the version check is meant to stop that | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:35 |  |
-| 1229 | Security and network | Medium | Network Sync pulls copies out of step when one Set's bar isn't a whole number of beats (7/8, 5/8) and another's bar is different | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:35 |  |
-| 1231 | Security and network | Medium | A script can run far past its 10 s limit and keep the window sluggish | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:35 |  |
-| 1232 | Security and network | Medium | Wrongly typed values inside a note are silently replaced by defaults, so an assistant or script can write a clip with every note in the wrong place | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:35 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 1230 | MIDI | Medium | A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:38 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1233 | Interface | High | A long arrangement clip whose sample is missing can freeze the window | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:20 |  |
-| 1262 | Interface | High | Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1263 | Interface | High | Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1264 | Interface | High | Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1265 | Interface | High | Quitting or opening another Set during an audio recording can lose the take without a question | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
-| 1283 | Interface | High | Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
-| 1284 | Interface | High | Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 19:35 |  |
+| 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Fixed in part | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1267 | Interface | Medium | Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
-| 1268 | Interface | Medium | Dropping several audio files from the desktop on an Arrangement track keeps only the last one | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
-| 1269 | Interface | Medium | Delete can remove the clips in an old time selection instead of what was picked last | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
-| 1270 | Interface | Medium | Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
-| 1271 | Interface | Medium | A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:04 |  |
-| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1278 | Interface | Medium | Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
-| 1279 | Interface | Medium | Dragging several selected notes to the edge of the editor flattens the chord or phrase | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
-| 1280 | Interface | Medium | The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
-| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
-| 1285 | Interface | Medium | Use It on an assistant's proposal replaces the person's unsaved script with no question | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
-| 1286 | Interface | Medium | The Automation Arm button does nothing | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
-| 1287 | Interface | Medium | After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
-| 1288 | Interface | Medium | Only the first few stored macro variations of a rack can be reached | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1289 | Interface | Medium | A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:38 |  |
-| 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
-| 1294 | Interface | Medium | The crossfader's position is not part of the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:30 |  |
-| 1296 | Interface | Medium | Tags a person adds to a sample disappear or land on other files when samples share a name | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
+| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed in part | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
+| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed in part | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
+| 1286 | Interface | Medium | The Automation Arm button does nothing | Fixed in part | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1206 | Interface | Low | The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 21:24 |  |
-| 1207 | Interface | Low | An assistant's edit lets go of the locator the person picked | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 21:24 |  |
-| 1273 | Interface | Low | Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
-| 1274 | Interface | Low | Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1276 | Interface | Low | Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
-| 1277 | Interface | Low | Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
-| 1281 | Interface | Low | The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
-| 1291 | Interface | Low | The high edge of a narrow key, velocity or chain-select zone can't be dragged | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1295 | Interface | Low | Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1297 | Interface | Low | Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1298 | Interface | Low | Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:24 |  |
-| 1299 | Interface | Low | Add Interval can freeze the window on a clip with very many notes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
-| 1300 | Interface | Low | The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
-| 1301 | Interface | Low | The Auto Pan's display shows the wrong speed | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1246 | Instruments and effects | High | The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
-| 1247 | Instruments and effects | Medium | Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
-| 1248 | Instruments and effects | Medium | Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
-| 1249 | Instruments and effects | Medium | Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
-| 1250 | Instruments and effects | Medium | The Bus Compressor's Auto release holds the level down for over a second after a single short peak | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
-| 1253 | Instruments and effects | Medium | The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:48 |  |
-| 1251 | Instruments and effects | Low | Letting go of an Electric Piano key can make the note ring longer than holding it | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
-| 1302 | Tests and startup | Medium | The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it | Fixed, not yet verified | 2026-12-30 19:16 | 2026-12-30 21:44 |  |
-| 1303 | Tests and startup | Medium | AbleCraft crashes at startup when any argument isn't valid Unicode | Fixed, not yet verified | 2026-12-30 19:16 | 2026-12-30 21:44 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1304 | Tests and startup | Low | The PDF manual prints a question mark where the text names the ▶ button | Fixed, not yet verified | 2026-12-30 19:16 | 2026-12-30 21:44 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
 | 1184 | Build and release | High | Uninstalling on Windows can delete every script the person wrote and saved, without saying so | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
-| 1211 | Build and release | High | The macOS Intel package can't be made: the disk image runs out of space, so no platform gets a release | Fixed, not yet verified | 2026-12-30 18:37 | 2026-12-30 18:37 |  |
 | 1305 | Build and release | High | Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:35 |  |
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed, not yet verified | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
@@ -391,57 +320,23 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1309 | Build and release | Low | The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
+| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed in part | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1234 | Files | Medium | A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1235 | Files | Medium | An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
-| 1236 | Files | Medium | SFZ regions meant only for legato playing sound on every note, on top of the normal ones | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
-| 1237 | Files | Medium | An SFZ zone whose sample isn't found is dropped for good | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1238 | Files | Medium | An older device preset (version 1) whose sample can't be opened loses the sample's path | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1240 | Files | Medium | SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
-| 1241 | Files | Medium | SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
-| 1243 | Files | Medium | On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1208 | Files | Low | Extract Groove misses a hit exactly at the start of the clip | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 21:40 |  |
-| 1210 | Files | Low | A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids | Fixed, not yet verified | 2026-12-30 17:36 | 2026-12-30 20:13 |  |
-| 1239 | Files | Low | SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
-| 1242 | Files | Low | Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1244 | Files | Low | Extract Groove counts notes that are switched off | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
-| 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
-| 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 22:20 |  |
-| 1311 | Code quality | Low | The choice of what a MIDI effect does to the block's notes is written out three times | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1312 | Code quality | Low | The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1313 | Code quality | Low | The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1314 | Code quality | Low | Six tests cut one routine out of the Windows setup script with the same split expression | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:14 |  |
-| 1315 | Code quality | Low | click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1316 | Code quality | Low | The new clip editor tests write the move, press and release frames of a click by hand three times | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1317 | Code quality | Low | Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1318 | Code quality | Low | Three new tests look a device's control up by hand instead of calling Device::get | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1319 | Code quality | Low | The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905 | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
-| 1254 | Song model and editing | High | A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:35 |  |
-| 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
-| 1255 | Song model and editing | Medium | Changing the Seg | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:38 |  |
-| 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
-| 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:26 |  |
-| 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
-| 1261 | Song model and editing | Medium | Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 19:35 |  |
-| 1257 | Song model and editing | Low | Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
-| 1260 | Song model and editing | Low | Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 21:19 |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (19)
-- [Security and network](review/security-and-network.md) (5)
-- [MIDI](review/midi.md) (5)
-- [Interface](review/interface.md) (50)
-- [Files](review/files.md) (14)
-- [Instruments and effects](review/instruments-and-effects.md) (8)
-- [Song model and editing](review/song-model-and-editing.md) (9)
-- [Tests and startup](review/tests-and-startup.md) (5)
-- [Build and release](review/build-and-release.md) (21)
+- [Audio engine](review/audio-engine.md) (3)
+- [Security and network](review/security-and-network.md) (1)
+- [MIDI](review/midi.md) (4)
+- [Interface](review/interface.md) (11)
+- [Files](review/files.md) (0)
+- [Instruments and effects](review/instruments-and-effects.md) (1)
+- [Song model and editing](review/song-model-and-editing.md) (0)
+- [Tests and startup](review/tests-and-startup.md) (2)
+- [Build and release](review/build-and-release.md) (19)
 - [CI](review/ci.md) (5)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
-- [Code quality](review/code-quality.md) (10)
+- [Code quality](review/code-quality.md) (0)
