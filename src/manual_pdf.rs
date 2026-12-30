@@ -83,6 +83,7 @@ fn encode(s: &str) -> Vec<u8> {
                 '←' => "<-",
                 '↑' => "up",
                 '↓' => "down",
+                '▶' => ">",
                 '≈' => "~",
                 '≤' => "<=",
                 '≥' => ">=",
@@ -800,6 +801,17 @@ mod tests {
         assert_eq!(text.matches("/Subtype /Image").count(), crate::docs::IMAGES.len(), "every picture");
         assert_eq!(text.matches("/Parent 3 0 R /Dest").count(), crate::docs::CHAPTERS.len() + 1, "a bookmark for each chapter and the reference");
         assert!(text.contains("/Subtype /Link"), "the contents link to the chapters");
+    }
+
+    /// Nothing the manual says is printed as a question mark: every character of its chapters and
+    /// of the Device Reference has a spelling (#1304).
+    #[test]
+    fn every_character_of_the_manual_is_spelt() {
+        let reference = crate::docs::device_reference();
+        let texts = crate::docs::CHAPTERS.iter().map(|c| (c.title, c.text)).chain([("Device Reference", reference.as_str())]);
+        let lost: Vec<(&str, char)> = texts.flat_map(|(t, s)| s.chars().filter(|c| *c != '?' && encode(&c.to_string()).contains(&b'?')).map(move |c| (t, c))).collect();
+        assert!(lost.is_empty(), "{lost:?}");
+        assert_eq!(encode("The ▶ beside"), b"The > beside");
     }
 
     #[test]

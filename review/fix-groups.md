@@ -46,7 +46,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
-- #1303 (Medium): AbleCraft crashes at startup when any argument isn't valid Unicode
+- #1303 (Medium - fixed, not yet verified): AbleCraft crashes at startup when any argument isn't valid Unicode
 
 ## 33. Plug-in hosting (2 Medium, 1 Low)
 
@@ -343,5 +343,5 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tests share no program-wide state.
 
-- #1302 (Medium): The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it
-- #1304 (Low): The PDF manual prints a question mark where the text names the ▶ button
+- #1302 (Medium - fixed, not yet verified): The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it
+- #1304 (Low - fixed, not yet verified): The PDF manual prints a question mark where the text names the ▶ button

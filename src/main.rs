@@ -183,14 +183,20 @@ const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot
 
 /// Reads every argument before anything is done (so a Set named after `--export` is the one
 /// exported). An option's value is the next argument unless that is another option; a value
-/// that is required and missing, or an unknown option, is an error (the usage follows).
-fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
+/// that is required and missing, or an unknown option, is an error (the usage follows). A Set's
+/// name is kept as the system gives it: one that isn't valid text (an old disk's `caf\xe9`)
+/// opens like any other - reading the line as text ended AbleCraft before it began (#1303).
+/// Options and their values are text.
+fn parse_args<A: Into<std::ffi::OsString>>(args: impl IntoIterator<Item = A>) -> Result<Cli, String> {
+    use std::ffi::OsString;
     let mut cli = Cli::default();
-    let mut it = args.into_iter().peekable();
+    let mut it = args.into_iter().map(Into::into).peekable();
+    let dash = |a: &OsString| a.as_encoded_bytes().starts_with(b"-") && a != "-";
     // (the next argument as this option's value, unless it is another option)
-    fn value(it: &mut std::iter::Peekable<impl Iterator<Item = String>>) -> Option<String> {
-        it.next_if(|v| !v.starts_with('-') || v == "-")
-    }
+    let value = |it: &mut std::iter::Peekable<_>| -> Result<Option<String>, String> {
+        let v: Option<OsString> = it.next_if(|v| !dash(v));
+        v.map(|v| v.into_string().map_err(|v| format!("{} isn't valid text: give another name here", v.display()))).transpose()
+    };
     let mode = |m: Mode, cli: &mut Cli| -> Result<(), String> {
         if cli.mode != Mode::Window {
             return Err("give one of --export, --docs, --mcp, --mcp-stdio, --make-demo, --make-demo3, --stress, --profile, --bench, --help, --version, --licences at a time".into());
@@ -199,22 +205,29 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
         Ok(())
     };
     while let Some(a) = it.next() {
-        match a.as_str() {
-            "--screenshot" => cli.screenshot = Some(value(&mut it).map(PathBuf::from).ok_or("--screenshot needs a file name")?),
+        let Some(text) = a.to_str() else {
+            if dash(&a) {
+                return Err(format!("unknown option {}", a.display()));
+            }
+            cli.sets.push(PathBuf::from(a));
+            continue;
+        };
+        match text {
+            "--screenshot" => cli.screenshot = Some(value(&mut it)?.map(PathBuf::from).ok_or("--screenshot needs a file name")?),
             "--arrangement" => cli.arrange = true,
             // the control channel's port (src/control.rs): 0 picks a free one
-            "--control" => cli.control = Some(value(&mut it).and_then(|p| p.trim().parse::<u16>().ok()).ok_or("--control needs a port number (0 picks a free one)")?),
+            "--control" => cli.control = Some(value(&mut it)?.and_then(|p| p.trim().parse::<u16>().ok()).ok_or("--control needs a port number (0 picks a free one)")?),
             "--demo3" => cli.demo3 = true,
             "--loop" => cli.loop_only = true,
-            "--export" => mode(Mode::Export(value(&mut it).unwrap_or_else(|| "export.wav".into())), &mut cli)?,
-            "--docs" => mode(Mode::Docs(value(&mut it).unwrap_or_else(|| "docs".into())), &mut cli)?,
+            "--export" => mode(Mode::Export(value(&mut it)?.unwrap_or_else(|| "export.wav".into())), &mut cli)?,
+            "--docs" => mode(Mode::Docs(value(&mut it)?.unwrap_or_else(|| "docs".into())), &mut cli)?,
             "--mcp-stdio" => mode(Mode::McpStdio, &mut cli)?,
-            "--mcp" => mode(Mode::Mcp(value(&mut it)), &mut cli)?,
-            "--make-demo3" => mode(Mode::MakeDemo3(value(&mut it).unwrap_or_else(|| "demo".into())), &mut cli)?,
-            "--make-demo" => mode(Mode::MakeDemo(value(&mut it).unwrap_or_else(|| "demo".into())), &mut cli)?,
-            "--stress" => mode(Mode::Stress(report_name("--stress", value(&mut it))?), &mut cli)?,
-            "--profile" => mode(Mode::Profile(report_name("--profile", value(&mut it))?), &mut cli)?,
-            "--bench" => mode(Mode::Bench(report_name("--bench", value(&mut it))?), &mut cli)?,
+            "--mcp" => mode(Mode::Mcp(value(&mut it)?), &mut cli)?,
+            "--make-demo3" => mode(Mode::MakeDemo3(value(&mut it)?.unwrap_or_else(|| "demo".into())), &mut cli)?,
+            "--make-demo" => mode(Mode::MakeDemo(value(&mut it)?.unwrap_or_else(|| "demo".into())), &mut cli)?,
+            "--stress" => mode(Mode::Stress(report_name("--stress", value(&mut it)?)?), &mut cli)?,
+            "--profile" => mode(Mode::Profile(report_name("--profile", value(&mut it)?)?), &mut cli)?,
+            "--bench" => mode(Mode::Bench(report_name("--bench", value(&mut it)?)?), &mut cli)?,
             "--help" | "-h" => mode(Mode::Help, &mut cli)?,
             "--version" | "-V" => mode(Mode::Version, &mut cli)?,
             "--licences" | "--licenses" => mode(Mode::Licences, &mut cli)?,
@@ -355,7 +368,7 @@ fn main() -> eframe::Result<()> {
     // (the computer's cores looked up once, before any audio runs - #822)
     engine::perf::init();
     attach_parent_console();
-    let cli = match parse_args(std::env::args().skip(1)) {
+    let cli = match parse_args(std::env::args_os().skip(1)) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("ablecraft: {e}");
@@ -1122,6 +1135,34 @@ mod cli_tests {
 
     fn p(a: &[&str]) -> Result<Cli, String> {
         parse_args(a.iter().map(|s| s.to_string()))
+    }
+
+    /// A Set whose name isn't valid text is opened as it is named; an option or an option's value
+    /// that isn't is a normal error (#1303).
+    #[test]
+    fn a_name_that_isnt_text_is_no_crash() {
+        use std::ffi::OsString;
+        #[cfg(unix)]
+        let odd = |before: &str| {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec([before.as_bytes(), b"caf\xe9.ablecraft"].concat())
+        };
+        #[cfg(windows)]
+        let odd = |before: &str| {
+            use std::os::windows::ffi::OsStringExt;
+            let wide: Vec<u16> = before.encode_utf16().chain([0xD800]).chain(".ablecraft".encode_utf16()).collect();
+            OsString::from_wide(&wide)
+        };
+        assert!(odd("").to_str().is_none());
+        let sets = |a: Vec<OsString>| parse_args(a).map(|c| c.sets);
+        assert_eq!(sets(vec![odd("")]), Ok(vec![PathBuf::from(odd(""))]));
+        assert_eq!(sets(vec!["--export".into(), "out.wav".into(), odd("")]), Ok(vec![PathBuf::from(odd(""))]));
+        assert!(sets(vec!["--mcp".into(), odd("")]).is_err_and(|e| e.contains("isn't valid text")));
+        assert!(sets(vec![odd("--")]).is_err_and(|e| e.contains("unknown option")));
+        // and the program itself reads its line that way
+        let main = include_str!("main.rs");
+        let (read, crashes) = (concat!("parse_args(std::env::", "args_os()"), concat!("std::env::", "args()"));
+        assert!(main.contains(read) && !main.contains(crashes));
     }
 
     /// Every argument is read before anything runs: a Set after --export is the one exported

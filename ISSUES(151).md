@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 118 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 121 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 32 | Nothing to verify yet |
+| Open, not fixed (here) | 29 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -366,11 +366,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1250 | Instruments and effects | Medium | The Bus Compressor's Auto release holds the level down for over a second after a single short peak | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
 | 1253 | Instruments and effects | Medium | The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:48 |  |
 | 1251 | Instruments and effects | Low | Letting go of an Electric Piano key can make the note ring longer than holding it | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
-| 1302 | Tests and startup | Medium | The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it | Open | 2026-12-30 19:16 |  |  |
-| 1303 | Tests and startup | Medium | AbleCraft crashes at startup when any argument isn't valid Unicode | Open | 2026-12-30 19:16 |  |  |
+| 1302 | Tests and startup | Medium | The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it | Fixed, not yet verified | 2026-12-30 19:16 | 2026-12-30 21:44 |  |
+| 1303 | Tests and startup | Medium | AbleCraft crashes at startup when any argument isn't valid Unicode | Fixed, not yet verified | 2026-12-30 19:16 | 2026-12-30 21:44 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1304 | Tests and startup | Low | The PDF manual prints a question mark where the text names the ▶ button | Open | 2026-12-30 19:16 |  |  |
+| 1304 | Tests and startup | Low | The PDF manual prints a question mark where the text names the ▶ button | Fixed, not yet verified | 2026-12-30 19:16 | 2026-12-30 21:44 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |

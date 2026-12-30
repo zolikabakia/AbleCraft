@@ -27,18 +27,21 @@ pub fn carrier(id: &str) -> egui::Window<'static> {
         .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, dialog_top()))
 }
 
-/// The main window's height (points), kept each frame for `carrier`, which has no context.
-static ROOM_H: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+thread_local! {
+    /// The main window's height (points), kept each frame for `carrier`, which has no context.
+    /// (For the thread that draws: tests draw windows of several sizes side by side, and a dialog
+    /// jumped under the click of one when another drew - #1302.)
+    static ROOM_H: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
 
 /// Remember the main window's height this frame (called at the start of each frame).
 pub fn set_room(h: f32) {
-    ROOM_H.store(h.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    ROOM_H.set(h);
 }
 
 /// How far down the window a dialog's top edge sits: a sixth of the way, at least 40 points.
 fn dialog_top() -> f32 {
-    let h = f32::from_bits(ROOM_H.load(std::sync::atomic::Ordering::Relaxed));
-    (h / 6.0).max(40.0)
+    (ROOM_H.get() / 6.0).max(40.0)
 }
 
 /// A craft question titled `title`: a heading, lines of text (`muted` ones quieter), and a footer
@@ -309,4 +312,16 @@ pub fn segments<T: Clone + PartialEq + Send + Sync + 'static>(ui: &mut egui::Ui,
     let before = value.clone();
     craft_ui::choice::Segmented::new(label.to_owned(), Bind::bound(&mut *value), entries).show(ui);
     *value != before
+}
+
+#[cfg(test)]
+mod room_tests {
+    /// A dialog's place in one window doesn't follow the size of a window drawn on another
+    /// thread (#1302).
+    #[test]
+    fn a_dialogs_place_is_its_own_windows() {
+        super::set_room(600.0);
+        std::thread::spawn(|| super::set_room(2_400.0)).join().unwrap();
+        assert_eq!(super::dialog_top(), 100.0);
+    }
 }

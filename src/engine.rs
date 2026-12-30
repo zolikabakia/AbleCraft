@@ -1014,8 +1014,10 @@ pub struct TrackRt {
     spos: usize,
     /// the Surround Panner's LFE low-pass (two one-pole stages)
     lfe_lp: [f32; 2],
-    /// Track Tuning: the track's own tuning table (cents per note), or None for the Set's
-    tuning: Option<Box<[f32; 128]>>,
+    /// The tuning its devices play in (cents per note): the track's own (Track Tuning), else the
+    /// Set's - this engine's, not one for the whole program, where an export or another Set's
+    /// render put its own in force under the one playing (#1302)
+    tuning: Option<Arc<[f32; 128]>>,
 }
 
 impl TrackRt {
@@ -3174,6 +3176,7 @@ impl Rt {
         let mut old_index = None;
         let moved = take_moved(&mut self.tracks, song);
         MOVED.with(|m| *m.borrow_mut() = moved);
+        let set_tuning = Arc::new(crate::model::song_tuning_table(song));
         for (k, t) in song.all_tracks().enumerate() {
             alive.push(t.uid);
             let tr = self.tracks.entry(t.uid).or_insert_with(|| {
@@ -3188,7 +3191,7 @@ impl Rt {
             if instruments_of(&tr.devs, 0) != played {
                 forget_sent(&mut tr.devs);
             }
-            tr.tuning = crate::model::track_tuning_table(song, t).map(Box::new);
+            tr.tuning = Some(crate::model::track_tuning_table(song, t).map_or_else(|| set_tuning.clone(), Arc::new));
             // a playing, waiting or resuming clip is followed to its row in the new Set by its id
             // (scenes inserted or deleted, an undo step): it plays on there - not the clip now in
             // its old row; one that is gone stops, its notes let go
@@ -3314,11 +3317,6 @@ impl Rt {
         // who plays while something is soloed (#756, #757)
         let (heard, rets) = song.solo_heard();
         self.solo = Arc::new((heard.iter().chain(rets.iter()).any(|h| !h)).then_some((heard, rets)));
-        // the Set's tuning, for AbleCraft's own instruments and the borrowed Poly Synth and
-        // sampler (all read it through `soundcraft_dsp::tune_cents`; left out when the routing
-        // plan moved into `plan_for` - #735)
-        let table = crate::model::song_tuning_table(song);
-        soundcraft_dsp::set_tuning_table(&table);
         // (the sidechain keys' waits with the devices as they stand now: the same waits in
         // another order leave Delay Compensation's key as it was - #1057)
         let p = self.pdc.clone();
@@ -6303,7 +6301,8 @@ fn kit_with_pad_fx(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize, transport: &Tr
 /// Effect only works on the audio thread's pass).
 #[allow(clippy::too_many_arguments)]
 fn run_devices(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Transport, song: &Song, frame0: u64, sr: f32, n: usize, playing: bool, c0: f64, sc_bus: &HashMap<u64, Vec<Vec<f32>>>, ext: Ext) {
-    // Track Tuning: the track's instruments play in its own tuning (on whichever thread runs it)
+    // the track's instruments - AbleCraft's own and the borrowed Poly Synth and sampler - play in
+    // its tuning, which they read through `soundcraft_dsp::tune_cents`, on whichever thread runs it
     let tuning = tr.tuning.take();
     // (a panic in a device's code is caught here, on every path - the worker pool, one thread,
     // the External Audio Effect's track: the track is silent for the block and the audio goes on)
@@ -12316,10 +12315,9 @@ mod track_delay_tests {
         assert!((tab[64] + 13.69).abs() < 0.01);
         assert!(crate::model::track_tuning_table(&s, &s.tracks[1]).is_none(), "the other plays in the Set's");
         let rt = Rt::new_offline(&s, 48_000.0);
-        assert!(rt.tracks[&s.tracks[0].uid].tuning.is_some());
-        assert!(rt.tracks[&s.tracks[1].uid].tuning.is_none());
-        // while a track's devices play its tuning is the one heard; after, the Set's again
-        soundcraft_dsp::set_tuning_table(&[0.0; 128]);
+        assert_eq!(rt.tracks[&s.tracks[0].uid].tuning.as_deref(), Some(&tab));
+        assert_eq!(rt.tracks[&s.tracks[1].uid].tuning.as_deref(), Some(&[0.0; 128]));
+        // while a track's devices play its tuning is the one heard; after, none
         let inside = soundcraft_dsp::with_tuning(Some(&tab), || soundcraft_dsp::tune_cents(64));
         assert!((inside + 13.69).abs() < 0.01);
         assert_eq!(soundcraft_dsp::tune_cents(64), 0.0);
@@ -12336,23 +12334,43 @@ mod track_delay_tests {
     }
 
     /// A sync puts the Set's tuning in force for the instruments (it was left out when the
-    /// routing plan moved into its own step, #735). (The tuning is one for the whole program and
-    /// other tests sync at the same time, so it is tried a few times; a seven-step scale no
-    /// other test uses.)
+    /// routing plan moved into its own step, #735), and only for its own engine: another one
+    /// playing meanwhile - an export, another test - keeps its Set's. The tuning was one for the
+    /// whole program, and renders compared with a recorded sound failed at random (#1302).
     #[test]
-    fn a_sync_puts_the_sets_tuning_in_force() {
-        let mut s = Song::empty();
-        s.add_track(TrackKind::Midi, 0);
-        s.tuning_scale = vec![171.4, 342.9, 514.3, 685.7, 857.1, 1028.6, 1200.0];
-        let want = crate::model::song_tuning_table(&s)[61];
-        assert!(want.abs() > 1.0, "the scale moves note 61: {want}");
-        let mut rt = Rt::new_offline(&s, 48_000.0);
-        let applied = (0..20).any(|_| {
-            rt.sync(&s);
-            (soundcraft_dsp::tune_cents(61) - want).abs() < 0.01
-        });
-        soundcraft_dsp::set_tuning_table(&[0.0; 128]);
-        assert!(applied, "the Set's tuning in force after a sync");
+    fn each_engine_plays_in_its_own_sets_tuning() {
+        let set = |scale: Vec<f32>| {
+            let mut s = Song::empty();
+            let t = s.add_track(TrackKind::Midi, 0);
+            let mut synth = s.device("subtractive_synth").unwrap();
+            synth.set("osc_b_level", 0.0);
+            s.tracks[t].devices.push(synth);
+            let mut c = Clip::midi("n", [0, 0, 0], 4.0);
+            c.notes.push(Note { pitch: 61, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+            s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+            s.tuning_scale = scale;
+            s
+        };
+        let (plain, seven) = (set(vec![]), set(vec![171.4, 342.9, 514.3, 685.7, 857.1, 1028.6, 1200.0]));
+        let play = |s: &Song, between: &mut dyn FnMut()| {
+            let mut rt = Rt::new_offline(s, 48_000.0);
+            rt.playing = true;
+            let mut out = vec![];
+            for _ in 0..20 {
+                between();
+                rt.render(1024);
+                out.extend_from_slice(&rt.out[..2048]);
+            }
+            out
+        };
+        let (a, b) = (play(&plain, &mut || {}), play(&seven, &mut || {}));
+        assert!(a.iter().any(|v| v.abs() > 0.01));
+        assert!(a.iter().zip(&b).any(|(x, y)| (x - y).abs() > 0.01), "the seven-step scale is heard");
+        // the other Set handed to an engine of its own before every block
+        let mut other = Rt::new_offline(&seven, 48_000.0);
+        assert!(play(&plain, &mut || { other.sync(&seven); }) == a, "heard in its own tuning");
+        let mut other = Rt::new_offline(&plain, 48_000.0);
+        assert!(play(&seven, &mut || { other.sync(&plain); }) == b, "and the other way round");
     }
 
     #[test]
