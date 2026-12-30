@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,3 +42,12 @@ progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(4
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
+
+### - [ ] 1230. A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 18:52 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/midifile.rs:50`: `parse` keeps the name at any length (craft-midi doesn't limit it either) and copies it once per channel used. Import then makes it the track's and the clip's name, and the Session header clones and lays out the whole name every frame. Example: A .mid file holds one track with a 50 MB track-name event and one note on each of 16 channels. The import makes 16 parts, each with its own 50 MB name, which is copied again into the track and the clip. That is over 1.5 GB, and every frame then lays out names of 50 million characters, so the window stops answering.
+
+**Fix:** Cut `t.name` to 256 characters in `parse`, the limit assistants' names already have.

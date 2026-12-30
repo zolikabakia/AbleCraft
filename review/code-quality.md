@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [ ] 1209. A doc line about Audio Quantize sits on another test (Low)
 

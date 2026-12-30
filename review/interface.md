@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -128,3 +128,201 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/mcp_live.rs:1491`: By reading only: putting the selection back after an assistant's edit calls `set_track`, which counts as a new pick, so since #1148 the person's picked locator is let go. Example: Pick a locator, let an assistant change a volume, then press Delete: the locator is no longer picked, so Delete goes to the selected track instead.
 
 **Fix:** Do not count a pick when the selection is only put back.
+
+### - [ ] 1233. A long arrangement clip whose sample is missing can freeze the window (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/missing.rs:102`: `draw_missing_audio` steps its hatching across the whole clip body in 10 px steps, and `arrange.rs:661` passes a body that isn't cut to the screen; only the painter is clipped. Example: A Set holds an audio clip 1,000,000 beats long (the allowed maximum) whose file is missing. At the largest zoom (400 px a beat) it is up to 4e8 px wide, which is tens of millions of line segments every frame. Scrolled far to the right, `x` is near -4e8, where an f32 step is 32, so `x += 10.0` no longer changes `x` and the loop never ends. An ordinary 600-beat clip with a missing sample already draws about 24,000 segments a frame at that zoom.
+
+**Fix:** Start and stop `x` at `p.clip_rect()`, as the waveform branch in `draw_clip_body_at` does, and count the steps with an integer.
+
+### - [ ] 1262. Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:4441`: Example: Overdub off, armed MIDI track, Session Record into a slot, play C-E-G together and let go: each release removes the notes already written over the same beats, and one note of the chord is left.
+
+**Fix:** Erase only notes that were in the clip before this recording pass (remember what the pass has added and leave it out of the retain).
+
+### - [ ] 1263. Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:2276`: Example: Record on an armed track, hold the last chord and press Stop or Space while holding it: the clip ends without that chord.
+
+**Fix:** Before clearing, write each held note up to the stop position through the same path as a note-off.
+
+### - [ ] 1264. Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:4605`: The takes stay in it, and the next audio_input_tick places them by track uid, which the new Set reuses. Example: Record audio on the first audio track of a saved Set, then File > New: the recorded audio appears as a clip on the new Set's track with the same uid, or vanishes if there is none.
+
+**Fix:** Finish and place running takes (arrangement and slot) before the Set is replaced, or discard them with a notice.
+
+### - [ ] 1265. Quitting or opening another Set during an audio recording can lose the take without a question (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:4487`: The take is not in the Set and does not set `modified` until recording stops, so request() and the close check (8497) see nothing unsaved. If the question does come, Save (save_to, 4910) writes the Set without the take. Example: Save the Set, record ten minutes of audio, then close the window while still recording: AbleCraft quits without asking and the take is gone.
+
+**Fix:** Stop and place running takes before request(), the close check and saving, or treat a running audio take as unsaved.
+
+### - [ ] 1266. A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:2797`: The Set in memory holds only an old copy of the plug-in's own patch, or none, because only saving a file (in a throwaway copy), Freeze, renders and Save Preset fetch the current one. #1046 and #1090 fixed those cases, but not delete_track, delete_picked_device (3471), duplicate_track (2836), set_clipboard's callers, or Cut and Copy in the device menu (src/detail.rs:641). Example: Load a VST3 synth, choose a patch in its own window that its parameters do not fully describe, then delete the track and press Undo: the new plug-in instance starts from the old or missing state, and the patch is gone. Duplicate Track gives a copy with the wrong sound in the same way.
+
+**Fix:** Call keep_hosted_states() before a hosted plug-in is removed, duplicated or copied.
+
+### - [ ] 1267. Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:6651`: Network Sync (8013) and the Tempo Follower (7878) call sync_engine_now after it. Example: An input set to Sync sends clock at 100 BPM to a 120 BPM Set with nothing being edited: the control bar shows 100, but the engine plays its last handed-over Set at 120 until some edit syncs it.
+
+**Fix:** Call sync_engine_now() when tempo_outside_history returns true, and test the engine's tempo as well as song.tempo.
+
+### - [ ] 1268. Dropping several audio files from the desktop on an Arrangement track keeps only the last one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:8159`: Every file gets the same drop target and beat, and each new clip replaces what lies there. #164 fixed this for Import Audio only. Example: Select three WAV files in Explorer and drop them at bar 5 of an audio track: only the third remains where all three landed.
+
+**Fix:** Place the dropped files one after another, as import_audio_files does, for Arrangement lanes and also for Session slots.
+
+### - [ ] 1269. Delete can remove the clips in an old time selection instead of what was picked last (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/arrange.rs:741`: Only a plain click on a clip clears arr_sel. Dragging a clip by its title (760), resizing it (796), dragging its fade (843), or clicking a locator's triangle (1553) picks that thing but keeps the time selection, which delete_selection tries first. Example: Select bars 1-4 over some clips, then click a locator at bar 20 (or drag a clip at bar 20 by its title) and press Delete: the clips in bars 1-4 are deleted and the locator or clip stays.
+
+**Fix:** Clear arr_sel wherever one of these picks something outside the time selection.
+
+### - [ ] 1270. Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:3573`: Duplicate, Copy (5298) and Import Audio (5195) use a leftover Session slot in the Arrangement. In the Session View, Delete (3397) and Cut (5333) remove a leftover Arrangement clip. #816 guarded only the Session half of Delete and Cut. Example: Pick a clip in the Arrangement, press Tab to the Session View and press Delete: the unseen Arrangement clip is deleted. The other way round, Ctrl+D copies an unseen Session clip and may insert a scene.
+
+**Fix:** Ignore a picked clip that belongs to the other view in all of these, or clear it on a view switch.
+
+### - [ ] 1271. A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:7545`: Example: Hold A to play a note, press Ctrl, let go of A, then let go of Ctrl: the note-off is never sent and the note keeps sounding.
+
+**Fix:** Handle releases of keys in held_keys before these early `continue`s.
+
+### - [ ] 1272. Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:2475`: Example: After an hour open, play a phrase and change the tempo from 120 to 119 in the middle: later stamps jump back 60 beats, so Capture gets notes with negative or huge lengths in the wrong order.
+
+**Fix:** Stamp in seconds and convert to beats once, when capturing.
+
+### - [ ] 1273. Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:2690`: The same unconditional changed() is in tap_tempo (2712), Pan Centre (6752), the Pan Centre triangle in the mixer (src/session.rs:1669), and Clear Envelope / Clear All Envelopes on a lane with none (src/arrange.rs:2464). Example: Undo an edit, then launch a scene whose stored tempo equals the Set's: Redo is gone, the Set is marked modified and an empty step sits in the history.
+
+**Fix:** Call changed() only when a value differs, with crate::model::moved as #1166 did.
+
+### - [ ] 1274. Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:4473`: Example: Record is on and the notes go to a track that only monitors, or whose clips are locked: every key played adds an empty undo step, clears Redo and marks the Set modified.
+
+**Fix:** Call changed() only if a note was written.
+
+### - [ ] 1275. Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:4526`: Example: With take lanes showing, record into take 1 and open another Set while playing: recording on its track with the same uid writes into that track's saved take 1.
+
+**Fix:** Clear take_pass and rec_notes in replace_song.
+
+### - [ ] 1276. Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:5921`: Example: Copy a clip from a synth track, open another Set whose track with the same uid is a drum kit, then choose Paste Bounced Audio: the clip is rendered through the drum kit.
+
+**Fix:** Clear clip_src in replace_song, so the existing message that the track is gone appears.
+
+### - [ ] 1277. Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:4702`: A tempo followed from MIDI clock, the Tempo Follower or Network Sync bumps edit_gen through tempo_outside_history, and poll_opening treats that as an edit. Example: With a drifting MIDI clock being followed, open a large Set that takes a few seconds to load: the tempo moves by 0.1 BPM meanwhile and the Set is not opened.
+
+**Fix:** Do not count outside tempo changes in this check, for example with a separate counter for them.
+
+### - [ ] 1278. Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/app.rs:7918`: Example: Open a saved Set, spend time on a patch in the plug-in's window and close AbleCraft: no "Save changes?" question appears and the patch is lost.
+
+**Fix:** Set `modified` when an edit from a plug-in window arrives, without an undo step per edit if that is unwanted. Check whether leaving it out was deliberate.
+
+### - [ ] 1279. Dragging several selected notes to the edge of the editor flattens the chord or phrase (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/detail.rs:2566`: Each note is limited to beat 0 and to pitches 0-127 on its own, so the spacing is lost once the mouse is released there. #1147 fixed this for the arrow keys only. Example: Select notes at beats 0, 1 and 2, drag them two beats left and let go: all three start at beat 0, and dragging back does not restore them.
+
+**Fix:** Limit the shared beat and pitch step by the earliest, lowest and highest selected note before applying it.
+
+### - [ ] 1280. The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/session.rs:646`: Example: In a Set with 30 tracks, show the mixer in the Arrangement and scroll sideways over it: nothing moves, and the later tracks' faders can only be reached by scrolling in the Session View first.
+
+**Fix:** Handle sideways wheel, Shift+wheel and middle-drag scrolling in mixer_row too, limited to its own content width.
+
+### - [ ] 1281. The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/session.rs:1553`: Example: Turn on View > Mixer Controls > Crossfader and click A on an empty MIDI track: the button stays unlit, Redo is cleared and the Set is marked modified.
+
+**Fix:** Copy nt.xfade back in that branch too, or do not draw the buttons there.
+
+### - [ ] 1282. After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/arrange.rs:409`: Example: A 4/4 Set changes to 3/4 after one bar, with a 1-bar grid: bar lines are drawn at 4, 7 and 10, but a dragged clip snaps to 4, 8 and 12.
+
+**Fix:** Snap relative to the start of the bar that holds the beat, using song.bar_info, and use the same function in auto_lane_ui (2272).
