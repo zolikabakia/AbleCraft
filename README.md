@@ -125,7 +125,7 @@ devices keep their own design because CraftLibs has no match), is in
 [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and the other devices' DSP come from
 the SoundCraft crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). The Script window's
 language is Luau, run through `mlua` (CraftLibs has no scripting library yet; the engine,
-`src/script.rs`, is kept free of AbleCraft so AudioCraft and later CraftLibs can share it). About 1,170 automated tests
+`src/script.rs`, is kept free of AbleCraft so AudioCraft and later CraftLibs can share it). About 1,290 automated tests
 check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 ## Licence
