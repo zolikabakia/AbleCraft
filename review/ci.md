@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(169).md`](../ISSUES(169).md).
+progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(190).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -27,3 +27,30 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:8`: the single `build` concurrency group with cancel-in-progress also cancels the release job while `gh release create` or `gh release upload --clobber` runs, leaving a draft release or a tag with only some files that nothing cleans up. #105 is about other branches cancelling main; this is main against main.
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or cancel only the build jobs.
+
+### - [ ] 1185. The newest commit's release can be dropped when an older run is re-run or Build is started by hand (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`.github/workflows/build.yml:199`: All release jobs share the group `release-<ref>`, and GitHub keeps only one waiting job per group, so a later arrival cancels the one already waiting even with `cancel-in-progress: false`. Example: Release A is uploading and the newest commit B's release job is waiting. A re-run of older commit C reaches its release job, so GitHub cancels B's waiting job. B never gets a release, and an older build stays Latest until the next push.
+
+**Fix:** Give each run its own release group, since Latest is already decided by comparing with the branch head, or use a queue setting that keeps every waiting job if GitHub offers one.
+
+### - [ ] 1186. Re-running a release that was interrupted can report success while the release stays hidden (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`.github/workflows/build.yml:236`: `gh release create` with files first makes a draft, uploads, then publishes. If the job dies in between, the re-run's `gh release view` finds the draft, and `gh release edit "$T" "$LATEST"` never publishes it. Example: The runner is lost, or a person cancels the job, during the upload of the installers. The re-run takes the 'already has a release' branch and uploads the files with --clobber, but the release is still a draft that visitors can't see.
+
+**Fix:** Pass `--draft=false` in that `gh release edit`.
+
+### - [ ] 1190. One failed GitHub API call leaves the newest build not marked Latest, with no message (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`.github/workflows/build.yml:230`: In the Publish release step, `gh api ... 2>/dev/null || true` turns any error into a HEAD_SHA that doesn't match, which is treated as 'an older commit' and gives `--latest=false`. Example: The API returns a 502 or a rate-limit error while main's newest commit is being released. The job is green, but the Releases page keeps offering the previous version as Latest.
+
+**Fix:** Retry the call, and fail the step when no SHA comes back.

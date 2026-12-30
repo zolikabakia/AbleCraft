@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(169).md`](../ISSUES(169).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(190).md`](../ISSUES(190).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-30 13:32 UTC: every finding of `ISSUES(169).md` in its group.
+As of 2026-12-30 13:36 UTC: every finding of `ISSUES(190).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (3 High, 6 Medium, 3 Low)
+## 2. Release packaging (4 High, 9 Medium, 6 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -26,6 +26,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
+- #1184 (High): Uninstalling on Windows can delete every script the person wrote and saved, without saying so
+- #1187 (Medium): Changing the install folder during a Windows update leaves the old AbleCraft behind for good
+- #1188 (Medium): Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back
+- #1189 (Medium): The downloads leave out the licence and credit files that the borrowed code requires
+- #1191 (Low): A source copy that is not its own git repository but sits inside another one gets a wrong version
+- #1192 (Low): The C++ compiler check passes on systems where the build then fails
+- #1193 (Low): Installing from the source folder can record a version the installed program doesn't have
 
 ## 46. Imported and collected files (1 High)
 
@@ -341,10 +348,34 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1179 (Medium): The browser's All section hides samples that share a file name
 - #1180 (Medium): Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden
 
-## 88. Checks that measure or pass on nothing (3 Low)
+## 88. Checks that measure or pass on nothing (4 Low)
 
 **Shared fix:** A check that has nothing to compare or play fails or says so.
 
 - #1181 (Low): `--profile` reports the sample instruments as costing almost nothing
 - #1182 (Low): An empty ABLECRAFT_WRITE_GOLDEN_ONLY turns the device sound test off and it still passes
 - #1183 (Low): After a shallow clone is made whole, the program keeps showing Cargo.toml's base version
+- #1194 (Low): The MCP check can still hang for good when AbleCraft stops answering
+
+## 89. Release publishing (2 Medium, 1 Low)
+
+**Shared fix:** Each commit gets its own release, published and marked Latest by a check that fails loudly.
+
+- #1185 (Low): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
+- #1186 (Medium): Re-running a release that was interrupted can report success while the release stays hidden
+- #1190 (Medium): One failed GitHub API call leaves the newest build not marked Latest, with no message
+
+## 90. Copies and stranded comments (10 Low)
+
+**Shared fix:** One helper for each copy; each comment above what it describes.
+
+- #1195 (Low): Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040
+- #1196 (Low): with_includes repeats parse's #define reading, its limits and its longest-name-first order
+- #1197 (Low): The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts
+- #1198 (Low): The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two
+- #1199 (Low): The held-Nudge test writes out the 'another thread holds the engine's lock' code that frame_while_locked in the same module already has. dialogs.rs:1363-1371 repeats dialogs.rs:1305-1313 line for line, and both end with the same release and join
+- #1200 (Low): The first two install.sh tests build the same fake download folder and run the script with the same Command set-up. desktop.rs:345-357 repeats desktop.rs:301-316 (folders, install.sh, the two desktop files, the icon, the program and its mode), and both run closures set the same HOME, XDG and stdin options and the same success check
+- #1201 (Low): Eight stranded doc paragraphs in the engine and sound code sit on the wrong item
+- #1202 (Low): Four doc paragraphs are left over from older code and describe nothing that follows. engine.rs:1882-1884 (a rack switched off lets go) sits on chain_note_offs, though let_go (1960) has its own doc saying this; engine.rs:5561-5562 describes chain_rt keeping `old` devices, which its next paragraph replaced with `pool`; app.rs:716-717 is an older version of the bottom_hidden_info text right below it; controlbar.rs:1224 says bbs_text draws a field, but it only returns text and the drawing is bbs_field (145), which has its own doc
+- #1203 (Low): About 20 stranded doc paragraphs in the interface, file, model and MCP code sit on the wrong item
+- #1204 (Low): Eleven stranded doc paragraphs sit on the wrong test item

@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(169).md`](../ISSUES(169).md).
+progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(190).md).
 
 ### - [ ] 1087. An SFZ instrument that defines the same #define name again plays every part with the first value (Medium)
 
