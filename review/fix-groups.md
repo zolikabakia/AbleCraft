@@ -329,7 +329,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
 
-- #1286 (Medium - fixed in part): The Automation Arm button does nothing
+- #1286 (Medium - fixed, not yet verified): The Automation Arm button does nothing
 - #1288 (Medium - fixed and verified): Only the first few stored macro variations of a rack can be reached
 - #1289 (Medium - fixed and verified): A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there
 - #1290 (Medium - fixed and verified): Effects on a drum pad past the first few can't be reached

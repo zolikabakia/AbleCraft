@@ -22,6 +22,9 @@ pub struct Ride {
     /// Where the move began, and the value heard just before it.
     from: f64,
     before: f32,
+    /// Known to be a move, however short this part of it is: it was held when the timeline went
+    /// round the loop, or elsewhere.
+    held: bool,
     /// What was written since, in beat order.
     points: Vec<AutoPoint>,
     /// The playhead at the last frame and the one before, and the transport's clock at the last.
@@ -37,7 +40,7 @@ fn point(beat: f64, value: f32) -> AutoPoint {
 impl Ride {
     fn new(uid: u64, target: AutoTarget, was: Option<AutoLane>, (at, clock): (f64, f64), before: f32) -> Self {
         let before = was.as_ref().filter(|l| !l.points.is_empty()).map_or(before, |l| l.value_at(at));
-        Ride { uid, target, was, from: at, before, points: vec![], at, prev: at, clock }
+        Ride { uid, target, was, from: at, before, held: false, points: vec![], at, prev: at, clock }
     }
 
     /// The control stands at `value` now.
@@ -67,7 +70,7 @@ impl Ride {
         thin(&self.points, &mut points);
         if done && let Some(v) = self.points.last().map(|p| p.value) {
             let next = was.and_then(|l| l.points.iter().position(|p| p.beat > self.at).map(|k| (l, k)));
-            let jump = self.at - self.from < JUMP;
+            let jump = !self.held && self.at - self.from < JUMP;
             let held = match next {
                 Some((l, k)) if jump => l.points[k].beat,
                 _ => self.at,
@@ -75,10 +78,13 @@ impl Ride {
             if points.last().is_some_and(|p| p.beat < held) {
                 points.push(point(held, v));
             }
+            // (after its last point too, where the lane goes on at that value: with none put back
+            // the move's last value stayed for the rest of the song)
+            if let Some(l) = was.filter(|l| !jump && !l.points.is_empty()) {
+                let curve = next.map_or(0.0, |(l, k)| l.piece_curve(self.at, l.points[k].beat));
+                points.push(AutoPoint { beat: self.at, value: l.value_after(self.at), curve });
+            }
             if let Some((l, k)) = next {
-                if !jump {
-                    points.push(AutoPoint { beat: self.at, value: l.value_after(self.at), curve: l.piece_curve(self.at, l.points[k].beat) });
-                }
                 points.extend_from_slice(&l.points[k..]);
             }
         }
@@ -170,11 +176,14 @@ impl App {
             if looped {
                 r.at = end;
             }
+            // (held as the timeline went on elsewhere: no jump, to be written on past here)
+            r.held |= plays;
             let held = r.points.last().map(|p| p.value);
             self.end_ride(&r);
             if let (true, Some(v)) = (plays, held) {
                 let was = self.song.all_tracks().find(|t| t.uid == r.uid).and_then(|t| t.auto_lane(r.target)).cloned();
                 let mut next = Ride::new(r.uid, r.target, was, (if looped { start } else { beat }, clock), v);
+                next.held = true;
                 next.put(v);
                 next.at = beat;
                 if let Some(t) = self.song.all_tracks_mut().find(|t| t.uid == r.uid) {
@@ -382,6 +391,64 @@ mod tests {
         assert_eq!((at(0.05), at(0.9), at(1.1), at(6.9), at(7.1), at(7.95), at(9.0)), (v, v, 0.2, 0.2, v, v, 0.6), "{:?}", l.points);
         app.undo();
         assert_eq!(lane(&app, uid, AutoTarget::Volume), before, "one step");
+    }
+
+    /// Let go past the lane's last point, the lane goes on at its last value to the end of the song,
+    /// as the manual says ("let go, and the lane goes on as it was"): the move's last value stayed
+    /// (#1286).
+    #[test]
+    fn a_move_after_the_lanes_last_point_ends_when_it_is_let_go() {
+        for points in [vec![point(0.0, 0.2)], vec![point(0.0, 0.6), point(2.0, 0.2)], vec![point(0.0, 0.6), point(6.0, 0.2)]] {
+            let (mut app, mut h, uid) = playing(View::Session);
+            let was = AutoLane { target: AutoTarget::Volume, points, unlinked: 0.0 };
+            app.song.tracks[0].auto = vec![was.clone()];
+            app.changed();
+            app.finish_edit();
+            drag(&mut app, &mut h, Id::new(("vol", uid)));
+            let l = lane(&app, uid, AutoTarget::Volume);
+            assert!(l.value_at(7.9) > 0.8, "the move: {:?}", l.points);
+            for b in [0.0, 1.0, 3.9, 8.1, 30.0, 999.0] {
+                assert!((l.value_at(b) - was.value_at(b)).abs() < 0.01, "at {b}: {} for {}: {:?}", l.value_at(b), was.value_at(b), l.points);
+            }
+        }
+        let said = crate::test_dir::repo_text("docs/04-arrangement-view.md").map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "));
+        assert!(said.is_none_or(|t| t.contains("let go, and the lane goes on as it was")));
+    }
+
+    /// A control held over the loop's end is a move however near the end, or the start, it is
+    /// taken or let go: written up to the end and from the start, with the lane as it was past the
+    /// loop and after the letting go, also after its last point (#1286).
+    #[test]
+    fn a_move_round_the_loop_stays_inside_it() {
+        let v = crate::model::volume_norm(-5.0);
+        for points in [vec![point(0.0, 0.2)], vec![point(0.0, 0.2), point(9.0, 0.2), point(12.0, 0.6)]] {
+            for (from, off) in [(7.97, 1.0), (7.0, 0.03), (7.97, 0.03)] {
+                let (mut app, _, uid) = playing(View::Session);
+                let was = AutoLane { target: AutoTarget::Volume, points: points.clone(), unlinked: 0.0 };
+                app.song.tracks[0].auto = vec![was.clone()];
+                (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (true, 0.0, 8.0);
+                app.changed();
+                app.finish_edit();
+                (app.rv.beat, app.rv.clock) = (from, from);
+                app.surface_act(crate::surface::Act::Volume { strip: 0, db: -5.0 });
+                // (a frame a tenth of a beat, as a held control has them)
+                let mut clock: f64 = from;
+                while clock < 8.0 + off {
+                    clock = (clock + 0.1).min(if clock < 7.99 { 7.99 } else { 8.0 + off });
+                    (app.rv.beat, app.rv.clock) = (if clock < 8.0 { clock } else { clock - 8.0 }, clock);
+                    app.ride_frame();
+                }
+                app.finish_edit();
+                let l = lane(&app, uid, AutoTarget::Volume);
+                let what = format!("{from} to {off}: {:?}", l.points);
+                for b in [(from + 8.0) / 2.0, 7.995, off * 0.9] {
+                    assert!((l.value_at(b) - v).abs() < 0.001, "at {b}, {what}");
+                }
+                for b in [off + 0.01, 3.0, from - 0.01, 8.01, 8.9, 10.0, 12.0, 50.0] {
+                    assert!((l.value_at(b) - was.value_at(b)).abs() < 0.001, "at {b}, {what}");
+                }
+            }
+        }
     }
 
     /// Nothing is written with Automation Arm off, with the transport stopped, or on a track a
