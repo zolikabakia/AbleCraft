@@ -232,15 +232,23 @@ impl ScriptRun {
 }
 
 impl App {
-    /// Adds a line to the output (the most kept: `script::MAX_OUTPUT`).
+    /// Adds a line to the output (the most kept: `script::MAX_OUTPUT`). In a full list what the
+    /// script did and why it stopped takes the place of what it printed, the oldest first, and
+    /// an error or the outcome that of a change: thousands of printed lines hid them (#1287).
     pub(crate) fn script_out(&mut self, kind: OutKind, text: impl Into<String>) {
         // (a line each: the list draws every entry one row high - #1171)
         for line in text.into().split('\n') {
             if self.script.output.len() >= crate::script::MAX_OUTPUT {
                 self.script.output_dropped += 1;
-            } else {
-                self.script.output.push(OutLine { kind, text: line.trim_end_matches('\r').to_string() });
+                let gives_way: &[OutKind] = match kind {
+                    OutKind::Print => &[],
+                    OutKind::Change => &[OutKind::Print],
+                    OutKind::Info | OutKind::Error => &[OutKind::Print, OutKind::Change],
+                };
+                let Some(old) = gives_way.iter().find_map(|k| self.script.output.iter().position(|l| l.kind == *k)) else { continue };
+                self.script.output.remove(old);
             }
+            self.script.output.push(OutLine { kind, text: line.trim_end_matches('\r').to_string() });
         }
     }
 
@@ -1145,6 +1153,35 @@ pub(crate) mod tests {
         assert!(app.script.output.iter().filter(|l| l.kind == OutKind::Print).count() == 3);
         run(&mut app, "for i = 1, 3000 do print('x\\ny') end", false);
         assert_eq!(app.script.output.len(), crate::script::MAX_OUTPUT, "the most kept counts rows");
+    }
+
+    /// A script that prints thousands of lines still shows what it changes, how it ended and why
+    /// it failed: they take the place of printed lines (#1287).
+    #[test]
+    fn a_full_output_still_says_what_happened() {
+        let prints = "for i = 1, 3000 do print('line ' .. i) end\n";
+        let kinds = |app: &App, k: OutKind| app.script.output.iter().filter(|l| l.kind == k).map(|l| l.text.clone()).collect::<Vec<_>>();
+        for trial in [true, false] {
+            let mut app = app_with_set();
+            run(&mut app, &format!("{prints}app.add_track{{name = 'After the lines'}}\nprint('late')"), trial);
+            assert_eq!(app.script.output.len(), crate::script::MAX_OUTPUT);
+            assert!(kinds(&app, OutKind::Change).iter().any(|t| t.contains("After the lines")), "trial {trial}: {:?}", kinds(&app, OutKind::Change));
+            assert!(kinds(&app, OutKind::Info).last().is_some_and(|t| t.contains("one in ")), "trial {trial}: {:?}", kinds(&app, OutKind::Info));
+            // every line is counted: kept, or said to be left out
+            let printed = kinds(&app, OutKind::Print).len() + app.script.output_dropped;
+            assert_eq!(printed, 3001, "trial {trial}");
+        }
+        let mut app = app_with_set();
+        run(&mut app, &format!("{prints}app.set_mix{{track = 42}}"), false);
+        assert!(kinds(&app, OutKind::Error).iter().any(|t| t.contains("no track 42")), "{:?}", kinds(&app, OutKind::Error));
+        assert!(kinds(&app, OutKind::Info).iter().any(|t| t.contains("Nothing was changed")));
+        // full of changes alone, the outcome still comes in and a change more doesn't
+        app.script.output = vec![OutLine { kind: OutKind::Change, text: "c".into() }; crate::script::MAX_OUTPUT];
+        app.script_out(OutKind::Change, "one more");
+        app.script_out(OutKind::Info, "the end");
+        assert_eq!(app.script.output.len(), crate::script::MAX_OUTPUT);
+        assert_eq!(app.script.output.last().map(|l| l.text.as_str()), Some("the end"));
+        assert!(!app.script.output.iter().any(|l| l.text == "one more"));
     }
 
     /// Two runs asked for, the script rewritten in between: each Allow runs only the script its

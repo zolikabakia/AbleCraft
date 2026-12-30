@@ -20,7 +20,8 @@ moves recorded notes onto a grid.
 
 Press **Record** (F9) and play: armed tracks record along the timeline. **MIDI Arrangement
 Overdub** adds notes to existing MIDI clips instead of replacing them. **Punch-In / Punch-Out**
-keep the recording inside the loop brace.
+keep the recording inside the loop brace. **Automation Arm** writes the volume and pan moves you
+make while the timeline plays into each track's automation lane, with or without Record.
 
 ## Takes and comping
 

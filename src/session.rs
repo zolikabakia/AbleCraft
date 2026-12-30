@@ -1698,6 +1698,7 @@ impl App {
                 dst.sends = nt.sends;
                 dst.xfade = nt.xfade;
             }
+            self.write_rides(&[(t.uid, t.volume_db, t.pan)]);
             self.changed();
         }
     }

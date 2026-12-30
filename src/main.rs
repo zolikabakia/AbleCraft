@@ -60,6 +60,7 @@ mod midi_out;
 mod multisamp;
 mod mpe;
 mod rackview;
+mod ride;
 mod prefs;
 mod engine;
 mod model;

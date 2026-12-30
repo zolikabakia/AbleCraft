@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 121 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 124 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 29 | Nothing to verify yet |
+| Open, not fixed (here) | 26 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -330,9 +330,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1279 | Interface | Medium | Dragging several selected notes to the edge of the editor flattens the chord or phrase | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1280 | Interface | Medium | The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
 | 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
-| 1285 | Interface | Medium | Use It on an assistant's proposal replaces the person's unsaved script with no question | Open | 2026-12-30 19:20 |  |  |
-| 1286 | Interface | Medium | The Automation Arm button does nothing | Open | 2026-12-30 19:20 |  |  |
-| 1287 | Interface | Medium | After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes | Open | 2026-12-30 19:20 |  |  |
+| 1285 | Interface | Medium | Use It on an assistant's proposal replaces the person's unsaved script with no question | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
+| 1286 | Interface | Medium | The Automation Arm button does nothing | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
+| 1287 | Interface | Medium | After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
 | 1288 | Interface | Medium | Only the first few stored macro variations of a rack can be reached | Open | 2026-12-30 19:20 |  |  |
 | 1289 | Interface | Medium | A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there | Open | 2026-12-30 19:20 |  |  |
 | 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Open | 2026-12-30 19:20 |  |  |

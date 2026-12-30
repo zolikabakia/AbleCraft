@@ -130,6 +130,8 @@ pub enum Ask {
     Open(String, bool),
     /// The script saved over another saved one of that name.
     SaveOver(String),
+    /// The assistant's version, put beside it, in its place (#1285).
+    Beside,
 }
 
 impl Ask {
@@ -138,6 +140,7 @@ impl Ask {
             Ask::Example(_) => "Your script isn't saved. Replace it with the example?".into(),
             Ask::Open(n, _) => format!("Your script isn't saved. Replace it with {n}?"),
             Ask::SaveOver(n) => format!("There is another saved script called {n}. Replace that one?"),
+            Ask::Beside => "Your script isn't saved. Replace it with the assistant's version?".into(),
         }
     }
 }
@@ -438,21 +441,24 @@ impl App {
         if act.stop {
             self.script_stop();
         }
-        if act.use_beside {
-            self.script.doc.use_proposal();
-        }
         if act.dismiss_beside {
             self.script.doc.proposal = None;
+            if self.script.ask == Some(Ask::Beside) {
+                self.script.ask = None;
+            }
         }
         let mut wants = act.example.map(Ask::Example).or(act.open.map(|n| Ask::Open(n, false))).or(act.run_saved.map(|n| Ask::Open(n, true)));
         if act.save {
             wants = Some(Ask::SaveOver(self.script.name.clone()));
         }
+        if act.use_beside {
+            wants = Some(Ask::Beside);
+        }
         if let Some(w) = wants {
             // (what throws text away is asked about first: a script saved nowhere, another saved
             // one of the same name)
             let loses = match &w {
-                Ask::Example(_) | Ask::Open(..) => self.script_unsaved(),
+                Ask::Example(_) | Ask::Open(..) | Ask::Beside => self.script_unsaved(),
                 Ask::SaveOver(n) => save_name(&scripts_dir(), n).is_some_and(|n| Some(&n) != self.script.saved_name.as_ref() && listed(&scripts_dir(), &n).is_some()),
             };
             self.script.ask = None;
@@ -519,6 +525,7 @@ impl App {
                     Err(e) => e,
                 });
             }
+            Ask::Beside => self.script.doc.use_proposal(),
         }
     }
 }
@@ -561,6 +568,46 @@ mod tests {
         assert_eq!(app.script.doc.text, EXAMPLES[1].1);
         app.script_keep_draft(&path);
         assert!(!path.exists());
+    }
+
+    /// Use It on an assistant's version asks before it takes the place of a script saved nowhere;
+    /// Cancel keeps both, Replace puts it in, and a saved script is replaced unasked (#1285).
+    #[test]
+    fn use_it_asks_before_it_replaces_unsaved_work() {
+        fn frame(app: &mut App, h: &mut crate::testui::Harness, label: &str) {
+            let mut view = |ui: &mut egui::Ui| {
+                let act = app.script_contents(ui, false);
+                app.script_act(act);
+            };
+            h.frame(vec![], &mut view);
+            if !label.is_empty() {
+                assert!(h.click_label(label, &mut view), "{label}: {:?}", h.labels());
+            }
+            h.frame(vec![], &mut view);
+        }
+        let mut app = app_with_set();
+        let mut h = crate::testui::Harness::new(900.0, 700.0);
+        app.script.doc.person_edit("-- a long script".into());
+        app.script.doc.proposal = Some("print('theirs')".into());
+        frame(&mut app, &mut h, "Use It");
+        assert_eq!(app.script.doc.text, "-- a long script", "still there");
+        assert!(h.painted.iter().any(|t| t.contains("Replace it with the assistant's version?")), "{:?}", h.painted);
+        frame(&mut app, &mut h, "Cancel");
+        assert_eq!((app.script.doc.text.as_str(), app.script.doc.proposal.is_some(), &app.script.ask), ("-- a long script", true, &None));
+        // (dismissed while the question stands: nothing left to ask about)
+        let theirs = app.script.doc.proposal.clone();
+        frame(&mut app, &mut h, "Use It");
+        frame(&mut app, &mut h, "Dismiss");
+        assert_eq!((app.script.doc.text.as_str(), &app.script.ask), ("-- a long script", &None));
+        app.script.doc.proposal = theirs;
+        frame(&mut app, &mut h, "Use It");
+        frame(&mut app, &mut h, "Replace");
+        assert_eq!((app.script.doc.text.as_str(), app.script.doc.proposal.is_some()), ("print('theirs')", false));
+        // a script that is saved is replaced at once
+        app.script_put("-- saved", "saved", true);
+        app.script.doc.proposal = Some("print('more')".into());
+        frame(&mut app, &mut h, "Use It");
+        assert_eq!((app.script.doc.text.as_str(), &app.script.ask), ("print('more')", &None));
     }
 
     /// A listed script is opened by its real file name, and saved back under it (#1175).

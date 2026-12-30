@@ -720,7 +720,7 @@ impl App {
             self.auto_arm = !self.auto_arm;
         }
         self.map_menu(&aaresp);
-        self.hint(&aaresp, "Automation Arm", "When on and the timeline is playing, moving a track's volume or pan writes points into its automation lane.");
+        self.hint(&aaresp, "Automation Arm", "When on and the timeline is playing, moving a track's volume or pan writes points into its automation lane. Let go, and the lane goes on as it was.");
         let re = at2(298.0, 22.0);
         let reresp = crate::craftpress::press(ui, Id::new("cb_reenable"), re, cb_name("cb_reenable"), crate::craftpress::Kind::Button, None, false);
         craft_tile(&p, sq(re), false, reresp.hovered());

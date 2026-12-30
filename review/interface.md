@@ -397,28 +397,34 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear `modified` only once the Set is really replaced or the app closes, or put it back when the picker is cancelled or the file won't open.
 
-### - [ ] 1285. Use It on an assistant's proposal replaces the person's unsaved script with no question (Medium)
+### - [x] 1285. Use It on an assistant's proposal replaces the person's unsaved script with no question (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:52 UTC. Use It asks first when the script in the editor is saved nowhere (the window's own question, "Replace it with the assistant's version?"); Cancel keeps both, and Dismiss takes the question away with the version
+- **To verify:** `use_it_asks_before_it_replaces_unsaved_work` (scripteditor.rs: the drawn window's buttons)
 
 `src/scripteditor.rs:439`: `script_act` calls `use_proposal()` straight away, while examples, saved scripts and save-over all go through `Ask`. Example: Write a script without saving it, let an assistant propose another one beside it, and click Use It. The unsaved script is replaced without the warning that every other replacing action gives.
 
 **Fix:** Ask in the same way when the script has unsaved changes.
 
-### - [ ] 1286. The Automation Arm button does nothing (Medium)
+### - [x] 1286. The Automation Arm button does nothing (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:52 UTC. New `src/ride.rs`: with Automation Arm on and the timeline playing, a volume or pan moved in the mixer, in a track header, on Main, by a mapped control or a control surface is written into its lane from where the move starts, held still where the hand is still and round the loop; once let go the lane goes on as it was. A move and its points are one undo step. Nothing is written on a track a session clip took over. The button is off when AbleCraft starts now: lit, every level set while listening would be written into the song. The manual says all this (The Window, Arrangement View, Recording)
+- **To verify:** `a_fader_moved_while_playing_is_written_into_its_lane`, `a_move_goes_over_a_lane_and_the_lane_goes_on`, `a_mapped_knob_writes_its_moves`, `a_held_fader_is_heard_and_goes_round_the_loop`, `nothing_is_written_when_the_timeline_isnt_what_plays` (ride.rs: the drawn button, faders and knobs)
 
 `src/controlbar.rs:718`: Its hint says that with it on, moving a track's volume or pan during playback writes automation points, but clicking only flips `auto_arm`, which no other code reads, and no code records fader moves into a lane. Example: Leave Automation Arm lit (it is on by default), play the arrangement and ride a track's fader. No point is written to its lane, and the moves are not in the song on the next playback.
 
 **Fix:** Write points from the mixer's volume and pan changes while playing with it on, or remove the button and its line in `docs/02-interface.md`.
 
-### - [ ] 1287. After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes (Medium)
+### - [x] 1287. After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:52 UTC. In a full output list what the script did, how it ended and why it failed take the place of the oldest printed lines (then of changes); every line left out is still counted
+- **To verify:** `a_full_output_still_says_what_happened` (scriptview.rs: a trial, a run and a failing run after 3,000 printed lines)
 
 `src/scriptview.rs:237`: `script_out` applies `MAX_OUTPUT` to every kind of line. Example: A trial run prints a few thousand lines in a loop and then makes changes. The result line gives a number of changes listed, but the output shows none of them; a script that fails after such a loop shows no error line in the output.
 

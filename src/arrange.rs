@@ -3040,6 +3040,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 d.in_ch = nt.in_ch;
                 d.out_ch = nt.out_ch;
             }
+            self.write_rides(&[(t.uid, t.volume_db, t.pan)]);
             self.changed();
         }
     }

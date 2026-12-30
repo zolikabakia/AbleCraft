@@ -821,6 +821,16 @@ pub fn curved(t: f64, curve: f32) -> f64 {
     }
 }
 
+/// A track volume (dB) as an envelope's value.
+pub fn volume_norm(db: f32) -> f32 {
+    ((db + 70.0) / 76.0).clamp(0.0, 1.0)
+}
+
+/// A track's pan as an envelope's value.
+pub fn pan_norm(pan: f32) -> f32 {
+    ((pan + 1.0) * 0.5).clamp(0.0, 1.0)
+}
+
 /// What an envelope draws on.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub enum AutoTarget {
@@ -1080,6 +1090,14 @@ impl Track {
         self.auto.iter_mut().find(|l| l.target == target)
     }
 
+    /// `lane` in place of the one drawing on its target, or as a new one.
+    pub fn set_auto_lane(&mut self, lane: AutoLane) {
+        match self.auto_lane_mut(lane.target) {
+            Some(l) => *l = lane,
+            None => self.auto.push(lane),
+        }
+    }
+
     /// The lane for `target`, creating it flat at the control's current value
     /// if it doesn't exist yet.
     pub fn ensure_auto(&mut self, target: AutoTarget, end_beat: f64) -> &mut AutoLane {
@@ -1116,8 +1134,8 @@ impl AutoTarget {
     /// The control's current static value, normalized to 0..1.
     pub fn current_norm(&self, t: &Track) -> Option<f32> {
         match self {
-            AutoTarget::Volume => Some(((t.volume_db + 70.0) / 76.0).clamp(0.0, 1.0)),
-            AutoTarget::Pan => Some(((t.pan + 1.0) * 0.5).clamp(0.0, 1.0)),
+            AutoTarget::Volume => Some(volume_norm(t.volume_db)),
+            AutoTarget::Pan => Some(pan_norm(t.pan)),
             AutoTarget::Send(i) => t.sends.get(*i).copied(),
             AutoTarget::Device { dev, param } => {
                 let d = t.device_deep(*dev)?;

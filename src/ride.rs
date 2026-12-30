@@ -1,0 +1,414 @@
+//! Automation Arm: a track's volume or pan moved while the timeline plays is written into its
+//! automation lane (#1286). From where the move starts the lane is what the control does; once it
+//! is let go the lane goes on as it was. A move is one undo step, points included.
+
+use crate::app::App;
+use crate::model::{AutoLane, AutoPoint, AutoTarget};
+
+/// How far a written lane may be from the moves made (a quarter of a dB on a fader): points closer
+/// to the line between their neighbours than this are left out, so a move isn't a point a frame.
+const CLOSE: f32 = 0.25 / 76.0;
+
+/// A move this short (beats) is a jump - a double-click, a mapped key: it holds until the lane's
+/// next point, where a longer move gives the lane back as soon as it is let go.
+const JUMP: f64 = 1.0 / 16.0;
+
+/// A control being moved while the timeline plays.
+pub struct Ride {
+    uid: u64,
+    target: AutoTarget,
+    /// The lane as it was before.
+    was: Option<AutoLane>,
+    /// Where the move began, and the value heard just before it.
+    from: f64,
+    before: f32,
+    /// What was written since, in beat order.
+    points: Vec<AutoPoint>,
+    /// The playhead at the last frame and the one before, and the transport's clock at the last.
+    at: f64,
+    prev: f64,
+    clock: f64,
+}
+
+fn point(beat: f64, value: f32) -> AutoPoint {
+    AutoPoint { beat, value, curve: 0.0 }
+}
+
+impl Ride {
+    fn new(uid: u64, target: AutoTarget, was: Option<AutoLane>, (at, clock): (f64, f64), before: f32) -> Self {
+        let before = was.as_ref().filter(|l| !l.points.is_empty()).map_or(before, |l| l.value_at(at));
+        Ride { uid, target, was, from: at, before, points: vec![], at, prev: at, clock }
+    }
+
+    /// The control stands at `value` now.
+    fn put(&mut self, value: f32) {
+        if let Some(l) = self.points.last().copied() {
+            if l.beat >= self.at {
+                self.points.pop();
+            } else if self.prev > l.beat {
+                // (held still until the last frame: no slope from where it last moved)
+                self.points.push(point(self.prev, l.value));
+            }
+        }
+        self.points.push(point(self.at, value));
+    }
+
+    /// The lane with the move in it. While it goes on (`done` false) its last value holds, and
+    /// what comes after is put back once it is let go: the control is heard as it stands.
+    fn lane(&self, done: bool) -> AutoLane {
+        let was = self.was.as_ref();
+        let mut points: Vec<AutoPoint> = was.map_or(vec![], |l| l.points.iter().take_while(|p| p.beat < self.from).copied().collect());
+        if let (Some(p), Some(l)) = (points.last_mut(), was) {
+            p.curve = l.piece_curve(p.beat, self.from);
+        }
+        if self.points.first().is_none_or(|p| (p.value - self.before).abs() > 1e-6) {
+            points.push(point(self.from, self.before));
+        }
+        thin(&self.points, &mut points);
+        if done && let Some(v) = self.points.last().map(|p| p.value) {
+            let next = was.and_then(|l| l.points.iter().position(|p| p.beat > self.at).map(|k| (l, k)));
+            let jump = self.at - self.from < JUMP;
+            let held = match next {
+                Some((l, k)) if jump => l.points[k].beat,
+                _ => self.at,
+            };
+            if points.last().is_some_and(|p| p.beat < held) {
+                points.push(point(held, v));
+            }
+            if let Some((l, k)) = next {
+                if !jump {
+                    points.push(AutoPoint { beat: self.at, value: l.value_after(self.at), curve: l.piece_curve(self.at, l.points[k].beat) });
+                }
+                points.extend_from_slice(&l.points[k..]);
+            }
+        }
+        AutoLane { target: self.target, points, unlinked: was.map_or(0.0, |l| l.unlinked) }
+    }
+}
+
+/// Adds `pts` to `out` without those the line between their neighbours passes within `CLOSE`.
+fn thin(pts: &[AutoPoint], out: &mut Vec<AutoPoint>) {
+    let (Some(a), Some(b)) = (pts.first(), pts.last()) else { return };
+    out.push(*a);
+    let mut todo = vec![(0, pts.len() - 1)];
+    let mut keep = vec![];
+    while let Some((i, j)) = todo.pop() {
+        let (p, q) = (pts[i], pts[j]);
+        let off = |r: &AutoPoint| (r.value - (p.value + (q.value - p.value) * ((r.beat - p.beat) / (q.beat - p.beat).max(1e-9)) as f32)).abs();
+        let far = (i + 1..j).map(|k| (k, off(&pts[k]))).max_by(|x, y| x.1.total_cmp(&y.1));
+        if let Some((k, d)) = far && d > CLOSE {
+            keep.push(k);
+            todo.extend([(i, k), (k, j)]);
+        }
+    }
+    keep.sort_unstable();
+    out.extend(keep.into_iter().map(|k| pts[k]));
+    if pts.len() > 1 {
+        out.push(*b);
+    }
+}
+
+/// A track's id, volume (dB) and pan, as before a move.
+pub type Mix = (u64, f32, f32);
+
+impl App {
+    /// Every track's, return's and Main's volume and pan now, for `write_rides`.
+    pub(crate) fn mix_now(&self) -> Vec<Mix> {
+        self.song.all_tracks().map(|t| (t.uid, t.volume_db, t.pan)).collect()
+    }
+
+    /// Whether the timeline is what track `uid` plays now: its lanes are in force. (A session clip
+    /// that took the track over, or a stopped transport, leaves them out.)
+    fn timeline_plays(&self, uid: u64) -> bool {
+        self.rv.playing && self.rv.beat >= 0.0 && self.rv.tracks.get(&uid).is_none_or(|v| v.playing.is_none() && !v.arr_off)
+    }
+
+    /// The person moved volumes or pans, `before` as they were: with Automation Arm on and the
+    /// timeline playing, each that differs now is written into its lane. Called as part of the
+    /// edit that moved them.
+    pub(crate) fn write_rides(&mut self, before: &[Mix]) {
+        if !self.auto_arm {
+            return;
+        }
+        let place = (self.rv.beat, self.rv.clock);
+        for &(uid, db, pan) in before {
+            if !self.timeline_plays(uid) {
+                continue;
+            }
+            let Some(t) = self.song.all_tracks_mut().find(|t| t.uid == uid) else { continue };
+            let moves = [(AutoTarget::Volume, crate::model::volume_norm(db), t.volume_db != db), (AutoTarget::Pan, crate::model::pan_norm(pan), t.pan != pan)];
+            for (target, was, moved) in moves {
+                let Some(now) = target.current_norm(t).filter(|_| moved) else { continue };
+                let k = self.rides.iter().position(|r| r.uid == uid && r.target == target).unwrap_or_else(|| {
+                    self.rides.push(Ride::new(uid, target, t.auto_lane(target).cloned(), place, was));
+                    self.rides.len() - 1
+                });
+                self.rides[k].put(now);
+                t.set_auto_lane(self.rides[k].lane(false));
+            }
+        }
+    }
+
+    /// Follows the playhead with the controls being moved, once a frame: one held still goes on
+    /// writing, over the loop's end too; where the timeline stops, or goes elsewhere, the lane
+    /// gets back what comes after.
+    pub(crate) fn ride_frame(&mut self) {
+        if self.rides.is_empty() {
+            return;
+        }
+        let (beat, clock) = (self.rv.beat, self.rv.clock);
+        for mut r in std::mem::take(&mut self.rides) {
+            let plays = self.timeline_plays(r.uid);
+            // (the two are read one after the other while the engine plays on: a block apart at most)
+            if plays && beat >= r.at && (beat - r.at - (clock - r.clock)).abs() < 0.25 {
+                (r.prev, r.at, r.clock) = (r.at, beat, clock);
+                self.rides.push(r);
+                continue;
+            }
+            let (start, end) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
+            let looped = plays && self.song.loop_on && beat < r.at && beat >= start && r.at <= end;
+            if looped {
+                r.at = end;
+            }
+            let held = r.points.last().map(|p| p.value);
+            self.end_ride(&r);
+            if let (true, Some(v)) = (plays, held) {
+                let was = self.song.all_tracks().find(|t| t.uid == r.uid).and_then(|t| t.auto_lane(r.target)).cloned();
+                let mut next = Ride::new(r.uid, r.target, was, (if looped { start } else { beat }, clock), v);
+                next.put(v);
+                next.at = beat;
+                if let Some(t) = self.song.all_tracks_mut().find(|t| t.uid == r.uid) {
+                    t.set_auto_lane(next.lane(false));
+                }
+                self.rides.push(next);
+            }
+            self.changed();
+        }
+    }
+
+    fn end_ride(&mut self, r: &Ride) {
+        if let Some(t) = self.song.all_tracks_mut().find(|t| t.uid == r.uid) {
+            t.set_auto_lane(r.lane(true));
+        }
+    }
+
+    /// The moves are over (they become an undo step now): each lane goes on as it was from where
+    /// its control was let go. Whether there were any.
+    pub(crate) fn end_rides(&mut self) -> bool {
+        let rides = std::mem::take(&mut self.rides);
+        for r in &rides {
+            self.end_ride(r);
+        }
+        !rides.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::View;
+    use crate::model::{MapTarget, TrackKind};
+    use crate::testui::Harness;
+    use egui::{Event, Id, Pos2, vec2};
+
+    /// Two tracks, `view` shown, the timeline playing, and Automation Arm on as its button puts it.
+    fn playing(view: View) -> (App, Harness, u64) {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        app.song.add_track(TrackKind::Audio, 0);
+        app.song.add_track(TrackKind::Audio, 0);
+        app.song.fix();
+        app.view = view;
+        app.show_mixer = true;
+        app.changed();
+        app.finish_edit();
+        assert!(!app.auto_arm, "off until it is asked for");
+        let mut bar = Harness::new(2200.0, 60.0);
+        let mut draw = |ui: &mut egui::Ui| {
+            let ctx = ui.ctx().clone();
+            app.control_bar(ui, &ctx)
+        };
+        bar.frame(vec![], &mut draw);
+        bar.frame(vec![], &mut draw);
+        let b = bar.rect_of(Id::new("cb_autoarm")).expect("the button");
+        bar.click(b.center(), false, &mut draw);
+        assert!(app.auto_arm, "its button turns it on");
+        app.rv.playing = true;
+        let uid = app.song.tracks[0].uid;
+        let mut h = Harness::new(1400.0, 700.0);
+        for _ in 0..3 {
+            frame(&mut app, &mut h, 0.0, vec![]);
+        }
+        (app, h, uid)
+    }
+
+    /// A frame `on` beats later.
+    fn frame(app: &mut App, h: &mut Harness, on: f64, events: Vec<Event>) {
+        app.rv.beat += on;
+        app.rv.clock += on;
+        app.ride_frame();
+        h.frame(events, &mut |ui: &mut egui::Ui| if app.view == View::Session { app.session_view(ui) } else { app.arrange_view(ui) });
+        if app.change_pending() {
+            app.settle_edits();
+        }
+    }
+
+    fn button(at: Pos2, pressed: bool) -> Vec<Event> {
+        vec![Event::PointerMoved(at), Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]
+    }
+
+    /// Control `id` dragged from beat 4: up in steps to beat 5, held still to beat 7, up again to
+    /// beat 8 and let go.
+    fn drag(app: &mut App, h: &mut Harness, id: Id) {
+        (app.rv.beat, app.rv.clock) = (4.0, 4.0);
+        let mut at = h.rect_of(id).unwrap_or_else(|| panic!("{id:?} is drawn")).center();
+        frame(app, h, 0.0, vec![Event::PointerMoved(at)]);
+        frame(app, h, 0.0, button(at, true));
+        for k in 0..40 {
+            if !(10..30).contains(&k) {
+                at += vec2(0.0, -3.0);
+            }
+            frame(app, h, 0.1, vec![Event::PointerMoved(at)]);
+        }
+        frame(app, h, 0.0, button(at, false));
+        app.finish_edit();
+    }
+
+    fn lane(app: &App, uid: u64, target: AutoTarget) -> AutoLane {
+        app.song.all_tracks().find(|t| t.uid == uid).unwrap().auto_lane(target).cloned().unwrap_or_else(|| panic!("no {target:?} lane"))
+    }
+
+    /// The mixer's fader and pan, the Arrangement header's, and Main's: a drag while the timeline
+    /// plays writes what was moved into its lane, held still where the hand held still, as one
+    /// undo step (#1286).
+    #[test]
+    fn a_fader_moved_while_playing_is_written_into_its_lane() {
+        for (view, name, target, main) in [
+            (View::Session, "vol", AutoTarget::Volume, false),
+            (View::Session, "volfield", AutoTarget::Volume, false),
+            (View::Session, "pan", AutoTarget::Pan, false),
+            (View::Session, "vol", AutoTarget::Volume, true),
+            (View::Arrange, "arrvol", AutoTarget::Volume, false),
+            (View::Arrange, "arrpan", AutoTarget::Pan, false),
+        ] {
+            let (mut app, mut h, uid) = playing(view);
+            let uid = if main { app.song.master.uid } else { uid };
+            app.song.all_tracks_mut().find(|t| t.uid == uid).unwrap().volume_db = -20.0;
+            app.changed();
+            app.finish_edit();
+            let was = target.current_norm(app.song.all_tracks().find(|t| t.uid == uid).unwrap()).unwrap();
+            let steps = app.changes;
+            drag(&mut app, &mut h, Id::new((name, uid)));
+            let l = lane(&app, uid, target);
+            let now = target.current_norm(app.song.all_tracks().find(|t| t.uid == uid).unwrap()).unwrap();
+            let what = format!("{name}: {:?}", l.points);
+            assert!(now > was + 0.05 && app.changes > steps, "{what}");
+            assert_eq!(l.value_at(3.9), was, "before the move: {what}");
+            assert_eq!(l.value_at(99.0), now, "after it: {what}");
+            // (held still from beat 5 to 7, and part of the way there)
+            let held = l.value_at(6.0);
+            assert!(held > was + 0.02 && held < now - 0.02, "{what}");
+            assert!((l.value_at(5.2) - held).abs() < 0.005 && (l.value_at(6.9) - held).abs() < 0.005, "{what}");
+            assert!(l.points.len() < 14, "not a point a frame: {what}");
+            assert!(l.points.is_sorted_by(|a, b| a.beat <= b.beat), "{what}");
+            // one Undo takes back the move and its points
+            app.undo();
+            let t = app.song.all_tracks().find(|t| t.uid == uid).unwrap();
+            assert_eq!((target.current_norm(t), t.auto_lane(target).is_none()), (Some(was), true), "{name}");
+        }
+    }
+
+    /// A lane that is there keeps its shape before the move and after it is let go; one jump
+    /// holds until the lane's next point; the engine plays the move while it goes on (#1286).
+    #[test]
+    fn a_move_goes_over_a_lane_and_the_lane_goes_on() {
+        let (mut app, mut h, uid) = playing(View::Session);
+        let ramp = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.5 }, point(16.0, 0.4), point(20.0, 0.1)], unlinked: 0.0 };
+        app.song.tracks[0].auto = vec![ramp.clone()];
+        app.changed();
+        app.finish_edit();
+        drag(&mut app, &mut h, Id::new(("vol", uid)));
+        let l = lane(&app, uid, AutoTarget::Volume);
+        for b in [0.0, 1.0, 3.9, 8.1, 12.0, 16.0, 18.0, 20.0] {
+            assert!((l.value_at(b) - ramp.value_at(b)).abs() < 0.01, "at {b}: {} for {}, {:?}", l.value_at(b), ramp.value_at(b), l.points);
+        }
+        assert!((l.value_at(7.9) - app.song.tracks[0].auto_lane(AutoTarget::Volume).unwrap().value_at(7.95)).abs() < 0.1 && l.value_at(7.9) > 0.9, "{:?}", l.points);
+        // a mapped key's jump
+        (app.rv.beat, app.rv.clock) = (17.0, 30.0);
+        app.run_mapping_in(MapTarget::Volume(uid), (0.7, 0.8));
+        app.finish_edit();
+        let l = lane(&app, uid, AutoTarget::Volume);
+        let v = l.value_at(17.5);
+        assert!((v - 0.7).abs() < 0.001 || (v - 0.8).abs() < 0.001, "{:?}", l.points);
+        assert_eq!((l.value_at(19.9), l.value_at(21.0)), (v, 0.1));
+    }
+
+    /// A controller's knob mapped to the pan writes too (#1286).
+    #[test]
+    fn a_mapped_knob_writes_its_moves() {
+        let (mut app, _, uid) = playing(View::Session);
+        (app.rv.beat, app.rv.clock) = (2.0, 2.0);
+        app.set_mapping_value(MapTarget::Pan(uid), 0.9);
+        app.finish_edit();
+        let l = lane(&app, uid, AutoTarget::Pan);
+        assert_eq!((l.value_at(1.9), l.value_at(3.0)), (0.5, 0.9));
+    }
+
+    /// While a control is moved its value is what plays, whatever the lane does further on; held
+    /// over the loop's end it is written up to there and on from the loop's start (#1286).
+    #[test]
+    fn a_held_fader_is_heard_and_goes_round_the_loop() {
+        let (mut app, _, uid) = playing(View::Session);
+        app.song.tracks[0].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![point(0.0, 0.2), point(8.0, 0.2), point(9.0, 0.6)], unlinked: 0.0 }];
+        (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (true, 0.0, 8.0);
+        app.changed();
+        app.finish_edit();
+        let before = lane(&app, uid, AutoTarget::Volume);
+        (app.rv.beat, app.rv.clock) = (7.0, 7.0);
+        app.surface_act(crate::surface::Act::Volume { strip: 0, db: -5.0 });
+        let v = crate::model::volume_norm(-5.0);
+        assert_eq!(lane(&app, uid, AutoTarget::Volume).value_at(8.9), v, "heard as it stands");
+        let on = |app: &mut App, beat: f64, clock: f64| {
+            (app.rv.beat, app.rv.clock) = (beat, clock);
+            app.ride_frame();
+        };
+        on(&mut app, 7.9, 7.9);
+        on(&mut app, 0.1, 8.1);
+        on(&mut app, 1.0, 9.0);
+        app.finish_edit();
+        let l = lane(&app, uid, AutoTarget::Volume);
+        let at = |b: f64| (l.value_at(b) * 1000.0).round() / 1000.0;
+        let v = (v * 1000.0).round() / 1000.0;
+        assert_eq!((at(0.05), at(0.9), at(1.1), at(6.9), at(7.1), at(7.95), at(9.0)), (v, v, 0.2, 0.2, v, v, 0.6), "{:?}", l.points);
+        app.undo();
+        assert_eq!(lane(&app, uid, AutoTarget::Volume), before, "one step");
+    }
+
+    /// Nothing is written with Automation Arm off, with the transport stopped, or on a track a
+    /// session clip took over; a stop while a control is held gives the lane back (#1286).
+    #[test]
+    fn nothing_is_written_when_the_timeline_isnt_what_plays() {
+        type Way = (&'static str, fn(&mut App, u64));
+        let ways: [Way; 3] = [
+            ("off", |a, _| a.auto_arm = false),
+            ("stopped", |a, _| a.rv.playing = false),
+            ("a session clip plays", |a, u| {
+                a.rv.tracks.insert(u, crate::app::TrackView { arr_off: true, ..Default::default() });
+            }),
+        ];
+        for (what, set) in ways {
+            let (mut app, mut h, uid) = playing(View::Session);
+            set(&mut app, uid);
+            drag(&mut app, &mut h, Id::new(("vol", uid)));
+            assert!(app.song.tracks[0].volume_db != 0.0, "{what}: it moved");
+            assert!(app.song.tracks[0].auto.is_empty(), "{what}: {:?}", app.song.tracks[0].auto);
+        }
+        let (mut app, _, uid) = playing(View::Session);
+        app.song.tracks[0].auto = vec![AutoLane { target: AutoTarget::Volume, points: vec![point(0.0, 0.2), point(8.0, 0.3)], unlinked: 0.0 }];
+        app.surface_act(crate::surface::Act::Volume { strip: 0, db: -5.0 });
+        assert!(lane(&app, uid, AutoTarget::Volume).value_at(8.0) > 0.8);
+        app.rv.playing = false;
+        app.ride_frame();
+        assert_eq!(lane(&app, uid, AutoTarget::Volume).value_at(8.0), 0.3);
+    }
+}

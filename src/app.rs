@@ -427,6 +427,8 @@ pub struct App {
     pub punch_out: bool,
     pub overdub: bool,
     pub auto_arm: bool,
+    /// The volumes and pans Automation Arm is writing now (src/ride.rs).
+    pub(crate) rides: Vec<crate::ride::Ride>,
     pub show_xfader: bool,
     pub key_map_mode: bool,
     /// Key Map mode: the mappable controls drawn this frame, and the one picked for a key.
@@ -957,9 +959,11 @@ impl App {
             show_undo_history: false,
             punch_in: false,
             punch_out: false,
-            // the original starts with MIDI overdub off and automation arm on
+            // (Automation Arm off: on, every level set while listening is written into the song -
+            // the original, on from the start, writes only while it records)
             overdub: false,
-            auto_arm: true,
+            auto_arm: false,
+            rides: Vec::new(),
             show_xfader: false,
             key_map_mode: false,
             map_spots: Vec::new(),
@@ -1907,6 +1911,11 @@ impl App {
     }
 
     pub(crate) fn commit_now(&mut self) {
+        // (moves Automation Arm is writing are over: their lanes go on as they were)
+        if self.end_rides() {
+            self.engine.sync_song(&self.song);
+            self.pending_commit = true;
+        }
         if self.pending_commit {
             // (the full check of every note and point, once per finished edit - a drag, a run of
             // knob turns - before it becomes an undo step; the engine gets the Set again only
@@ -4725,6 +4734,7 @@ impl App {
         self.lane_h.clear();
         self.auto_show.clear();
         self.peak_hold.clear();
+        self.rides.clear();
         self.song = s;
         self.route_snapshot = None;
         // (a Set from anywhere: unique ids, and every note and point checked once, as it comes in)
@@ -5207,7 +5217,7 @@ impl App {
     fn autosave_tick(&mut self, now: f64) {
         // never while closing: quitting has just removed the autosave on purpose, and
         // writing it again here would bring up the recovery question on the next start
-        if self.screenshot.is_some() || !self.prefs.autosave || !self.modified || self.recover.is_some() || self.allow_close {
+        if self.screenshot.is_some() || !self.prefs.autosave || !self.modified || self.recover.is_some() || self.allow_close || !self.rides.is_empty() {
             return;
         }
         if now - self.last_autosave >= self.prefs.autosave_secs.max(10) as f64 {
@@ -6831,6 +6841,7 @@ impl App {
     /// A mapped key with its Min..Max range (0..1 of a knob's travel).
     pub fn run_mapping_in(&mut self, t: MapTarget, (lo, hi): (f32, f32)) {
         self.remote_in_at = self.ui_now;
+        let before = self.mix_now();
         let ti_of = |app: &App, u: u64| app.song.tracks.iter().position(|x| x.uid == u);
         if let MapTarget::Volume(u) | MapTarget::Pan(u) | MapTarget::Send(u, _) = t {
             // the mixer's knobs flip between the mapping's Min and Max
@@ -6854,6 +6865,7 @@ impl App {
                 }
                 _ => {}
             }
+            self.write_rides(&before);
             self.changed();
             return;
         }
@@ -6956,7 +6968,9 @@ impl App {
     /// A control surface's action: its strips work the bank's eight tracks.
     pub fn surface_act(&mut self, a: crate::surface::Act) {
         self.controller_starts();
+        let before = self.mix_now();
         self.surface_act_on(a);
+        self.write_rides(&before);
         self.controller_done();
     }
 
@@ -7676,7 +7690,9 @@ impl App {
     pub fn set_mapping_value(&mut self, t: MapTarget, norm: f32) {
         // (a knob sweep from a controller is one undo step, kept once it has been still a moment)
         self.controller_starts();
+        let before = self.mix_now();
         self.set_mapping_value_on(t, norm);
+        self.write_rides(&before);
         self.controller_done();
     }
 
@@ -8886,6 +8902,7 @@ impl eframe::App for App {
         }
         self.screenshot_tick(&ctx);
         self.read_engine(now);
+        self.ride_frame();
         self.net_frame();
         self.plugin_scan_frame();
         if self.route_snapshot.is_none() {

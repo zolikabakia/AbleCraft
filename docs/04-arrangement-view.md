@@ -51,6 +51,10 @@ and a meter. Drag a header's lower edge to make the track taller.
 - Press **A** or use a track's **A** button to show its automation lane, pick the control in the
   lane's chooser (Volume, Pan, Sends, any device control - also inside racks), then click to add
   points and drag to move them.
+- Or write it by hand: turn on **Automation Arm** in the control bar, play, and move a track's
+  volume or pan (in the mixer, in a track header or with a mapped controller). The moves go into
+  its lane while you hold the control; let go, and the lane goes on as it was. Undo takes back a
+  whole move. It is off when AbleCraft starts, so levels set while you listen aren't written.
 - The **Main** track's lane offers **Song Tempo** (20-999 BPM): while playing, the tempo follows
   it and the control bar shows the tempo playing now.
 
