@@ -864,6 +864,10 @@ impl App {
                 // (nothing picked: nothing to move, and nothing added up)
                 let dy = if sel.is_empty() { 0.0 } else { bresp.drag_delta().y };
                 let steps = crate::widgets::drag_step_count(ui, &bresp, Id::new("cp_pitchbox_acc"), dy, 6.0);
+                // (as far as the highest or lowest of them can go: each stopped at the end of the
+                // range by itself, and the chord was lost - #1293)
+                let (low, high) = tgt.iter().filter_map(|&k| nc.notes.get(k)).fold((127, 0), |(l, h), n| (l.min(n.pitch as i32), h.max(n.pitch as i32)));
+                let steps = steps.clamp(-low, 127 - high);
                 if steps != 0 {
                     // (each picked note once: the selection can hold one twice, and it moved two
                     // semitones a step - #863)
@@ -910,8 +914,11 @@ impl App {
             }
             self.hint(&ivr, "Interval", "The interval Add Interval uses, in semitones. Drag up or down.");
             let add = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_addint"), "Add Interval", false, true);
-            if add.clicked() && iv != 0 && add_interval(&mut nc.notes, &tgt, iv) > 0 {
-                *changed = true;
+            if add.clicked() && iv != 0 {
+                *changed |= add_interval(&mut nc.notes, &tgt, iv) > 0;
+                if nc.notes.len() >= crate::transform::MAX_GEN_NOTES {
+                    self.notify(&format!("The clip is at its {} note limit", crate::transform::MAX_GEN_NOTES));
+                }
             }
             self.hint(&add, "Add Interval", "Adds a copy of each selected note, the interval above (or below).");
             y += 24.0;
@@ -1441,8 +1448,13 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
 /// Add Interval: a copy of each of the notes `tgt` (indexes into `notes`), `iv` semitones
 /// above or below. A copy that would leave the note range, or land on a note already at that
 /// start and pitch, is left out: clamped, it doubled a note - two at once, the stacked one hard
-/// to see or pick (#759). Returns how many were added.
+/// to see or pick (#759). Returns how many were added: up to the note limit every tool keeps to,
+/// each looked up once - comparing each with every note froze the window on a clip of 100,000
+/// (#1299).
 fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
+    let place = |n: &Note| (n.pitch, (n.start * 1e6).round() as i64);
+    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().map(place).collect();
+    let room = crate::transform::MAX_GEN_NOTES.saturating_sub(notes.len());
     let extra: Vec<Note> = tgt
         .iter()
         .filter_map(|&k| notes.get(k))
@@ -1450,14 +1462,11 @@ fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
             let p = n.pitch as i32 + iv;
             (0..=127).contains(&p).then_some(Note { pitch: p.clamp(0, 127) as u8, ..*n })
         })
+        .filter(|n| there.insert(place(n)))
+        .take(room)
         .collect();
-    let mut added = 0;
-    for n in extra {
-        if !notes.iter().any(|o| o.pitch == n.pitch && (o.start - n.start).abs() < 1e-9) {
-            notes.push(n);
-            added += 1;
-        }
-    }
+    let added = extra.len();
+    notes.extend(extra);
     added
 }
 
@@ -1578,6 +1587,80 @@ mod arp_tests {
         let mut low = vec![n(5, 0.0)];
         assert_eq!(add_interval(&mut low, &[0], -12), 0);
         assert_eq!(low.len(), 1);
+    }
+
+    /// The Pitch box dragged past the highest or lowest note moves a chord as far as all of it can
+    /// go, as it stands; at the end it is no edit (#1293).
+    #[test]
+    fn the_pitch_box_keeps_a_chord_at_the_ends_of_the_range() {
+        use crate::app::{App, ClipSel, DetailMode};
+        for (dy, want) in [(-300.0, [127, 124, 120]), (300.0, [7, 4, 0])] {
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+            let up = if dy < 0.0 { 60 } else { 0 };
+            let n = |pitch: u8| Note { pitch, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+            let mut c = Clip::midi("chord", [0, 0, 0], 4.0);
+            c.notes = vec![n(62 + up), n(59 + up), n(55 + up)];
+            app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
+            app.finish_edit();
+            app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+            app.detail = DetailMode::Clip;
+            app.show_detail = true;
+            let mut h = crate::testui::Harness::new(1500.0, 1400.0);
+            let frame = |app: &mut App, h: &mut crate::testui::Harness, ev: Vec<egui::Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+            frame(&mut app, &mut h, vec![]);
+            app.sel.set_notes(vec![0, 1, 2]);
+            frame(&mut app, &mut h, vec![]);
+            let at = h.rect_of(egui::Id::new("cp_pitchbox")).expect("the Pitch box").center();
+            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+            frame(&mut app, &mut h, vec![button(at, true)]);
+            for k in 1..=6 {
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at + egui::vec2(0.0, dy * k as f32 / 6.0))]);
+            }
+            let at = at + egui::vec2(0.0, dy);
+            let pitches = |app: &App| app.song.tracks[t].arrangement[0].clip.notes.iter().map(|n| n.pitch).collect::<Vec<_>>();
+            for _ in 0..8 {
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at + egui::vec2(0.0, dy))]);
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at + egui::vec2(0.0, dy * 2.0))]);
+            }
+            assert_eq!(pitches(&app), want, "dragged {dy}");
+            let edits = app.changes;
+            frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at + egui::vec2(0.0, dy * 3.0))]);
+            assert_eq!(app.changes, edits, "nothing left to move is no edit");
+            frame(&mut app, &mut h, vec![button(at + egui::vec2(0.0, dy * 3.0), false)]);
+            assert_eq!(pitches(&app), want);
+        }
+    }
+
+    /// Add Interval on a clip of 60,000 notes is done at once and stops at the note limit, saying
+    /// so (#1299).
+    #[test]
+    fn add_interval_on_a_big_clip_is_quick_and_bounded() {
+        use crate::app::{App, ClipSel, DetailMode};
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        let mut c = Clip::midi("big", [0, 0, 0], 30_000.0);
+        c.notes = (0..60_000).map(|k| Note { pitch: 40 + (k % 12) as u8, start: k as f64 * 0.5, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
+        app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 30_000.0, c)];
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.detail = DetailMode::Clip;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1500.0, 1400.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let at = h.rect_of(egui::Id::new("cp_addint")).expect("Add Interval").center();
+        let from = std::time::Instant::now();
+        h.click(at, false, &mut view);
+        drop(view);
+        assert_eq!(app.song.tracks[t].arrangement[0].clip.notes.len(), crate::transform::MAX_GEN_NOTES);
+        assert!(app.status.contains("note limit"), "{}", app.status);
+        // (comparing every pair took over a minute in a test build)
+        assert!(from.elapsed().as_secs_f32() < 20.0, "{:?}", from.elapsed());
     }
 
     /// Arpeggiate keeps each note's probability, velocity range and expression (#292).

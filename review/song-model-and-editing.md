@@ -7,10 +7,12 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 1252. The Quantize note tool squashes short notes to almost nothing (Medium)
+### - [x] 1252. The Quantize note tool squashes short notes to almost nothing (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. With "starts" only, the Quantize tool moves a note's start and leaves its length alone, as Quantize (Ctrl+U) does.
+- **To verify:** `transform::...::chop_quantize_and_glue` (a short note moved past its old end; starts and ends too).
 
 `src/transform.rs:165`: With Move on Starts (the default) it keeps each note's old end, so a note moved later loses that much length, down to 1/64 beat, and a note moved earlier grows. The app's own Quantize command (`quantize_selected`, src/app.rs:6280) moves only the start and keeps the length. Example: A note at beat 0.15 with length 0.1, Quantize to 1/16 at 100 %. It moves to 0.25, where its old end was, and is left 1/64 beat long: about 8 ms at 120 BPM, a click on a synth or pad. A played hi-hat or bass line comes out with random note lengths.
 
@@ -82,10 +84,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Collect the errors and show them in the final message.
 
-### - [ ] 1260. Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there (Low)
+### - [x] 1260. Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. A marker is moved only when there is room between its neighbours, and the first one can go to beat 0.
+- **To verify:** `detail::editor_use_tests::a_dragged_warp_marker_never_passes_its_neighbours` (the marker dragged in the waveform).
 
 `src/model.rs:2174`: In `move_warp_marker` the lower limit wins when the neighbours are less than 1/32 beat apart (`hi.max(lo)`), and that can lie beyond the next marker. A first marker at beat 0 is also forced to 1/64 by any drag and can't be dragged back to 0. Example: Markers at beats 1.0, 1.005 and 1.01 (Shift places them off the grid, and Audio Quantize can pin hits this close). Dragging the middle one gives lo = 1.0156 and hi = 0.994, so it lands on 1.0156, after the third marker. `sanitize` then sorts the markers by beat, their seconds are out of order, and the audio plays backwards between them.
 

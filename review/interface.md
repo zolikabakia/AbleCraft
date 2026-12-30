@@ -255,10 +255,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Stamp in seconds and convert to beats once, when capturing.
 
-### - [ ] 1273. Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values (Low)
+### - [x] 1273. Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. Each of them is an edit only when the value differs: a scene's tempo and signature, Tap Tempo, a control surface's faders, Pan and Pan Centre, the mixer's Pan Centre, Clear Envelope and Clear All Envelopes. #978 and #1166 had looked at drags and commands, not at these buttons.
+- **To verify:** `app::picked_things_tests::setting_what_is_set_already_keeps_redo` (every one of them, first as a real change, then again with a step to redo).
 
 `src/app.rs:2690`: The same unconditional changed() is in tap_tempo (2712), Pan Centre (6752), the Pan Centre triangle in the mixer (src/session.rs:1669), and Clear Envelope / Clear All Envelopes on a lane with none (src/arrange.rs:2464). Example: Undo an edit, then launch a scene whose stored tempo equals the Set's: Redo is gone, the Set is marked modified and an empty step sits in the history.
 
@@ -317,10 +319,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Set `modified` when an edit from a plug-in window arrives, without an undo step per edit if that is unwanted. Check whether leaving it out was deliberate.
 
-### - [ ] 1279. Dragging several selected notes to the edge of the editor flattens the chord or phrase (Medium)
+### - [x] 1279. Dragging several selected notes to the edge of the editor flattens the chord or phrase (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. The whole selection moves by one amount, as far as its first, highest or lowest note can go. #1147 did this for the arrow keys and did not look at the drag.
+- **To verify:** `detail::editor_use_tests::dragged_notes_keep_their_distances_at_the_edges` (the start, the top and the bottom, and back again).
 
 `src/detail.rs:2566`: Each note is limited to beat 0 and to pitches 0-127 on its own, so the spacing is lost once the mouse is released there. #1147 fixed this for the arrow keys only. Example: Select notes at beats 0, 1 and 2, drag them two beats left and let go: all three start at beat 0, and dragging back does not restore them.
 
@@ -337,10 +341,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Handle sideways wheel, Shift+wheel and middle-drag scrolling in mixer_row too, limited to its own content width.
 
-### - [ ] 1281. The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade (Low)
+### - [x] 1281. The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. The strip of a track with no instrument keeps what its A and B buttons set.
+- **To verify:** `session::menu_delete_tests::a_silent_tracks_crossfade_buttons_work`.
 
 `src/session.rs:1553`: Example: Turn on View > Mixer Controls > Crossfader and click A on an empty MIDI track: the button stays unlit, Redo is cleared and the Set is marked modified.
 
@@ -453,10 +459,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Carry mute and solo over to the new track, and keep the zones or name them in the notice.
 
-### - [ ] 1293. Dragging the Pitch box in the clip panel flattens a chord at the end of the note range (Medium)
+### - [x] 1293. Dragging the Pitch box in the clip panel flattens a chord at the end of the note range (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. The Pitch box moves the picked notes together, as far as the highest or lowest can go; at the end it is no edit.
+- **To verify:** `clippanel::arp_tests::the_pitch_box_keeps_a_chord_at_the_ends_of_the_range` (dragged both ways).
 
 `src/clippanel.rs:861`: Each note is clamped to 0-127 on its own, so the top notes stop while the others keep moving. Example: Select a chord with notes at 120, 124 and 127 and drag the Pitch box up by 7. All three end on 127, and dragging back down moves them as one pitch, so the chord is lost.
 
@@ -511,10 +519,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Add `self.sel.device().is_some()` to it.
 
-### - [ ] 1299. Add Interval can freeze the window on a clip with very many notes (Low)
+### - [x] 1299. Add Interval can freeze the window on a clip with very many notes (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:19 UTC. Add Interval looks each copy up once instead of comparing every pair, stops at the note limit the other tools keep to, and says so.
+- **To verify:** `clippanel::arp_tests::add_interval_on_a_big_clip_is_quick_and_bounded` (60,000 notes, the button), and `add_interval_makes_no_doubled_notes`.
 
 `src/clippanel.rs:1446`: `add_interval` compares every new note with every note in the clip, and it ignores the note limit the other tools keep to. Example: Select all notes of a 100,000-note clip and click Add Interval. That is billions of comparisons on the interface thread, so the window stops answering.
 

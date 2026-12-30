@@ -2564,6 +2564,12 @@ impl App {
                 Drag::Note { grab_beat, grab_pitch, orig, .. } if down => {
                     let db = ((x2b(pp.x) - grab_beat) / g).round() * g;
                     let dp = y2p(pp.y) as i32 - grab_pitch;
+                    // (one step for all of them, as far as the first can go: each stopped at the edge
+                    // by itself, which flattened the chord or phrase once let go there - #1147 did
+                    // this for the arrow keys only, #1279)
+                    let first = orig.iter().map(|o| o.1).fold(f64::MAX, f64::min);
+                    let (low, high) = orig.iter().fold((127, 0), |(l, h), o| (l.min(o.2 as i32), h.max(o.2 as i32)));
+                    let (db, dp) = (db.max(-first), dp.clamp(-low, 127 - high));
                     let mut new_pitch = None;
                     for (k, s, pi) in orig {
                         if let Some(n) = clip.notes.get_mut(k) {
@@ -4142,6 +4148,80 @@ mod editor_use_tests {
         }
         click(&mut app, &mut h, grid.center());
         assert_eq!(app.sel.clip(), Some(ClipSel::Arr(u, 0)), "in the grid");
+    }
+
+    /// Several notes dragged past the start, or past the highest or lowest note, stop together as
+    /// they stand to each other, and come back as they were: each stopped by itself, which made a
+    /// chord one note (#1279).
+    #[test]
+    fn dragged_notes_keep_their_distances_at_the_edges() {
+        for (dx, dy, want) in [
+            (-900.0, 0.0, [(0.0, 124), (0.5, 120), (1.5, 117)]),
+            (0.0, -400.0, [(1.0, 127), (1.5, 123), (2.5, 120)]),
+            (0.0, 4000.0, [(1.0, 7), (1.5, 3), (2.5, 0)]),
+        ] {
+            let mut c = Clip::midi("chord", [90, 90, 90], 8.0);
+            c.notes = vec![note(124, 1.0, 1.0), note(120, 1.5, 1.0), note(117, 2.5, 1.0)];
+            let was: Vec<(f64, u8)> = c.notes.iter().map(|n| (n.start, n.pitch)).collect();
+            let (mut app, mut h, t) = shown(c, 0);
+            app.pr_grid = 0.25;
+            app.pr_top = 127.0;
+            app.sel.set_notes(vec![0, 1, 2]);
+            frame(&mut app, &mut h, vec![]);
+            let at = h.rect_of(Id::new(("note", 1usize))).expect("the note").center();
+            frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+            frame(&mut app, &mut h, vec![button(at, true)]);
+            // (the drag begins a few pixels on, where the pointer is first seen to have moved)
+            let at = at + vec2(dx, dy).normalized() * 7.0;
+            let to = at + vec2(dx, dy);
+            for k in 0..=8 {
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at + vec2(dx, dy) * (k as f32 / 8.0))]);
+            }
+            let now = |app: &App| clip_of(app, t).notes.iter().map(|n| (n.start, n.pitch)).collect::<Vec<_>>();
+            assert_eq!(now(&app), want, "dragged {dx}, {dy}");
+            // (still held, back to where it began: nothing was lost)
+            frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+            assert_eq!(now(&app), was, "and back");
+            frame(&mut app, &mut h, vec![egui::Event::PointerMoved(to)]);
+            frame(&mut app, &mut h, vec![button(to, false)]);
+            frame(&mut app, &mut h, vec![]);
+            assert_eq!(now(&app), want, "let go there");
+        }
+    }
+
+    /// Warp markers a 1/64 beat apart, or closer: one dragged between them stays between them, and
+    /// the first one goes to the clip's start (#1260).
+    #[test]
+    fn a_dragged_warp_marker_never_passes_its_neighbours() {
+        let drag = |len: f64, markers: Vec<[f64; 2]>, k: usize, to: f32| {
+            let mut c = Clip::midi("loop", [90, 90, 90], len);
+            let data = crate::model::AudioData::new(48_000.0, vec![vec![0.1; 96_000]; 2]);
+            c.audio = Some(crate::model::AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(data)) });
+            c.warp = true;
+            c.warp_bpm = 120.0;
+            c.warp_markers = markers;
+            let (mut app, mut h, t) = shown(c, 0);
+            let from = h.rect_of(Id::new(("warpmk", k))).expect("the marker").center();
+            let bg = h.rect_of(Id::new("warp_bg")).expect("the waveform");
+            let to = egui::pos2(bg.left() + bg.width() * to / len as f32, from.y);
+            h.mods.shift = true;
+            frame(&mut app, &mut h, vec![egui::Event::PointerMoved(from)]);
+            frame(&mut app, &mut h, vec![button(from, true)]);
+            for f in [0.25, 0.5, 1.0] {
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(from.lerp(to, f))]);
+            }
+            frame(&mut app, &mut h, vec![button(to, false)]);
+            frame(&mut app, &mut h, vec![]);
+            clip_of(&app, t).warp_markers.iter().map(|m| m[0]).collect::<Vec<_>>()
+        };
+        // no room between the first and the last: the middle one stays
+        for to in [0.03, 0.2] {
+            assert_eq!(drag(0.25, vec![[0.0, 0.0], [0.1, 0.05], [0.11, 0.055], [0.12, 0.06], [0.25, 0.125]], 2, to), [0.0, 0.1, 0.11, 0.12, 0.25], "to {to}");
+        }
+        // room there: it stops a 1/64 beat from the next
+        assert_eq!(drag(4.0, vec![[0.0, 0.0], [1.0, 0.5], [3.0, 1.5]], 1, 3.8), [0.0, 3.0 - 1.0 / 64.0, 3.0]);
+        // the first one, brought back to beat 0
+        assert_eq!(drag(4.0, vec![[1.0, 0.0], [3.0, 1.5]], 0, -0.2), [0.0, 3.0]);
     }
 
     /// A note heard from the note editor ends when the mouse is let go, whatever is shown by

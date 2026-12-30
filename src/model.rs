@@ -2183,16 +2183,19 @@ pub fn add_warp_marker(c: &mut Clip, beat: f64, tempo: f64) -> usize {
     at
 }
 
-/// Moves warp marker `k` to `beat` (kept between its neighbours); the audio it pins comes along,
-/// stretching the audio on either side.
+/// Moves warp marker `k` to `beat` (kept between its neighbours, a 1/64 beat from each; with no
+/// room for that it stays: it went past the next one, and the audio jumped back there - #1260);
+/// the audio it pins comes along, stretching the audio on either side.
 pub fn move_warp_marker(c: &mut Clip, k: usize, beat: f64) {
     let n = c.warp_markers.len();
     if k >= n {
         return;
     }
-    let lo = if k > 0 { c.warp_markers[k - 1][0] + 1.0 / 64.0 } else { 1.0 / 64.0 };
+    let lo = if k > 0 { c.warp_markers[k - 1][0] + 1.0 / 64.0 } else { 0.0 };
     let hi = if k + 1 < n { c.warp_markers[k + 1][0] - 1.0 / 64.0 } else { f64::MAX };
-    c.warp_markers[k][0] = beat.clamp(lo, hi.max(lo));
+    if hi >= lo {
+        c.warp_markers[k][0] = beat.clamp(lo, hi);
+    }
 }
 
 /// A clip's audio tempo guessed from its file name ("Loop 124 BPM", "drums_90bpm"), if any.
@@ -3973,7 +3976,7 @@ pub type ChunkTrack = (u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>);
 pub type ChunkTake = (Vec<ArrClip>, Vec<(f64, f64)>);
 
 /// Puts `v` in `x`; whether that changed it. A drag asks this every frame: held still, it is no
-/// edit - no undo step, Redo kept (#978, #1166).
+/// edit - no undo step, Redo kept (#978, #1166). So is a tempo set to what it is (#1273).
 pub fn moved(x: &mut f64, v: f64) -> bool {
     let differs = (*x - v).abs() > 1e-9;
     if differs {

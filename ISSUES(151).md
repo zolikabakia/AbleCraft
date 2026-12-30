@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 100 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 107 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 50 | Nothing to verify yet |
+| Open, not fixed (here) | 43 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -327,7 +327,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1278 | Interface | Medium | Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
-| 1279 | Interface | Medium | Dragging several selected notes to the edge of the editor flattens the chord or phrase | Open | 2026-12-30 19:09 |  |  |
+| 1279 | Interface | Medium | Dragging several selected notes to the edge of the editor flattens the chord or phrase | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1280 | Interface | Medium | The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
 | 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
 | 1285 | Interface | Medium | Use It on an assistant's proposal replaces the person's unsaved script with no question | Open | 2026-12-30 19:20 |  |  |
@@ -337,7 +337,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1289 | Interface | Medium | A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there | Open | 2026-12-30 19:20 |  |  |
 | 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Open | 2026-12-30 19:20 |  |  |
 | 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:38 |  |
-| 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Open | 2026-12-30 19:20 |  |  |
+| 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
 | 1294 | Interface | Medium | The crossfader's position is not part of the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:30 |  |
 | 1296 | Interface | Medium | Tags a person adds to a sample disappear or land on other files when samples share a name | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
@@ -346,16 +346,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 1206 | Interface | Low | The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end | Open | 2026-12-30 16:37 |  |  |
 | 1207 | Interface | Low | An assistant's edit lets go of the locator the person picked | Open | 2026-12-30 16:37 |  |  |
-| 1273 | Interface | Low | Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values | Open | 2026-12-30 19:09 |  |  |
+| 1273 | Interface | Low | Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1274 | Interface | Low | Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1276 | Interface | Low | Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid | Open | 2026-12-30 19:09 |  |  |
 | 1277 | Interface | Low | Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
-| 1281 | Interface | Low | The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade | Open | 2026-12-30 19:09 |  |  |
+| 1281 | Interface | Low | The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1291 | Interface | Low | The high edge of a narrow key, velocity or chain-select zone can't be dragged | Open | 2026-12-30 19:20 |  |  |
 | 1295 | Interface | Low | Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it | Open | 2026-12-30 19:20 |  |  |
 | 1297 | Interface | Low | Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set | Open | 2026-12-30 19:20 |  |  |
 | 1298 | Interface | Low | Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled | Open | 2026-12-30 19:20 |  |  |
-| 1299 | Interface | Low | Add Interval can freeze the window on a clip with very many notes | Open | 2026-12-30 19:20 |  |  |
+| 1299 | Interface | Low | Add Interval can freeze the window on a clip with very many notes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
 | 1300 | Interface | Low | The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet | Open | 2026-12-30 19:20 |  |  |
 | 1301 | Interface | Low | The Auto Pan's display shows the wrong speed | Open | 2026-12-30 19:20 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
@@ -422,14 +422,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1318 | Code quality | Low | Three new tests look a device's control up by hand instead of calling Device::get | Open | 2026-12-30 19:28 |  |  |
 | 1319 | Code quality | Low | The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905 | Open | 2026-12-30 19:28 |  |  |
 | 1254 | Song model and editing | High | A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:35 |  |
-| 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Open | 2026-12-30 19:09 |  |  |
+| 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1255 | Song model and editing | Medium | Changing the Seg | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:38 |  |
 | 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
 | 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:26 |  |
 | 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
 | 1261 | Song model and editing | Medium | Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 19:35 |  |
 | 1257 | Song model and editing | Low | Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
-| 1260 | Song model and editing | Low | Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there | Open | 2026-12-30 19:01 |  |  |
+| 1260 | Song model and editing | Low | Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 21:19 |  |
 
 ## Findings in full, by category
 

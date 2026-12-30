@@ -262,6 +262,17 @@ impl App {
         self.changed();
     }
 
+    /// Clear Envelope and Clear All Envelopes: takes away the lanes of `tr` that `which` names. With
+    /// none there it is no edit: it cleared Redo, and marked the Set changed (#1273).
+    fn clear_envelopes(&mut self, tr: TrackRef, which: impl Fn(&crate::model::AutoLane) -> bool) {
+        let Some(t) = self.song.track_mut(tr) else { return };
+        let before = t.auto.len();
+        t.auto.retain(|l| !which(l));
+        if t.auto.len() != before {
+            self.changed();
+        }
+    }
+
     /// Drops an automation point at `beat` with `value` on track `tr`'s lane for `target`
     /// (made if the track has none yet): a double-click on the lane, or its Add Point Here.
     fn add_auto_point(&mut self, tr: TrackRef, target: AutoTarget, beat: f64, value: f32) {
@@ -2465,17 +2476,11 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 ui.close();
             }
             if ui.button("Clear Envelope").clicked() {
-                if let Some(t) = self.song.track_mut(tr) {
-                    t.auto.retain(|l| l.target != target);
-                    self.changed();
-                }
+                self.clear_envelopes(tr, |l| l.target == target);
                 ui.close();
             }
             if ui.button("Clear All Envelopes").clicked() {
-                if let Some(t) = self.song.track_mut(tr) {
-                    t.auto.clear();
-                    self.changed();
-                }
+                self.clear_envelopes(tr, |_| true);
                 ui.close();
             }
             if ui.button("Hide Automation").clicked() {

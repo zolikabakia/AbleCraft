@@ -2779,13 +2779,17 @@ impl App {
 
     pub fn launch_scene(&mut self, s: usize) {
         if let Some(tempo) = self.song.scenes.get(s).and_then(|sc| sc.tempo) {
-            self.song.tempo = tempo;
-            self.changed();
+            // (one the Set has already is no edit: it cleared Redo - #1273)
+            if crate::model::moved(&mut self.song.tempo, tempo) {
+                self.changed();
+            }
         }
         if let Some((n, d)) = self.song.scenes.get(s).and_then(|sc| sc.sig) {
-            self.song.sig_num = n.max(1);
-            self.song.sig_den = d.max(1);
-            self.changed();
+            let sig = (n.max(1), d.max(1));
+            if sig != (self.song.sig_num, self.song.sig_den) {
+                (self.song.sig_num, self.song.sig_den) = sig;
+                self.changed();
+            }
         }
         // (the new tempo handed over now, its copy of the Set made outside the lock, so the
         // engine doesn't copy the whole Set under it - #23)
@@ -2799,8 +2803,7 @@ impl App {
         if self.tap_times.len() >= 2 {
             let n = self.tap_times.len();
             let avg = (self.tap_times[n - 1] - self.tap_times[0]) / (n - 1) as f64;
-            if avg > 0.2 {
-                self.song.tempo = clamp_tempo(60.0 / avg).round();
+            if avg > 0.2 && crate::model::moved(&mut self.song.tempo, clamp_tempo(60.0 / avg).round()) {
                 self.changed();
             }
         }
@@ -6969,6 +6972,16 @@ impl App {
         }
     }
 
+    /// A controller's value for one of the Set's: an edit only when it differs - Pan Centre on a
+    /// centred track cleared Redo (#1273).
+    fn controller_sets(&mut self, of: impl FnOnce(&mut crate::model::Song) -> &mut f32, to: f32) {
+        let x = of(&mut self.song);
+        if *x != to {
+            *x = to;
+            self.changed();
+        }
+    }
+
     fn surface_act_on(&mut self, a: crate::surface::Act) {
         use crate::surface::Act;
         let n = self.song.tracks.len();
@@ -6976,25 +6989,19 @@ impl App {
         match a {
             Act::Volume { strip, db } => {
                 if let Some(t) = track(self, strip) {
-                    self.song.tracks[t].volume_db = db;
-                    self.changed();
+                    self.controller_sets(|s| &mut s.tracks[t].volume_db, db);
                 }
             }
-            Act::MasterVolume(db) => {
-                self.song.master.volume_db = db;
-                self.changed();
-            }
+            Act::MasterVolume(db) => self.controller_sets(|s| &mut s.master.volume_db, db),
             Act::Pan { strip, steps } => {
                 if let Some(t) = track(self, strip) {
-                    let p = &mut self.song.tracks[t].pan;
-                    *p = (*p + steps as f32 * 0.02).clamp(-1.0, 1.0);
-                    self.changed();
+                    let to = (self.song.tracks[t].pan + steps as f32 * 0.02).clamp(-1.0, 1.0);
+                    self.controller_sets(|s| &mut s.tracks[t].pan, to);
                 }
             }
             Act::PanCentre(strip) => {
                 if let Some(t) = track(self, strip) {
-                    self.song.tracks[t].pan = 0.0;
-                    self.changed();
+                    self.controller_sets(|s| &mut s.tracks[t].pan, 0.0);
                 }
             }
             Act::Arm(strip) | Act::Solo(strip) | Act::Mute(strip) => {
@@ -14524,6 +14531,80 @@ mod picked_things_tests {
             assert!(app.held_keys.is_empty(), "{what}");
             let sent: Vec<bool> = app.engine.lock().live.iter().map(|e| e.on).collect();
             assert_eq!(sent, [false], "{what}: its note-off");
+        }
+    }
+
+    /// Setting what is set already is no edit, so Redo stays (#1273): a scene's own tempo and
+    /// signature, a tapped tempo, a controller's fader and Pan, Pan Centre, and Clear Envelope.
+    #[test]
+    fn setting_what_is_set_already_keeps_redo() {
+        use crate::surface::Act;
+        let click = |app: &mut App, id: egui::Id, menu: Option<&str>| {
+            let mut h = crate::testui::Harness::new(1600.0, 900.0);
+            let mut view = |ui: &mut egui::Ui| if app.view == View::Session { app.session_view(ui) } else { app.arrange_view(ui) };
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let at = h.rect_of(id).expect("it is drawn").center();
+            h.click(at, menu.is_some(), &mut view);
+            if let Some(row) = menu {
+                assert!(h.click_label(row, &mut view), "{row}");
+            }
+        };
+        type Step<'a> = Box<dyn Fn(&mut App) + 'a>;
+        let steps: Vec<(&str, Step)> = vec![
+            ("a scene", Box::new(|a| a.launch_scene(0))),
+            ("a tapped tempo", Box::new(|a| {
+                a.tap_times.clear();
+                a.tap_tempo(10.0);
+                a.tap_tempo(10.5);
+            })),
+            ("a fader", Box::new(|a| a.surface_act(Act::Volume { strip: 0, db: -6.0 }))),
+            ("the Main fader", Box::new(|a| a.surface_act(Act::MasterVolume(-3.0)))),
+            ("Pan at its end", Box::new(|a| a.surface_act(Act::Pan { strip: 1, steps: 60 }))),
+            ("Pan Centre on a controller", Box::new(|a| a.surface_act(Act::PanCentre(0)))),
+            ("Pan Centre", Box::new(|a| {
+                a.view = View::Session;
+                a.show_mixer = true;
+                click(a, egui::Id::new(("pancentre", a.song.tracks[0].uid)), None);
+            })),
+            ("Clear Envelope", Box::new(|a| {
+                a.view = View::Arrange;
+                click(a, egui::Id::new(("autolane", a.song.tracks[1].uid)), Some("Clear Envelope"));
+            })),
+            ("Clear All Envelopes", Box::new(|a| {
+                a.view = View::Arrange;
+                click(a, egui::Id::new(("autolane", a.song.tracks[1].uid)), Some("Clear All Envelopes"));
+            })),
+        ];
+        for (what, step) in steps {
+            let mut app = app(2);
+            let synth = app.song.device("duo_synth").expect("an instrument");
+            app.song.tracks[0].devices = vec![synth.clone()];
+            app.song.tracks[1].devices = vec![synth];
+            app.song.scenes = vec![crate::model::Scene::new("1".to_string())];
+            app.auto_show.insert(app.song.tracks[1].uid);
+            // first what each asks for is something else: every one is an edit
+            app.song.scenes[0].tempo = Some(120.0);
+            app.song.scenes[0].sig = Some((3, 4));
+            app.song.tempo = 100.0;
+            app.song.tracks[0].pan = 0.5;
+            app.song.tracks[1].ensure_auto(AutoTarget::Volume, 8.0);
+            app.changed();
+            app.finish_edit();
+            let edits = app.changes;
+            step(&mut app);
+            app.finish_edit();
+            assert!(app.changes > edits, "{what}: a change is an edit");
+            // and then it is there: something undone can still be redone after it
+            app.song.tracks[0].name = "renamed".into();
+            app.changed();
+            app.finish_edit();
+            app.undo();
+            assert_eq!(app.redo.len(), 1);
+            let edits = app.changes;
+            step(&mut app);
+            app.finish_edit();
+            assert_eq!((app.redo.len(), app.changes), (1, edits), "{what}: Redo is gone");
         }
     }
 

@@ -161,9 +161,9 @@ fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
             let e = ((end / g).round() * g).max(n.start + g * 0.5);
             let ne = end + (e - end) * amt;
             n.len = (ne - n.start).max(1.0 / 64.0);
-        } else {
-            n.len = (end - n.start).max(1.0 / 64.0);
         }
+        // (only the starts: each note keeps its length, as with Quantize - keeping its end left a short
+        // note moved later next to nothing - #1252)
     }
     format!("Quantized {} notes to {}", tgt.len(), STEPS.get(v[0] as usize).map(|s| s.0).unwrap_or("1/16"))
 }
@@ -688,10 +688,16 @@ mod tests {
         starts.sort_by(f64::total_cmp);
         assert_eq!(starts, vec![0.0, 0.25, 0.5, 0.75]);
         assert!(c.notes.iter().all(|n| (n.len - 0.2).abs() < 1e-9));
-        // quantize to 1/16 at full strength: 0.27 goes to 0.25, its end stays
-        let mut c = clip(&[(60, 0.27, 0.5)]);
+        // quantize to 1/16 at full strength: 0.27 goes to 0.25, as long as it was; a short note
+        // moved past its old end too (#1252)
+        let mut c = clip(&[(60, 0.27, 0.5), (62, 0.15, 0.1), (64, 0.65, 0.05)]);
         run(tool("Quantize"), &mut c, None);
-        assert!((c.notes[0].start - 0.25).abs() < 1e-9 && (c.notes[0].start + c.notes[0].len - 0.77).abs() < 1e-9);
+        let at: Vec<(f64, f64)> = c.notes.iter().map(|n| (n.start, n.len)).collect();
+        assert!(at.iter().zip([(0.25, 0.5), (0.25, 0.1), (0.75, 0.05)]).all(|(a, b)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9), "{at:?}");
+        // starts and ends: both on the grid
+        let mut c = clip(&[(60, 0.27, 0.5)]);
+        run(tool("Quantize"), &mut c, Some(vec![1, 100, 1]));
+        assert!((c.notes[0].start - 0.25).abs() < 1e-9 && (c.notes[0].len - 0.5).abs() < 1e-9);
         // half strength goes half way
         let mut c = clip(&[(60, 0.27, 0.5)]);
         run(tool("Quantize"), &mut c, Some(vec![1, 50, 0]));

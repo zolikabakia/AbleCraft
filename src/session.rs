@@ -1548,6 +1548,8 @@ impl App {
                     dst.mute = nt.mute;
                     dst.solo = nt.solo;
                     dst.arm = nt.arm;
+                    // (its A and B buttons are drawn here too, and did nothing - #1281)
+                    dst.xfade = nt.xfade;
                 }
                 self.changed();
             }
@@ -1655,7 +1657,7 @@ impl App {
             let tc = pos2(kr.center().x, kr.top() - 2.0);
             let tresp = crate::craftpress::press_sense(ui, Id::new(("pancentre", t.uid)), Rect::from_center_size(tc, vec2(10.0, 7.0)).intersect(clip), "Pan Centre", Sense::CLICK);
             p.add(egui::Shape::convex_polygon(vec![pos2(tc.x - 4.0, tc.y - 3.0), pos2(tc.x + 4.0, tc.y - 3.0), pos2(tc.x, tc.y + 2.0)], if nt.pan == 0.0 { crate::theme::g(20) } else { MIX_ARC() }, Stroke::NONE));
-            if tresp.clicked() {
+            if tresp.clicked() && nt.pan != 0.0 {
                 nt.pan = 0.0;
                 changed = true;
             }
@@ -2719,6 +2721,28 @@ mod menu_delete_tests {
         drop(view);
         assert!(h.rect_of(Id::new(("arm", ua))).is_some(), "a track that isn't frozen has its Arm button");
         assert!(h.rect_of(Id::new(("arm", ub))).is_none(), "the frozen track has none");
+    }
+
+    /// A MIDI track with no instrument yet draws its A and B crossfade buttons, and they work
+    /// (#1281).
+    #[test]
+    fn a_silent_tracks_crossfade_buttons_work() {
+        let (mut app, mut h) = session(2, 1);
+        app.show_mixer = true;
+        app.show_xfader = true;
+        app.song.tracks[0].devices.clear();
+        app.finish_edit();
+        let uid = app.song.tracks[0].uid;
+        let mut click = |app: &mut App, k: u8| {
+            let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let at = h.rect_of(Id::new(("xfade", uid, k))).expect("the crossfade button").center();
+            h.click(at, false, &mut view);
+            drop(view);
+            app.song.tracks[0].xfade
+        };
+        assert_eq!([click(&mut app, 1), click(&mut app, 2), click(&mut app, 2)], [1, 2, 0], "A, B, and B again");
     }
 
     /// With "Select on Launch" off, launching a clip in Gate (or Repeat) mode leaves the

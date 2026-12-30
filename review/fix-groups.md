@@ -290,14 +290,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
-- #1252 (Medium): The Quantize note tool squashes short notes to almost nothing
-- #1260 (Low): Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there
-- #1273 (Low): Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values
+- #1252 (Medium - fixed, not yet verified): The Quantize note tool squashes short notes to almost nothing
+- #1260 (Low - fixed, not yet verified): Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there
+- #1273 (Low - fixed, not yet verified): Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values
 - #1274 (Low - fixed, not yet verified): Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty
-- #1279 (Medium): Dragging several selected notes to the edge of the editor flattens the chord or phrase
-- #1281 (Low): The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade
-- #1293 (Medium): Dragging the Pitch box in the clip panel flattens a chord at the end of the note range
-- #1299 (Low): Add Interval can freeze the window on a clip with very many notes
+- #1279 (Medium - fixed, not yet verified): Dragging several selected notes to the edge of the editor flattens the chord or phrase
+- #1281 (Low - fixed, not yet verified): The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade
+- #1293 (Medium - fixed, not yet verified): Dragging the Pitch box in the clip panel flattens a chord at the end of the note range
+- #1299 (Low - fixed, not yet verified): Add Interval can freeze the window on a clip with very many notes
 
 ## 71. Per-block work and modulation (1 Medium)
 
