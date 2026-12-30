@@ -15,6 +15,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 | 369 | Start AbleCraft and plug the keyboard in while it is starting (in the first second or two). | The keyboard plays, and a note sounds once, not twice. |
 | 491 | With a MIDI output (a synth or a virtual port) plug it in or out while AbleCraft starts. | It shows once in Settings > Link, Tempo & MIDI, and notes reach it. |
 | 444 | (Only if a MIDI output is slow to open, for example a Bluetooth one.) Start AbleCraft. | The outputs are listed and work, even if they took a few seconds. |
+| 1059 | With a drum machine on MIDI clock from AbleCraft, record from bar 1 with a 2-bar count-in. | The drum machine starts at bar 1, not with the count-in. |
 
 ## With a sound card
 
@@ -22,6 +23,8 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 |---|---|---|
 | 21 | Arm an audio track with monitoring on, play the Set for a minute while singing or playing into the input. | No crackles or dropouts that weren't there with the input off. |
 | 220 | Record on an audio track, then switch the output device to one at another sample rate (for example 44.1 kHz headphones after a 48 kHz interface) and record again. | The second take plays back at the right speed and pitch. |
+| 1052 | Arm an audio track on a USB microphone, unplug it, plug it in again and record. | The take has the microphone's sound without choosing the input again. |
+| 1053 | With the output on the system default, play and make other headphones the default in Windows. | The sound moves to them within a few seconds. |
 
 ## With a hosted plug-in (VST3 or CLAP)
 
@@ -30,6 +33,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 | 603 | Load a plug-in and open its own window. Pop out the Console (View > Console > Pop Out) and type in its Find box. | Typing in the Console plays no notes. |
 | 727 | On a Mac and on Linux, load a plug-in whose own window draws with OpenGL (Surge XT, Vital), open its window and close it again, a few times. | AbleCraft's window keeps drawing; it never goes black. |
 | 183 | Save a Set with a VST3 plug-in, open it in the window, make the window fail (for example a failing graphics driver), or check the exit after a window error. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
+| 1046 | Load a VST3 synth, pick a patch in its own window, and without saving press Freeze, then Unfreeze; then Export Audio. | Both renders play the chosen patch, and Unfreeze brings it back. |
 
 ## On a Mac (Apple silicon or Intel)
 
@@ -52,6 +56,15 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 | 563 | Install a release, then run the setup of an older one. | It says the installed one is newer, and asks before replacing it. |
 | 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
 | 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
+| 1184 | Save a script and a default Set (Settings), then uninstall and say no to deleting your things. | `Scripts` and `Default.ablecraft` are still in the app's data folder. |
+| 1187 | Install, then run a newer setup and choose another folder. | The copy in the old folder is gone, and one AbleCraft is listed under installed apps. |
+| 1188 | Uninstall while AbleCraft is open. | It asks you to close AbleCraft first, and nothing is removed until it is closed. |
+
+## In the popped-out windows
+
+| # | Do this | It passes when |
+|---|---|---|
+| 1170 | Pop out the Script window, copy some text elsewhere, click in the editor and press Ctrl+V; then select it and press Ctrl+C and Ctrl+X. | The text goes in, is copied, and is cut. |
 
 ## On Linux
 

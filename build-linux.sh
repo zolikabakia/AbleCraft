@@ -14,7 +14,19 @@ for tool in cargo cc pkg-config; do
     fi
 done
 # (the Script window's language, Luau, is C++: built with the system's C++ compiler)
-if ! command -v c++ >/dev/null 2>&1 && ! command -v g++ >/dev/null 2>&1 && ! command -v clang++ >/dev/null 2>&1; then
+# (the build runs `c++`, or what CXX names: a system with only g++ or clang++ passed this check
+# and then failed in the build - #1192)
+if [ -z "${CXX:-}" ] && ! command -v c++ >/dev/null 2>&1; then
+    for tool in g++ clang++; do
+        if command -v "$tool" >/dev/null 2>&1; then
+            CXX="$tool"
+            export CXX
+            break
+        fi
+    done
+fi
+CXX_TOOL="${CXX:-c++}"
+if ! command -v "$CXX_TOOL" >/dev/null 2>&1 && ! command -v "${CXX_TOOL%% *}" >/dev/null 2>&1; then
     echo "a C++ compiler is missing (Fedora: gcc-c++, Ubuntu: build-essential or g++): see the Linux section of BUILDING.md" >&2
     exit 1
 fi

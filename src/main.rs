@@ -15,6 +15,16 @@
 /// packaging scripts the same).
 pub const VERSION: &str = env!("ABLECRAFT_VERSION");
 
+/// The licences and credits of everything borrowed, gathered by build.rs: every download holds
+/// them, the single .exe too (`--licences`, and About > Licences - #1189).
+pub const LICENCES: &str = include_str!(concat!(env!("OUT_DIR"), "/licences.txt"));
+
+/// The build script's own functions, for its tests.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../build.rs"]
+mod build_script;
+
 mod actions;
 mod als;
 mod app;
@@ -134,7 +144,7 @@ fn start_logging() {
 /// --mcp only when it serves on its own (not as a bridge) - both turned the logs over, pushing
 /// the running window's log out (#688); a --version or --export run never does.
 fn logs_from_the_start(mode: &Mode) -> bool {
-    !matches!(mode, Mode::Help | Mode::Version | Mode::McpStdio | Mode::Export(_) | Mode::Docs(_) | Mode::Window | Mode::Mcp(_))
+    !matches!(mode, Mode::Help | Mode::Version | Mode::Licences | Mode::McpStdio | Mode::Export(_) | Mode::Docs(_) | Mode::Window | Mode::Mcp(_))
 }
 
 /// What one launch asks for (`parse_args`): a mode, and the options the window uses.
@@ -166,9 +176,10 @@ enum Mode {
     Bench(Option<String>),
     Help,
     Version,
+    Licences,
 }
 
-const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version] [--help]";
+const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version] [--licences] [--help]";
 
 /// Reads every argument before anything is done (so a Set named after `--export` is the one
 /// exported). An option's value is the next argument unless that is another option; a value
@@ -182,7 +193,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
     }
     let mode = |m: Mode, cli: &mut Cli| -> Result<(), String> {
         if cli.mode != Mode::Window {
-            return Err("give one of --export, --docs, --mcp, --mcp-stdio, --make-demo, --make-demo3, --stress, --profile, --bench, --help, --version at a time".into());
+            return Err("give one of --export, --docs, --mcp, --mcp-stdio, --make-demo, --make-demo3, --stress, --profile, --bench, --help, --version, --licences at a time".into());
         }
         cli.mode = m;
         Ok(())
@@ -206,6 +217,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
             "--bench" => mode(Mode::Bench(report_name("--bench", value(&mut it))?), &mut cli)?,
             "--help" | "-h" => mode(Mode::Help, &mut cli)?,
             "--version" | "-V" => mode(Mode::Version, &mut cli)?,
+            "--licences" | "--licenses" => mode(Mode::Licences, &mut cli)?,
             // (older macOS adds a process serial number to a Finder launch)
             s if s.starts_with("-psn_") => {}
             s if s.starts_with('-') && s != "-" => return Err(format!("unknown option {s}")),
@@ -297,6 +309,7 @@ fn export_format(out: &str) -> Result<engine::ExportFormat, String> {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn AttachConsole(process: u32) -> i32;
+    fn CreateMutexW(security: *const std::ffi::c_void, owned: i32, name: *const u16) -> *mut std::ffi::c_void;
     fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
 }
 
@@ -319,7 +332,26 @@ fn attach_parent_console() {
     }
 }
 
+/// The names every running AbleCraft holds on Windows, for the uninstaller to see that one runs
+/// (`RunningMutexes` in tools/ablecraft-setup.iss): in this session, and in any other one.
+#[cfg(any(windows, test))]
+const RUNNING_MUTEXES: [&str; 2] = ["AbleCraft-running", "Global\\AbleCraft-running"];
+
+/// Shows the uninstaller that AbleCraft runs, until this process ends (#1188).
+fn mark_running() {
+    #[cfg(windows)]
+    for name in RUNNING_MUTEXES {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // SAFETY: a name ending in 0 that lives through the call; the handle is kept open on
+        // purpose (the system closes it with the process), and one that couldn't be made is fine
+        unsafe {
+            let _ = CreateMutexW(std::ptr::null(), 0, wide.as_ptr());
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    mark_running();
     // (the computer's cores looked up once, before any audio runs - #822)
     engine::perf::init();
     attach_parent_console();
@@ -352,6 +384,11 @@ fn main() -> eframe::Result<()> {
         }
         Mode::Version => {
             println!("AbleCraft {}", app::version_text());
+            return Ok(());
+        }
+        // (a pipe closed early - `--licences | head` - is no error)
+        Mode::Licences => {
+            let _ = std::io::Write::write_all(&mut std::io::stdout(), LICENCES.as_bytes());
             return Ok(());
         }
         // a bridge for assistants that start a program: stdin/stdout to the running AbleCraft's
@@ -626,6 +663,8 @@ mod icon_tests {
 
 #[cfg(test)]
 mod packaging_tests {
+    use super::*;
+
     /// The repo packer copies only what `build-files.txt` lists; a checkout of that must build.
     /// Every file and folder the build reads has to be on the list (the person's GitHub copy
     /// once lacked `docs/`, which the manual is built from, and didn't build).
@@ -693,7 +732,8 @@ mod packaging_tests {
             }
         }
         let kept = |name: &str| iss.contains(&format!("CompareText(Name, '{name}') = 0"));
-        for name in ["Recorded", "Frozen", "Bounced", "Sliced", "Consolidated", "Separated", "SoundFonts", "Showcase", "Core Library", "MCP"] {
+        // (and what the person made: their scripts, their default Set - #1184)
+        for name in ["Recorded", "Frozen", "Bounced", "Sliced", "Consolidated", "Separated", "SoundFonts", "Showcase", "Core Library", "MCP", "Scripts", "Default.ablecraft"] {
             // (directly, or through `App::render_dir`, which writes `app_dir().join(sub)`)
             let written = src.contains(&format!("app_dir().join(\"{name}\")")) || src.contains(&format!("render_dir(\"{name}\")"));
             assert!(written, "{name}: no longer a folder AbleCraft writes - update this list");
@@ -704,6 +744,138 @@ mod packaging_tests {
             assert!(!kept(name), "{name} is kept at uninstall");
         }
         assert!(!iss.contains("DelTree(ExpandConstant('{userappdata}\\AbleCraft')"), "the whole folder is deleted");
+    }
+
+    /// The uninstaller sees a running AbleCraft by a name each one holds, and asks for it to be
+    /// closed before anything is taken away (#1188).
+    #[test]
+    fn the_uninstaller_asks_for_a_running_ablecraft_to_be_closed() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let iss = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")).expect("the setup script");
+        assert!(iss.contains(&format!("RunningMutexes = '{}';", RUNNING_MUTEXES.join(","))), "the names the program holds");
+        let ask = iss.split("function InitializeUninstall").nth(1).and_then(|s| s.split("\nend;").next()).expect("the uninstaller's start");
+        assert!(ask.contains("CheckForMutexes(RunningMutexes)") && ask.contains("MB_OKCANCEL"), "{ask}");
+        #[cfg(windows)]
+        {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> *mut std::ffi::c_void;
+            }
+            mark_running();
+            for name in RUNNING_MUTEXES {
+                let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                // SAFETY: a plain query (SYNCHRONIZE) by a name ending in 0
+                assert!(!unsafe { OpenMutexW(0x0010_0000, 0, wide.as_ptr()) }.is_null(), "{name} is held");
+            }
+        }
+    }
+
+    /// Installed into another folder than last time, the setup takes the old copy and its
+    /// uninstaller away once the new one is in, never the folder it just installed into (#1187).
+    #[test]
+    fn the_setup_takes_the_old_copy_from_another_folder_away() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let iss = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")).expect("the setup script");
+        let start = iss.split("function InitializeSetup").nth(1).and_then(|s| s.split("\nend;").next()).expect("the setup's start");
+        assert!(start.find("'InstallDir', OldDir").expect("the old folder is read") < start.find("Exit;").unwrap(), "in a silent update too: {start}");
+        let step = iss.split("procedure CurStepChanged").nth(1).and_then(|s| s.split("\nend;").next()).expect("the step after installing");
+        let same = step.find("SameFolder(OldDir, ExpandConstant('{app}'))").expect("the same folder is left alone");
+        for gone in ["DeleteFile(Old + 'ablecraft.exe')", "DeleteFile(Old + 'ablecraft-cli.exe')", "DeleteFile(OldUninstaller)"] {
+            assert!(same < step.find(gone).unwrap_or_else(|| panic!("{gone} is missing")), "{step}");
+        }
+        assert!(step.contains("CurStep <> ssPostInstall") && !step.contains("DelTree"), "after the new copy is in, and only AbleCraft's own files: {step}");
+    }
+
+    /// Every download carries the licences of what it is built from: they are inside the program -
+    /// AbleCraft's own, the credits, and one for every vendored library (#1189).
+    #[test]
+    fn the_program_holds_every_licence() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let text = |f: &str| std::fs::read_to_string(root.join(f)).unwrap().replace("\r\n", "\n");
+        for f in ["LICENSE", "ATTRIBUTION.md", "assets/fonts/OFL-Inter.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/luau0-src/LICENSE", "vendor/crates/mlua/LICENSE", "vendor/craft-libs/LICENSE-MIT"] {
+            assert!(LICENCES.contains(text(f).trim()), "{f} isn't in it");
+        }
+        for d in std::fs::read_dir(root.join("vendor/crates")).unwrap().flatten().filter(|d| d.path().is_dir()) {
+            let name = format!("vendor/crates/{}", d.file_name().to_string_lossy());
+            assert!(LICENCES.contains(&format!("{name}/")) || LICENCES.contains(&format!("{name}: ")), "{name} has no licence in it");
+        }
+        assert_eq!(parse_args(["--licences".to_string()]).unwrap().mode, Mode::Licences);
+    }
+
+    /// A folder with a git history of its own counts its commits; one that only lies inside a
+    /// repository - a source ZIP unpacked in a home folder kept in git - keeps Cargo.toml's
+    /// version (#1191). And the list that says where a shallow clone stops is watched, so
+    /// making the clone whole runs the build script again (#1183).
+    #[test]
+    fn the_version_counts_only_its_own_whole_history() {
+        let td = crate::test_dir::TestDir::new("version-1191");
+        let outer = td.path().to_path_buf();
+        let inner = outer.join("unpacked");
+        std::fs::create_dir_all(inner.join("tools")).unwrap();
+        std::fs::create_dir_all(outer.join("tools")).unwrap();
+        for d in [&outer, &inner] {
+            std::fs::write(d.join("Cargo.toml"), "[package]\nname = \"x\"\nversion = \"1.2.0\"\n").unwrap();
+            std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/version.sh"), d.join("tools/version.sh")).unwrap();
+        }
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args).current_dir(&outer).output().is_ok_and(|o| o.status.success());
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        for n in ["one", "two", "three"] {
+            git(&["commit", "-q", "--allow-empty", "-m", n]);
+        }
+        let s = |p: &std::path::Path| p.to_string_lossy().to_string();
+        assert_eq!(build_script::counted(&s(&outer), "1.2.0"), "1.2.3");
+        assert_eq!(build_script::counted(&s(&inner), "1.2.0"), "1.2.0", "the folder around it isn't its history");
+        assert!(build_script::watched(&s(&inner)).is_empty());
+        // the packages' script by the same rule (where there is a shell)
+        for (d, want) in [(&outer, "1.2.3"), (&inner, "1.2.0")] {
+            if let Ok(o) = std::process::Command::new("sh").arg("tools/version.sh").current_dir(d).env_remove("ABLECRAFT_VERSION").output() {
+                assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), want, "{}", String::from_utf8_lossy(&o.stderr));
+            }
+        }
+        let shallow = |v: Vec<std::path::PathBuf>| v.iter().any(|f| f.ends_with("shallow"));
+        assert!(!shallow(build_script::watched(&s(&outer))), "a missing file watched would run it every build");
+        std::fs::write(outer.join(".git/shallow"), "").unwrap();
+        assert!(shallow(build_script::watched(&s(&outer))));
+    }
+
+    /// With only clang++ there, the Linux build uses it: the check passed and the build then
+    /// asked for `c++`; a compiler named in CXX counts, one that isn't there is said (#1192).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_build_uses_the_cpp_compiler_that_is_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let td = crate::test_dir::TestDir::new("build-linux-1192");
+        let bin = td.path().join("bin");
+        std::fs::create_dir_all(td.path().join("vendor/crates")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("build-linux.sh"), td.path().join("build-linux.sh")).unwrap();
+        let tool = |name: &str, text: &str| {
+            std::fs::write(bin.join(name), format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        tool("cargo", "echo \"CXX=$CXX\"");
+        for t in ["cc", "pkg-config", "clang++", "my++"] {
+            tool(t, "exit 0");
+        }
+        tool("dirname", "echo \"${1%/*}\"");
+        let run = |cxx: Option<&str>| {
+            let mut c = std::process::Command::new("/bin/sh");
+            c.arg(td.path().join("build-linux.sh")).env("PATH", &bin).env_remove("CXX");
+            if let Some(x) = cxx {
+                c.env("CXX", x);
+            }
+            let o = c.output().expect("sh runs");
+            (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+        };
+        let (ok, out) = run(None);
+        assert!(ok && out.contains("CXX=clang++"), "{out}");
+        let (ok, out) = run(Some("my++ -O1"));
+        assert!(ok && out.contains("CXX=my++ -O1"), "{out}");
+        let (ok, out) = run(Some("gone++"));
+        assert!(!ok && out.contains("C++ compiler is missing"), "{out}");
     }
 
     /// The Review workflow's runs never cancel each other across kinds: a deleted tag never
@@ -739,7 +911,8 @@ mod packaging_tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let Ok(iss) = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")) else { return };
         let f = iss.split("function InstalledVersion").nth(1).and_then(|s| s.split("\nend;").next()).expect("InstalledVersion");
-        assert!(f.contains("IsAdminInstallMode()"), "the mode decides: {f}");
+        let root = iss.split("function ModeRoot").nth(1).and_then(|s| s.split("\nend;").next()).expect("ModeRoot");
+        assert!(f.contains("ModeRoot()") && root.contains("IsAdminInstallMode()"), "the mode decides: {f}{root}");
         assert_eq!(f.matches("RegQueryStringValue(").count(), 1, "one key read, the mode's: {f}");
         assert!(iss.contains("Root: HKA; Subkey: \"Software\\AbleCraft\"; ValueType: string; ValueName: \"Version\""), "written under the mode's own key");
     }
@@ -929,7 +1102,7 @@ mod cli_tests {
     #[test]
     fn the_two_modes_error_names_every_mode() {
         let e = p(&["--docs", "--stress"]).unwrap_err();
-        for m in ["--export", "--docs", "--mcp", "--mcp-stdio", "--make-demo", "--make-demo3", "--stress", "--profile", "--bench", "--help", "--version"] {
+        for m in ["--export", "--docs", "--mcp", "--mcp-stdio", "--make-demo", "--make-demo3", "--stress", "--profile", "--bench", "--help", "--version", "--licences"] {
             assert!(e.contains(m), "{m} named: {e}");
         }
         assert!(super::USAGE.contains("--help"));

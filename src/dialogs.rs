@@ -150,15 +150,27 @@ impl App {
                 ("Most instruments and effects are AbleCraft's own; the Compressor, EQs, Saturator, reverb, Sampler and some others are borrowed from the SoundCraft DSP library, and VST3 / CLAP hosting from its plug-in hosts (MIT OR Apache-2.0).", false),
                 ("Window and controls: egui / eframe (the ArtCraft team's fork). Audio: cpal. MIDI ports: midir.", false),
                 ("Audio files, MIDI files, SoundFonts, the FFT, filter designs, settings, shortcuts, menus, file dialogs, dialogs and safe saving: the craft-libs libraries (MIT OR Apache-2.0).", false),
-                ("Credits for everything borrowed: ATTRIBUTION.md.", true),
+                ("Credits and licences for everything borrowed are in the program: Licences opens them as a text.", true),
             ];
-            let mut close = false;
-            crate::craftdlg::carrier("about").show(ctx, |ui| crate::craftdlg::info(ui, "About AbleCraft", &heading, &lines, &mut close));
-            if close || crate::craftui::escape_pressed(ctx) {
+            let mut pick = 0;
+            crate::craftdlg::carrier("about").show(ctx, |ui| crate::craftdlg::question(ui, "About AbleCraft", &heading, &lines, &["Licences", "Close"], 1, &mut pick));
+            if pick == 1 {
+                self.open_licences(&crate::prefs::app_dir().join("Licences.txt"));
+            }
+            if pick == 2 || crate::craftui::escape_pressed(ctx) {
                 self.show_about = false;
             }
         }
         self.rename_window(ctx);
+    }
+
+    /// The licences inside the program written to `to` and opened in the person's text editor
+    /// (#1189).
+    fn open_licences(&mut self, to: &std::path::Path) {
+        match crate::files::write_atomic(to, crate::LICENCES) {
+            Ok(()) => crate::library::open_url(&to.to_string_lossy()),
+            Err(e) => self.notify(&format!("Couldn't write the licences to {}: {e}", to.display())),
+        }
     }
 
     fn save_prompt(&mut self, ctx: &egui::Context) {

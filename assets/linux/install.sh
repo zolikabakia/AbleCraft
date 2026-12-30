@@ -124,7 +124,10 @@ if [ ! -x "$binary" ]; then
 fi
 version=""
 [ -f "$here/VERSION" ] && version=$(head -1 "$here/VERSION")
-# (in the source folder, as the packages and the program count it - major.minor.<commits>: the
+# (from the source folder, the program's own word: the folder may have moved on since it was
+# built, and the version recorded was one it wasn't - #1193)
+[ -n "$version" ] || version=$("$binary" --version 2>/dev/null | sed -n 's/^AbleCraft \([0-9][^ ]*\).*/\1/p' | head -1 || true)
+# (else as the packages and the program count it - major.minor.<commits>: the
 # base version in Cargo.toml called a newer build older than an installed package - #692)
 if [ -z "$version" ] && [ -f "$here/tools/version.sh" ]; then
     version=$(cd "$here" && sh tools/version.sh 2>/dev/null || true)

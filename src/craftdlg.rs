@@ -120,16 +120,6 @@ pub fn name_field(ui: &mut egui::Ui, label: &str, value: &mut String, sink: egui
     out
 }
 
-/// A craft information dialog titled `title`: a heading, then lines of text (`muted` ones in the
-/// quiet text colour), and a footer with Close (sets `close`).
-pub fn info(ui: &mut egui::Ui, title: &str, heading: &str, lines: &[(&str, bool)], close: &mut bool) {
-    panel(ui, title, close, |ui| {
-        ui.set_max_width(460.0);
-        craft_ui::display::Text::new(heading.to_owned()).show(ui);
-        show_lines(ui, lines);
-    });
-}
-
 /// A craft panel dialog titled `title` around `body` (laid out by the caller), with Close in the
 /// footer (sets `close`): for windows with pages of their own, such as Settings.
 pub fn panel(ui: &mut egui::Ui, title: &str, close: &mut bool, mut body: impl FnMut(&mut egui::Ui)) {

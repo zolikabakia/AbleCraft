@@ -412,11 +412,21 @@ mod install_script_tests {
         assert!(state.contains(&format!("dir={}", chosen.display())) && state.contains("version=1.0.2"), "{state}");
     }
 
-    /// Installed from the source folder (no VERSION file), the version recorded is the one the
-    /// packages and the program count - major.minor.<commits> - not Cargo.toml's base (#692).
+    /// Installed from the source folder (no VERSION file), the version recorded is the program's
+    /// own - built two commits ago, it isn't what the folder counts now (#1193) - or, when it
+    /// doesn't say, the one the packages count: major.minor.<commits>, not Cargo.toml's base
+    /// (#692).
     #[test]
-    fn a_source_install_records_the_counted_version() {
-        let td = crate::test_dir::TestDir::new("install-sh-src");
+    fn a_source_install_records_the_programs_version() {
+        let state = source_install("install-sh-own", b"#!/bin/sh\necho 'AbleCraft 1.2.1 (alpha)'\n");
+        assert!(state.contains("version=1.2.1\n"), "the program's own - {state}");
+        let state = source_install("install-sh-src", b"#!/bin/sh\n");
+        assert!(state.contains("version=1.2.2\n"), "two commits: 1.2.2 - {state}");
+    }
+
+    /// Installs `program` from a source folder with two commits; what the install wrote down.
+    fn source_install(name: &str, program: &[u8]) -> String {
+        let td = crate::test_dir::TestDir::new(name);
         let root = td.path().to_path_buf();
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         // a source folder: the script in assets/linux, tools/version.sh, Cargo.toml, two commits
@@ -440,7 +450,7 @@ mod install_script_tests {
         // the build it installs (where CARGO_TARGET_DIR says)
         let target = root.join("target");
         std::fs::create_dir_all(target.join("release")).unwrap();
-        std::fs::write(target.join("release/ablecraft"), b"#!/bin/sh\n").unwrap();
+        std::fs::write(target.join("release/ablecraft"), program).unwrap();
         std::fs::set_permissions(target.join("release/ablecraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
         let home = root.join("home");
         let out = std::process::Command::new("sh")
@@ -456,7 +466,6 @@ mod install_script_tests {
             .output()
             .expect("sh runs");
         assert!(out.status.success(), "install.sh: {}", String::from_utf8_lossy(&out.stderr));
-        let state = std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).expect("what the install wrote down");
-        assert!(state.contains("version=1.2.2"), "two commits: 1.2.2 - {state}");
+        std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).expect("what the install wrote down")
     }
 }

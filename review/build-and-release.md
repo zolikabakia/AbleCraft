@@ -162,7 +162,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-17 21:50 UTC, commit `77b511c` (high review of part 8, tools, build scripts and workflows)
 - **Fixed:** 2026-12-20 19:03 UTC, on top of commit cabc7aaf. install.sh, run from the source folder with no VERSION file, takes the version from tools/version.sh (major.minor.<commits>, as the packages and the program count it) before falling back to Cargo.toml's base version
-- **To verify:** desktop::install_script_tests::a_source_install_records_the_counted_version (Linux only, in the ubuntu test jobs: a source folder with two commits and Cargo.toml 1.2.0 records version=1.2.2; the old script recorded 1.2.0)
+- **To verify:** desktop::install_script_tests::a_source_install_records_the_programs_version (Linux only, in the ubuntu test jobs: a source folder with two commits and Cargo.toml 1.2.0 records version=1.2.2; the old script recorded 1.2.0)
 - **Re-checked:** 2026-12-20 11:10 UTC, still present (`assets/linux/install.sh:278`) (medium review of part 8, commit `156ab2cb`)
 
 `assets/linux/install.sh:127`: Without a VERSION file the script takes Cargo.toml's version (e.g. 0.3.0), while release packages and the program use major.minor.<commit count> from tools/version.sh. Example: 0.3.1234 is installed from the tarball; installing a newer build from the source tree asks 'Replace it with the older 0.3.0?' and records version=0.3.0.
@@ -181,73 +181,89 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
 
-### - [ ] 1183. After a shallow clone is made whole, the program keeps showing Cargo.toml's base version (Low)
+### - [x] 1183. After a shallow clone is made whole, the program keeps showing Cargo.toml's base version (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. `build.rs` watches the `shallow` file while it exists, so it runs again once the history is whole.
+- **To verify:** `packaging_tests::the_version_counts_only_its_own_whole_history`
 
 `build.rs:45`: The script watches HEAD, refs/heads and packed-refs, but not the `shallow` file that `git fetch --unshallow` removes, so it need not run again. Example: Build in a shallow clone, run `git fetch --unshallow` with no new local commit, build again: build.rs is not rerun and the program shows the base version, while tools/version.sh names the package with the commit count.
 
 **Fix:** Also emit rerun-if-changed for `<common git dir>/shallow` while it exists.
 
-### - [ ] 1184. Uninstalling on Windows can delete every script the person wrote and saved, without saying so (High)
+### - [x] 1184. Uninstalling on Windows can delete every script the person wrote and saved, without saying so (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. The uninstaller's keep list has `Scripts` and `Default.ablecraft`, and its question names them.
+- **To verify:** `packaging_tests::uninstall_keeps_the_audio_sets_may_use` (docs/TRY-OUTS.md for the installed copy)
 
 `tools/ablecraft-setup.iss:189`: KeptAtUninstall does not list the new `Scripts` folder (added with #1045, `scripts_dir()` in src/scripteditor.rs), so RemoveSettings deletes it, along with the default Set `Default.ablecraft`. The question at line 233 only names settings, User Library and autosaves. Example: A person saves several .luau scripts from the Script window, later uninstalls a per-user install and answers Yes to 'Also remove AbleCraft's settings, User Library and autosaves?'. %APPDATA%\AbleCraft\Scripts is removed with DelTree and the scripts are lost for good.
 
 **Fix:** Add 'Scripts' to KeptAtUninstall and to the list in the test `uninstall_keeps_the_audio_sets_may_use` (src/main.rs), or at least name the scripts and default Set in the question.
 
-### - [ ] 1187. Changing the install folder during a Windows update leaves the old AbleCraft behind for good (Medium)
+### - [x] 1187. Changing the install folder during a Windows update leaves the old AbleCraft behind for good (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. The setup remembers the earlier copy's folder at its start and, once the new files are in, removes that copy with its own uninstaller when it lay in another folder; a running copy there is asked to close.
+- **To verify:** `packaging_tests::the_setup_takes_the_old_copy_from_another_folder_away` (docs/TRY-OUTS.md for the installed copy)
 
 `tools/ablecraft-setup.iss:43`: The folder page is always shown, but nothing removes the program from the folder recorded in `InstallDir`; install.sh does this on Linux (#562). Example: Version 0.3.1200 is in C:\Apps\AbleCraft, and the 0.3.1210 setup is pointed at D:\Music\AbleCraft. The shared uninstall entry and shortcuts now name the new folder. The old program stays on disk, old pinned shortcuts still start it, and Windows' app list can no longer remove it.
 
 **Fix:** After a successful install, when the old `InstallDir` is a different folder, run that folder's uninstaller silently before the new registry values are written, or delete its ablecraft.exe, ablecraft-cli.exe and uninstaller files.
 
-### - [ ] 1188. Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back (Medium)
+### - [x] 1188. Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. The program holds a named mark while it runs, and the uninstaller asks for it to be closed while the mark is there.
+- **To verify:** `packaging_tests::the_uninstaller_asks_for_a_running_ablecraft_to_be_closed` (docs/TRY-OUTS.md for the installed copy)
 
 `tools/ablecraft-setup.iss:56`: `CloseApplications` works only for the setup, not the uninstaller. The script has no `AppMutex` and no running check, and the app creates no named mutex. Example: A person uninstalls with AbleCraft open and says Yes to removing the settings. Windows can't delete the running ablecraft.exe, so it stays in the install folder. The settings are deleted under the open program, and `on_exit` (src/app.rs:8604) can write them back when it closes.
 
 **Fix:** Create a named mutex in AbleCraft at start and name it in `AppMutex`, so the uninstaller asks the person to close AbleCraft first.
 
-### - [ ] 1189. The downloads leave out the licence and credit files that the borrowed code requires (Medium)
+### - [x] 1189. The downloads leave out the licence and credit files that the borrowed code requires (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. `build.rs` gathers every vendored part's licence into the program; the About window's Licences button and `--licences` show them.
+- **To verify:** `packaging_tests::the_program_holds_every_licence`
 
 `tools/package-appimage.sh:107`: The tar.gz and AppImage get only the program, icons and desktop files; package-macos.sh and ablecraft-setup.iss leave out LICENSE and ATTRIBUTION.md too. The About window (src/dialogs.rs:153) sends people to 'ATTRIBUTION.md', which they don't have. Example: Someone installs a release and opens About, which says 'Credits for everything borrowed: ATTRIBUTION.md'. No such file was installed. The MIT code (Luau, mlua, craft-libs) is handed out without the notices its licences ask to be included with copies.
 
 **Fix:** Put LICENSE, ATTRIBUTION.md and the third-party licence texts in every package, or build them into the program so the single .exe has them too.
 
-### - [ ] 1191. A source copy that is not its own git repository but sits inside another one gets a wrong version (Low)
+### - [x] 1191. A source copy that is not its own git repository but sits inside another one gets a wrong version (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. `build.rs` and `tools/version.sh` count commits only in AbleCraft's own checkout, not in a project folder around it.
+- **To verify:** `packaging_tests::the_version_counts_only_its_own_whole_history`
 
 `tools/version.sh:16`: `git rev-parse --is-inside-work-tree` also succeeds for a parent repository, so that repository's commits are counted. `version()` in build.rs has the same fault. Example: Someone unpacks the GitHub source ZIP under a home folder kept in git with 12 commits and builds. The program and packages are called 0.3.12, so the installers treat them as older than any real release and ask about a downgrade.
 
 **Fix:** In both, use the count only when `git rev-parse --show-toplevel` is the project folder itself, otherwise keep Cargo.toml's version.
 
-### - [ ] 1192. The C++ compiler check passes on systems where the build then fails (Low)
+### - [x] 1192. The C++ compiler check passes on systems where the build then fails (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. `build-linux.sh` uses g++ or clang++ when there is no `c++` command.
+- **To verify:** `packaging_tests::the_linux_build_uses_the_cpp_compiler_that_is_there` (Linux only; passed on Fedora)
 
 `build-linux.sh:17`: It accepts any of `c++`, `g++` or `clang++`, but the vendored `cc` crate that builds Luau runs only `c++` unless CXX is set. The check also refuses a system whose compiler is given only in CXX. Example: A Fedora system has gcc and clang but not gcc-c++, so only `clang++` exists. The check passes, then the Luau build script stops with 'failed to find tool "c++"' instead of the script's clear message.
 
 **Fix:** When CXX is unset and `c++` is missing, export CXX as the g++ or clang++ that was found, and accept a CXX that is already set.
 
-### - [ ] 1193. Installing from the source folder can record a version the installed program doesn't have (Low)
+### - [x] 1193. Installing from the source folder can record a version the installed program doesn't have (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. `install.sh` records the version the program itself says (`--version`).
+- **To verify:** `desktop::install_script_tests::a_source_install_records_the_programs_version` (Linux only; passed on Fedora)
 
 `assets/linux/install.sh:155`: The version comes from the checkout's current commit count (tools/version.sh), not from the binary that is copied. Example: A person builds at commit 1200, runs `git pull` to commit 1210 and runs install.sh without rebuilding. The 0.3.1200 program is installed and recorded as 0.3.1210. After a real rebuild, the script says that version is installed already.
 

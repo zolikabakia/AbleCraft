@@ -3,8 +3,9 @@
 ;   ISCC /DAppVersion=1.0.0 /DAppExe=path\to\ablecraft.exe /DOutDir=dist tools\ablecraft-setup.iss
 ; It finds an AbleCraft it installed before, asks before updating, downgrading or installing the
 ; same version again, installs where the last one went (remembered in HKCU\Software\AbleCraft),
-; closes a running AbleCraft first, keeps the settings and library, and its uninstaller removes
-; the settings only when asked (#342).
+; closes a running AbleCraft first, keeps the settings and library, takes the old copy away when
+; the folder is changed (#1187), and its uninstaller asks for a running AbleCraft to be closed
+; (#1188) and removes the settings only when asked (#342).
 
 #ifndef AppVersion
   #error AppVersion is needed: ISCC /DAppVersion=x.y.z
@@ -86,17 +87,84 @@ Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\shell\open\command"; ValueTyp
 Filename: "{app}\ablecraft.exe"; Description: "Start AbleCraft"; Flags: nowait postinstall skipifsilent
 
 [Code]
+const
+  // (made by every running ablecraft.exe: `RUNNING_MUTEXES` in src/main.rs)
+  RunningMutexes = 'AbleCraft-running,Global\AbleCraft-running';
+
+var
+  // where the install being updated is, and its uninstaller, as they were before this setup
+  OldDir, OldUninstaller: String;
+
+// The registry this setup's mode writes to: all users' (HKLM) or this user's (HKCU).
+function ModeRoot(): Integer;
+begin
+  if IsAdminInstallMode() then Result := HKLM else Result := HKCU;
+end;
+
 // The installed version (from the last install in this setup's mode), or '' when there is none.
 // Only the mode's own key: the all-users install's (HKLM) when installing for all users, this
 // user's (HKCU) otherwise - where [Registry] writes it (HKA). Read both, a per-user setup spoke of
 // updating the all-users copy and then installed a second one beside it (#931).
 function InstalledVersion(): String;
-var
-  Root: Integer;
 begin
-  if IsAdminInstallMode() then Root := HKLM else Root := HKCU;
-  if not RegQueryStringValue(Root, 'Software\AbleCraft', 'Version', Result) then
+  if not RegQueryStringValue(ModeRoot(), 'Software\AbleCraft', 'Version', Result) then
     Result := '';
+end;
+
+// Whether two paths lead to one folder, also through a link: a file put in one shows in the
+// other (one that can't be put there counts as the same: nothing is taken away then).
+function SameFolder(A, B: String): Boolean;
+var
+  Mark: String;
+begin
+  Result := CompareText(RemoveBackslashUnlessRoot(A), RemoveBackslashUnlessRoot(B)) = 0;
+  if not Result then
+  begin
+    Mark := 'ablecraft-here.tmp';
+    if SaveStringToFile(AddBackslash(B) + Mark, 'x', False) then
+    begin
+      Result := FileExists(AddBackslash(A) + Mark);
+      DeleteFile(AddBackslash(B) + Mark);
+    end
+    else
+      Result := True;
+  end;
+end;
+
+// The copy in the folder installed to before is closed too when it runs (#1187).
+procedure RegisterExtraCloseApplicationsResources();
+begin
+  if OldDir <> '' then
+    RegisterExtraCloseApplicationsResource(False, AddBackslash(OldDir) + 'ablecraft.exe');
+end;
+
+// Installed into another folder than last time: the old program and its uninstaller are taken
+// away - left there, old shortcuts kept starting it and Windows' app list, which names the new
+// folder now, could never remove it (#1187; install.sh does the same - #562). Only AbleCraft's
+// own files, and the folder when nothing else is in it.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Old: String;
+begin
+  if (CurStep <> ssPostInstall) or (OldDir = '') then
+    Exit;
+  Old := AddBackslash(OldDir);
+  if not FileExists(Old + 'ablecraft.exe') then
+    Exit;
+  if SameFolder(OldDir, ExpandConstant('{app}')) then
+    Exit;
+  DeleteFile(Old + 'ablecraft.exe');
+  DeleteFile(Old + 'ablecraft-cli.exe');
+  if (OldUninstaller <> '') and (CompareText(ExtractFilePath(OldUninstaller), Old) = 0) then
+  begin
+    DeleteFile(OldUninstaller);
+    DeleteFile(ChangeFileExt(OldUninstaller, '.dat'));
+    DeleteFile(ChangeFileExt(OldUninstaller, '.msg'));
+  end;
+  RemoveDir(OldDir);
+  if FileExists(Old + 'ablecraft.exe') and not WizardSilent() then
+    MsgBox('AbleCraft is in its new folder now. The old copy couldn''t be removed: delete '
+      + Old + 'ablecraft.exe yourself.', mbInformation, MB_OK);
 end;
 
 // -1, 0 or 1 as version a is older than, the same as or newer than b (x.y.z, numbers only;
@@ -164,6 +232,13 @@ var
   c: Integer;
 begin
   Result := True;
+  if not RegQueryStringValue(ModeRoot(), 'Software\AbleCraft', 'InstallDir', OldDir) then
+    OldDir := '';
+  if RegQueryStringValue(ModeRoot(), 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B2F8E4C-5A1D-4C3B-9E7F-2D8A41C0B7A1}_is1',
+    'UninstallString', OldUninstaller) then
+    OldUninstaller := RemoveQuotes(OldUninstaller)
+  else
+    OldUninstaller := '';
   have := InstalledVersion();
   if (have = '') or WizardSilent() then
     Exit;
@@ -180,14 +255,16 @@ end;
 // The folders in AbleCraft's own folder that keep recordings, renders and sounds a Set saved
 // elsewhere may still use: a take recorded (or a track frozen, bounced, sliced, consolidated or
 // separated) before its Set had a file goes there, and a save doesn't copy it beside the Set.
-// Removing the settings leaves them (#690).
+// Removing the settings leaves them (#690), and what the person made themselves: their scripts and
+// their default Set (#1184).
 function KeptAtUninstall(Name: String): Boolean;
 begin
   Result := (CompareText(Name, 'Recorded') = 0) or (CompareText(Name, 'Frozen') = 0)
     or (CompareText(Name, 'Bounced') = 0) or (CompareText(Name, 'Sliced') = 0)
     or (CompareText(Name, 'Consolidated') = 0) or (CompareText(Name, 'Separated') = 0)
     or (CompareText(Name, 'SoundFonts') = 0) or (CompareText(Name, 'Showcase') = 0)
-    or (CompareText(Name, 'Core Library') = 0) or (CompareText(Name, 'MCP') = 0);
+    or (CompareText(Name, 'Core Library') = 0) or (CompareText(Name, 'MCP') = 0)
+    or (CompareText(Name, 'Scripts') = 0) or (CompareText(Name, 'Default.ablecraft') = 0);
 end;
 
 // Everything else in the folder goes (settings, logs, autosaves, the User Library, the plug-in
@@ -220,6 +297,19 @@ begin
   RemoveDir(Dir);
 end;
 
+// A running AbleCraft is closed by the person first: its program file couldn't be deleted, and it
+// wrote its settings back when it closed after they were removed (#1188).
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  while Result and CheckForMutexes(RunningMutexes) do
+    if UninstallSilent() then
+      Result := False
+    else
+      Result := MsgBox('AbleCraft is running. Close it, and any assistant working with it, then click OK.',
+        mbError, MB_OKCANCEL) = IDOK;
+end;
+
 // Uninstalling: the settings, library and autosaves stay unless the person asks to remove them.
 // (Not offered in an all-users uninstall: run elevated, {userappdata} is the elevating
 // administrator's folder, not that of the person who used AbleCraft, so their settings stayed
@@ -231,7 +321,7 @@ begin
       + '%APPDATA%\AbleCraft folder; delete that folder to remove them.', mbInformation, MB_OK)
   else if (CurUninstallStep = usPostUninstall) and not UninstallSilent() then
     if MsgBox('Also remove AbleCraft''s settings, User Library and autosaves?' + #13#10
-      + '(Your Sets elsewhere are not touched, nor the recordings and renders they may use in '
-      + ExpandConstant('{userappdata}\AbleCraft') + '.)', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      + '(Your Sets elsewhere are not touched, nor your scripts, your default Set and the recordings '
+      + 'and renders in ' + ExpandConstant('{userappdata}\AbleCraft') + '.)', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       RemoveSettings(ExpandConstant('{userappdata}\AbleCraft'));
 end;
