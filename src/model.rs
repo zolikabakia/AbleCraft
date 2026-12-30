@@ -204,6 +204,19 @@ pub struct Expr {
 /// The three expression lanes.
 pub const EXPR_LANES: [(&str, f32, f32); 3] = [("Pitch", -12.0, 12.0), ("Slide", 0.0, 1.0), ("Pressure", 0.0, 1.0)];
 
+impl Note {
+    /// Cut to `len` beats when it is longer: its expression keeps the part up to there, at its
+    /// own speed (the whole curve was squeezed into what was left - #1131).
+    pub fn cut_to(&mut self, len: f64) {
+        if len < self.len - 1e-9 {
+            if !self.expr.is_empty() {
+                self.expr = self.expr.split((len / self.len) as f32).0;
+            }
+            self.len = len;
+        }
+    }
+}
+
 impl Expr {
     pub fn is_empty(&self) -> bool {
         self.n == [0, 0, 0]
@@ -315,9 +328,10 @@ impl Expr {
 
 /// The expression sounding at clip position `pos`: of the notes sounding there that have any,
 /// the one that started last. (pitch bend in semitones, slide, pressure; a lane without points
-/// gives its resting value: no bend, half slide, no pressure)
+/// gives its resting value: no bend, half slide, no pressure). A switched-off note makes no
+/// sound and bends none (#1125).
 pub fn expression_at(c: &Clip, pos: f64) -> Option<(f32, f32, f32)> {
-    let n = c.notes.iter().filter(|n| !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6)).max_by(|a, b| a.start.total_cmp(&b.start))?;
+    let n = c.notes.iter().filter(|n| !n.off && !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6)).max_by(|a, b| a.start.total_cmp(&b.start))?;
     let t = ((pos - n.start) / n.len.max(1e-6)) as f32;
     Some((n.expr.value(0, t).unwrap_or(0.0), n.expr.value(1, t).unwrap_or(0.5), n.expr.value(2, t).unwrap_or(0.0)))
 }
@@ -821,7 +835,7 @@ pub enum AutoTarget {
     /// An audio clip's sample offset (clip envelopes only): jumps the audio by -8..+8
     /// sixteenths.
     SampleOffset,
-    /// The song's tempo (the Main track's lane): 60..240 BPM, 120 in the middle.
+    /// The song's tempo (the Main track's lane): 20..999 BPM, as a Set's own (`tempo_to_norm`).
     Tempo,
 }
 
@@ -835,14 +849,22 @@ fn ui_tempo() -> f64 {
     f64::from_bits(UI_TEMPO.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-/// A tempo as a tempo lane's value (0..1): 60 BPM at the bottom, 120 in the middle, 240 at the
-/// top (each octave of speed the same height).
+/// A tempo as a tempo lane's value (0..1): the slowest a Set may be (20 BPM) at the bottom, the
+/// fastest (999) at the top, each octave of speed the same height. A lane went from 60 to 240
+/// only, so a Set outside that changed speed as soon as it got one (#1136).
 pub fn tempo_to_norm(bpm: f64) -> f32 {
-    (((bpm.max(1.0) / 120.0).log2() + 1.0) * 0.5).clamp(0.0, 1.0) as f32
+    let (lo, hi) = (TEMPO.start(), TEMPO.end());
+    ((bpm.max(1.0) / lo).ln() / (hi / lo).ln()).clamp(0.0, 1.0) as f32
 }
+/// The tempo a tempo lane's value stands for, to a thousandth of a BPM (what an f32 holds: a
+/// point at 120 plays at 120, not 119.99998).
 pub fn norm_to_tempo(v: f32) -> f64 {
-    120.0 * 2f64.powf(v.clamp(0.0, 1.0) as f64 * 2.0 - 1.0)
+    let (lo, hi) = (TEMPO.start(), TEMPO.end());
+    (lo * (hi / lo).powf(v.clamp(0.0, 1.0) as f64) * 1000.0).round() / 1000.0
 }
+
+/// The tempo lane's range now; a Set saved before `Song::tempo_lane` says 0 (60 to 240 BPM).
+const TEMPO_LANE: u8 = 1;
 
 /// Seconds from beat `a` to beat `b`, at the tempo the tempo lane sets along the way (or the
 /// Set's tempo without one): a render's length follows the lane as its playing does - sized by
@@ -869,6 +891,25 @@ pub fn secs_between(song: &Song, a: f64, b: f64) -> f64 {
 thread_local! {
     /// For tests: how often the tempo lane was looked up on this thread (`tempo_at`).
     pub(crate) static TEMPO_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The beat reached `secs` seconds after beat `a`: `secs_between` the other way round.
+pub fn beat_after(song: &Song, a: f64, secs: f64) -> f64 {
+    if tempo_at(song, a).is_none() {
+        return a + secs * song.tempo.max(1.0) / 60.0;
+    }
+    let step: f64 = 1.0 / 16.0;
+    let (mut t, mut left) = (a, secs);
+    while left > 0.0 {
+        let bpm = tempo_at(song, t + step * 0.5).unwrap_or(song.tempo).max(1.0);
+        let d = step * 60.0 / bpm;
+        if d >= left {
+            return t + left * bpm / 60.0;
+        }
+        left -= d;
+        t += step;
+    }
+    t
 }
 
 /// The tempo the song's tempo lane sets at `beat`, when it has one.
@@ -1449,8 +1490,15 @@ impl Zone {
         let frames = data.frames();
         let end = if self.end == 0 || self.end > frames { frames } else { self.end };
         let secs = end.saturating_sub(self.start) as f64 / data.sr.max(1.0) as f64;
-        let bpm = bpm_from_name(&self.sample.path).unwrap_or(tempo);
+        let bpm = self.name_bpm().unwrap_or(tempo);
         (secs * bpm / 60.0).round().max(1.0)
+    }
+
+    /// The tempo its sample's file name gives, whatever the folders are called ("Loops 120bpm" -
+    /// #1135).
+    pub fn name_bpm(&self) -> Option<f64> {
+        let file = self.sample.path.rsplit(['/', '\\']).next()?;
+        bpm_from_name(file.rsplit_once('.').map_or(file, |(stem, _)| stem))
     }
 }
 
@@ -1999,19 +2047,22 @@ mod erased {
 
 /// Trims a recorded audio take (interleaved stereo) that began at beat `start`: the first
 /// `lat` frames are dropped (the input arrives that late, so the rest lines up with what was
-/// heard), then whatever lies before `punch_in` or from `punch_out` on is cut. `fpb` is frames
-/// per beat. Returns the take's new start and its frames (empty when nothing is left).
-pub fn trim_take(start: f64, data: &[f32], fpb: f64, lat: usize, punch_in: Option<f64>, punch_out: Option<f64>) -> (f64, Vec<f32>) {
+/// heard), then whatever lies before `punch_in` or from `punch_out` on is cut. `sr` is the rate
+/// it was recorded at; beats and frames are matched along `song`'s tempo lane, as it was played
+/// (#1134). Returns the take's new start and its frames (empty when nothing is left).
+pub fn trim_take(song: &Song, start: f64, data: &[f32], sr: f64, lat: usize, punch_in: Option<f64>, punch_out: Option<f64>) -> (f64, Vec<f32>) {
     let frames = data.len() / 2;
     let mut a = lat.min(frames);
     let mut b = frames;
-    let beat_of = |i: usize| start + (i - lat.min(i)) as f64 / fpb.max(1e-9);
+    let beat_of = |i: usize| beat_after(song, start, (i - lat.min(i)) as f64 / sr.max(1e-9));
+    // (rounded first: 3.0000000001 frames are 3)
+    let frame_of = |beat: f64| (secs_between(song, start, beat) * sr * 1e6).round() / 1e6;
     if let Some(pi) = punch_in {
-        let k = ((pi - start) * fpb).ceil().max(0.0) as usize + lat;
+        let k = frame_of(pi).ceil() as usize + lat;
         a = a.max(k.min(frames));
     }
     if let Some(po) = punch_out {
-        let k = ((po - start) * fpb).floor().max(0.0) as usize + lat;
+        let k = frame_of(po).floor() as usize + lat;
         b = b.min(k);
     }
     if a >= b {
@@ -2104,7 +2155,12 @@ pub fn move_warp_marker(c: &mut Clip, k: usize, beat: f64) {
 /// A clip's audio tempo guessed from its file name ("Loop 124 BPM", "drums_90bpm"), if any.
 pub fn bpm_from_name(name: &str) -> Option<f64> {
     let low = name.to_lowercase();
-    let at = low.find("bpm")?;
+    // (every "bpm" in it until one has its number: "BPM Pack 90bpm" - #1135)
+    low.match_indices("bpm").find_map(|(at, _)| bpm_before(&low, at))
+}
+
+/// The tempo written just before byte `at` of `low`, if one is.
+fn bpm_before(low: &str, at: usize) -> Option<f64> {
     let digits: String = low[..at].trim_end_matches([' ', '_', '-']).chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<Vec<_>>().into_iter().rev().collect();
     digits.parse::<f64>().ok().filter(|b| (40.0..=300.0).contains(b))
 }
@@ -2468,10 +2524,16 @@ impl Track {
         // (said too: chains side by side become one after another, and their zones go - #615)
         let parallel = rk.chains.iter().filter(|c| !c.devices.is_empty()).count() > 1;
         let zoned = rk.chains.iter().any(|c| c.solo || c.key_lo != 0 || c.key_hi != 127 || c.vel_lo > 1 || c.vel_hi != 127 || c.sel_lo != 0 || c.sel_hi != 127);
-        for (k, dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
+        // (a rack that is off leaves its devices off: the track would suddenly play through them
+        // - #1132)
+        for (k, mut dv) in rk.chains.into_iter().flat_map(|c| c.devices).enumerate() {
+            dv.on &= rk.on;
             self.devices.insert(di + k, dv);
         }
         let mut lost: Vec<&str> = Vec::new();
+        if !rk.on {
+            lost.push("the rack was off, so its devices are off");
+        }
         if parallel {
             lost.push("the chains played side by side and now play one after another, which changes the sound");
         }
@@ -2666,6 +2728,10 @@ pub struct Song {
     /// Surround Panner are placed around the room; the rest play from the front pair
     #[serde(default)]
     pub surround: bool,
+    /// Which range the tempo lane's values stand for (`TEMPO_LANE`): an older file's are
+    /// converted when it is opened (`Song::opened` - #1136)
+    #[serde(default)]
+    tempo_lane: u8,
     pub tempo: f64,
     pub sig_num: u32,
     pub sig_den: u32,
@@ -2726,6 +2792,18 @@ mod own_folder_tests {
 }
 
 impl Song {
+    /// A Set as read from its file, brought up to date: a tempo lane saved when its range was
+    /// 60 to 240 BPM keeps its tempos (and its ramps: both ranges are even in octaves - #1136).
+    pub fn opened(mut self) -> Self {
+        if self.tempo_lane < TEMPO_LANE {
+            for p in self.master.auto.iter_mut().filter(|l| l.target == AutoTarget::Tempo).flat_map(|l| l.points.iter_mut()) {
+                p.value = tempo_to_norm(120.0 * 2f64.powf(p.value.clamp(0.0, 1.0) as f64 * 2.0 - 1.0));
+            }
+        }
+        self.tempo_lane = TEMPO_LANE;
+        self
+    }
+
     pub fn empty() -> Self {
         let mut s = Self {
             key_maps: vec![],
@@ -2741,6 +2819,7 @@ impl Song {
             cue_out: 0,
             main_out: 0,
             surround: false,
+            tempo_lane: TEMPO_LANE,
             tempo: 120.0,
             sig_num: 4,
             sig_den: 4,
@@ -2900,6 +2979,10 @@ impl Song {
             t.uid = to(t.uid).unwrap_or(t.uid);
             t.group = if k == 0 { root_group } else { t.group.and_then(to).or(root_group) };
             keys(&mut t.devices, &to);
+            // (what a frozen track keeps for Unfreeze too - #1126)
+            if let Some(fz) = t.frozen.as_deref_mut() {
+                keys(&mut fz.devices, &to);
+            }
             self.renew_copy_ids(&mut t, from);
             t.fresh_clip_ids();
             self.tracks.insert(at + k, t);
@@ -2970,17 +3053,16 @@ impl Song {
         let mut heard = vec![false; n];
         if any_track {
             let plan = routing_plan(self);
-            for s in (0..n).filter(|&k| self.tracks[k].solo) {
-                for k in self.descendants(self.tracks[s].uid) {
-                    heard[k] = true;
+            // (itself and what is inside it, then where each one's sound goes - a group, a track
+            // it sends Audio To - or its notes: the track it sends MIDI To, and those taking MIDI
+            // From it, whose instrument plays them - #1127 - and on from there)
+            let mut next: Vec<usize> = (0..n).filter(|&k| self.tracks[k].solo).flat_map(|s| self.descendants(self.tracks[s].uid).into_iter().chain([s])).collect();
+            while let Some(k) = next.pop() {
+                if std::mem::replace(&mut heard[k], true) {
+                    continue;
                 }
-                // (itself, then where its sound goes - a group, a track it sends Audio To - and on)
-                let mut at = Some(s);
-                for _ in 0..=n {
-                    let Some(k) = at else { break };
-                    heard[k] = true;
-                    at = plan.audio_to.get(k).copied().flatten();
-                }
+                next.extend(plan.audio_to[k].into_iter().chain(plan.midi_to[k]));
+                next.extend((0..n).filter(|&i| plan.midi_from[i] == Some(k)));
             }
         }
         let rets = if any_ret { rets } else { vec![true; self.returns.len()] };
@@ -3252,10 +3334,21 @@ impl Song {
     /// clip envelopes finite and in order, and clip, note and timeline lengths the editors can
     /// draw.
     pub fn sanitize(&mut self) -> bool {
+        /// A tuning's pitches lie within ten octaves of its key (`library::parse_scala_scale`).
+        const MAX_CENTS: f32 = 12_000.0;
         // (whether anything was repaired: the caller hands the engine the Set again only then)
         let mut changed = false;
         fn tidy_lanes(lanes: &mut [AutoLane], changed: &mut bool) {
             for l in lanes {
+                held(&mut l.unlinked, 0.0, MAX_BEATS, 0.0, changed);
+                // (a value is a share of its control's range: a Volume point of 1000 from a file
+                // was 75,930 dB, an infinite level - #1124)
+                for p in &mut l.points {
+                    if p.value.is_finite() {
+                        held32(&mut p.value, 0.0, 1.0, 0.0, changed);
+                    }
+                    held32(&mut p.curve, -1.0, 1.0, 0.0, changed);
+                }
                 let n = l.points.len();
                 l.points.retain(|p| p.beat.is_finite() && p.value.is_finite());
                 *changed |= l.points.len() != n;
@@ -3283,6 +3376,20 @@ impl Song {
         /// (it was never looked at: Unfreeze brought back whatever the file held - #854).
         fn tidy_track(t: &mut Track, changed: &mut bool) {
             tidy_lanes(&mut t.auto, changed);
+            // (its mixer strip within what its controls reach: an infinite level from a file went
+            // straight into the mix - #1124)
+            held32(&mut t.volume_db, -70.0, 6.0, 0.0, changed);
+            for v in [&mut t.pan, &mut t.pan_l, &mut t.pan_r] {
+                held32(v, -1.0, 1.0, 0.0, changed);
+            }
+            for v in &mut t.sends {
+                held32(v, 0.0, 1.0, 0.0, changed);
+            }
+            let most = crate::engine::MAX_TRACK_DELAY_MS;
+            held32(&mut t.delay_ms, -most, most, 0.0, changed);
+            for v in &mut t.tuning_scale {
+                held32(v, -MAX_CENTS, MAX_CENTS, 0.0, changed);
+            }
             for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
                 held(&mut a.start, 0.0, MAX_BEATS, 0.0, changed);
                 held(&mut a.len, 1.0 / 16.0, MAX_BEATS, 4.0, changed);
@@ -3327,9 +3434,12 @@ impl Song {
                 }
                 // (a pitch past 127 - from a damaged file - would index past the 128-entry
                 // tables the MIDI effects keep)
-                for n in c.notes.iter_mut().filter(|n| n.pitch > 127) {
-                    n.pitch = 127;
-                    *changed = true;
+                for n in &mut c.notes {
+                    if n.pitch > 127 || n.vel > 127 {
+                        (n.pitch, n.vel) = (n.pitch.min(127), n.vel.min(127));
+                        *changed = true;
+                    }
+                    held32(&mut n.prob, 0.0, 1.0, 1.0, changed);
                 }
             }
             // every device, inside racks at any depth: settings and sample zones within range
@@ -3365,7 +3475,18 @@ impl Song {
                             }
                         }
                     }
+                    // (the pads' and chains' own levels - #1124)
+                    for m in &mut d.pad_mix {
+                        held32(&mut m.vol, -70.0, 12.0, 0.0, changed);
+                        held32(&mut m.pan, -1.0, 1.0, 0.0, changed);
+                        held32(&mut m.tune, -48.0, 48.0, 0.0, changed);
+                        for v in &mut m.sends {
+                            held32(v, 0.0, 1.0, 0.0, changed);
+                        }
+                    }
                     for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                        held32(&mut c.vol_db, -70.0, 6.0, 0.0, changed);
+                        held32(&mut c.pan, -1.0, 1.0, 0.0, changed);
                         devices(&mut c.devices, changed);
                     }
                 }
@@ -3377,6 +3498,31 @@ impl Song {
         }
         for t in self.all_tracks_mut() {
             tidy_track(t, &mut changed);
+        }
+        // the Set's own values: its loop, cue level, tunings, scene tempos and grooves (#1124)
+        held(&mut self.loop_start, 0.0, MAX_BEATS, 0.0, &mut changed);
+        held(&mut self.loop_len, 0.0, MAX_BEATS, 16.0, &mut changed);
+        held32(&mut self.cue_db, -70.0, 6.0, 0.0, &mut changed);
+        for v in self.tuning_cents.iter_mut().chain(&mut self.tuning_scale) {
+            held32(v, -MAX_CENTS, MAX_CENTS, 0.0, &mut changed);
+        }
+        for t in self.scenes.iter_mut().filter_map(|s| s.tempo.as_mut()) {
+            held(t, *TEMPO.start(), *TEMPO.end(), 120.0, &mut changed);
+        }
+        held32(&mut self.groove_amount, 0.0, 1.3, 1.0, &mut changed);
+        for g in &mut self.groove_pool {
+            held(&mut g.base, 1.0 / 32.0, 64.0, 0.25, &mut changed);
+            held(&mut g.groove.grid, 0.0, 64.0, 0.25, &mut changed);
+            for v in [&mut g.quantize, &mut g.random, &mut g.velocity] {
+                held32(v, 0.0, 1.0, 0.0, &mut changed);
+            }
+            held32(&mut g.timing, 0.0, 1.3, 1.0, &mut changed);
+            for v in &mut g.groove.timing {
+                held(v, -64.0, 64.0, 0.0, &mut changed);
+            }
+            for v in &mut g.groove.velocity {
+                held32(v, -1.0, 1.0, -1.0, &mut changed);
+            }
         }
         self.fix();
         changed
@@ -4559,17 +4705,33 @@ mod time_tests {
         // 4 frames a beat, a take of 8 beats (32 frames) from beat 0, frame k holding k
         let data: Vec<f32> = (0..32).flat_map(|k| [k as f32, k as f32]).collect();
         // two frames of latency: the take starts with what came in two frames later
-        let (st, d) = trim_take(0.0, &data, 4.0, 2, None, None);
+        let mut s = Song::empty();
+        s.tempo = 60.0;
+        let (st, d) = trim_take(&s, 0.0, &data, 4.0, 2, None, None);
         assert_eq!(st, 0.0);
         assert_eq!(d[0], 2.0);
         assert_eq!(d.len(), 60);
         // punch in at beat 2 and out at beat 5: frames for beats 2..5 only
-        let (st, d) = trim_take(0.0, &data, 4.0, 0, Some(2.0), Some(5.0));
+        let (st, d) = trim_take(&s, 0.0, &data, 4.0, 0, Some(2.0), Some(5.0));
         assert_eq!(st, 2.0);
         assert_eq!((d[0], d[d.len() - 1]), (8.0, 19.0));
         // a take wholly outside the punch leaves nothing
-        let (_, d) = trim_take(0.0, &data, 4.0, 0, Some(10.0), None);
+        let (_, d) = trim_take(&s, 0.0, &data, 4.0, 0, Some(10.0), None);
         assert!(d.is_empty());
+    }
+
+    /// A beat found from its seconds is the beat those seconds were measured to, also along a
+    /// tempo that changes (#1134).
+    #[test]
+    fn a_beat_is_found_back_from_its_seconds() {
+        let mut s = Song::empty();
+        s.tempo = 90.0;
+        assert!((beat_after(&s, 3.0, 2.0) - 6.0).abs() < 1e-9);
+        let p = |beat, bpm| AutoPoint { beat, value: tempo_to_norm(bpm), curve: 0.3 };
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![p(0.0, 120.0), p(8.0, 60.0), p(16.0, 200.0)], unlinked: 0.0 });
+        for (a, b) in [(0.0, 5.0), (3.3, 12.71), (10.0, 40.0)] {
+            assert!((beat_after(&s, a, secs_between(&s, a, b)) - b).abs() < 1e-3, "{a} to {b}");
+        }
     }
 
     #[test]
@@ -4667,6 +4829,12 @@ mod time_tests {
         assert_eq!(bpm_from_name("Funk Loop 96 BPM"), Some(96.0));
         assert_eq!(bpm_from_name("drums_124bpm_A"), Some(124.0));
         assert_eq!(bpm_from_name("Kick 01"), None);
+        assert_eq!(bpm_from_name("BPM Pack drums 90bpm"), Some(90.0));
+        // (a zone's sample: its own name, not its folder's - #1135)
+        for path in ["D:\\Loops 120bpm\\drums 90bpm.wav", "/home/me/BPM Pack/drums 90 bpm.wav"] {
+            assert_eq!(Zone::whole(AudioRef { path: path.into(), data: None }, 60).name_bpm(), Some(90.0), "{path}");
+        }
+        assert_eq!(Zone::whole(AudioRef { path: "/Loops 120bpm/drums.wav".into(), data: None }, 60).name_bpm(), None);
     }
 
     #[test]
@@ -6239,6 +6407,156 @@ mod sanitize_tests {
         // an SFZ note name with a huge octave is refused, not overflowed (#238)
         assert_eq!(crate::sfz::note_value("c2000000000"), None);
         assert_eq!(crate::sfz::note_value("c4"), Some(60));
+    }
+}
+
+#[cfg(test)]
+mod cycle14_tests {
+    use super::*;
+
+    /// Every level a Set file can say is held to what its control reaches: the tracks' (and a
+    /// frozen one's original), the pads', the chains', the lanes', the cue's, and the notes',
+    /// scenes', loop's, tunings' and grooves' values (#1124).
+    #[test]
+    fn no_infinite_level_comes_in_from_a_file() {
+        let inf = f32::INFINITY;
+        let mut s = Song::empty();
+        s.add_return();
+        let a = s.add_track(TrackKind::Midi, 0);
+        let mut kit = s.device("drum_kit").unwrap();
+        kit.pad_mix = vec![PadMix { vol: 1e30, pan: f32::NAN, sends: [inf, 5.0], ..Default::default() }];
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { vol_db: inf, pan: -9.0, devices: vec![kit], ..Default::default() }];
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.notes = vec![Note { pitch: 60, start: 0.0, len: 1.0, vel: 255, prob: f32::NAN, vel_dev: 0, expr: Default::default(), off: false }];
+        c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 1000.0, curve: inf }], unlinked: f64::NAN }];
+        let t = &mut s.tracks[a];
+        (t.volume_db, t.pan, t.delay_ms, t.sends) = (inf, 7.0, -1e9, vec![1e39f64 as f32]);
+        t.auto = c.envelopes.clone();
+        t.devices = vec![rack];
+        t.slots[0] = Some(c);
+        t.frozen = Some(Box::new(t.clone()));
+        (s.master.volume_db, s.cue_db, s.loop_start, s.loop_len) = (900.0, inf, f64::NAN, f64::INFINITY);
+        s.scenes[0].tempo = Some(f64::INFINITY);
+        s.tuning_cents = vec![f32::NAN; 12];
+        s.groove_pool = vec![PoolGroove { base: f64::NAN, timing: inf, ..PoolGroove::new(crate::library::groove_from_notes("g", &[], 1.0)) }];
+        s.groove_pool[0].groove.timing[0] = f64::INFINITY;
+        assert!(s.sanitize());
+        for t in [&s.tracks[a], s.tracks[a].frozen.as_deref().unwrap()] {
+            assert_eq!((t.volume_db, t.pan, t.delay_ms, t.sends[0]), (0.0, 1.0, -crate::engine::MAX_TRACK_DELAY_MS, 0.0));
+            let ch = &t.devices[0].chains[0];
+            assert_eq!((ch.vol_db, ch.pan), (0.0, -1.0));
+            let m = ch.devices[0].pad_mix.iter().find(|m| m.vol != 0.0).expect("the pad's level");
+            assert_eq!((m.vol, m.pan, m.sends), (12.0, 0.0, [0.0, 1.0]));
+            let c = t.slots[0].as_ref().unwrap();
+            assert_eq!((c.notes[0].vel, c.notes[0].prob), (127, 1.0));
+            for l in [&t.auto[0], &c.envelopes[0]] {
+                assert_eq!((l.points[0].value, l.points[0].curve, l.unlinked), (1.0, 0.0, 0.0));
+            }
+        }
+        assert_eq!((s.master.volume_db, s.cue_db, s.loop_start, s.loop_len, s.scenes[0].tempo), (6.0, 0.0, 0.0, 16.0, Some(120.0)));
+        assert!(s.tuning_cents.iter().all(|c| *c == 0.0));
+        let g = &s.groove_pool[0];
+        assert_eq!((g.base, g.timing, g.groove.timing[0]), (0.25, 1.0, 0.0));
+        assert!(!s.sanitize(), "nothing left to repair");
+    }
+
+    /// A switched-off note bends nothing: the one sounding under it keeps its own pitch (#1125).
+    #[test]
+    fn a_switched_off_note_bends_nothing() {
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        let mut n = Note { pitch: 72, start: 1.0, len: 2.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        n.expr.add(0, 0.0, 12.0);
+        c.notes = vec![n];
+        assert!(expression_at(&c, 2.0).is_some() && expressions_at(&c, 2.0).count() == 1);
+        c.notes[0].off = true;
+        assert!(expression_at(&c, 2.0).is_none() && expressions_at(&c, 2.0).count() == 0);
+    }
+
+    /// A copied group's frozen track is keyed from the copy's tracks after Unfreeze, not from the
+    /// original group's (#1126).
+    #[test]
+    fn a_copied_frozen_track_is_keyed_from_its_own_group() {
+        let mut s = Song::empty();
+        let g = s.add_track(TrackKind::Audio, 0);
+        s.tracks[g].is_group = true;
+        let (kick, bass) = (s.add_track(TrackKind::Audio, 1), s.add_track(TrackKind::Audio, 2));
+        let (gu, ku) = (s.tracks[g].uid, s.tracks[kick].uid);
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(ku);
+        s.tracks[kick].group = Some(gu);
+        s.tracks[bass].group = Some(gu);
+        let mut orig = s.tracks[bass].clone();
+        orig.devices = vec![comp];
+        s.tracks[bass].frozen = Some(Box::new(orig));
+        let block = s.track_block(g);
+        assert_eq!(s.insert_track_block(3, block, None), 3);
+        let key = s.tracks[5].frozen.as_ref().unwrap().devices[0].sidechain;
+        assert_eq!(key, Some(s.tracks[4].uid));
+        assert_ne!(key, Some(ku));
+    }
+
+    /// Soloing a MIDI track that plays another track's instrument plays that track too, and
+    /// where its sound goes: sent there with MIDI To, or taken with MIDI From (#1127).
+    #[test]
+    fn a_soloed_midi_track_is_heard_through_the_instrument_it_plays() {
+        for to in [true, false] {
+            let mut s = Song::empty();
+            for _ in 0..4 {
+                s.add_track(TrackKind::Midi, 0);
+            }
+            for (k, name) in ["Part", "Keys", "Other", "Bus"].iter().enumerate() {
+                s.tracks[k].name = (*name).into();
+            }
+            (s.tracks[3].kind, s.tracks[3].is_group) = (TrackKind::Audio, true);
+            let (part, bus) = (s.tracks[0].uid, s.tracks[3].uid);
+            let synth = s.device("subtractive_synth").unwrap();
+            s.tracks[1].devices = vec![synth];
+            s.tracks[1].group = Some(bus);
+            if to {
+                s.tracks[0].output = track_tag(1, &s.tracks[1]);
+            } else {
+                s.tracks[1].input = track_tag(0, &s.tracks[0]);
+            }
+            s.tracks[0].solo = true;
+            assert_eq!(s.solo_heard().0, vec![true, true, false, true], "MIDI To: {to} ({part})");
+        }
+    }
+
+    /// Ungrouping a rack that is off leaves its devices off, and says so (#1132).
+    #[test]
+    fn an_ungrouped_rack_that_was_off_stays_silent() {
+        let mut s = Song::empty();
+        let a = s.add_track(TrackKind::Audio, 0);
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { devices: vec![s.device("chorus").unwrap()], ..Default::default() }];
+        rack.on = false;
+        s.tracks[a].devices = vec![rack];
+        let said = s.tracks[a].ungroup_rack(0).unwrap().expect("said");
+        assert!(!s.tracks[a].devices[0].on && said.contains("off"), "{said}");
+    }
+
+    /// A Set at 45 BPM keeps it when it gets a tempo lane, and a lane saved when its range was
+    /// 60 to 240 BPM plays the tempos it did, along its ramps too (#1136).
+    #[test]
+    fn a_tempo_lane_reaches_every_tempo_and_old_ones_stay() {
+        assert_eq!(norm_to_tempo(tempo_to_norm(45.0)), 45.0);
+        let mut v = serde_json::to_value(Song::empty()).unwrap();
+        v.as_object_mut().unwrap().remove("tempo_lane").expect("a new Set says its range");
+        // (as it was saved: 120 BPM at 0.5, 240 at 1, 60 at 0, bent)
+        v["master"]["auto"] = serde_json::json!([{ "target": "Tempo", "points": [{ "beat": 0.0, "value": 0.5, "curve": 0.4 }, { "beat": 16.0, "value": 1.0 , "curve": 0.0 }, { "beat": 32.0, "value": 0.0, "curve": 0.0 }] }]);
+        let s = serde_json::from_value::<Song>(v).unwrap().opened();
+        let was = |beat: f64| {
+            let n = if beat < 16.0 { 0.5 + 0.5 * curved(beat / 16.0, 0.4) } else { 1.0 - (beat - 16.0) / 16.0 };
+            120.0 * 2f64.powf(n * 2.0 - 1.0)
+        };
+        for b in [0.0, 5.0, 11.0, 16.0, 20.0, 31.0] {
+            let now = tempo_at(&s, b).unwrap();
+            assert!((now - was(b)).abs() < 2e-3, "beat {b}: {now}, was {}", was(b));
+        }
+        // saved and opened again it is left as it is
+        let again = serde_json::from_str::<Song>(&serde_json::to_string(&s).unwrap()).unwrap().opened();
+        assert_eq!(tempo_at(&again, 5.0), tempo_at(&s, 5.0));
     }
 }
 

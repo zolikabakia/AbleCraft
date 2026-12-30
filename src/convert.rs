@@ -99,6 +99,11 @@ pub fn melody_notes(x: &[f32], sr: f32) -> Vec<(usize, usize, u8, u8)> {
         }
         k = j;
     }
+    // (a note's last window reaches past its last frame: never into the next note, whose start
+    // its note-off would have cut - #1094)
+    for i in 1..out.len() {
+        out[i - 1].1 = out[i - 1].1.min(out[i].0);
+    }
     out
 }
 
@@ -137,37 +142,41 @@ pub fn chord_of(x: &[f32], sr: f32) -> Option<(u8, bool)> {
     (best.0 / total > 0.35).then_some((best.1, best.2))
 }
 
-/// What Convert works on: the selected audio clip, where it is, and its played part in beats.
-struct Source {
-    ti: usize,
-    clip: Clip,
-    slot: Option<usize>,
-    arr_start: Option<f64>,
-    b0: f64,
-    b1: f64,
+/// What Convert, Slice and Extract Groove work on: a clip, where it is, and its played part.
+pub(crate) struct Source {
+    pub ti: usize,
+    /// The clip, an audio one's timing as it is heard there (`editops::as_heard`)
+    pub clip: Clip,
+    pub slot: Option<usize>,
+    pub arr_start: Option<f64>,
     /// An arrangement clip: how long it is placed
-    arr_len: f64,
+    pub arr_len: f64,
     /// Which part plays and how the MIDI clip loops (`model::played_region`, #829, #932)
-    region: crate::model::PlayedRegion,
+    pub region: crate::model::PlayedRegion,
 }
 
 /// The most audio Convert to MIDI analyses in one go (seconds).
 pub const CONVERT_MAX_SECS: f32 = 300.0;
 
 impl App {
-    fn convert_source(&mut self) -> Option<Source> {
-        let src = match self.sel.clip()? {
+    /// The clip `sel` names, for an analysis of what it plays.
+    pub(crate) fn clip_source(&self, sel: ClipSel) -> Option<Source> {
+        Some(match sel {
             ClipSel::Slot(ti, s) => {
-                let c = self.song.tracks.get(ti)?.slots.get(s)?.clone()?;
-                let region = crate::model::played_region(&c, None);
-                Source { ti, b0: region.from, b1: region.to, clip: c, slot: Some(s), arr_start: None, arr_len: 0.0, region }
+                let c = self.song.tracks.get(ti)?.slots.get(s)?.as_ref()?;
+                let region = crate::model::played_region(c, None);
+                Source { ti, clip: crate::editops::as_heard(&self.song, c, None), slot: Some(s), arr_start: None, arr_len: 0.0, region }
             }
             ClipSel::Arr(ti, k) => {
-                let a = self.song.tracks.get(ti)?.arrangement.get(k)?.clone();
+                let a = self.song.tracks.get(ti)?.arrangement.get(k)?;
                 let region = crate::model::played_region(&a.clip, Some((a.offset, a.len)));
-                Source { ti, b0: region.from, b1: region.to, clip: a.clip, slot: None, arr_start: Some(a.start), arr_len: a.len, region }
+                Source { ti, clip: crate::editops::as_heard(&self.song, &a.clip, Some((a.start, a.offset))), slot: None, arr_start: Some(a.start), arr_len: a.len, region }
             }
-        };
+        })
+    }
+
+    fn convert_source(&mut self) -> Option<Source> {
+        let src = self.clip_source(self.sel.clip()?)?;
         if !src.clip.is_audio() {
             self.notify("Select an audio clip to convert");
             return None;
@@ -186,7 +195,8 @@ impl App {
         let sr = data.sr.max(1.0);
         let len = data.ch().first().map(|c| c.len()).unwrap_or(0);
         let frame_at = |b: f64| ((audio_secs(&src.clip, b, tempo) * sr as f64).max(0.0) as usize).min(len);
-        let (f0, f1) = (frame_at(src.b0), frame_at(src.b1));
+        let (b0, b1) = (src.region.from, src.region.to);
+        let (f0, f1) = (frame_at(b0), frame_at(b1));
         if f1 <= f0 + 1024 {
             self.notify("The clip is too short to convert");
             return;
@@ -200,20 +210,22 @@ impl App {
         // (each frame back to its beat through the clip's own warping, from where it begins:
         // a straight line from the first frame to the last put a stretched or warped clip's
         // notes at the wrong times - #118)
-        let beat = |f: usize| (crate::editops::beat_of_secs(&src.clip, (f0 + f) as f64 / sr as f64, tempo) - src.b0).max(0.0);
+        let beat = |f: usize| (crate::editops::beat_of_secs(&src.clip, (f0 + f) as f64 / sr as f64, tempo) - b0).max(0.0);
+        // (the pitches heard: the clip's Transpose and Detune on top of the file's - #1093)
+        let shift = (src.clip.transpose + src.clip.detune / 100.0).round() as i32;
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let (notes, instrument, label): (Vec<Note>, &str, &str) = match what {
             "drums" => (drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect(), "drum_synth", "Drums"),
-            "melody" => (melody_notes(&x, sr).into_iter().map(|(a, b, p, v)| note(p, beat(a), beat(b) - beat(a), v)).collect(), "subtractive_synth", "Melody"),
+            "melody" => (melody_notes(&x, sr).into_iter().map(|(a, b, p, v)| note((p as i32 + shift).clamp(0, 127) as u8, beat(a), beat(b) - beat(a), v)).collect(), "subtractive_synth", "Melody"),
             _ => {
                 // a chord a beat, repeated chords joined
                 let mut v: Vec<Note> = vec![];
                 let mut last: Option<((u8, bool), f64)> = None;
                 let mut b = 0.0;
-                let total = src.b1 - src.b0;
+                let total = b1 - b0;
                 let flush = |ch: Option<((u8, bool), f64)>, end: f64, v: &mut Vec<Note>| {
                     if let Some(((root, minor), start)) = ch {
-                        let base = 48 + root;
+                        let base = 48 + (root as i32 + shift).rem_euclid(12) as u8;
                         for iv in [0u8, if minor { 3 } else { 4 }, 7] {
                             v.push(note(base + iv, start, end - start, 90));
                         }
@@ -221,7 +233,7 @@ impl App {
                 };
                 while b < total - 1e-6 {
                     let e = (b + 1.0).min(total);
-                    let (a, z) = (frame_at(src.b0 + b).saturating_sub(f0), frame_at(src.b0 + e).saturating_sub(f0).min(x.len()));
+                    let (a, z) = (frame_at(b0 + b).saturating_sub(f0), frame_at(b0 + e).saturating_sub(f0).min(x.len()));
                     let c = if z > a + 512 { chord_of(&x[a..z], sr) } else { None };
                     match (last, c) {
                         (Some((lc, _)), Some(cc)) if lc == cc => {}
@@ -247,7 +259,7 @@ impl App {
         t.name = format!("{} {label}", src.clip.name);
         // (in the place of the default MIDI track's instrument, if it has one: never two)
         let _ = t.put_device(dev, None, &[]);
-        let mut midi = Clip::midi(&format!("{} {label}", src.clip.name), src.clip.color, src.b1 - src.b0);
+        let mut midi = Clip::midi(&format!("{} {label}", src.clip.name), src.clip.color, b1 - b0);
         src.region.shape(&mut midi);
         let n = notes.len();
         midi.notes = notes;
@@ -284,6 +296,42 @@ mod tests {
         let n = melody_notes(&x, SR);
         let pitches: Vec<u8> = n.iter().map(|m| m.2).collect();
         assert_eq!(pitches, vec![69, 72], "{n:?}");
+    }
+
+    /// A note sung again after a short gap starts after the first one's end (#1094).
+    #[test]
+    fn a_repeated_note_doesnt_overlap_the_one_before() {
+        let mut x = tone(440.0, 0.5);
+        x.extend(vec![0.0; (SR * 0.05) as usize]);
+        x.extend(tone(440.0, 0.5));
+        let n = melody_notes(&x, SR);
+        assert_eq!(n.iter().map(|m| m.2).collect::<Vec<_>>(), vec![69, 69], "{n:?}");
+        assert!(n[0].1 <= n[1].0, "{n:?}");
+        assert!(n[0].1 > n[0].0);
+    }
+
+    /// Convert gives the pitches heard: a clip transposed by 5 and detuned by 60 cents converts
+    /// six semitones up, its melody and its chords (#1093).
+    #[test]
+    fn a_transposed_clip_converts_at_the_pitch_heard() {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        app.song.tempo = 120.0;
+        // an A major chord, and its A4 alone
+        let chord: Vec<f32> = tone(440.0, 2.0).iter().zip(tone(554.37, 2.0)).zip(tone(659.26, 2.0)).map(|((a, b), c)| a + 0.3 * b + 0.3 * c).collect();
+        for (what, x, want) in [("harmony", chord, vec![51, 55, 58]), ("melody", tone(440.0, 2.0), vec![75])] {
+            let mut c = Clip::midi("Chord", [0, 0, 0], 4.0);
+            c.audio = Some(AudioRef { path: "c.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
+            (c.warp, c.warp_bpm, c.transpose, c.detune) = (true, 120.0, 5.0, 60.0);
+            app.song.tracks[t].slots[0] = Some(c);
+            app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+            app.convert_to_midi(what);
+            let mut p: Vec<u8> = app.song.tracks[t + 1].slots[0].as_ref().expect(&app.status).notes.iter().map(|n| n.pitch).collect();
+            p.sort();
+            p.dedup();
+            assert_eq!(p, want, "{what}");
+        }
     }
 
     #[test]

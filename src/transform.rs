@@ -171,7 +171,8 @@ fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
 fn glue(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     // notes of the same pitch that touch (or nearly: within Gap) become one long note
     let gap = v[0] as f64 / 1000.0;
-    let mut idx: Vec<usize> = tgt.iter().copied().filter(|&i| i < c.notes.len()).collect();
+    // (a switched-off note stays out of it: the sounding one joined onto it went silent - #1113)
+    let mut idx: Vec<usize> = tgt.iter().copied().filter(|&i| c.notes.get(i).is_some_and(|n| !n.off)).collect();
     idx.sort_by(|a, b| c.notes[*a].pitch.cmp(&c.notes[*b].pitch).then(c.notes[*a].start.total_cmp(&c.notes[*b].start)));
     let mut gone: Vec<usize> = vec![];
     let mut k = 0;
@@ -230,7 +231,8 @@ fn ornament(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let mut full = false;
     for &i in tgt {
         let n = c.notes[i];
-        if n.start < gap {
+        // (a switched-off note gets no grace note: only that would be heard - #1113)
+        if n.start < gap || n.off {
             continue;
         }
         // (up to MAX_GEN_NOTES in the clip, as every generator - #1040)
@@ -328,7 +330,8 @@ fn connect(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     // Set's scale, one every Rate, as long as the gap lasts
     let step = STEPS.get(v[0] as usize).map(|s| s.1).unwrap_or(0.25);
     let vel = v[1] as f32 / 100.0;
-    let mut idx: Vec<usize> = tgt.to_vec();
+    // (between the notes that sound, not the switched-off ones - #1113)
+    let mut idx: Vec<usize> = tgt.iter().copied().filter(|&i| !c.notes[i].off).collect();
     idx.sort_by(|a, b| c.notes[*a].start.total_cmp(&c.notes[*b].start));
     let mut added = vec![];
     for w in idx.windows(2) {
@@ -724,6 +727,23 @@ mod tests {
         let mut c = clip(&[(60, 0.0, 0.5), (62, 1.0, 0.5), (64, 2.0, 0.5)]);
         run(tool("Recombine"), &mut c, Some(vec![0, 1, 0]));
         assert_eq!(c.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), vec![62, 64, 60]);
+    }
+
+    /// Glue, Ornament and Connect leave switched-off notes alone: no sounding note is joined onto
+    /// one, and none is added beside one (#1113).
+    #[test]
+    fn switched_off_notes_stay_out_of_the_note_tools() {
+        let mut c = clip(&[(60, 0.5, 0.5), (60, 1.0, 0.5), (67, 3.0, 0.5)]);
+        c.notes[0].off = true;
+        let mut g = c.clone();
+        run(tool("Glue"), &mut g, None);
+        assert_eq!(g.notes.iter().filter(|n| !n.off).count(), 2, "{:?}", g.notes);
+        let mut o = c.clone();
+        run(tool("Ornament"), &mut o, None);
+        assert_eq!(o.notes.len(), 5, "a grace note for each of the two that sound");
+        c.notes[2].off = true;
+        run(tool("Connect"), &mut c, None);
+        assert_eq!(c.notes.len(), 3, "nothing to walk to");
     }
 
     #[test]

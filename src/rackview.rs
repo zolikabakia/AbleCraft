@@ -748,8 +748,12 @@ impl App {
             return false;
         };
         let kind = if c.devices.iter().any(|x| x.role() != crate::model::DeviceRole::Other) { TrackKind::Midi } else { TrackKind::Audio };
-        let at = self.song.add_track(kind, ti + 1);
+        // (placed as an inserted or pasted track is: after a group's members, inside the group
+        // the rack's track is in - its sound went past the group's effects - #1177)
+        let (at, group) = self.place_after(Some(ti));
+        let at = self.song.add_track(kind, at);
         let t = &mut self.song.tracks[at];
+        t.group = group;
         t.name = format!("{} {}", at + 1, c.name);
         t.devices = c.devices;
         t.volume_db = c.vol_db;
@@ -833,6 +837,35 @@ mod external_in_rack_tests {
         h.frame(vec![], &mut view);
         drop(view);
         assert_eq!(app.song.tracks[a].devices[0].kind, "ext_fx", "not put in a rack");
+    }
+}
+
+/// Extract Chain places its track as inserted ones are: after a group's last member, and inside
+/// the group its rack's track is in (#1177).
+#[cfg(test)]
+mod extract_place_tests {
+    use crate::app::App;
+    use crate::model::{Chain, Song, TrackKind, TrackRef};
+
+    #[test]
+    fn an_extracted_chain_keeps_to_the_groups() {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        for _ in 0..3 {
+            app.song.add_track(TrackKind::Audio, 0);
+        }
+        app.song.tracks[0].is_group = true;
+        let g = app.song.tracks[0].uid;
+        app.song.tracks[1].group = Some(g);
+        let chain = |app: &mut App| Chain { name: "Wet".into(), devices: vec![app.song.device("chorus").unwrap()], ..Default::default() };
+        app.sel.set_track(TrackRef::Track(1));
+        let c = chain(&mut app);
+        assert!(app.extract_chain(c));
+        assert!(app.song.tracks[2].group == Some(g) && app.song.tracks[2].name.ends_with("Wet"), "in its track's group");
+        app.sel.set_track(TrackRef::Track(0));
+        let c = chain(&mut app);
+        assert!(app.extract_chain(c));
+        assert!(app.song.tracks[3].group.is_none() && app.song.tracks[3].name.ends_with("Wet"), "after the group's members");
     }
 }
 

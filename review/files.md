@@ -71,19 +71,23 @@ Also found by the review of part 6a (`src/detail.rs:627`): Save Preset on a rack
 
 **Fix:** Have `collect_all_and_save` return its copied, missing and failed counts plus the save result, and word the notice from them.
 
-### - [ ] 1093. Convert Melody / Harmony to MIDI gives notes at the file's pitch, not the pitch heard, when the audio clip is transposed (Medium)
+### - [x] 1093. Convert Melody / Harmony to MIDI gives notes at the file's pitch, not the pitch heard, when the audio clip is transposed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:17 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. Convert to MIDI adds the clip's transposition to the notes, so they are at the pitch heard.
+- **To verify:** `convert::tests::a_transposed_clip_converts_at_the_pitch_heard`
 
 `src/convert.rs:199`: `convert_to_midi` analyses the raw samples and never uses `src.clip.transpose` or `detune`. Example: A vocal clip on C is transposed +5 to fit a Set in F. Convert Melody makes a MIDI track in C, five semitones below what the clip plays.
 
 **Fix:** Add the clip's transpose and detune (rounded to semitones) to the melody notes and the chord roots.
 
-### - [ ] 1094. A melody's repeated notes can overlap each other after Convert Melody (Low)
+### - [x] 1094. A melody's repeated notes can overlap each other after Convert Melody (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:17 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. A converted note ends where the next one of its pitch starts.
+- **To verify:** `convert::tests::a_repeated_note_doesnt_overlap_the_one_before`
 
 `src/convert.rs:98`: Every note ends half a window (32 ms) after its last frame, but the next note may start only 20-30 ms after that frame. Example: A singer repeats A4 with a 20 ms gap, two unvoiced frames that the smoothing doesn't fill. The first A4 ends about 12 ms after the second A4 starts, so its note-off can cut the second note short.
 
@@ -133,19 +137,23 @@ Also found by the review of part 6a (`src/detail.rs:627`): Save Preset on a rack
 
 **Fix:** Read it through `read_bytes_limited` with a SoundFont-sized limit.
 
-### - [ ] 1099. Extract Groove takes the wrong feel from an audio clip that is warped or doesn't start at the file's beginning (Medium)
+### - [x] 1099. Extract Groove takes the wrong feel from an audio clip that is warped or doesn't start at the file's beginning (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:17 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. Extract Groove takes a warped clip's hits where they play, through its warp markers and only over its played part.
+- **To verify:** `library::groove_tests::a_warped_loops_hits_are_taken_where_they_play`
 
 `src/library.rs:645`: `notes_from_audio` turns file seconds into beats with the Set's tempo only; its caller passes `song.tempo` and the length, never the clip's `warp_bpm`, warp markers or start marker. Example: A 96 BPM drum loop is warped into a 120 BPM Set. Its hit on clip beat 1 is 0.625 s into the file and is placed at beat 1.25, so hits land on the wrong 1/16 steps and the saved groove isn't the loop's feel.
 
 **Fix:** Pass the clip and place each hit with `editops::beat_of_secs`, taken from the part that plays, as Convert to MIDI does.
 
-### - [ ] 1100. Groove Pool's Global Amount above 100 % does nothing to MIDI clips' timing (Low)
+### - [x] 1100. Groove Pool's Global Amount above 100 % does nothing to MIDI clips' timing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:17 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. `apply_groove` takes a timing amount up to 1.3, as warped audio clips do.
+- **To verify:** `library::groove_tests::a_swung_clip_gives_its_swing_back`
 
 `src/library.rs:672`: `groove_notes` passes a timing amount up to 1.3, but `apply_groove` clamps it to 1.0 again; warped audio clips do get the full 1.3 in `model::grooved`. Example: A MIDI drum clip and a warped audio loop share a groove with Timing at 100 %, and Global Amount is set to 130 %. The audio loop swings 30 % further while the MIDI clip stays at 100 %, so the two drift apart on the swung steps.
 

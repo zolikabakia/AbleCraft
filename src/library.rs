@@ -707,22 +707,27 @@ pub fn groove_from_notes(name: &str, notes: &[crate::model::Note], length: f64) 
     GrooveFile { format: "ablecraft-groove".into(), version: 1, name: name.into(), grid, length: steps as f64 * grid, timing, velocity }
 }
 
-/// Reads an audio clip's hits (sudden rises in loudness) and turns them into notes, so a drum
-/// loop's feel can be taken as a groove. `tempo` turns seconds into beats.
-pub fn notes_from_audio(data: &crate::model::AudioData, tempo: f64, length: f64) -> Vec<crate::model::Note> {
+/// Reads the hits (sudden rises in loudness) in the part of an audio clip that plays, `from` to
+/// `to` (beats into the clip), and turns them into notes from there, so a drum loop's feel can be
+/// taken as a groove. Each stands where the clip plays it: through its warping, or at `tempo`
+/// (#1099: seconds into the file counted at the Set's tempo were another loop's feel).
+pub fn notes_from_audio(c: &crate::model::Clip, tempo: f64, from: f64, to: f64) -> Vec<crate::model::Note> {
+    let Some(data) = c.audio.as_ref().and_then(|a| a.data.as_ref()) else { return vec![] };
     let step_s = crate::model::PEAK_STEP as f64 / data.sr as f64;
-    let env: Vec<f32> = data.peaks.iter().map(|(lo, hi)| hi.abs().max(lo.abs())).collect();
+    let at = |beat: f64| ((crate::model::audio_secs(c, beat, tempo) / step_s).max(0.0) as usize).min(data.peaks.len());
+    let (first, last) = (at(from), at(to));
+    let env: Vec<f32> = data.peaks[first.min(last)..last].iter().map(|(lo, hi)| hi.abs().max(lo.abs())).collect();
     let loudest = env.iter().cloned().fold(0.0f32, f32::max).max(1e-6);
     let mut out = vec![];
     let mut last_hit = -1.0f64;
     for i in 1..env.len() {
         let rise = env[i] - env[i - 1].max(env.get(i.wrapping_sub(2)).copied().unwrap_or(0.0));
-        let beat = i as f64 * step_s * tempo / 60.0;
-        if beat >= length {
-            break;
-        }
         // a hit: a clear jump to a fair share of the loudest point, not right after another
-        if rise > 0.18 * loudest && env[i] > 0.25 * loudest && beat - last_hit > 0.1 {
+        if rise <= 0.18 * loudest || env[i] <= 0.25 * loudest {
+            continue;
+        }
+        let beat = (crate::editops::beat_of_secs(c, (first + i) as f64 * step_s, tempo) - from).max(0.0);
+        if beat - last_hit > 0.1 {
             let vel = ((env[i] / loudest) * 127.0).round().clamp(1.0, 127.0) as u8;
             out.push(crate::model::Note { pitch: 60, start: beat, len: 0.25, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             last_hit = beat;
@@ -732,7 +737,8 @@ pub fn notes_from_audio(data: &crate::model::AudioData, tempo: f64, length: f64)
 }
 
 /// Plays `notes` with a groove's feel: each note moves toward its step's timing by `amount`
-/// (0..1) and its loudness toward the step's by `vel_amount`.
+/// (0..1.3: past 1 it goes further, as the Global Amount asks and warped audio does - #1100) and
+/// its loudness toward the step's by `vel_amount`.
 pub fn apply_groove(g: &GrooveFile, notes: &mut [crate::model::Note], amount: f64, vel_amount: f32) {
     if g.timing.is_empty() || g.grid <= 0.0 {
         return;
@@ -742,7 +748,7 @@ pub fn apply_groove(g: &GrooveFile, notes: &mut [crate::model::Note], amount: f6
         let k = (n.start / g.grid).round() as i64;
         let i = k.rem_euclid(steps) as usize;
         let target = k as f64 * g.grid + g.timing[i];
-        n.start = (n.start + (target - n.start) * amount.clamp(0.0, 1.0)).max(0.0);
+        n.start = (n.start + (target - n.start) * amount.clamp(0.0, 1.3)).max(0.0);
         if let Some(&v) = g.velocity.get(i)
             && v >= 0.0 {
                 let gv = v * 127.0;
@@ -918,10 +924,36 @@ mod groove_tests {
         apply_groove(&g, &mut straight, 1.0, 1.0);
         assert!((straight[3].start - (0.75 + 0.05)).abs() < 1e-9);
         assert_eq!(straight[0].vel, 127);
+        // past full amount it swings further, as warped audio does (#1100)
+        let mut more: Vec<Note> = (0..16).map(|k| n(k as f64 * 0.25, 100)).collect();
+        apply_groove(&g, &mut more, 1.3, 1.0);
+        assert!((more[3].start - (0.75 + 0.065)).abs() < 1e-9, "{}", more[3].start);
         // at no amount nothing moves
         let mut same: Vec<Note> = (0..16).map(|k| n(k as f64 * 0.25, 100)).collect();
         apply_groove(&g, &mut same, 0.0, 0.0);
         assert!(same.iter().enumerate().all(|(k, x)| (x.start - k as f64 * 0.25).abs() < 1e-12 && x.vel == 100));
+    }
+
+    /// A warped loop's hits are taken where the clip plays them, from its start marker on: a
+    /// 96 BPM loop in a 120 BPM Set gives its hits on its own beats (#1099).
+    #[test]
+    fn a_warped_loops_hits_are_taken_where_they_play() {
+        use crate::model::{AudioData, AudioRef, Clip};
+        let sr = 48_000.0f32;
+        let mut x = vec![0.0f32; (sr * 5.0) as usize];
+        for beat in 0..8 {
+            // (on the file's beats, which last 0.625 s)
+            let at = ((beat as f32 * 0.625 + 0.01) * sr) as usize;
+            for (i, v) in x[at..].iter_mut().take(2_000).enumerate() {
+                *v = (1.0 - i as f32 / 2_000.0) * if i % 2 == 0 { 0.8 } else { -0.8 };
+            }
+        }
+        let mut c = Clip::midi("Loop", [0, 0, 0], 8.0);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![x]))) });
+        (c.warp, c.warp_bpm) = (true, 96.0);
+        let hits: Vec<f64> = notes_from_audio(&c, 120.0, 2.0, 6.0).iter().map(|n| n.start).collect();
+        assert_eq!(hits.len(), 4, "{hits:?}");
+        assert!(hits.iter().enumerate().all(|(k, b)| (b - k as f64).abs() < 0.05), "{hits:?}");
     }
 
     #[test]

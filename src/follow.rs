@@ -50,7 +50,7 @@ impl TempoFollower {
     }
 
     /// Takes a block of the input (mono); returns a new tempo when the followed one moves.
-    pub fn feed(&mut self, x: &[f32]) -> Option<f64> {
+    pub fn feed(&mut self, x: &[f32], in_force: f64) -> Option<f64> {
         let mut moved = None;
         for &v in x {
             self.acc += v * v;
@@ -75,7 +75,7 @@ impl TempoFollower {
                     if est.is_none() {
                         self.pending = None;
                     }
-                    if let Some(t) = est.and_then(|e| self.settle(e)) {
+                    if let Some(t) = est.and_then(|e| self.settle(e, in_force)) {
                         moved = Some(t);
                     }
                 }
@@ -160,7 +160,9 @@ impl TempoFollower {
 
     /// A new estimate moves the followed tempo: close ones smoothly, far ones only when the
     /// next estimate agrees.
-    fn settle(&mut self, est: f64) -> Option<f64> {
+    /// Told when it differs from the tempo `in_force`: compared with the last one told, a tempo
+    /// set by hand or by a scene meanwhile stayed, out of time with a steady beat (#1137).
+    fn settle(&mut self, est: f64, in_force: f64) -> Option<f64> {
         let now = match self.tempo {
             // (the first tempo too needs a second estimate that agrees)
             None => match self.pending {
@@ -181,9 +183,8 @@ impl TempoFollower {
         }?;
         self.pending = None;
         let rounded = (now * 100.0).round() / 100.0;
-        let moved = self.tempo.is_none_or(|t| (t - rounded).abs() >= 0.01);
         self.tempo = Some(rounded);
-        moved.then_some(rounded)
+        ((in_force - rounded).abs() >= 0.01).then_some(rounded)
     }
 }
 
@@ -208,7 +209,7 @@ mod tests {
         }
         let mut last = None;
         for b in sig.chunks(512) {
-            if let Some(t) = f.feed(b) {
+            if let Some(t) = f.feed(b, last.unwrap_or(100.0)) {
                 last = Some(t);
             }
         }
@@ -227,14 +228,25 @@ mod tests {
     #[test]
     fn a_jump_needs_two_estimates_that_agree() {
         let mut f = TempoFollower::new(48_000.0);
-        assert_eq!(f.settle(120.0), None, "one estimate alone sets nothing");
-        assert_eq!(f.settle(120.4), Some(120.2));
-        assert_eq!(f.settle(90.0), None, "a far one waits");
+        assert_eq!(f.settle(120.0, 100.0), None, "one estimate alone sets nothing");
+        assert_eq!(f.settle(120.4, 100.0), Some(120.2));
+        assert_eq!(f.settle(90.0, 120.2), None, "a far one waits");
         // (silence in between: the block loop forgets it)
         f.pending = None;
-        assert_eq!(f.settle(91.0), None, "not the second of a pair");
+        assert_eq!(f.settle(91.0, 120.2), None, "not the second of a pair");
         assert_eq!(f.tempo, Some(120.2));
-        assert_eq!(f.settle(90.6), Some(90.8), "two in a row move it");
+        assert_eq!(f.settle(90.6, 120.2), Some(90.8), "two in a row move it");
+    }
+
+    /// A tempo set elsewhere - by hand, by a launched scene - is put right by a beat that has
+    /// not changed (#1137).
+    #[test]
+    fn a_steady_beat_puts_a_changed_tempo_right() {
+        let mut f = TempoFollower::new(48_000.0);
+        f.settle(120.0, 100.0);
+        assert_eq!(f.settle(120.0, 100.0), Some(120.0));
+        assert_eq!(f.settle(120.0, 120.0), None, "in time: nothing to say");
+        assert_eq!(f.settle(120.0, 100.0), Some(120.0), "a scene at 100 was launched");
     }
 
     /// Silence - no estimate - forgets a far estimate waiting for its second (#525).
@@ -244,7 +256,7 @@ mod tests {
         f.pending = Some(90.0);
         // over a second of silence: at least one estimate is tried, and comes back empty
         for _ in 0..200 {
-            f.feed(&[0.0; 512]);
+            f.feed(&[0.0; 512], 120.0);
         }
         assert_eq!(f.pending, None);
     }
@@ -253,7 +265,7 @@ mod tests {
     fn silence_moves_nothing() {
         let mut f = TempoFollower::new(48_000.0);
         for _ in 0..2000 {
-            assert!(f.feed(&[0.0; 512]).is_none());
+            assert!(f.feed(&[0.0; 512], 120.0).is_none());
         }
         assert!(f.tempo.is_none());
     }
@@ -275,7 +287,7 @@ mod audio_thread_tests {
         for sr in [44_100.0f32, 192_000.0] {
             let mut f = TempoFollower::new(sr);
             let x = pulse(sr, 12.0);
-            let (allocs, frees, _) = crate::alloc_count::count(|| x.chunks(512).filter_map(|b| f.feed(b)).last());
+            let (allocs, frees, _) = crate::alloc_count::count(|| x.chunks(512).filter_map(|b| f.feed(b, 100.0)).last());
             assert_eq!((allocs, frees), (0, 0), "{sr}");
             assert!(f.tempo.is_some_and(|t| (t - 128.0).abs() < 2.0), "{sr}: {:?}", f.tempo);
             assert!((f.rate() - 187.5).abs() < 10.0, "about the same number of hops a second: {}", f.rate());
@@ -283,7 +295,7 @@ mod audio_thread_tests {
         // a rate so low the shortest beat is under one hop
         let mut f = TempoFollower::new(500.0);
         for b in pulse(500.0, 12.0).chunks(64) {
-            f.feed(b);
+            f.feed(b, 100.0);
         }
     }
 }

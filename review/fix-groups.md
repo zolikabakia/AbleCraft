@@ -26,13 +26,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #428 (Medium - fixed, not yet verified): On macOS, double-clicking a .ablecraft or .als file does not open it
 - #567 (Low - fixed, not yet verified): A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged'
 - #563 (Low - fixed, not yet verified): The installers call a move between a release and its pre-release an update the wrong way round
-- #1184 (High): Uninstalling on Windows can delete every script the person wrote and saved, without saying so
-- #1187 (Medium): Changing the install folder during a Windows update leaves the old AbleCraft behind for good
-- #1188 (Medium): Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back
-- #1189 (Medium): The downloads leave out the licence and credit files that the borrowed code requires
-- #1191 (Low): A source copy that is not its own git repository but sits inside another one gets a wrong version
-- #1192 (Low): The C++ compiler check passes on systems where the build then fails
-- #1193 (Low): Installing from the source folder can record a version the installed program doesn't have
+- #1184 (High - fixed, not yet verified): Uninstalling on Windows can delete every script the person wrote and saved, without saying so
+- #1187 (Medium - fixed, not yet verified): Changing the install folder during a Windows update leaves the old AbleCraft behind for good
+- #1188 (Medium - fixed, not yet verified): Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back
+- #1189 (Medium - fixed, not yet verified): The downloads leave out the licence and credit files that the borrowed code requires
+- #1191 (Low - fixed, not yet verified): A source copy that is not its own git repository but sits inside another one gets a wrong version
+- #1192 (Low - fixed, not yet verified): The C++ compiler check passes on systems where the build then fails
+- #1193 (Low - fixed, not yet verified): Installing from the source folder can record a version the installed program doesn't have
 
 ## 46. Imported and collected files (1 High)
 
@@ -246,15 +246,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Use the clip as it is heard: warp, tempo lane, transpose, gain, groove origin.
 
-- #1093 (Medium): Convert Melody / Harmony to MIDI gives notes at the file's pitch, not the pitch heard, when the audio clip is transposed
-- #1094 (Low): A melody's repeated notes can overlap each other after Convert Melody
-- #1099 (Medium): Extract Groove takes the wrong feel from an audio clip that is warped or doesn't start at the file's beginning
-- #1100 (Low): Groove Pool's Global Amount above 100 % does nothing to MIDI clips' timing
-- #1129 (Low): Slice to New MIDI Track ignores the clip's Gain, Transpose and Detune, so the slices play at another level and pitch than the clip
-- #1130 (Low): Consolidating MIDI clips that share a groove can move the swing to the wrong steps
-- #1131 (Low): Consolidate squeezes a note's expression curves when the note is cut at the loop's turn or the clip's end
-- #1133 (Medium): Slice to New MIDI Track cuts the wrong stretch of an unwarped Arrangement clip when the Set has a tempo lane
-- #1134 (Medium): Recording audio while a tempo lane plays trims and places the take wrongly
+- #1093 (Medium - fixed, not yet verified): Convert Melody / Harmony to MIDI gives notes at the file's pitch, not the pitch heard, when the audio clip is transposed
+- #1094 (Low - fixed, not yet verified): A melody's repeated notes can overlap each other after Convert Melody
+- #1099 (Medium - fixed, not yet verified): Extract Groove takes the wrong feel from an audio clip that is warped or doesn't start at the file's beginning
+- #1100 (Low - fixed, not yet verified): Groove Pool's Global Amount above 100 % does nothing to MIDI clips' timing
+- #1129 (Low - fixed, not yet verified): Slice to New MIDI Track ignores the clip's Gain, Transpose and Detune, so the slices play at another level and pitch than the clip
+- #1130 (Low - fixed, not yet verified): Consolidating MIDI clips that share a groove can move the swing to the wrong steps
+- #1131 (Low - fixed, not yet verified): Consolidate squeezes a note's expression curves when the note is cut at the loop's turn or the clip's end
+- #1133 (Medium - fixed, not yet verified): Slice to New MIDI Track cuts the wrong stretch of an unwarped Arrangement clip when the Set has a tempo lane
+- #1134 (Medium - fixed, not yet verified): Recording audio while a tempo lane plays trims and places the take wrongly
 
 ## 81. Filters, crossovers and tuning in devices (7 Medium)
 
@@ -286,16 +286,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Range-check what files hold; follow references and switched-off notes everywhere.
 
-- #1113 (Low): Three note tools treat switched-off notes as if they were playing
-- #1124 (Medium): A damaged or hostile Set file can still send infinite levels to the engine and the mix
-- #1125 (Medium): A deactivated note still bends the notes that are playing
-- #1126 (Medium): A duplicated or pasted group with a frozen track in it keeps that track's sidechain on the original group's tracks
-- #1127 (Medium): Soloing a MIDI track that plays another track's instrument gives silence
-- #1132 (Low): Ungrouping a rack that is switched off turns its effects on without a word
-- #1135 (Low): A warped Multi Sampler zone can take its tempo from a folder's name instead of the sample's
-- #1136 (Medium): A Set slower than 60 or faster than 240 BPM changes speed as soon as it gets a tempo lane
-- #1137 (Medium): With Tempo Follower on, the Set can stay at a wrong tempo although the beat is heard clearly
-- #1177 (Medium): Extract Chain puts its new track in the wrong place when groups are involved
+- #1113 (Low - fixed, not yet verified): Three note tools treat switched-off notes as if they were playing
+- #1124 (Medium - fixed, not yet verified): A damaged or hostile Set file can still send infinite levels to the engine and the mix
+- #1125 (Medium - fixed, not yet verified): A deactivated note still bends the notes that are playing
+- #1126 (Medium - fixed, not yet verified): A duplicated or pasted group with a frozen track in it keeps that track's sidechain on the original group's tracks
+- #1127 (Medium - fixed, not yet verified): Soloing a MIDI track that plays another track's instrument gives silence
+- #1132 (Low - fixed, not yet verified): Ungrouping a rack that is switched off turns its effects on without a word
+- #1135 (Low - fixed, not yet verified): A warped Multi Sampler zone can take its tempo from a folder's name instead of the sample's
+- #1136 (Medium - fixed, not yet verified): A Set slower than 60 or faster than 240 BPM changes speed as soon as it gets a tempo lane
+- #1137 (Medium - fixed, not yet verified): With Tempo Follower on, the Set can stay at a wrong tempo although the beat is heard clearly
+- #1177 (Medium - fixed, not yet verified): Extract Chain puts its new track in the wrong place when groups are involved
 
 ## 84. Selection, clipboard and paste (11 Medium, 2 Low)
 
@@ -354,7 +354,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1181 (Low): `--profile` reports the sample instruments as costing almost nothing
 - #1182 (Low): An empty ABLECRAFT_WRITE_GOLDEN_ONLY turns the device sound test off and it still passes
-- #1183 (Low): After a shallow clone is made whole, the program keeps showing Cargo.toml's base version
+- #1183 (Low - fixed, not yet verified): After a shallow clone is made whole, the program keeps showing Cargo.toml's base version
 - #1194 (Low): The MCP check can still hang for good when AbleCraft stops answering
 
 ## 89. Release publishing (2 Medium, 1 Low)

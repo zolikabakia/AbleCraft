@@ -31,7 +31,7 @@ pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> Vec<Zone> {
     let mut cuts: Vec<usize> = if beats <= 0.0 {
         crate::editops::onset_frames(data.ch(), data.sr, s0, e0)
     } else {
-        let bpm = bpm_from_name(&z.sample.path).unwrap_or(tempo).max(1.0);
+        let bpm = z.name_bpm().unwrap_or(tempo).max(1.0);
         let step = ((beats * 60.0 / bpm * data.sr as f64) as usize).max(64);
         (s0..e0).step_by(step).collect()
     };

@@ -4074,7 +4074,7 @@ impl Rt {
             for (i, v) in mono[..m].iter_mut().enumerate() {
                 *v = (self.in_buf[0][i] + self.in_buf.get(1).map_or(0.0, |c| c[i])) * 0.5;
             }
-            if let Some(t) = f.feed(&mono[..m]) {
+            if let Some(t) = f.feed(&mono[..m], self.song.tempo) {
                 let lane = self.playing && crate::model::tempo_at(&self.song, self.beat).is_some();
                 if !lane {
                     Arc::make_mut(&mut self.song).tempo = clamp_tempo(t);
@@ -12975,10 +12975,12 @@ mod tempo_automation_tests {
     #[test]
     fn the_tempo_follows_its_lane_while_playing() {
         assert!((crate::model::norm_to_tempo(crate::model::tempo_to_norm(150.0)) - 150.0).abs() < 1e-3);
-        assert!((crate::model::norm_to_tempo(0.5) - 120.0).abs() < 1e-9);
+        for bpm in [20.0, 45.0, 60.0, 120.0, 123.4, 240.0, 999.0] {
+            assert_eq!(crate::model::norm_to_tempo(crate::model::tempo_to_norm(bpm)), bpm, "a lane reaches every tempo a Set may have (#1136)");
+        }
         let mut s = Song::default_set_with(1);
         // 120 BPM rising to 240 over eight beats
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.5, curve: 0.0 }, AutoPoint { beat: 8.0, value: 1.0, curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(120.0), curve: 0.0 }, AutoPoint { beat: 8.0, value: crate::model::tempo_to_norm(240.0), curve: 0.0 }], unlinked: 0.0 });
         let mut rt = Rt::new_offline(&s, 48_000.0);
         rt.back_to_arrangement();
         rt.beat = 0.0;

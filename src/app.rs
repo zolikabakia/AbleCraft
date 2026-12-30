@@ -5672,16 +5672,16 @@ impl App {
     /// and how loud) is saved as a groove in User Library > Grooves, ready to apply to other
     /// clips from the browser. An audio clip's hits are found from its loudness.
     pub fn extract_groove(&mut self, sel: ClipSel) {
-        let Some(c) = self.clip_ref(sel).cloned() else { return };
-        let notes = match c.audio.as_ref().and_then(|a| a.data.as_ref()) {
-            Some(data) => crate::library::notes_from_audio(data, self.song.tempo, c.length),
-            None => c.notes.clone(),
+        let Some(crate::convert::Source { clip: c, region, .. }) = self.clip_source(sel) else { return };
+        let (notes, len) = match c.is_audio() {
+            true => (crate::library::notes_from_audio(&c, self.song.tempo, region.from, region.to), region.to - region.from),
+            false => (c.notes.clone(), c.length),
         };
         if notes.is_empty() {
             self.notify("The clip has no notes or hits to take a groove from");
             return;
         }
-        let g = crate::library::groove_from_notes(&c.name, &notes, c.length.max(0.25));
+        let g = crate::library::groove_from_notes(&c.name, &notes, len.max(0.25));
         match crate::library::save_groove(&g) {
             Ok(path) => {
                 crate::browser::refresh_folders();
@@ -6124,9 +6124,16 @@ impl App {
         let g = self.pr_grid;
         let sel = self.sel.notes().clone();
         // an audio clip: its hits moved onto the grid by warp markers
-        let tempo = self.song.tempo;
-        if let Some(c) = self.sel.clip().and_then(|c| self.clip_mut(c)).filter(|c| c.is_audio()) {
-            let n = crate::editops::quantize_audio(c, g, 1.0, tempo);
+        if let Some(cs) = self.sel.clip()
+            && let Some(mut q) = self.clip_source(cs).map(|s| s.clip).filter(|c| c.is_audio())
+        {
+            let n = crate::editops::quantize_audio(&mut q, g, 1.0, self.song.tempo);
+            // (a clip quantized to nothing is left as it was)
+            if n > 0
+                && let Some(c) = self.clip_mut(cs)
+            {
+                (c.warp, c.warp_bpm, c.warp_markers) = (q.warp, q.warp_bpm, q.warp_markers);
+            }
             self.changed();
             self.notify(&format!("Quantized {n} hits of the audio onto the grid"));
             return;
@@ -7052,7 +7059,7 @@ impl App {
         for (uid, (at, tk)) in old.takes {
             let data = tk.into_vec();
             match old.slots.get(&uid) {
-                Some(&slot) => self.place_slot_take(uid, slot, data, old.sr, old.rec_latency),
+                Some(&slot) => self.place_slot_take(uid, slot, (at, data), old.sr, old.rec_latency),
                 None => {
                     arr.insert(uid, (at, data));
                 }
@@ -7097,25 +7104,26 @@ impl App {
             let Some(s) = rt.slot_rec.remove(&uid) else { return };
             (s, rt.takes.remove(&uid))
         };
-        let Some((_, data)) = take.map(|(at, tk)| (at, tk.into_vec())) else { return };
+        let Some(take) = take.map(|(at, tk)| (at, tk.into_vec())) else { return };
         let (sr, lat) = {
             let rt = self.engine.lock();
             (rt.sr, rt.rec_latency)
         };
-        self.place_slot_take(uid, slot, data, sr, lat);
+        self.place_slot_take(uid, slot, take, sr, lat);
     }
 
-    /// A finished slot take (interleaved stereo frames recorded at `sr`, arriving `rec_latency`
-    /// frames late) made a looping clip in its slot, playing on if the transport runs.
-    fn place_slot_take(&mut self, uid: u64, slot: usize, data: Vec<f32>, sr: f32, rec_latency: f32) {
+    /// A finished slot take (the beat it began at, and interleaved stereo frames recorded at
+    /// `sr`, arriving `rec_latency` frames late) made a looping clip in its slot, playing on if
+    /// the transport runs.
+    fn place_slot_take(&mut self, uid: u64, slot: usize, (at, data): (f64, Vec<f32>), sr: f32, rec_latency: f32) {
         let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { return };
         if self.refuse_new_clip(ti) {
             return;
         }
         // drop the frames the input arrived late by
         let lat = (rec_latency as f64 + self.prefs.driver_comp_ms as f64 * sr as f64 / 1000.0).max(0.0) as usize;
-        let (_, data) = crate::model::trim_take(0.0, &data, 1.0, lat, None, None);
-        if let Some(mut clip) = self.take_to_clip(ti, &data, sr) {
+        let (at, data) = crate::model::trim_take(&self.song, at, &data, sr as f64, lat, None, None);
+        if let Some(mut clip) = self.take_to_clip(ti, at, &data, sr) {
             clip.looping = true;
             // (its scene deleted meanwhile, or another clip put in the slot: the track's next
             // free slot - a take never replaces a clip, nor gets lost - #1141)
@@ -7140,9 +7148,9 @@ impl App {
     }
 
     /// A recorded take (interleaved stereo frames) saved as a WAV in the Set's Samples/Recorded
-    /// folder and read back as an audio clip named after the track. `sr`: the rate it was
-    /// recorded at.
-    fn take_to_clip(&mut self, ti: usize, data: &[f32], sr: f32) -> Option<Clip> {
+    /// folder and read back as an audio clip named after the track. `at`: the beat it began at;
+    /// `sr`: the rate it was recorded at.
+    fn take_to_clip(&mut self, ti: usize, at: f64, data: &[f32], sr: f32) -> Option<Clip> {
         if data.len() < 2 * 256 {
             return None;
         }
@@ -7159,14 +7167,15 @@ impl App {
             return None;
         }
         let audio = crate::model::load_audio(&path).ok()?;
-        let beats = (data.len() / 2) as f64 / sr as f64 * self.song.tempo / 60.0;
+        let secs = (data.len() / 2) as f64 / sr as f64;
+        let beats = crate::model::beat_after(&self.song, at, secs) - at;
         let mut clip = Clip::midi(&format!("{} Take", t.name), t.color, beats);
         clip.notes.clear();
         clip.looping = false;
         clip.audio = Some(AudioRef { path, data: Some(audio) });
-        // a recording is warped at the tempo it was played at
-        clip.warp = true;
-        clip.warp_bpm = self.song.tempo;
+        // a recording is warped at the tempo it was played at, the tempo lane's too: read at the
+        // Set's own, it was cut short and played back at another speed (#1134)
+        crate::editops::warp_as_played(&mut clip, &self.song, at, beats, secs);
         Some(clip)
     }
 
@@ -7178,14 +7187,13 @@ impl App {
         // latency (measured, plus Driver Error Compensation) and the punch-in / punch-out points
         let (sr, lat) = (rec_sr as f64, rec_latency);
         let lat = (lat as f64 + self.prefs.driver_comp_ms as f64 * sr / 1000.0).max(0.0) as usize;
-        let fpb = sr * 60.0 / self.song.tempo.max(1.0);
         let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
         let pin = self.punch_in.then_some(ls);
         let pout = (self.punch_out && self.song.loop_len > 0.0).then_some(le);
         for (uid, (start, data)) in takes {
-            let (start, data) = crate::model::trim_take(start, &data, fpb, lat, pin, pout);
+            let (start, data) = crate::model::trim_take(&self.song, start, &data, sr, lat, pin, pout);
             let Some(ti) = self.song.tracks.iter().position(|t| t.uid == uid) else { continue };
-            let Some(clip) = self.take_to_clip(ti, &data, rec_sr) else { continue };
+            let Some(clip) = self.take_to_clip(ti, start, &data, rec_sr) else { continue };
             let len = clip.length;
             let ac = ArrClip::new(start, len, clip);
             let tr = &mut self.song.tracks[ti];
@@ -8116,7 +8124,7 @@ fn open_gate_wait(p: &std::path::Path) {
 /// As `load_set`, refusing a file past `limit` bytes before it is read.
 pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, String> {
     let text = crate::files::read_text_limited(p, limit).map_err(|e| format!("Could not open {e}"))?;
-    let mut s: Song = serde_json::from_str(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?;
+    let mut s = serde_json::from_str::<Song>(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?.opened();
     // (an expression lane can hold 8 points; a file saying more is held to that)
     for c in s.tracks.iter_mut().flat_map(|t| t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)))) {
         for n in &mut c.notes {
@@ -8868,11 +8876,41 @@ mod app_tests {
         let uid = app.song.tracks[t].uid;
         app.song.tracks[t].slots[1] = Some(Clip::midi("mine", [0, 0, 0], 4.0));
         let take = || vec![0.2f32; 48_000];
-        app.place_slot_take(uid, 1, take(), 48_000.0, 0.0);
+        app.place_slot_take(uid, 1, (0.0, take()), 48_000.0, 0.0);
         assert_eq!(app.song.tracks[t].slots[1].as_ref().unwrap().name, "mine");
         assert!(app.song.tracks[t].slots[2].as_ref().is_some_and(|c| c.is_audio()), "{}", app.status);
-        app.place_slot_take(uid, usize::MAX, take(), 48_000.0, 0.0);
+        app.place_slot_take(uid, usize::MAX, (0.0, take()), 48_000.0, 0.0);
         assert!(app.song.tracks[t].slots[0].as_ref().is_some_and(|c| c.is_audio()));
+    }
+
+    /// A take recorded while the tempo lane plays 60 BPM under a Set at 120 is as long as the
+    /// beats it was played over, up to the punch-out, and plays back at the speed it was
+    /// recorded at (#1134); under a tempo that changes, each beat is pinned.
+    #[test]
+    fn a_take_under_a_tempo_lane_is_placed_and_warped_by_it() {
+        let dir = crate::test_dir::TestDir::new("take-1134");
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song = Song::empty();
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        app.song.fix();
+        let uid = app.song.tracks[t].uid;
+        let p = |beat, bpm| AutoPoint { beat, value: crate::model::tempo_to_norm(bpm), curve: 0.0 };
+        app.song.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![p(0.0, 60.0)], unlinked: 0.0 }];
+        (app.song.loop_start, app.song.loop_len, app.punch_out) = (4.0, 4.0, true);
+        // ten seconds: beats 0 to 10
+        app.place_audio_takes(HashMap::from([(uid, (0.0, vec![0.2f32; 2 * 80_000]))]), 8_000.0, 0.0);
+        let a = &app.song.tracks[t].arrangement[0];
+        assert!((a.start, (a.len * 1e6).round() / 1e6) == (0.0, 8.0), "{} for {}", a.start, a.len);
+        assert_eq!(a.clip.audio.as_ref().unwrap().data.as_ref().unwrap().frames(), 64_000);
+        assert!((a.clip.warp_bpm - 60.0).abs() < 1e-6 && a.clip.warp_markers.is_empty());
+        // a tempo that changes on the way
+        app.song.master.auto[0].points = vec![p(0.0, 60.0), p(4.0, 60.0), p(4.0, 120.0)];
+        app.place_slot_take(uid, 0, (0.0, vec![0.2f32; 2 * 48_000]), 8_000.0, 0.0);
+        let c = app.song.tracks[t].slots.iter().flatten().next().expect("a clip");
+        assert!((c.length - 8.0).abs() < 1e-3, "{}", c.length);
+        assert!((crate::model::audio_secs(c, 4.0, 120.0) - 4.0).abs() < 1e-3 && (crate::model::audio_secs(c, 6.0, 120.0) - 5.0).abs() < 1e-3);
     }
 
     /// Freezing an armed track disarms it, a frozen or group track is never armed - by a mapped
@@ -9275,8 +9313,8 @@ mod app_tests {
         app.song.tracks[a].name = "Vox".into();
         app.song.tracks[b].name = "Vox".into();
         let data = vec![0.1f32; 4_096];
-        let ca = app.take_to_clip(a, &data, 48_000.0).expect("a take");
-        let cb = app.take_to_clip(b, &data, 48_000.0).expect("a take");
+        let ca = app.take_to_clip(a, 0.0, &data, 48_000.0).expect("a take");
+        let cb = app.take_to_clip(b, 0.0, &data, 48_000.0).expect("a take");
         let (pa, pb) = (ca.audio.unwrap().path, cb.audio.unwrap().path);
         assert_ne!(pa, pb);
         // (named with the track: the same millisecond can't give one name)
@@ -11068,7 +11106,7 @@ mod app_tests {
             a.insert_empty_midi_clip();
         });
         run("a recorded note", &mut app, &|a| a.record_note(&[uid], 60, 0.0, 8.0, 1.0, 100));
-        run("a recorded audio take", &mut app, &|a| a.place_slot_take(uid, 1, vec![0.1; 4096], 48_000.0, 0.0));
+        run("a recorded audio take", &mut app, &|a| a.place_slot_take(uid, 1, (0.0, vec![0.1; 4096]), 48_000.0, 0.0));
         assert!(app.status.contains("frozen"), "it says why: {}", app.status);
         // the notes played for Capture MIDI wait for the next try
         assert_eq!(app.capture_buf.len(), 2);

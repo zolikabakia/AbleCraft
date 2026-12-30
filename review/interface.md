@@ -492,10 +492,12 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Also remember `set_gen` for the dialog, or clear `renaming` and `renaming_gen` in `replace_song`.
 
-### - [ ] 1177. Extract Chain puts its new track in the wrong place when groups are involved (Medium)
+### - [x] 1177. Extract Chain puts its new track in the wrong place when groups are involved (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:01 UTC. Extract Chains places its new track by the groups' rule (`place_after`).
+- **To verify:** `rackview::extract_place_tests::an_extracted_chain_keeps_to_the_groups`
 
 `src/rackview.rs:751`: It calls `add_track(kind, ti + 1)` directly and never sets `group`, instead of using `place_after` as inserted and pasted tracks do (#545, #674). Example: A group track holds a rack, and the person picks Extract Chain on it. The new track lands between the group's header and its first member while belonging to no group. On a track inside a group, the extracted track drops out of the group, so its sound bypasses the group's effects and volume.
 

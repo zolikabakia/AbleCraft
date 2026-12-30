@@ -113,7 +113,8 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
         if t >= -1e-9 && t < a.len - 1e-9 {
             let mut m = *n;
             m.start = t.max(0.0);
-            m.len = n.len.min(room).min(a.len - m.start).max(1.0 / 64.0);
+            m.cut_to(room.min(a.len - m.start).max(1.0 / 64.0));
+            m.len = m.len.max(1.0 / 64.0);
             out.push(m);
         }
     };
@@ -347,7 +348,16 @@ impl Track {
         clip.sig = first.clip.sig;
         // (its groove, when every clip had the same one, and the clips' linked envelopes, each
         // point where it was heard)
-        let one_groove = over.iter().all(|c| c.clip.groove == first.clip.groove);
+        // (and only when its steps fall in the new clip where they fell in each old one: a groove
+        // counts from its clip's beat 0, and a range beginning off the groove's length swung the
+        // on-beats - #1130)
+        let in_step = |c: &ArrClip, pg: &crate::model::PoolGroove| {
+            let LoopGeometry { le, st, span, .. } = loop_geometry(&c.clip);
+            let turns = c.clip.looping && c.offset + c.len > le - st + 1e-9;
+            let whole = |x: f64, l: f64| l <= 0.0 || (x - (x / l).round() * l).abs() < 1e-6;
+            [pg.groove.timing.len() as f64 * pg.groove.grid, pg.base].iter().all(|&l| whole(c.start - c.offset - st - at, l) && (!turns || whole(span, l)))
+        };
+        let one_groove = over.iter().all(|c| c.clip.groove == first.clip.groove && c.clip.groove.and_then(|g| pool.get(g)).is_none_or(|pg| in_step(c, pg)));
         if one_groove {
             clip.groove = first.clip.groove;
         }
@@ -370,7 +380,7 @@ impl Track {
                 if t >= -1e-9 && t < len {
                     let mut m = n;
                     m.start = t.max(0.0);
-                    m.len = m.len.min(len - m.start);
+                    m.cut_to(len - m.start);
                     clip.notes.push(m);
                 }
             }
@@ -459,18 +469,45 @@ pub(crate) fn beat_of_secs(c: &Clip, secs: f64, tempo: f64) -> f64 {
     (lo + hi) * 0.5
 }
 
+/// An audio clip with the timing it is heard with, so its beats can be found in its audio (and
+/// back) with `audio_secs`: a warped one as it is; an unwarped one warped at the speed it plays
+/// at - the tempo in force where it stands (`placed`: its start and offset in the Arrangement),
+/// not the Set's own (#1133), and faster or slower when it is transposed, like tape (#1093).
+/// Under a tempo that changes along the clip each beat is pinned.
+pub(crate) fn as_heard(song: &Song, clip: &Clip, placed: Option<(f64, f64)>) -> Clip {
+    let mut c = clip.clone();
+    if !c.is_audio() || (c.warp && c.warp_bpm > 0.0) {
+        return c;
+    }
+    let speed = crate::model::clip_pitch(&Clip { envelopes: vec![], ..clip.clone() }, 0.0, 0.0);
+    c.warp = true;
+    c.warp_markers.clear();
+    c.warp_bpm = song.tempo / speed;
+    let Some((start, offset)) = placed.filter(|p| tempo_at(song, p.0).is_some()) else { return c };
+    // (the beat of the Arrangement where the clip's own beat `b` plays, the first time round)
+    let begins = crate::model::clip_pos(clip, offset);
+    let bpm = |b: f64| tempo_at(song, start + (b - begins).max(0.0)).unwrap_or(song.tempo).max(1.0);
+    c.warp_bpm = bpm(begins) / speed;
+    let end = crate::model::clip_end(clip);
+    let step = (end / 4096.0).max(1.0);
+    let beats: Vec<f64> = (1..).map(|k| k as f64 * step).take_while(|b| *b < end).chain([end]).collect();
+    if beats.iter().any(|&b| (bpm(b) - bpm(begins)).abs() > 1e-3) {
+        for b in beats {
+            let secs = b * 60.0 / bpm(b) * speed;
+            // (never back in the audio: where the tempo leaps up, the pins wait for it)
+            if c.warp_markers.last().is_none_or(|p| secs > p[1]) {
+                c.warp_markers.push([b, secs]);
+            }
+        }
+    }
+    c
+}
+
 /// Audio Quantize: the clip's hits moved `amount` of the way onto the `grid` (beats) by warp
-/// markers pinned at them (the clip is warped if it wasn't, keeping its timing). Returns how
-/// many hits were pinned.
+/// markers pinned at them (`c` is the clip `as_heard`, so an unwarped one keeps its timing).
+/// Returns how many hits were pinned; with none, `c` is best thrown away.
 pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize {
     let Some(data) = c.audio.as_ref().and_then(|a| a.data.clone()) else { return 0 };
-    // (put back when no hit is pinned: a clip quantized to nothing is left as it was)
-    let was = (c.warp, c.warp_bpm);
-    if !c.warp {
-        // warped at the speed it was playing: nothing moves yet
-        c.warp = true;
-        c.warp_bpm = tempo;
-    }
     let sr = data.sr.max(1.0);
     let len = data.ch().first().map(|x| x.len()).unwrap_or(0);
     let hits = onset_frames(data.ch(), sr, 0, len);
@@ -499,7 +536,6 @@ pub fn quantize_audio(c: &mut Clip, grid: f64, amount: f64, tempo: f64) -> usize
     }
     let n = placed.len();
     if n == 0 {
-        (c.warp, c.warp_bpm) = was;
         return 0;
     }
     kept.extend(placed);
@@ -528,6 +564,21 @@ pub(crate) fn warp_pins(song: &Song, at: f64, len: f64, secs: f64) -> Vec<[f64; 
     }
     pins.push([len, secs]);
     pins
+}
+
+/// Audio `secs` long that was made while the Set played from beat `at` for `len` beats, warped so
+/// that it plays in time there: at the tempo it was made at - on average over the range, under a
+/// tempo lane (#518) - with each beat pinned to where it is when that tempo changes inside the
+/// range (one tempo can't line the audio up then - #718, #1134).
+pub(crate) fn warp_as_played(c: &mut Clip, song: &Song, at: f64, len: f64, secs: f64) {
+    c.warp = true;
+    c.warp_bpm = if secs > 1e-9 && tempo_at(song, at).is_some() { len * 60.0 / secs } else { song.tempo };
+    let spb = 60.0 / c.warp_bpm.max(1.0);
+    let pins = warp_pins(song, at, len, secs);
+    // (off by more than a millisecond anywhere)
+    if pins.iter().any(|m| (m[1] - m[0] * spb).abs() > 1e-3) {
+        c.warp_markers = pins;
+    }
 }
 
 /// `s` as a part of a file name: letters, digits, spaces and '-' kept, anything else '_'.
@@ -596,24 +647,9 @@ impl App {
             self.notify("Select an audio clip to slice");
             return;
         };
-        let (ti, clip, place) = match sel {
-            // (which part plays and how the new clip loops: the one rule Convert to MIDI uses too
-            // - `model::played_region`, #272, #524, #932)
-            ClipSel::Slot(ti, s) => match self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).and_then(|c| c.clone()) {
-                Some(c) => {
-                    let region = crate::model::played_region(&c, None);
-                    (ti, c, (Some(s), None, region))
-                }
-                None => return,
-            },
-            ClipSel::Arr(ti, k) => match self.song.tracks.get(ti).and_then(|t| t.arrangement.get(k)).cloned() {
-                Some(a) => {
-                    let region = crate::model::played_region(&a.clip, Some((a.offset, a.len)));
-                    (ti, a.clip, (None, Some((a.start, a.len)), region))
-                }
-                None => return,
-            },
-        };
+        // (which part plays, when, and how the new clip loops: the one rule Convert to MIDI uses
+        // too - `model::played_region`, #272, #524, #932)
+        let Some(crate::convert::Source { ti, clip, slot, arr_start, arr_len, region }) = self.clip_source(sel) else { return };
         // (a frozen track's clip is its render, not a part of its own - #781)
         if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
             self.notify("That track is frozen: unfreeze it first to slice its clip");
@@ -623,7 +659,6 @@ impl App {
             self.notify("That isn't an audio clip (or its audio isn't loaded)");
             return;
         };
-        let (slot, arr_start, region) = place;
         let (b0, b1) = (region.from, region.to);
         let tempo = self.song.tempo;
         let sr = data.sr.max(1.0);
@@ -637,7 +672,7 @@ impl App {
         // (a bar as long as the clip's own signature or, in the Arrangement, the bar where it
         // stands says - #523)
         let bar = match (clip.sig, arr_start) {
-            (None, Some((st, _))) => self.song.bar_info(st).2,
+            (None, Some(st)) => self.song.bar_info(st).2,
             _ => self.song.clip_bar_len(&clip),
         };
         let step = if by == 4 { bar } else { SLICE_BY.get(by).map(|s| s.1).unwrap_or(0.0) };
@@ -664,6 +699,13 @@ impl App {
         kit.pads = vec![None; crate::fx::KIT_PADS];
         kit.pads_by_note = true;
         kit.preset = clip.name.clone();
+        // (the slices play as the clip did: its Gain in their sound, its Transpose and Detune on
+        // every pad - #1129)
+        let gain = soundcraft_dsp::db_to_gain(clip.gain_db);
+        let tune = clip.transpose + clip.detune / 100.0;
+        if tune != 0.0 {
+            kit.pad_mix = vec![crate::model::PadMix { tune, ..Default::default() }; crate::fx::KIT_PADS];
+        }
         let mut midi = Clip::midi(&clip.name, clip.color, b1 - b0);
         region.shape(&mut midi);
         let mut lost = 0usize;
@@ -677,7 +719,7 @@ impl App {
             let fade = ((sr * 0.002) as usize).min((fb - fa) / 2).max(1);
             let mut inter = Vec::with_capacity((fb - fa) * 2);
             for i in fa..fb {
-                let g = if fb - i < fade { (fb - i) as f32 / fade as f32 } else { 1.0 };
+                let g = gain * if fb - i < fade { (fb - i) as f32 / fade as f32 } else { 1.0 };
                 let l = data.ch()[0][i];
                 let r = data.ch().get(1).map(|c| c[i]).unwrap_or(l);
                 inter.push(l * g);
@@ -716,9 +758,9 @@ impl App {
             }
             t.slots[s] = Some(midi);
             self.sel.set_clip(Some(ClipSel::Slot(nt, s)));
-        } else if let Some((st, alen)) = arr_start {
+        } else if let Some(st) = arr_start {
             // (looping, it fills the place the clip filled; else as long as what it plays)
-            let len = if midi.looping { alen } else { b1 - b0 };
+            let len = if midi.looping { arr_len } else { b1 - b0 };
             t.arrangement.push(ArrClip::new(st, len, midi));
         }
         // (a slice that couldn't be written is said, not left out without a word - #754)
@@ -988,19 +1030,7 @@ impl App {
         // (warped at the tempo it was rendered at when the clips it replaces followed the tempo:
         // made unwarped, it ran ahead or behind once the tempo changed - #153)
         if t.arrangement.iter().any(|a| a.clip.is_audio() && a.clip.warp && a.start < at + len && a.start + a.len > at) {
-            c.warp = true;
-            // (the tempo it was rendered at, on average over the range: the Set's own tempo
-            // was wrong under a tempo lane - #518)
-            c.warp_bpm = if secs > 1e-9 { len * 60.0 / secs } else { s.tempo };
-            // (under a tempo that changes inside the range one tempo can't line the audio up:
-            // each beat pinned to where the render put it, so it plays in time under the same
-            // lane - #718)
-            let spb = 60.0 / c.warp_bpm.max(1.0);
-            let pins = warp_pins(&self.song, at, len, secs);
-            // (off by more than a millisecond anywhere)
-            if pins.iter().any(|m| (m[1] - m[0] * spb).abs() > 1e-3) {
-                c.warp_markers = pins;
-            }
+            warp_as_played(&mut c, &self.song, at, len, secs);
         }
         Ok(c)
     }
@@ -1218,6 +1248,9 @@ mod tests {
         let (sr, l) = (48000.0, three_late_hits());
         let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
         c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![l.clone(), l]))) });
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        let mut c = as_heard(&s, &c, None);
         let n = quantize_audio(&mut c, 1.0, 1.0, 120.0);
         assert_eq!(n, 3);
         assert!(c.warp);
@@ -1496,6 +1529,93 @@ mod tests {
     }
 
     /// Audio Quantize keeps hand-placed warp markers and pins the hits between them (#266).
+    /// Slices play as the clip they stand in for: an unwarped clip under a 60 BPM tempo lane is
+    /// cut where it plays (a second a beat - #1133), at its Gain, and every pad is tuned by its
+    /// Transpose and Detune (#1129). Audio Quantize warps it at that tempo too, not at the Set's.
+    #[test]
+    fn slices_and_quantize_follow_what_the_clip_plays() {
+        let dir = crate::test_dir::TestDir::new("slice-1129");
+        // each sample's value says which moment of the recording it is; a hit each second
+        let ramp: Vec<f32> = (0..48_000 * 10).map(|i| i as f32 / 1.0e6 + if i % 48_000 > 47_000 { 0.4 } else { 0.0 }).collect();
+        let (mut app, t) = warped_audio_app(&dir, "Ramp", ramp, 8.0);
+        app.song.master.auto.push(tempo_lane(&[(0.0, 60.0, 0.0)]));
+        let c = &mut app.song.tracks[t].arrangement[0].clip;
+        (c.warp, c.gain_db) = (false, -6.0206);
+        let quarters = SLICE_BY.iter().position(|s| s.1 == 1.0).unwrap();
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.slice_to_new_midi_track(quarters);
+        let kit = app.song.tracks[t + 1].devices.iter().find(|d| d.kind == "drum_kit").expect(&app.status);
+        let pads: Vec<_> = kit.pads.iter().flatten().collect();
+        assert_eq!(pads.len(), 8);
+        for (k, p) in pads.iter().enumerate() {
+            let first = p.data.as_ref().unwrap().ch()[0][0];
+            assert!((first - k as f32 * 0.048 * 0.5).abs() < 1e-3, "slice {k} begins at {first}");
+        }
+        assert!(kit.pad_mix.iter().all(|m| m.tune == 0.0));
+        let c = &mut app.song.tracks[t].arrangement[0].clip;
+        (c.warp, c.warp_bpm, c.transpose, c.detune) = (true, 60.0, 5.0, 50.0);
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.slice_to_new_midi_track(quarters);
+        assert_eq!(crate::fx::kit_pad_mix(&app.song.tracks[t + 1].devices[0], crate::fx::KIT_FIRST_SHOWN as usize).tune, 5.5);
+        // quantized: pinned, and still a second a beat
+        let c = &mut app.song.tracks[t].arrangement[0].clip;
+        (c.warp, c.transpose, c.detune) = (false, 0.0, 0.0);
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.pr_grid = 1.0;
+        app.quantize_selected();
+        let c = &app.song.tracks[t].arrangement[0].clip;
+        assert!(c.warp && c.warp_bpm == 60.0 && !c.warp_markers.is_empty(), "{} {}", c.warp_bpm, app.status);
+        // transposed and unwarped, it plays faster: its beats lie closer together in the audio
+        let mut up = c.clone();
+        (up.warp, up.transpose) = (false, 12.0);
+        assert!((audio_secs(&as_heard(&app.song, &up, Some((0.0, 0.0))), 2.0, 60.0) - 4.0).abs() < 1e-9);
+    }
+
+    /// Clips sharing a groove keep it when consolidated only while its steps stay where they
+    /// were; a range beginning off the groove's length writes the grooved notes in (#1130).
+    #[test]
+    fn a_consolidated_groove_keeps_its_steps() {
+        let groove = crate::library::GrooveFile { timing: vec![0.0, 0.08], grid: 0.25, ..crate::library::groove_from_notes("Swing", &[], 0.5) };
+        let pool = [crate::model::PoolGroove { groove, base: 0.25, quantize: 0.0, timing: 1.0, random: 0.0, velocity: 0.0 }];
+        let mut t = Song::default_set_with(1).tracks.remove(0);
+        let mut c = Clip::midi("C", [0, 0, 0], 8.0);
+        c.groove = Some(0);
+        c.notes = (0..32).map(|k| Note { pitch: 60, start: k as f64 * 0.25, len: 0.1, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
+        t.arrangement = vec![ArrClip::new(0.0, 8.0, c)];
+        let heard = |c: &Clip| match c.groove {
+            Some(g) => crate::model::groove_notes(&c.notes, &pool[g], 1.0),
+            None => c.notes.clone(),
+        };
+        for (at, keeps) in [(1.0, true), (0.25, false)] {
+            let out = t.midi_range_clip(at, 4.0, &pool, 1.0).unwrap();
+            assert_eq!(out.groove.is_some(), keeps, "from {at}");
+            for n in heard(&out).iter().filter(|n| n.start > 0.0) {
+                let in_set = n.start + at;
+                let step = (in_set / 0.25).floor() as i64;
+                let late = in_set - step as f64 * 0.25;
+                assert!((late - if step % 2 == 1 { 0.08 } else { 0.0 }).abs() < 1e-6, "from {at}: a note at {in_set}");
+            }
+        }
+    }
+
+    /// A note cut at the clip's end or the range's keeps its curves' part up to there, at their
+    /// own speed (#1131).
+    #[test]
+    fn a_cut_notes_curve_isnt_squeezed() {
+        let mut n = Note { pitch: 60, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        n.expr.add(0, 0.0, 0.0);
+        n.expr.add(0, 1.0, 12.0);
+        let mut c = Clip::midi("C", [0, 0, 0], 4.0);
+        c.notes = vec![n];
+        let mut t = Song::default_set_with(1).tracks.remove(0);
+        t.arrangement = vec![ArrClip::new(0.0, 2.0, c)];
+        let end = |n: &Note| (n.len, n.expr.value(0, 1.0).unwrap());
+        assert_eq!(end(&arr_clip_notes(&t.arrangement[0])[0]), (2.0, 6.0));
+        assert_eq!(end(&t.midi_range_clip(0.0, 1.0, &[], 1.0).unwrap().notes[0]), (1.0, 3.0));
+        t.arrangement[0].len = 4.0;
+        assert_eq!(end(&t.midi_range_clip(0.0, 4.0, &[], 1.0).unwrap().notes[0]), (4.0, 12.0), "a whole note as it was");
+    }
+
     #[test]
     fn audio_quantize_keeps_hand_placed_markers() {
         let (sr, l) = (48000.0, three_late_hits());

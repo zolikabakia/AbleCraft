@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1014 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 104 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 131 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 85 | Nothing to verify yet |
+| Open, not fixed (here) | 58 | Nothing to verify yet |
 | Numbered findings | 1204 | 1014 fully verified (84 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-30 the list holds 14 High, 103 Medium and 73 Low findings
-and 0 Info: 85 open, 1 fixed in part and 104 fixed and not yet verified
+and 0 Info: 58 open, 1 fixed in part and 131 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -357,7 +357,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1171 | Interface | Medium | Output that contains line breaks breaks the Script window's output list | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1174 | Interface | Medium | Unsaved script text is thrown away without a question | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1176 | Interface | Medium | A Rename dialog left open while a Set finishes loading renames something in the new Set | Open | 2026-12-30 13:32 |  |  |
-| 1177 | Interface | Medium | Extract Chain puts its new track in the wrong place when groups are involved | Open | 2026-12-30 13:32 |  |  |
+| 1177 | Interface | Medium | Extract Chain puts its new track in the wrong place when groups are involved | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:01 |  |
 | 1178 | Interface | Medium | Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded | Open | 2026-12-30 13:32 |  |  |
 | 1179 | Interface | Medium | The browser's All section hides samples that share a file name | Open | 2026-12-30 13:32 |  |  |
 | 1180 | Interface | Medium | Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden | Open | 2026-12-30 13:32 |  |  |
@@ -401,7 +401,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
-| 1184 | Build and release | High | Uninstalling on Windows can delete every script the person wrote and saved, without saying so | Open | 2026-12-30 13:36 |  |  |
+| 1184 | Build and release | High | Uninstalling on Windows can delete every script the person wrote and saved, without saying so | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 16 | Build and release | Medium | The Windows program is not signed, so SmartScreen warns about it | Open | 2026-12-03 12:13 | | |
 | 342 | Build and release | Medium | Installing a newer version gives no update prompt, and the install location is not remembered | Fixed, not yet verified | 2026-12-04 12:58 | 2026-12-09 06:10 |  |
 | 428 | Build and release | Medium | On macOS, double-clicking a .ablecraft or .als file does not open it | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 20:03 |  |
@@ -409,16 +409,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 558 | Build and release | Medium | The Windows installer won't build for a pre-release version | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 559 | Build and release | Medium | Updating a Windows install made for all users can install a second copy instead (#342's fix doesn't cover it) | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 13:10 |  |
 | 689 | Build and release | Medium | A Linux update can delete the program it has just installed when two paths name the same folder | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:05 |  |
-| 1187 | Build and release | Medium | Changing the install folder during a Windows update leaves the old AbleCraft behind for good | Open | 2026-12-30 13:36 |  |  |
-| 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Open | 2026-12-30 13:36 |  |  |
-| 1189 | Build and release | Medium | The downloads leave out the licence and credit files that the borrowed code requires | Open | 2026-12-30 13:36 |  |  |
+| 1187 | Build and release | Medium | Changing the install folder during a Windows update leaves the old AbleCraft behind for good | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
+| 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
+| 1189 | Build and release | Medium | The downloads leave out the licence and credit files that the borrowed code requires | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
-| 1183 | Build and release | Low | After a shallow clone is made whole, the program keeps showing Cargo.toml's base version | Open | 2026-12-30 13:32 |  |  |
-| 1191 | Build and release | Low | A source copy that is not its own git repository but sits inside another one gets a wrong version | Open | 2026-12-30 13:36 |  |  |
-| 1192 | Build and release | Low | The C++ compiler check passes on systems where the build then fails | Open | 2026-12-30 13:36 |  |  |
-| 1193 | Build and release | Low | Installing from the source folder can record a version the installed program doesn't have | Open | 2026-12-30 13:36 |  |  |
+| 1183 | Build and release | Low | After a shallow clone is made whole, the program keeps showing Cargo.toml's base version | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:01 |  |
+| 1191 | Build and release | Low | A source copy that is not its own git repository but sits inside another one gets a wrong version | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
+| 1192 | Build and release | Low | The C++ compiler check passes on systems where the build then fails | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
+| 1193 | Build and release | Low | Installing from the source folder can record a version the installed program doesn't have | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1186 | CI | Medium | Re-running a release that was interrupted can report success while the release stays hidden | Open | 2026-12-30 13:36 |  |  |
 | 1190 | CI | Medium | One failed GitHub API call leaves the newest build not marked Latest, with no message | Open | 2026-12-30 13:36 |  |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
@@ -430,33 +430,33 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1089 | Files | Medium | A region's own `key=` is ignored when its group, master or global sets `lokey`/`hikey` | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1091 | Files | Medium | A `.ackit` kit whose samples are missing or unreadable loads with those pads empty and says nothing | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1092 | Files | Medium | Export Portable Set always ends with 'every sample is in its folder', even when samples were missing or couldn't be copied | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
-| 1093 | Files | Medium | Convert Melody / Harmony to MIDI gives notes at the file's pitch, not the pitch heard, when the audio clip is transposed | Open | 2026-12-30 13:17 |  |  |
+| 1093 | Files | Medium | Convert Melody / Harmony to MIDI gives notes at the file's pitch, not the pitch heard, when the audio clip is transposed | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:01 |  |
 | 1095 | Files | Medium | A Set double-clicked while AbleCraft is closing can be lost | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1098 | Files | Medium | A huge file named `.sf2` is read whole into memory before anything checks it | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
-| 1099 | Files | Medium | Extract Groove takes the wrong feel from an audio clip that is warped or doesn't start at the file's beginning | Open | 2026-12-30 13:17 |  |  |
+| 1099 | Files | Medium | Extract Groove takes the wrong feel from an audio clip that is warped or doesn't start at the file's beginning | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:01 |  |
 | 1101 | Files | Medium | Sampled instruments that should die away while a key is held ring on at full level instead | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1102 | Files | Medium | SFZ instruments that rely on the loop stored in their WAV files don't loop properly | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
-| 1094 | Files | Low | A melody's repeated notes can overlap each other after Convert Melody | Open | 2026-12-30 13:17 |  |  |
+| 1094 | Files | Low | A melody's repeated notes can overlap each other after Convert Melody | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:01 |  |
 | 1096 | Files | Low | A Live Set's arrangement loop shorter than one beat opens as a one-beat loop | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1097 | Files | Low | An SFZ region switched off with `end=-1` plays its whole sample | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
-| 1100 | Files | Low | Groove Pool's Global Amount above 100 % does nothing to MIDI clips' timing | Open | 2026-12-30 13:17 |  |  |
+| 1100 | Files | Low | Groove Pool's Global Amount above 100 % does nothing to MIDI clips' timing | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:01 |  |
 | 1122 | Song model and editing | Medium | Consolidate (and Consolidate Time to New Scene) replaces audio with a silent clip while any return track is soloed | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
 | 1123 | Song model and editing | Medium | Consolidating audio clips loses their clip envelopes for device controls, and bakes return effects into the sample when they have a Send envelope | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
-| 1124 | Song model and editing | Medium | A damaged or hostile Set file can still send infinite levels to the engine and the mix | Open | 2026-12-30 13:26 |  |  |
-| 1125 | Song model and editing | Medium | A deactivated note still bends the notes that are playing | Open | 2026-12-30 13:26 |  |  |
-| 1126 | Song model and editing | Medium | A duplicated or pasted group with a frozen track in it keeps that track's sidechain on the original group's tracks | Open | 2026-12-30 13:26 |  |  |
-| 1127 | Song model and editing | Medium | Soloing a MIDI track that plays another track's instrument gives silence | Open | 2026-12-30 13:26 |  |  |
+| 1124 | Song model and editing | Medium | A damaged or hostile Set file can still send infinite levels to the engine and the mix | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1125 | Song model and editing | Medium | A deactivated note still bends the notes that are playing | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1126 | Song model and editing | Medium | A duplicated or pasted group with a frozen track in it keeps that track's sidechain on the original group's tracks | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1127 | Song model and editing | Medium | Soloing a MIDI track that plays another track's instrument gives silence | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1128 | Song model and editing | Medium | After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected | Open | 2026-12-30 13:26 |  |  |
-| 1133 | Song model and editing | Medium | Slice to New MIDI Track cuts the wrong stretch of an unwarped Arrangement clip when the Set has a tempo lane | Open | 2026-12-30 13:26 |  |  |
-| 1134 | Song model and editing | Medium | Recording audio while a tempo lane plays trims and places the take wrongly | Open | 2026-12-30 13:26 |  |  |
-| 1136 | Song model and editing | Medium | A Set slower than 60 or faster than 240 BPM changes speed as soon as it gets a tempo lane | Open | 2026-12-30 13:26 |  |  |
-| 1137 | Song model and editing | Medium | With Tempo Follower on, the Set can stay at a wrong tempo although the beat is heard clearly | Open | 2026-12-30 13:26 |  |  |
-| 1113 | Song model and editing | Low | Three note tools treat switched-off notes as if they were playing | Open | 2026-12-30 13:17 |  |  |
-| 1129 | Song model and editing | Low | Slice to New MIDI Track ignores the clip's Gain, Transpose and Detune, so the slices play at another level and pitch than the clip | Open | 2026-12-30 13:26 |  |  |
-| 1130 | Song model and editing | Low | Consolidating MIDI clips that share a groove can move the swing to the wrong steps | Open | 2026-12-30 13:26 |  |  |
-| 1131 | Song model and editing | Low | Consolidate squeezes a note's expression curves when the note is cut at the loop's turn or the clip's end | Open | 2026-12-30 13:26 |  |  |
-| 1132 | Song model and editing | Low | Ungrouping a rack that is switched off turns its effects on without a word | Open | 2026-12-30 13:26 |  |  |
-| 1135 | Song model and editing | Low | A warped Multi Sampler zone can take its tempo from a folder's name instead of the sample's | Open | 2026-12-30 13:26 |  |  |
+| 1133 | Song model and editing | Medium | Slice to New MIDI Track cuts the wrong stretch of an unwarped Arrangement clip when the Set has a tempo lane | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1134 | Song model and editing | Medium | Recording audio while a tempo lane plays trims and places the take wrongly | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1136 | Song model and editing | Medium | A Set slower than 60 or faster than 240 BPM changes speed as soon as it gets a tempo lane | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1137 | Song model and editing | Medium | With Tempo Follower on, the Set can stay at a wrong tempo although the beat is heard clearly | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1113 | Song model and editing | Low | Three note tools treat switched-off notes as if they were playing | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:01 |  |
+| 1129 | Song model and editing | Low | Slice to New MIDI Track ignores the clip's Gain, Transpose and Detune, so the slices play at another level and pitch than the clip | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1130 | Song model and editing | Low | Consolidating MIDI clips that share a groove can move the swing to the wrong steps | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1131 | Song model and editing | Low | Consolidate squeezes a note's expression curves when the note is cut at the loop's turn or the clip's end | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1132 | Song model and editing | Low | Ungrouping a rack that is switched off turns its effects on without a word | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
+| 1135 | Song model and editing | Low | A warped Multi Sampler zone can take its tempo from a folder's name instead of the sample's | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1138 | Song model and editing | Low | The Navigate menu's Previous and Next can select a track that isn't shown | Open | 2026-12-30 13:26 |  |  |
 | 1194 | Tools and check scripts | Low | The MCP check can still hang for good when AbleCraft stops answering | Open | 2026-12-30 13:36 |  |  |
 | 1195 | Code quality | Low | Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040 | Open | 2026-12-30 13:36 |  |  |
