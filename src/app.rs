@@ -6097,7 +6097,8 @@ impl App {
         let Some(crate::convert::Source { clip: c, region, .. }) = self.clip_source(sel) else { return };
         let (notes, len) = match c.is_audio() {
             true => (crate::library::notes_from_audio(&c, self.song.tempo, region.from, region.to), region.to - region.from),
-            false => (c.notes.clone(), c.length),
+            // (the notes that sound: one switched off gave the groove its timing - #1244)
+            false => (c.notes.iter().filter(|n| !n.off).copied().collect(), c.length),
         };
         if notes.is_empty() {
             self.notify("The clip has no notes or hits to take a groove from");
@@ -11407,6 +11408,29 @@ mod app_tests {
         frame(&mut app);
         app.delete_selection();
         assert_eq!((app.song.locators.len(), app.song.tracks.len()), (0, tracks), "the locator went, not the track");
+    }
+
+    /// Extract Groove(s) reads the notes that sound: a badly timed one switched off gives the
+    /// groove nothing, and a clip with every note off has none (#1244).
+    #[test]
+    fn a_groove_is_taken_from_the_notes_that_sound() {
+        let mut app = App::for_tests();
+        let t = midi_with_clip(&mut app);
+        let n = |start: f64, off: bool| Note { pitch: 60, start, len: 0.2, vel: 127, prob: 1.0, vel_dev: 0, expr: Default::default(), off };
+        let c = app.song.tracks[t].slots[0].as_mut().unwrap();
+        c.name = "groove 1244".into();
+        c.notes = vec![n(0.0, false), n(0.1, true), n(1.1, true)];
+        app.finish_edit();
+        app.extract_groove(ClipSel::Slot(t, 0));
+        let g = app.song.groove_pool.last().expect("a groove").groove.clone();
+        let _ = std::fs::remove_file(crate::library::user_library_dir().join("Grooves").join(format!("{}.{}", g.name, crate::library::GROOVE_EXT)));
+        assert_eq!((g.timing[0], g.timing[4]), (0.0, 0.0), "{:?}", g.timing);
+        assert!((g.velocity[0] - 1.0).abs() < 1e-6 && g.velocity[4] < 0.0, "{:?}", g.velocity);
+        let pool = app.song.groove_pool.len();
+        app.song.tracks[t].slots[0].as_mut().unwrap().notes.iter_mut().for_each(|n| n.off = true);
+        app.extract_groove(ClipSel::Slot(t, 0));
+        assert_eq!(app.song.groove_pool.len(), pool);
+        assert!(app.status.contains("no notes"), "{}", app.status);
     }
 
     /// Paste Bounced Audio after another Set was opened: the clip's own track is gone, though

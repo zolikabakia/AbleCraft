@@ -3,10 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
 
-### - [ ] 1208. Extract Groove misses a hit exactly at the start of the clip (Low)
+### - [x] 1208. Extract Groove misses a hit exactly at the start of the clip (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 16:37 UTC, commit `6a67209f` (Validation of cycle 14)
+- **Fixed:** 2026-12-30 21:40 UTC. The first peak is compared with the silence before the clip, so a hit right at its start counts.
+- **To verify:** `library::...::a_hit_at_the_clips_start_counts` (a clip from beat 0 and from inside the loop; a quiet start is no hit).
 
 `src/library.rs:723`: Extract Groove misses a hit that begins exactly where the clip starts: `notes_from_audio` compares from the second peak on, so step 0 gets no timing or loudness. Older than #1099's fix. Example: Shown with a temporary test: a 120 BPM loop with hits on beats 0, 1, 2 and 3 gives hits at 0.99, 1.99 and 3.00 only; from beat 1 on, the hit on beat 1 is missing.
 
@@ -34,10 +36,12 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Name what is dropped in `skipped_devices`, and keep the audio effects that sit beside the sampler inside such a rack.
 
-### - [ ] 1235. An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length (Medium)
+### - [x] 1235. An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:40 UTC. An unwarped clip's times in the file are turned into beats at the Set's tempo and at the clip's own speed (Transpose and Detune), its fades' too.
+- **To verify:** `als::...::an_unwarped_transposed_clip_plays_its_own_part` (a Live Set opened, its clip launched and heard: an octave up and down, a quarter tone, none).
 
 `src/als.rs:1129`: `read_clip` turns the file's seconds into beats at the Set's tempo only, but the engine plays an unwarped clip faster or slower by its pitch (`warped_sample`: `out_secs * pitch`), so the same beat is another place in the audio. Example: At 120 BPM, an unwarped, unlooped clip with LoopStart 10 s, LoopEnd 14 s and PitchCoarse 12 is read as start marker 20 beats and length 28 beats. The engine plays beat 20 at 20 * 0.5 s * 2 = 20 s into the file, not 10 s, so other audio is heard. In a Session slot it also lasts twice as long as in Live.
 
@@ -131,19 +135,23 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Ignore empty values with `.filter(|v| !v.is_empty())`, as `desktop.rs` does for `XDG_DATA_HOME`.
 
-### - [ ] 1244. Extract Groove counts notes that are switched off (Low)
+### - [x] 1244. Extract Groove counts notes that are switched off (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:40 UTC. Extract Groove and the browser's Key tag leave out notes that are switched off.
+- **To verify:** `app::app_tests::a_groove_is_taken_from_the_notes_that_sound` (and a clip with every note off), `library::...::a_clip_in_a_minor_reads_as_a_minor`.
 
 `src/library.rs:714`: `groove_from_notes` averages every note's timing and loudness, and `extract_groove` hands it the clip's notes unfiltered, though the engine doesn't play notes with `off` set. `key_of_notes` (line 1215) counts them for the browser's Key tag too. Example: A person switches off a few badly timed notes with the 0 key and then extracts the clip's groove. A silent note 0.1 beats late on a step whose audible note is on time gives that step a 0.05 beat delay. Clips the groove is applied to then swing in a way the source clip never sounded. A clip with every note switched off still gives a groove instead of the "no notes" message.
 
 **Fix:** Skip notes with `off` in both.
 
-### - [ ] 1245. Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit (Low)
+### - [x] 1245. Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:40 UTC. The first frame of the part counts as a hit only when it is a fair share of the loudest one, or dies away as a hit does.
+- **To verify:** `convert::...::a_drum_loops_quiet_start_is_no_hit` (Convert Drums on room noise, a ringing tail, a soft hi-hat and a hit).
 
 `src/convert.rs:32`: `drum_hits` takes its hits from `onset_frames`, whose list always begins with the start frame (right for slicing), and keeps that one if the first 50 ms peak at only 0.01 (-40 dB). Example: A recorded loop begins with a beat of room noise or a ringing cymbal tail peaking at 0.02, and its first real hit is on beat 2. The new MIDI track gets an extra snare or hi-hat note at beat 0 with velocity 42.
 

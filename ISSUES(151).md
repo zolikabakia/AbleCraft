@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 114 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 118 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 36 | Nothing to verify yet |
+| Open, not fixed (here) | 32 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -398,19 +398,19 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Open | 2026-12-30 19:20 |  |  |
 | 1234 | Files | Medium | A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1235 | Files | Medium | An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length | Open | 2026-12-30 18:58 |  |  |
+| 1235 | Files | Medium | An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
 | 1236 | Files | Medium | SFZ regions meant only for legato playing sound on every note, on top of the normal ones | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1237 | Files | Medium | An SFZ zone whose sample isn't found is dropped for good | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1238 | Files | Medium | An older device preset (version 1) whose sample can't be opened loses the sample's path | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1240 | Files | Medium | SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1241 | Files | Medium | SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1243 | Files | Medium | On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1208 | Files | Low | Extract Groove misses a hit exactly at the start of the clip | Open | 2026-12-30 16:37 |  |  |
+| 1208 | Files | Low | Extract Groove misses a hit exactly at the start of the clip | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 21:40 |  |
 | 1210 | Files | Low | A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids | Fixed, not yet verified | 2026-12-30 17:36 | 2026-12-30 20:13 |  |
 | 1239 | Files | Low | SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1242 | Files | Low | Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1244 | Files | Low | Extract Groove counts notes that are switched off | Open | 2026-12-30 18:58 |  |  |
-| 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Open | 2026-12-30 18:58 |  |  |
+| 1244 | Files | Low | Extract Groove counts notes that are switched off | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
+| 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
 | 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Open | 2026-12-30 16:37 |  |  |
 | 1311 | Code quality | Low | The choice of what a MIDI effect does to the block's notes is written out three times | Open | 2026-12-30 19:28 |  |  |
 | 1312 | Code quality | Low | The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand | Open | 2026-12-30 19:28 |  |  |

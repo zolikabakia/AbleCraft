@@ -1152,14 +1152,29 @@ fn file_name(abs: &Option<String>, rel: &Option<String>) -> String {
     abs.as_deref().or(rel.as_deref()).unwrap_or("?").rsplit(['/', '\\']).next().unwrap_or("?").to_string()
 }
 
+/// An audio clip's Transpose and Detune, held to what its controls reach.
+fn file_pitch(cn: roxmltree::Node) -> (f32, f32) {
+    let v = |tag: &str, most: f32| num(cn, tag).map_or(0.0, |p| (p as f32).clamp(-most, most));
+    (v("PitchCoarse", 48.0), v("PitchFine", 50.0))
+}
+
+/// The beats a second of an unwarped audio clip's file lasts at `tempo`: fewer the higher it is
+/// transposed, which plays it faster (its times were counted as if it played at its own speed,
+/// and it started elsewhere - #1235).
+fn unwarped_beats(cn: roxmltree::Node, tempo: f64) -> f64 {
+    let (coarse, fine) = file_pitch(cn);
+    tempo / 60.0 / 2f64.powf((coarse as f64 + fine as f64 / 100.0) / 12.0)
+}
+
 /// One clip. Times are in beats; an audio clip that isn't warped keeps its times in seconds
-/// in the file, so they are turned into beats at the Set's tempo.
+/// in the file, so they are turned into beats at the Set's tempo and the clip's own speed.
 fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) -> Option<Clip> {
     let name = short_name(val(cn, "Name").unwrap_or(""));
     let color = color_of(cn).unwrap_or([0, 0, 0]);
     let audio = cn.has_tag_name("AudioClip");
     let warped = !audio || val(cn, "IsWarped") != Some("false");
-    let to_beats = |v: f64| if warped { v } else { v * tempo / 60.0 };
+    let per = unwarped_beats(cn, tempo);
+    let to_beats = |v: f64| if warped { v } else { v * per };
     let lp = child(cn, "Loop");
     // (a value that isn't a number, or is past a million beats, is left out: the sums below
     // must stay finite)
@@ -1222,12 +1237,7 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
         if let Some(g) = num(cn, "SampleVolume") {
             c.gain_db = if g <= 0.0 { -70.0 } else { ((20.0 * g.log10()) as f32).clamp(-70.0, 24.0) };
         }
-        if let Some(p) = num(cn, "PitchCoarse") {
-            c.transpose = (p as f32).clamp(-48.0, 48.0);
-        }
-        if let Some(p) = num(cn, "PitchFine") {
-            c.detune = (p as f32).clamp(-50.0, 50.0);
-        }
+        (c.transpose, c.detune) = file_pitch(cn);
     } else {
         c.notes = read_notes(cn, shift);
         for n in &mut c.notes {
@@ -1316,7 +1326,7 @@ fn fades(cn: roxmltree::Node, tempo: f64, len: f64) -> (f64, f64) {
     // clip's own times, `read_clip`); they were read as beats either way, so an unwarped clip's
     // fades came in at 60 / tempo of their length (half at 120 BPM)
     let warped = val(cn, "IsWarped") != Some("false");
-    let to_beats = |v: f64| if warped { v } else { v * tempo / 60.0 };
+    let to_beats = |v: f64| if warped { v } else { v * unwarped_beats(cn, tempo) };
     let len = len.max(0.0);
     let fi = to_beats(num(f, "FadeInLength").unwrap_or(0.0)).max(0.0);
     let fo = to_beats(num(f, "FadeOutLength").unwrap_or(0.0)).max(0.0);
@@ -1461,6 +1471,46 @@ pub(crate) mod tests {
         assert!(song.master.auto.iter().any(|l| l.target == AutoTarget::Volume && l.points.len() >= 2), "{:?}", song.master.auto);
         if let Some(a) = song.tracks[0].slots.get(1).and_then(|s| s.as_ref()) {
             assert!(a.warp_markers.iter().all(|m| m.iter().all(|v| v.abs() <= 1e6)), "{:?}", a.warp_markers);
+        }
+    }
+
+    /// An unwarped clip transposed or detuned in a Live Set plays the part of its audio it played
+    /// there, for as long: seconds 10 to 14 of the file (#1235).
+    #[test]
+    fn an_unwarped_transposed_clip_plays_its_own_part() {
+        for (coarse, fine, secs) in [(12, 0, 2.0f64), (-12, 0, 8.0), (0, 50, 4.0 / 2f64.powf(0.5 / 12.0)), (0, 0, 4.0)] {
+            let set = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="12.0_12049"><LiveSet><Tracks>
+<AudioTrack Id="8"><Name><EffectiveName Value="1 Audio"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain><MainSequencer><ClipSlotList>
+<ClipSlot Id="0"><ClipSlot><Value><AudioClip Id="0" Time="0"><Name Value="a"/><IsWarped Value="false"/><Loop><LoopStart Value="10"/><LoopEnd Value="14"/><StartRelative Value="0"/><LoopOn Value="false"/></Loop>
+<PitchCoarse Value="{coarse}"/><PitchFine Value="{fine}"/><SampleRef><FileRef><Path Value="gone.wav"/></FileRef></SampleRef></AudioClip></Value></ClipSlot></ClipSlot>
+</ClipSlotList></MainSequencer></DeviceChain></AudioTrack>
+</Tracks><MainTrack><DeviceChain><Mixer><Volume><Manual Value="1"/></Volume><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#);
+            let (mut song, _) = parse_als_with(&set, Path::new("."), &[], false).expect("opens");
+            assert_eq!(song.tempo, 120.0);
+            // the file: a tone only from second 10 to second 14
+            let sr = 48_000.0f32;
+            let x: Vec<f32> = (0..20 * 48_000).map(|i| if (480_000..672_000).contains(&i) { (i as f32 * 0.06).sin() * 0.5 } else { 0.0 }).collect();
+            let c = song.tracks[0].slots[0].as_mut().expect("the clip");
+            assert!(!c.warp && (c.transpose, c.detune) == (coarse as f32, fine as f32));
+            c.audio = Some(AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(sr, vec![x]))) });
+            song.quant = 0.0;
+            let mut rt = crate::engine::Rt::new_offline(&song, 48_000.0);
+            rt.playing = true;
+            let uid = rt.song.tracks[0].uid;
+            rt.launch(uid, 0);
+            // where the sound is, a twentieth of a second at a time
+            let loud: Vec<bool> = (0..200).map(|_| {
+                let mut peak = 0.0f32;
+                for _ in 0..5 {
+                    rt.render(480);
+                    peak = rt.out.iter().take(960).fold(peak, |m, v| m.max(v.abs()));
+                }
+                peak > 0.05
+            }).collect();
+            assert!(loud[1], "transposed {coarse}, {fine}: heard from the start");
+            let heard = loud.iter().filter(|l| **l).count() as f64 * 0.05;
+            assert!((heard - secs).abs() < 0.15, "transposed {coarse}, detuned {fine}: {heard} s heard, {secs} s in Live");
         }
     }
 

@@ -137,10 +137,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Use the clip as it is heard: warp, tempo lane, transpose, gain, groove origin.
 
-- #1208 (Low): Extract Groove misses a hit exactly at the start of the clip
-- #1235 (Medium): An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length
-- #1244 (Low): Extract Groove counts notes that are switched off
-- #1245 (Low): Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit
+- #1208 (Low - fixed, not yet verified): Extract Groove misses a hit exactly at the start of the clip
+- #1235 (Medium - fixed, not yet verified): An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length
+- #1244 (Low - fixed, not yet verified): Extract Groove counts notes that are switched off
+- #1245 (Low - fixed, not yet verified): Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit
 
 ## 84. Selection, clipboard and paste (3 Medium, 4 Low)
 

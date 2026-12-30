@@ -27,6 +27,8 @@ fn band_energy(x: &[f32], kind: FilterType, f: f32, sr: f32) -> f32 {
 pub fn drum_hits(x: &[f32], sr: f32) -> Vec<(usize, u8, u8)> {
     let on = crate::editops::onset_frames(&[x.to_vec()], sr, 0, x.len());
     let win = (sr * 0.05) as usize;
+    let peak_of = |s: &[f32]| s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let loudest = on.iter().map(|&f| peak_of(&x[f..x.len().min(f + win)])).fold(0.0, f32::max);
     let mut out = vec![];
     for (k, &f) in on.iter().enumerate() {
         let end = on.get(k + 1).copied().unwrap_or(x.len()).min(f + win).min(x.len());
@@ -34,9 +36,18 @@ pub fn drum_hits(x: &[f32], sr: f32) -> Vec<(usize, u8, u8)> {
             continue;
         }
         let seg = &x[f..end];
-        let peak = seg.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let peak = peak_of(seg);
         if peak < 0.01 {
             continue;
+        }
+        // (the first is where the part starts, hit or not: one there is a fair share of the
+        // loudest, or dies away as a hit does. Room noise or a ringing tail made a note - #1245)
+        if k == 0 {
+            let tenth = seg.len() / 10;
+            let dies = peak_of(&seg[..tenth * 2]) > 2.0 * peak_of(&seg[tenth * 8..]);
+            if peak < 0.25 * loudest && !dies {
+                continue;
+            }
         }
         let low = band_energy(seg, FilterType::LowPass, 150.0, sr);
         let high = band_energy(seg, FilterType::HighPass, 5000.0, sr);
@@ -354,6 +365,39 @@ mod tests {
         }
         let hits: Vec<u8> = drum_hits(&x, SR).into_iter().map(|h| h.1).collect();
         assert_eq!(hits, vec![36, 42], "{hits:?}");
+    }
+
+    /// Convert Drums on a loop that starts with room noise or a ringing tail makes no note there;
+    /// one that starts with a hit, loud or soft, does (#1245).
+    #[test]
+    fn a_drum_loops_quiet_start_is_no_hit() {
+        let starts = |start: &dyn Fn(f32) -> f32| {
+            let mut rng = crate::dsp_common::Rng(7);
+            let mut x: Vec<f32> = (0..(SR * 2.0) as usize).map(|i| rng.bi() * start(i as f32 / SR)).collect();
+            // (the loop's hit, on beat 2)
+            for i in 0..4_000 {
+                x[(SR * 0.5) as usize + i] = (std::f32::consts::TAU * 60.0 * i as f32 / SR).sin() * 0.9 * (1.0 - i as f32 / 4_000.0);
+            }
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.song.tempo = 120.0;
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            app.song.fix();
+            let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+            c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
+            (c.warp, c.warp_bpm) = (true, 120.0);
+            app.song.tracks[t].slots[0] = Some(c);
+            app.finish_edit();
+            app.sel.set_track(TrackRef::Track(t));
+            app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+            app.convert_to_midi("drums");
+            let made = app.song.tracks.iter().filter(|t| t.kind == TrackKind::Midi).find_map(|t| t.slots.iter().flatten().next()).expect("the new track's clip");
+            made.notes.iter().map(|n| (n.start * 10.0).round() / 10.0).collect::<Vec<f64>>()
+        };
+        assert_eq!(starts(&|_| 0.02), [1.0], "room noise");
+        assert_eq!(starts(&|t| 0.12 * (-t * 3.0).exp()), [1.0], "a ringing cymbal tail");
+        assert_eq!(starts(&|t| 0.12 * (-t * 80.0).exp()), [0.0, 1.0], "a soft hi-hat");
+        assert_eq!(starts(&|t| if t < 0.05 { 0.6 } else { 0.0 }), [0.0, 1.0], "a hit");
     }
 
     #[test]

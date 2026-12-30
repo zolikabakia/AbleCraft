@@ -743,8 +743,11 @@ pub fn notes_from_audio(c: &crate::model::Clip, tempo: f64, from: f64, to: f64) 
     let loudest = env.iter().cloned().fold(0.0f32, f32::max).max(1e-6);
     let mut out = vec![];
     let mut last_hit = -1.0f64;
-    for i in 1..env.len() {
-        let rise = env[i] - env[i - 1].max(env.get(i.wrapping_sub(2)).copied().unwrap_or(0.0));
+    for i in 0..env.len() {
+        // (nothing plays before the clip starts: a hit right there rises from silence. From the
+        // second peak on, step 0 of the groove got neither timing nor loudness - #1208)
+        let before = |k: usize| i.checked_sub(k).map_or(0.0, |j| env[j]);
+        let rise = env[i] - before(1).max(before(2));
         // a hit: a clear jump to a fair share of the loudest point, not right after another
         if rise <= 0.18 * loudest || env[i] <= 0.25 * loudest {
             continue;
@@ -977,6 +980,36 @@ mod groove_tests {
         let hits: Vec<f64> = notes_from_audio(&c, 120.0, 2.0, 6.0).iter().map(|n| n.start).collect();
         assert_eq!(hits.len(), 4, "{hits:?}");
         assert!(hits.iter().enumerate().all(|(k, b)| (b - k as f64).abs() < 0.05), "{hits:?}");
+    }
+
+    /// A hit exactly where the clip starts counts: step 0 had neither timing nor loudness
+    /// (#1208). A quiet start is no hit.
+    #[test]
+    fn a_hit_at_the_clips_start_counts() {
+        use crate::model::{AudioData, AudioRef, Clip};
+        let sr = 48_000.0f32;
+        let hits = |first: usize, floor: f32| {
+            let mut x = vec![floor; (sr * 2.0) as usize];
+            for beat in first..4 {
+                let at = (beat as f32 * 0.5 * sr) as usize;
+                for (i, v) in x[at..].iter_mut().take(2_000).enumerate() {
+                    *v = (1.0 - i as f32 / 2_000.0) * if i % 2 == 0 { 0.8 } else { -0.8 };
+                }
+            }
+            let mut c = Clip::midi("Loop", [0, 0, 0], 4.0);
+            c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(sr, vec![x]))) });
+            (c.warp, c.warp_bpm) = (true, 120.0);
+            c
+        };
+        let c = hits(0, 0.0);
+        for from in [0.0, 1.0] {
+            let at: Vec<f64> = notes_from_audio(&c, 120.0, from, 4.0).iter().map(|n| n.start).collect();
+            let want: Vec<f64> = (0..4 - from as usize).map(|k| k as f64).collect();
+            assert!(at.len() == want.len() && at.iter().zip(&want).all(|(a, b)| (a - b).abs() < 0.03), "from {from}: {at:?}");
+        }
+        assert!(groove_from_notes("g", &notes_from_audio(&c, 120.0, 0.0, 4.0), 4.0).velocity[0] > 0.9, "step 0 has its loudness");
+        let quiet: Vec<f64> = notes_from_audio(&hits(1, 0.05), 120.0, 0.0, 4.0).iter().map(|n| n.start).collect();
+        assert_eq!(quiet.len(), 3, "{quiet:?}");
     }
 
     #[test]
@@ -1216,10 +1249,10 @@ pub fn guess_key(name: &str) -> Option<String> {
 
 /// The key that best fits a clip's notes: the major or minor scale holding the most note
 /// time, its root weighed in (ties go to the major key). None for drum-like clips (a few
-/// repeated pitches) and empty ones.
+/// repeated pitches) and empty ones. Notes switched off aren't heard, and don't count (#1244).
 pub fn key_of_notes(notes: &[crate::model::Note]) -> Option<String> {
     let mut w = [0.0f64; 12];
-    for n in notes {
+    for n in notes.iter().filter(|n| !n.off) {
         w[(n.pitch % 12) as usize] += n.len.max(0.05);
     }
     let distinct = w.iter().filter(|v| **v > 0.0).count();
@@ -1268,6 +1301,10 @@ mod tag_guess_tests {
         let c = [n(60, 2.0), n(64, 1.0), n(67, 1.0), n(65, 0.5), n(62, 0.5), n(71, 0.5)];
         assert_eq!(key_of_notes(&c).as_deref(), Some("C Major"));
         assert_eq!(key_of_notes(&[n(36, 1.0), n(38, 1.0)]), None);
+        // (long notes switched off, in another key, don't count - #1244)
+        let mut off = c.to_vec();
+        off.extend([1u8, 3, 6, 8, 10].map(|p| crate::model::Note { off: true, ..n(60 + p, 50.0) }));
+        assert_eq!(key_of_notes(&off).as_deref(), Some("C Major"));
     }
 }
 
