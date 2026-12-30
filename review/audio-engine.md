@@ -45,10 +45,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Flag a lost input in the handler, drop `input_stream` in `take_problems` and let the app reopen it.
 
-### - [ ] 1212. Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo (Medium)
+### - [x] 1212. Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. Notes on outside gear are let go only when nothing owns them any more: another track's notes that are down (`TrackRt::routed`) and what the track's MIDI effects hold or wait to play (`holds_notes`) count now, playing or stopped; or when the track no longer sends there.
+- **To verify:** `engine::note_tests::notes_to_outside_gear_last_as_long_as_they_should`
 
 `src/engine.rs:4637`: The clean-up sends note-offs whenever this track has no events, held clip notes or live keys in a block, and it counts none of those other notes. With an External Instrument (`t.output` is empty) this happens even while playing; with MIDI To a port it happens while stopped. Example: Track B has an External Instrument and takes MIDI From track A, monitored In. A plays a 2-beat note: block k routes the note-on to B and pushes it to `ext_on`. In block k+1, B's `events`, `held` and `live_held` are empty and `t.output` is empty, so the note-off goes out and the hardware synth plays a 1 ms blip. Likewise, a key tapped through MIDI Latch into an External Instrument stops at key-up instead of latching.
 
@@ -65,19 +67,23 @@ count a busy lock as an input underrun.
 
 **Fix:** Look for running devices by id across the whole engine before making new ones, or take each running plug-in's state into the Set before an edit that moves or removes it.
 
-### - [ ] 1214. Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement (Medium)
+### - [x] 1214. Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. Back to Arrangement (all tracks or one) touches only the tracks that were off the arrangement, and chases the notes under the playhead on those (`TrackRt::hand_back`).
+- **To verify:** `engine::note_tests::back_to_arrangement_leaves_and_starts_the_long_notes`
 
 `src/engine.rs:3592`: The global version calls `cut_notes` on all tracks, and neither it nor `back_to_arrangement_track` asks for a chase, so the long arrangement notes stay silent until their next note-on. Example: Track A plays a launched session clip while track B holds an 8-bar pad from the arrangement. The person presses Back to Arrangement at bar 3. B's pad stops at once and stays silent until bar 9, and any long note under the playhead on A isn't heard either.
 
 **Fix:** Cut only tracks with `arr_off` set or a session clip playing, and chase the arrangement notes on the tracks handed back.
 
-### - [ ] 1215. Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch (Medium)
+### - [x] 1215. Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. A note ending because the playhead moved no longer keeps the chase from starting the long note at the new place. #283's test moved from silence, so it never met one. Also: moving the playhead no longer cuts the notes of a session clip, which plays on.
+- **To verify:** `engine::note_tests::moving_inside_a_long_note_keeps_it_sounding`
 
 `src/engine.rs:6791`: `locate` only sets the held notes' remaining length to 0. `chase_notes` runs before those entries are removed, finds the pitch still in `held`, and skips the note; the old note's note-off then goes out in the same block. The #283 test starts from a place where nothing sounds, so it misses this. Example: A 16-beat C3 pad plays in the arrangement with the playhead at beat 4. The person clicks the ruler at beat 10, inside the same note. Chase sees C3 in `held` and skips it, then the old C3 gets its note-off, so the pad is silent from beat 10 to 16.
 
@@ -110,10 +116,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Start from a negative time (the count-in's length before 0), or work the place out afresh when the beat crosses 0.
 
-### - [ ] 1219. A note passed from another track hangs if the receiving track stops hearing its input while the note is down (Medium)
+### - [x] 1219. A note passed from another track hangs if the receiving track stops hearing its input while the note is down (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. Each track remembers which notes another track passed on and holds down, and ends them when it stops hearing that track (Monitor, arm, MIDI From, MIDI To, the track deleted) or when that track's notes are cut off.
+- **To verify:** `engine::note_tests::a_note_from_another_track_never_hangs`
 
 `src/engine.rs:4492`: When `hears` turns false (Monitor set to Off, or the track disarmed in Auto) the routed events are thrown away, note-offs included. The live-keys path handles this case for `keys_in`, but the routed path does not. Changing the MIDI From or MIDI To routing mid-note loses the note-off in the same way. Example: Track B (a synth, MIDI From A, Monitor Auto, armed) is sounding a held note played by A. The person disarms B. A's note-off is cleared from `midi_route[B]`, so B's synth drones until Stop.
 
@@ -128,10 +136,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Mix the outgoing clip (or the arrangement) for the block up to `at`, then the new one from there.
 
-### - [ ] 1221. A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains (Medium)
+### - [x] 1221. A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. One function plays an instrument on a track and in a rack's chain (`play_instrument`), so a kit's pad effects, sends and returns sound in a rack too.
+- **To verify:** `engine::note_tests::a_kit_in_a_rack_keeps_its_pads_effects`
 
 `src/engine.rs:6725`: `process_rack` calls `dv.plugin.process` for every instrument, while only the track-level path uses `kit_with_pad_fx`. The kit's effect latency is still counted by `dev_latency`, so Delay Compensation makes other sounds wait for effects that never run. Both the chain's Add Device menu and Group allow a kit in a rack. Example: A Drum Sampler Kit has a reverb on the snare pad and Send A to a kit return. The person right-clicks it and picks Group. The snare turns dry and the return goes silent, though the panel still shows both.
 
@@ -164,19 +174,23 @@ count a busy lock as an input underrun.
 
 **Fix:** Start the return chains at `at` plus the pads' latency from `kit_latency`; the pads' own chains stay at `at`.
 
-### - [ ] 1225. A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back (Low)
+### - [x] 1225. A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. A device that stops running - switched off, or in a chain muted or left out by Solo, at any depth - is reset then (`silence_stopped`). A Looper's loop and a frozen sound stay; a hosted plug-in is left as it is.
+- **To verify:** `engine::note_tests::a_delay_that_stopped_comes_back_silent`
 
 `src/engine.rs:6636`: A silent chain only gets its note-offs through `chain_note_offs`; its effects are neither run nor reset, so their buffers freeze. A track's own effect switched off and on again (line 6222) freezes the same way, although `sync_devices_from` already avoids this for a retiring instance. Example: An effect rack chain has an Echo with repeats sounding. The person mutes the chain, and two minutes later unmutes it while nothing is playing: the two-minute-old echoes burst out.
 
 **Fix:** Keep running a silent chain's effects on silence, or reset them when the chain or device comes back on.
 
-### - [ ] 1226. A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument (Low)
+### - [x] 1226. A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. A CC Control in a silent chain sends nothing and says everything again when the chain comes back; an MPE Control in a chain left out by another's Solo no longer shapes the messages.
+- **To verify:** `engine::note_tests::a_silent_midi_chain_sends_no_controllers`
 
 `src/engine.rs:6566`: `apply_midi_rack` works out `silent` but calls `cc_control_msgs` regardless. `mpe_control` (line 5383) checks Mute but not Solo, so a chain left out by another's solo still shapes the messages. Example: A MIDI rack has chain A (plain) and chain B with a CC Control set to Mod Wheel 127. The person mutes chain B and moves its Mod Wheel knob: the instrument's vibrato still follows it.
 

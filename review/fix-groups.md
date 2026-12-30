@@ -181,14 +181,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1212 (Medium): Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo
-- #1214 (Medium): Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement
-- #1215 (Medium): Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch
-- #1219 (Medium): A note passed from another track hangs if the receiving track stops hearing its input while the note is down
-- #1221 (Medium): A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains
-- #1225 (Low): A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back
-- #1226 (Low): A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument
-- #1271 (Medium): A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus
+- #1212 (Medium - fixed, not yet verified): Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo
+- #1214 (Medium - fixed, not yet verified): Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement
+- #1215 (Medium - fixed, not yet verified): Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch
+- #1219 (Medium - fixed, not yet verified): A note passed from another track hangs if the receiving track stops hearing its input while the note is down
+- #1221 (Medium - fixed, not yet verified): A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains
+- #1225 (Low - fixed, not yet verified): A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back
+- #1226 (Low - fixed, not yet verified): A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument
+- #1271 (Medium - fixed, not yet verified): A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus
 
 ## 66. Session launch, stop and recording state (4 Medium)
 

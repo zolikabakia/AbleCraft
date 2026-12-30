@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 104 | Nothing to verify yet |
+| Open, not fixed (here) | 96 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -283,21 +283,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1212 | Audio engine | Medium | Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo | Open | 2026-12-30 18:58 |  |  |
-| 1214 | Audio engine | Medium | Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement | Open | 2026-12-30 18:58 |  |  |
-| 1215 | Audio engine | Medium | Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch | Open | 2026-12-30 18:58 |  |  |
+| 1212 | Audio engine | Medium | Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
+| 1214 | Audio engine | Medium | Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
+| 1215 | Audio engine | Medium | Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1216 | Audio engine | Medium | A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar | Open | 2026-12-30 18:58 |  |  |
 | 1217 | Audio engine | Medium | With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them | Open | 2026-12-30 18:58 |  |  |
 | 1218 | Audio engine | Medium | After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in | Open | 2026-12-30 18:58 |  |  |
-| 1219 | Audio engine | Medium | A note passed from another track hangs if the receiving track stops hearing its input while the note is down | Open | 2026-12-30 18:58 |  |  |
+| 1219 | Audio engine | Medium | A note passed from another track hangs if the receiving track stops hearing its input while the note is down | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1220 | Audio engine | Medium | Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click | Open | 2026-12-30 18:58 |  |  |
-| 1221 | Audio engine | Medium | A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains | Open | 2026-12-30 18:58 |  |  |
+| 1221 | Audio engine | Medium | A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1222 | Audio engine | Medium | Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat | Open | 2026-12-30 18:58 |  |  |
 | 1227 | Audio engine | Medium | Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played | Open | 2026-12-30 18:58 |  |  |
 | 1223 | Audio engine | Low | The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars | Open | 2026-12-30 18:58 |  |  |
 | 1224 | Audio engine | Low | A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency | Open | 2026-12-30 18:58 |  |  |
-| 1225 | Audio engine | Low | A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back | Open | 2026-12-30 18:58 |  |  |
-| 1226 | Audio engine | Low | A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument | Open | 2026-12-30 18:58 |  |  |
+| 1225 | Audio engine | Low | A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
+| 1226 | Audio engine | Low | A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1228 | Security and network | Medium | An assistant's script_write can replace what the person typed, even though the version check is meant to stop that | Open | 2026-12-30 18:52 |  |  |
 | 1229 | Security and network | Medium | Network Sync pulls copies out of step when one Set's bar isn't a whole number of beats (7/8, 5/8) and another's bar is different | Open | 2026-12-30 18:52 |  |  |
 | 1231 | Security and network | Medium | A script can run far past its 10 s limit and keep the window sluggish | Open | 2026-12-30 18:52 |  |  |
@@ -323,7 +323,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1268 | Interface | Medium | Dropping several audio files from the desktop on an Arrangement track keeps only the last one | Open | 2026-12-30 19:09 |  |  |
 | 1269 | Interface | Medium | Delete can remove the clips in an old time selection instead of what was picked last | Open | 2026-12-30 19:09 |  |  |
 | 1270 | Interface | Medium | Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch | Open | 2026-12-30 19:09 |  |  |
-| 1271 | Interface | Medium | A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus | Open | 2026-12-30 19:09 |  |  |
+| 1271 | Interface | Medium | A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:04 |  |
 | 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1278 | Interface | Medium | Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:47 |  |

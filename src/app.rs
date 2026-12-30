@@ -7754,6 +7754,12 @@ impl App {
         }
         for e in events {
             let egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } = e else { continue };
+            // (a note key let go ends its note whatever else goes on by then - typing, Ctrl or Alt
+            // held, the computer keyboard switched off - or the note sounds on - #1271)
+            if !pressed && let Some(p) = self.held_keys.remove(&physical_key.unwrap_or(key)) {
+                self.live_note(p, false, 0);
+                continue;
+            }
             if typing {
                 continue;
             }
@@ -7991,15 +7997,14 @@ impl App {
                     _ => {}
                 }
             }
-            if let Some((_, off)) = MAP.iter().find(|(k, _)| *k == pkey) {
-                if pressed && !repeat && !self.held_keys.contains_key(&pkey) {
-                    let p = ((self.octave + 2) * 12 + *off as i32).clamp(0, 127) as u8;
-                    self.held_keys.insert(pkey, p);
-                    self.live_note(p, true, self.velocity);
-                } else if !pressed
-                    && let Some(p) = self.held_keys.remove(&pkey) {
-                        self.live_note(p, false, 0);
-                    }
+            if let Some((_, off)) = MAP.iter().find(|(k, _)| *k == pkey)
+                && pressed
+                && !repeat
+                && !self.held_keys.contains_key(&pkey)
+            {
+                let p = ((self.octave + 2) * 12 + *off as i32).clamp(0, 127) as u8;
+                self.held_keys.insert(pkey, p);
+                self.live_note(p, true, self.velocity);
             }
         }
     }
@@ -14245,6 +14250,40 @@ mod picked_things_tests {
         app.capture_buf = vec![(None, 60, false, 0, now)];
         app.capture_midi();
         assert_eq!(app.capture_buf.len(), 1);
+    }
+
+    /// A note played on the computer keyboard ends when its key comes up, whatever goes on by then:
+    /// Ctrl or Alt held, a name being typed, the computer keyboard switched off (#1271).
+    #[test]
+    fn a_note_keys_release_always_ends_its_note() {
+        let ctrl = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+        let alt = egui::Modifiers { alt: true, ..Default::default() };
+        let ways: [(Way, egui::Modifiers); 4] = [
+            (("Ctrl held", |_| {}), ctrl),
+            (("Alt held", |_| {}), alt),
+            (("a name typed", |a| a.renaming = Some((Rename::Track(TrackRef::Track(0)), "x".into()))), Default::default()),
+            (("the keyboard switched off", |a| a.keys_on = false), Default::default()),
+        ];
+        for ((what, then), modifiers) in ways {
+            let mut app = app(1);
+            app.keys_on = true;
+            app.song.tracks[0].arm = true;
+            app.finish_edit();
+            let ctx = egui::Context::default();
+            let key = |app: &mut App, pressed, modifiers| {
+                let c = ctx.clone();
+                let e = egui::Event::Key { key: Key::A, physical_key: Some(Key::A), pressed, repeat: false, modifiers };
+                ctx.run_ui(egui::RawInput { events: vec![e], focused: true, ..Default::default() }, |_| app.handle_keys(&c)).drop_without_applying_deltas();
+            };
+            key(&mut app, true, Default::default());
+            assert_eq!(app.held_keys.len(), 1, "{what}: it plays");
+            app.engine.lock().live.clear();
+            then(&mut app);
+            key(&mut app, false, modifiers);
+            assert!(app.held_keys.is_empty(), "{what}");
+            let sent: Vec<bool> = app.engine.lock().live.iter().map(|e| e.on).collect();
+            assert_eq!(sent, [false], "{what}: its note-off");
+        }
     }
 
     /// Commands that change nothing are no edit: Redo stays and the Set isn't marked (#1166).

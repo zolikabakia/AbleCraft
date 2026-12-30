@@ -318,8 +318,14 @@ fn dont_save_then_no_file_keeps_the_changes_marked() {
         let mut view = |ui: &mut egui::Ui| app.windows(&ui.ctx().clone());
         h.frame(vec![], &mut view);
         h.frame(vec![], &mut view);
-        assert!(h.click_label("Don't Save", &mut view), "{:?}", h.labels());
-        assert!(app.pending.is_none(), "{action:?}: answered");
+        // (a dialog's top edge follows `ROOM_H`, one for the whole process: another test's window
+        // drawn between two frames moves the button from under the click, which is then made again)
+        for _ in 0..5 {
+            if !h.click_label("Don't Save", &mut view) {
+                break;
+            }
+        }
+        assert!(app.pending.is_none(), "{action:?}: answered, {:?}", h.labels());
         let ctx = egui::Context::default();
         while app.opening.is_some() {
             app.poll_opening(&ctx);

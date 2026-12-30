@@ -229,10 +229,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Ignore a picked clip that belongs to the other view in all of these, or clear it on a view switch.
 
-### - [ ] 1271. A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus (Medium)
+### - [x] 1271. A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:04 UTC. A note key's release ends its note before anything else is asked: typing, Ctrl or Alt held, the computer keyboard switched off.
+- **To verify:** `app::picked_things_tests::a_note_keys_release_always_ends_its_note`
 
 `src/app.rs:7545`: Example: Hold A to play a note, press Ctrl, let go of A, then let go of Ctrl: the note-off is never sent and the note keeps sounding.
 
