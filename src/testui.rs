@@ -10,6 +10,8 @@ pub struct Harness {
     nodes: Vec<(String, Rect)>,
     /// Every text painted on the last frame (painter text has no label in the tree).
     pub painted: Vec<String>,
+    /// How many shapes the last frame drew.
+    pub shapes: usize,
     /// The labels of the widgets shown as picked (selected or toggled on) on the last frame.
     pub picked: Vec<String>,
     /// The keys held (Ctrl, Shift...) on the frames to come.
@@ -23,7 +25,7 @@ impl Harness {
         // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
         // components - src/craftdrag.rs - which take no press without it)
         crate::craftui::install(&ctx);
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), picked: Vec::new(), mods: egui::Modifiers::default() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -45,6 +47,7 @@ impl Harness {
                 _ => {}
             }
         }
+        self.shapes = out.shapes.len();
         for c in &out.shapes {
             texts(&c.shape, &mut self.painted);
         }

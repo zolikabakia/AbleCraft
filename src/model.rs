@@ -2198,6 +2198,63 @@ pub fn clamp_tempo(bpm: f64) -> f64 {
     bpm.clamp(*TEMPO.start(), *TEMPO.end())
 }
 
+/// `Song::bar_info`, from the first signature's bar length and the changes after it.
+fn bar_at(first: f64, sigs: &[SigChange], beat: f64) -> (i64, f64, f64) {
+    let mut seg_start = 0.0f64;
+    let mut seg_len = first.max(0.0625);
+    let mut bars = 0i64;
+    for c in sigs {
+        if c.beat > beat + 1e-9 {
+            break;
+        }
+        bars += ((c.beat - seg_start) / seg_len).round().max(0.0) as i64;
+        seg_start = c.beat;
+        seg_len = (c.num.max(1) as f64 * 4.0 / c.den.max(1) as f64).max(0.0625);
+    }
+    let k = ((beat - seg_start) / seg_len + 1e-9).floor().max(0.0);
+    (bars + k as i64, seg_start + k * seg_len, seg_len)
+}
+
+/// The arrangement's grid lines (`Song::grid_lines`): they start again at every bar line, as they
+/// are drawn, so after a time signature change what is snapped is on them. (Counted from the
+/// song's start, a clip snapped beside the bar lines - #1282.)
+pub struct GridLines {
+    grid: f64,
+    bar: f64,
+    sigs: Vec<SigChange>,
+}
+
+impl GridLines {
+    /// The lines at or before `beat`, and after it.
+    fn around(&self, beat: f64) -> (f64, f64) {
+        let bar = |b: f64| bar_at(self.bar, &self.sigs, b);
+        let (idx, start, len) = bar(beat.max(0.0));
+        if self.grid < self.bar - 1e-9 {
+            let a = start + ((beat.max(0.0) - start) / self.grid + 1e-9).floor() * self.grid;
+            return (a, (a + self.grid).min(start + len));
+        }
+        // (a grid of 1, 2, 4... bars, whatever their length: every nth bar from the first)
+        let n = (self.grid / self.bar).round().max(1.0) as i64;
+        let mut a = start;
+        for _ in 0..idx.rem_euclid(n) {
+            a = bar((a - 1e-6).max(0.0)).1;
+        }
+        let end = (0..n).fold(a, |b, _| b + bar(b).2);
+        (a, end)
+    }
+
+    /// The line nearest `beat` (none is before the start).
+    pub fn nearest(&self, beat: f64) -> f64 {
+        let (a, b) = self.around(beat);
+        if beat - a < b - beat { a } else { b }
+    }
+
+    /// The line after `beat`, or before it.
+    pub fn step(&self, beat: f64, on: bool) -> f64 {
+        if on { self.around(beat + 1e-6).1 } else { self.around((beat - 1e-6).max(0.0)).0 }
+    }
+}
+
 /// Changes a warped clip's tempo, keeping the same stretch of audio between its markers (they
 /// are in beats, so they scale with it).
 pub fn set_warp_bpm(c: &mut Clip, bpm: f64) {
@@ -3247,19 +3304,12 @@ impl Song {
     /// The bar that `beat` falls in, with the time signature changes: (bar index from 0, the
     /// bar's first beat, its length in beats).
     pub fn bar_info(&self, beat: f64) -> (i64, f64, f64) {
-        let mut seg_start = 0.0f64;
-        let mut seg_len = self.bar_len().max(0.0625);
-        let mut bars = 0i64;
-        for c in &self.sig_changes {
-            if c.beat > beat + 1e-9 {
-                break;
-            }
-            bars += ((c.beat - seg_start) / seg_len).round().max(0.0) as i64;
-            seg_start = c.beat;
-            seg_len = (c.num.max(1) as f64 * 4.0 / c.den.max(1) as f64).max(0.0625);
-        }
-        let k = ((beat - seg_start) / seg_len + 1e-9).floor().max(0.0);
-        (bars + k as i64, seg_start + k * seg_len, seg_len)
+        bar_at(self.bar_len(), &self.sig_changes, beat)
+    }
+
+    /// The arrangement's grid lines for a grid of `grid` beats, to snap to.
+    pub fn grid_lines(&self, grid: f64) -> GridLines {
+        GridLines { grid, bar: self.bar_len(), sigs: self.sig_changes.clone() }
     }
 
     /// The time signature in force at `beat` (see the test below).

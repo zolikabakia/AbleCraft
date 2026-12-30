@@ -257,9 +257,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
-- #1233 (High): A long arrangement clip whose sample is missing can freeze the window
-- #1280 (Medium): The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value
-- #1282 (Medium): After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change
+- #1233 (High - fixed, not yet verified): A long arrangement clip whose sample is missing can freeze the window
+- #1280 (Medium - fixed, not yet verified): The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value
+- #1282 (Medium - fixed, not yet verified): After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change
 
 ## 78. SFZ and SoundFont playback rules (3 Medium, 1 Low)
 

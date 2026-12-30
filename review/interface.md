@@ -129,10 +129,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Do not count a pick when the selection is only put back.
 
-### - [ ] 1233. A long arrangement clip whose sample is missing can freeze the window (High)
+### - [x] 1233. A long arrangement clip whose sample is missing can freeze the window (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:20 UTC. The hatching over a missing sample is drawn only where it is on screen, its lines counted by an integer, so neither a long clip nor a far scroll adds any.
+- **To verify:** `arrange::menu_delete_tests::a_long_missing_clip_draws_only_what_is_on_screen`
 
 `src/missing.rs:102`: `draw_missing_audio` steps its hatching across the whole clip body in 10 px steps, and `arrange.rs:661` passes a body that isn't cut to the screen; only the painter is clipped. Example: A Set holds an audio clip 1,000,000 beats long (the allowed maximum) whose file is missing. At the largest zoom (400 px a beat) it is up to 4e8 px wide, which is tens of millions of line segments every frame. Scrolled far to the right, `x` is near -4e8, where an f32 step is 32, so `x += 10.0` no longer changes `x` and the loop never ends. An ordinary 600-beat clip with a missing sample already draws about 24,000 segments a frame at that zoom.
 
@@ -320,10 +322,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Limit the shared beat and pitch step by the earliest, lowest and highest selected note before applying it.
 
-### - [ ] 1280. The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value (Medium)
+### - [x] 1280. The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:20 UTC. The mixer row has a sideways scroll of its own (wheel sideways, Shift+wheel, middle-button drag, the same helper the Session View uses), held to its own content, under the Arrangement and in the Second Window.
+- **To verify:** `arrange::menu_delete_tests::the_mixer_row_scrolls_to_the_last_track`
 
 `src/session.rs:646`: Example: In a Set with 30 tracks, show the mixer in the Arrangement and scroll sideways over it: nothing moves, and the later tracks' faders can only be reached by scrolling in the Session View first.
 
@@ -338,10 +342,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Copy nt.xfade back in that branch too, or do not draw the buttons there.
 
-### - [ ] 1282. After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change (Medium)
+### - [x] 1282. After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:20 UTC. What is snapped in the Arrangement (clips, selections, markers, loop, automation points, the insert marker by the arrow keys) lands on the grid lines as they are drawn: they start again at every bar line, and a grid of bars follows each signature's bars (`Song::grid_lines`).
+- **To verify:** `arrange::menu_delete_tests::snapping_follows_the_bar_lines`
 
 `src/arrange.rs:409`: Example: A 4/4 Set changes to 3/4 after one bar, with a 1-bar grid: bar lines are drawn at 4, 7 and 10, but a dragged clip snaps to 4, 8 and 12.
 

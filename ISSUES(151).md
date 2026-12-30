@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 88 | Nothing to verify yet |
+| Open, not fixed (here) | 85 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -308,7 +308,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1233 | Interface | High | A long arrangement clip whose sample is missing can freeze the window | Open | 2026-12-30 18:58 |  |  |
+| 1233 | Interface | High | A long arrangement clip whose sample is missing can freeze the window | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:20 |  |
 | 1262 | Interface | High | Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1263 | Interface | High | Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1264 | Interface | High | Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
@@ -328,8 +328,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1278 | Interface | Medium | Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
 | 1279 | Interface | Medium | Dragging several selected notes to the edge of the editor flattens the chord or phrase | Open | 2026-12-30 19:09 |  |  |
-| 1280 | Interface | Medium | The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value | Open | 2026-12-30 19:09 |  |  |
-| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Open | 2026-12-30 19:09 |  |  |
+| 1280 | Interface | Medium | The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
+| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
 | 1285 | Interface | Medium | Use It on an assistant's proposal replaces the person's unsaved script with no question | Open | 2026-12-30 19:20 |  |  |
 | 1286 | Interface | Medium | The Automation Arm button does nothing | Open | 2026-12-30 19:20 |  |  |
 | 1287 | Interface | Medium | After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes | Open | 2026-12-30 19:20 |  |  |

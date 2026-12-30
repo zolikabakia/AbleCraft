@@ -406,7 +406,8 @@ impl App {
         let grid = self.arr_grid();
         // Snap to Grid off: positions follow the pointer freely (a 1/128 note's precision)
         let snap_on = self.arr_snap;
-        let snap = move |b: f64| if snap_on { (b / grid).round() * grid } else { (b * 32.0).round() / 32.0 };
+        let lines = self.song.grid_lines(grid);
+        let snap = move |b: f64| if snap_on { lines.nearest(b) } else { (b * 32.0).round() / 32.0 };
 
         // lanes: tracks (plus their automation lanes), then returns and main
         let mut lanes: Vec<(TrackRef, LaneKind, f32, f32)> = vec![];
@@ -499,7 +500,8 @@ impl App {
         }
         // grid lines from the bar the view starts in; bar lines follow time signature changes
         let (_, mut b, _) = self.song.bar_info(first_bar.max(0.0) * bar);
-        let step = if grid < 1.0 { 1.0 } else { grid };
+        // (a grid of bars is whole bars in every signature - #1282)
+        let step = if grid < 1.0 { 1.0 } else if grid >= bar - 1e-9 { f64::INFINITY } else { grid };
         let mut guard = 0;
         while b2x(b) < lanes_right && guard < 20000 {
             let x = b2x(b);
@@ -1124,7 +1126,9 @@ impl App {
                     // by the grid's steps in time (none before the song's start), and by whole
                     // lanes up or down: the clip lanes in the order shown
                     if let Some((a, b, t0, t1)) = self.arr_sel {
-                        let d = snap(pointer_beat - beat).max(-a);
+                        // (its start from the line nearest it to the one nearest where it is
+                        // taken: lines aren't evenly spaced past a signature change - #1282)
+                        let d = (snap(a + pointer_beat - beat) - snap(a)).max(-a);
                         let order: Vec<(usize, f32, f32)> = lanes
                             .iter()
                             .filter_map(|(tr, kind, ly, h)| match (tr, kind) {
@@ -2269,7 +2273,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let x2b = |x: f32| ((x - lanes_left) / zoom + scroll) as f64;
         // (Snap to Grid off: new points land where they are put)
         let snap_on = self.arr_snap;
-        let snap = move |b: f64| if snap_on { (b / grid).round() * grid } else { b };
+        let lines = self.song.grid_lines(grid);
+        let snap = move |b: f64| if snap_on { lines.nearest(b) } else { b };
 
         // ---- header column: the chooser for what this lane draws on
         let chooser = Rect::from_min_max(pos2(hd.left() + 4.0, hd.top() + 3.0), pos2(hd.right() - 4.0, hd.top() + 19.0)).intersect(hclip);
@@ -3695,6 +3700,155 @@ mod menu_delete_tests {
         drop(view);
         let pts: Vec<f64> = app.song.tracks[a].auto.iter().flat_map(|l| l.points.iter().map(|p| p.beat)).collect();
         assert!(pts.iter().any(|b| (b - 3.3).abs() < 0.05), "at beat 3.3: {pts:?}");
+    }
+
+    /// A long clip whose sample is missing draws only what is on screen, wherever it is scrolled
+    /// to: its hatching ran over all of it, and never ended far enough along (#1233).
+    #[test]
+    fn a_long_missing_clip_draws_only_what_is_on_screen() {
+        for (len, at) in [(600.0, 0.0), (600.0, 500.0), (1_000_000.0, 0.0), (1_000_000.0, 999_990.0)] {
+            let (mut app, mut h) = arrange();
+            app.song = crate::model::Song::empty();
+            app.song.add_track(TrackKind::Audio, 0);
+            let mut frame = |app: &mut App| {
+                let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+                h.frame(vec![], &mut view);
+                h.frame(vec![], &mut view);
+                h.shapes
+            };
+            (app.arr_zoom, app.arr_scroll) = (400.0, at);
+            let empty = frame(&mut app);
+            let mut c = Clip::midi("gone", [200, 120, 40], len);
+            c.audio = Some(crate::model::AudioRef { path: "gone.wav".into(), data: None });
+            app.song.tracks[0].arrangement.push(ArrClip::new(0.0, len, c));
+            app.changed();
+            app.finish_edit();
+            (app.arr_zoom, app.arr_scroll) = (400.0, at);
+            let drawn = frame(&mut app).saturating_sub(empty);
+            // (1,400 pixels of lines 10 apart, and what else a clip draws)
+            assert!((60..500).contains(&drawn), "{len} beats, from {at}: {drawn} shapes");
+        }
+    }
+
+    /// The mixer under the Arrangement, and the Second Window's, scrolls sideways on its own, to
+    /// the last track and no further (#1280).
+    #[test]
+    fn the_mixer_row_scrolls_to_the_last_track() {
+        use crate::app::DropTarget;
+        let wheel = |delta| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+        let at = egui::pos2(300.0, 650.0);
+        let middle = |pressed, pos| egui::Event::PointerButton { pos, button: egui::PointerButton::Middle, pressed, modifiers: Default::default() };
+        for (way, second) in [("wheel", false), ("Shift and wheel", false), ("middle drag", false), ("wheel", true)] {
+            let (mut app, mut h) = arrange();
+            h.ctx.add_plugin(crate::widgets::MiddlePan);
+            app.song = crate::model::Song::empty();
+            for k in 0..30 {
+                app.song.add_track(TrackKind::Audio, k);
+            }
+            app.finish_edit();
+            app.show_mixer = true;
+            let mut view = |ui: &mut egui::Ui| {
+                app.drop_zones.clear();
+                if second { app.mixer_row(ui, ui.max_rect()) } else { app.arrange_view(ui) }
+            };
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            for k in 0..60 {
+                match way {
+                    "wheel" => h.frame(vec![wheel(egui::vec2(-120.0, 0.0))], &mut view),
+                    "middle drag" => {
+                        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+                        h.frame(vec![middle(true, at)], &mut view);
+                        h.frame(vec![egui::Event::PointerMoved(at - egui::vec2(200.0, 0.0))], &mut view);
+                        h.frame(vec![middle(false, at)], &mut view);
+                    }
+                    _ => {
+                        h.mods = egui::Modifiers::SHIFT;
+                        h.frame(vec![wheel(egui::vec2(0.0, -120.0))], &mut view);
+                        h.mods = if k == 59 { Default::default() } else { h.mods };
+                    }
+                }
+            }
+            h.frame(vec![], &mut view);
+            drop(view);
+            let strip = |app: &App, ti: usize| app.drop_zones.iter().filter(|(_, t)| matches!(t, DropTarget::Track(TrackRef::Track(i)) if *i == ti)).map(|(r, _)| *r).next_back();
+            let last = strip(&app, 29).unwrap_or_else(|| panic!("{way}: the last track's strip is shown, scrolled {}", app.mixer_scroll_x));
+            assert!(last.width() > 60.0, "{way}: all of it: {last:?}");
+            assert!(strip(&app, 0).is_none() && app.session_scroll_x == 0.0, "{way}: the Session View stays where it was");
+        }
+    }
+
+    /// Past a time signature change what is snapped lands on the bar lines drawn: 4/4 to 3/4 after
+    /// one bar puts them at 4, 7 and 10 (#1282).
+    #[test]
+    fn snapping_follows_the_bar_lines() {
+        use crate::model::{SigChange, Song};
+        let mut s = Song::empty();
+        s.sig_changes = vec![SigChange { beat: 4.0, num: 3, den: 4 }];
+        let at = |s: &Song, grid: f64, b: &[f64]| b.iter().map(|b| s.grid_lines(grid).nearest(*b)).collect::<Vec<_>>();
+        assert_eq!(at(&s, 4.0, &[1.0, 3.0, 5.0, 6.0, 8.0, 9.0, -2.0]), [0.0, 4.0, 4.0, 7.0, 7.0, 10.0, 0.0]);
+        assert_eq!(at(&s, 8.0, &[3.0, 4.0, 9.0, 12.0]), [0.0, 7.0, 7.0, 13.0], "2 bars: every second bar line");
+        assert_eq!(at(&s, 2.0, &[4.9, 5.4, 6.4, 6.8]), [4.0, 6.0, 6.0, 7.0], "a half note: again from each bar line");
+        assert_eq!(at(&Song::empty(), 0.25, &[0.3, 7.9, 1000.12]), [0.25, 8.0, 1000.0], "one signature: as before");
+        // a clip dragged, the insert marker by the arrow keys, a point on an automation lane
+        let (mut app, mut h) = arrange();
+        app.song = s;
+        app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[0].arrangement.push(ArrClip::new(0.0, 2.0, Clip::midi("a", [200, 120, 40], 2.0)));
+        (app.arr_snap, app.arr_fixed, app.arr_zoom) = (true, Some(4.0), 40.0);
+        app.auto_show.insert(app.song.tracks[0].uid);
+        app.changed();
+        app.finish_edit();
+        let mut frame = |app: &mut App, ev: Vec<egui::Event>| {
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(ev, &mut view);
+            h.rect_of(egui::Id::new(("autolane", app.song.tracks[0].uid)))
+        };
+        frame(&mut app, vec![]);
+        let auto = frame(&mut app, vec![]).expect("the automation lane");
+        let lane = lane_of(&app, 0);
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let from = egui::pos2(x_of(&app, lane, 1.0), lane.top() + 6.0);
+        let mut to = from;
+        frame(&mut app, vec![egui::Event::PointerMoved(from)]);
+        frame(&mut app, vec![press(from, true)]);
+        for _ in 0..8 {
+            to.x += 40.0;
+            frame(&mut app, vec![egui::Event::PointerMoved(to)]);
+        }
+        frame(&mut app, vec![press(to, false)]);
+        frame(&mut app, vec![]);
+        app.finish_edit();
+        assert_eq!(app.song.tracks[0].arrangement[0].start, 7.0, "the clip dragged 8 beats on");
+        let p = egui::pos2(x_of(&app, lane, 9.2), auto.center().y);
+        frame(&mut app, vec![egui::Event::PointerMoved(p)]);
+        for down in [true, false, true, false] {
+            frame(&mut app, vec![press(p, down)]);
+        }
+        frame(&mut app, vec![]);
+        let pts: Vec<f64> = app.song.tracks[0].auto.iter().flat_map(|l| l.points.iter().map(|p| p.beat)).collect();
+        assert!(pts.contains(&10.0), "a point put in at 9.2: {pts:?}");
+        app.sel.set_clip(None);
+        app.sel.multi_mut().clear();
+        app.arr_sel = None;
+        app.start_marker = 0.0;
+        let mut went = vec![];
+        for dx in [1, 1, 1, -1, -1, -1] {
+            app.arrow_key(if dx > 0 { egui::Key::ArrowRight } else { egui::Key::ArrowLeft }, false);
+            went.push(app.start_marker);
+        }
+        assert_eq!(went, [4.0, 7.0, 10.0, 7.0, 4.0, 0.0], "the insert marker by the arrow keys");
+        // a time selection carried on by its clip's title
+        app.arr_sel = Some((4.0, 10.0, 0, 0));
+        let mut q = egui::pos2(x_of(&app, lane, 8.0), lane.top() + 6.0);
+        frame(&mut app, vec![egui::Event::PointerMoved(q)]);
+        frame(&mut app, vec![press(q, true)]);
+        for _ in 0..3 {
+            q.x += 40.0;
+            frame(&mut app, vec![egui::Event::PointerMoved(q)]);
+        }
+        frame(&mut app, vec![press(q, false)]);
+        frame(&mut app, vec![]);
+        assert_eq!(app.arr_sel.map(|r| r.0), Some(7.0), "the time selection");
     }
 
     /// The Arrangement's loop brace pressed and moved by less than a grid step is no edit (#1166).

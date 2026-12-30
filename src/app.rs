@@ -562,6 +562,8 @@ pub struct App {
     pub arr_scroll_y: f32,
     pub session_scroll_x: f32,
     pub session_scroll_y: f32,
+    /// How far the mixer under the Arrangement and in the Second Window is scrolled sideways.
+    pub mixer_scroll_x: f32,
     pub pr_zoom: f32,
     pub pr_row_h: f32,
     /// With Fold on: the row height zoomed to (None = the rows stretched to fill the editor,
@@ -1030,6 +1032,7 @@ impl App {
             arr_scroll: 0.0,
             arr_scroll_y: 0.0,
             session_scroll_x: 0.0,
+            mixer_scroll_x: 0.0,
             session_scroll_y: 0.0,
             pr_zoom: 1.0,
             pr_row_h: prefs.piano_row_h,
@@ -6730,7 +6733,8 @@ impl App {
                             }
                         }
                         None => {
-                            let nb = ((self.start_marker / g).round() * g + d).max(0.0);
+                            // (the grid line before or after, as they are drawn - #1282)
+                            let nb = self.song.grid_lines(g).step(self.start_marker, dx > 0);
                             self.set_position(nb);
                         }
                     }

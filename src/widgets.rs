@@ -110,6 +110,17 @@ pub fn middle_drag(ui: &Ui, r: Rect) -> Option<Vec2> {
     Some(d)
 }
 
+/// How far a row of columns in `area` is to move left on this frame: the wheel sideways, or up and
+/// down with Shift, over it, and a middle-button drag begun in it.
+pub fn sideways(ui: &Ui, area: Rect) -> f32 {
+    let wheel = ui.input(|i| {
+        let over = i.pointer.hover_pos().is_some_and(|p| area.contains(p));
+        let d = i.smooth_scroll_delta;
+        if !over { 0.0 } else if i.modifiers.shift { d.x + d.y } else { d.x }
+    });
+    wheel + middle_drag(ui, area).map_or(0.0, |d| d.x)
+}
+
 /// The egui plugin that runs `take_middle_button` on every pass's input.
 pub struct MiddlePan;
 

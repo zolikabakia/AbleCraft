@@ -181,26 +181,16 @@ impl App {
         let content_w = total_w + 96.0;
         let io_h = if self.show_mixer && mixer_fits && io_fits { IO_H } else { 0.0 };
         let show_mixer = self.show_mixer && mixer_fits;
-        if let Some(p) = ui.input(|i| i.pointer.hover_pos())
-            && area.contains(p) {
-                let d = ui.input(|i| i.smooth_scroll_delta);
-                let shift = ui.input(|i| i.modifiers.shift);
-                if shift {
-                    self.session_scroll_x -= d.y + d.x;
-                } else {
-                    self.session_scroll_x -= d.x;
-                    if slots_rect.contains(p) {
-                        self.session_scroll_y -= d.y;
-                    }
-                }
-            }
-        // a middle-button drag pans the grid: sideways through the tracks anywhere, up and down
-        // through the scenes when it starts on the clip slots
-        if let Some(d) = crate::widgets::middle_drag(ui, area) {
-            self.session_scroll_x -= d.x;
-            if crate::widgets::middle_origin(ui.ctx()).is_some_and(|o| slots_rect.contains(o)) {
-                self.session_scroll_y -= d.y;
-            }
+        self.session_scroll_x -= sideways(ui, area);
+        if ui.input(|i| !i.modifiers.shift && i.pointer.hover_pos().is_some_and(|p| slots_rect.contains(p))) {
+            self.session_scroll_y -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        // a middle-button drag pans the grid: sideways through the tracks anywhere (`sideways`),
+        // up and down through the scenes when it starts on the clip slots
+        if let Some(d) = crate::widgets::middle_drag(ui, area)
+            && crate::widgets::middle_origin(ui.ctx()).is_some_and(|o| slots_rect.contains(o))
+        {
+            self.session_scroll_y -= d.y;
         }
         self.session_scroll_x = self.session_scroll_x.clamp(0.0, (content_w - tracks_area.width()).max(0.0));
         self.session_scroll_y = self.session_scroll_y.clamp(0.0, (content_h - slots_rect.height() + 60.0).max(0.0));
@@ -640,10 +630,14 @@ impl App {
         let vis = self.visible_tracks();
         let cols = self.session_cols(&vis);
         let widths: Vec<f32> = cols.iter().map(|&(ti, ch)| if ch.is_some() { CHAIN_W } else { col_w_of(&self.song.tracks[ti]) }).collect();
-        let (lefts, _) = col_lefts(&widths);
+        let (lefts, total_w) = col_lefts(&widths);
+        // (scrolled for itself: placed by the Session View's scroll, which only that view could
+        // change, the tracks past its right edge were out of reach - #1280)
+        let most = (total_w - tracks_area.width()).max(0.0);
+        self.mixer_scroll_x = (self.mixer_scroll_x - sideways(ui, area)).clamp(0.0, most);
         for (vi, &(ti, chain)) in cols.iter().enumerate() {
             let cw = widths[vi];
-            let x = tracks_area.left() + lefts[vi] - self.session_scroll_x;
+            let x = tracks_area.left() + lefts[vi] - self.mixer_scroll_x;
             if x + cw < tracks_area.left() || x > tracks_area.right() {
                 continue;
             }

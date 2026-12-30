@@ -97,12 +97,17 @@ pub fn draw_missing_audio(p: &egui::Painter, body: Rect, path: &str) {
     }
     // light diagonal hatching, then the file's name
     let clip = p.with_clip_rect(body.intersect(p.clip_rect()));
-    let step = 10.0;
-    let mut x = body.left() - body.height();
+    // (only the lines on screen, counted: a clip can be a hundred million pixels wide, where a
+    // step of ten pixels is too small to move an f32 on at all, and the loop never ended - #1233)
+    let (step, vis) = (10.0f64, clip.clip_rect());
+    let from = (body.left() - body.height()) as f64;
+    let nth = |x: f32| ((x as f64 - from) / step).floor().max(0.0) as i64;
     let col = Color32::from_rgba_unmultiplied(MISSING_COL.r(), MISSING_COL.g(), MISSING_COL.b(), 60);
-    while x < body.right() {
-        clip.line_segment([pos2(x, body.bottom()), pos2(x + body.height(), body.top())], Stroke::new(1.0, col));
-        x += step;
+    if vis.is_positive() {
+        for k in nth(vis.left() - body.height())..=nth(vis.right()) {
+            let x = (from + k as f64 * step) as f32;
+            clip.line_segment([pos2(x, body.bottom()), pos2(x + body.height(), body.top())], Stroke::new(1.0, col));
+        }
     }
     let text = format!("Missing: {}", file_name(path));
     clip.text(pos2(body.left() + 4.0, body.center().y), Align2::LEFT_CENTER, text, tiny(), MISSING_COL);
