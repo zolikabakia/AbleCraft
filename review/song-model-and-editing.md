@@ -27,10 +27,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Hold both in `sanitize` to the choices the menus offer (finite, 0 to 32 beats, in slots, the Arrangement, take lanes and frozen originals).
 
-### - [ ] 1255. Changing the Seg (Medium)
+### - [x] 1255. Changing the Seg (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:38 UTC. `set_warp_bpm` says by how much it stretched the clip, and the clip panel moves an Arrangement clip's `offset` by as much (`stretch_place`) - for Seg. BPM's drag, double-click, :2 and *2, and for a MIDI clip's Stretch x2 and /2.
+- **To verify:** `clippanel::stretch_tests::a_split_piece_plays_the_same_part_after_a_stretch` presses each of them in the panel.
 
 `src/model.rs:2203`: BPM (or :2 / *2) of a split or trimmed Arrangement audio clip makes it play a different part of the recording. `set_warp_bpm` and `scale_clip_time` stretch everything on the clip's own timeline, but the `ArrClip::offset` that says where the piece starts is in the same beats and nothing scales it. Stretch x2 or /2 on a split MIDI clip (src/clippanel.rs:919) has the same fault. Example: A warped 16-beat loop at 120 BPM is split at beat 8, so the right piece has offset 8 and starts 4.0 s into the audio. Pressing :2 makes warp_bpm 60 and the clip 8 beats long, but the offset stays 8. The piece now starts 8.0 s in (or wraps round to the loop start) instead of 4.0 s, although the hint says 'The clip stays the same stretch of audio'.
 

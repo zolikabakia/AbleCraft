@@ -47,7 +47,7 @@ pub fn parse(data: &[u8]) -> Result<MidiFile, String> {
         sig: smf.meters.first().map(|m| (m.1 as u32, m.2 as u32)).filter(|s| s.0 > 0 && s.1 > 0),
     };
     for t in &smf.tracks {
-        let name = t.name.trim().to_string();
+        let name = crate::model::short_name(t.name.trim());
         let mut by_ch: Vec<Vec<Note>> = vec![vec![]; 16];
         for n in &t.sequence.notes {
             by_ch[(n.channel & 15) as usize].push(note(n.pitch & 0x7f, beats(n.start), beats(n.length), n.velocity & 0x7f));

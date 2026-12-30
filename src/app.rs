@@ -12112,6 +12112,36 @@ mod app_tests {
         }
     }
 
+    /// A name of a million letters in a MIDI file is cut as it is read - it became the track's and
+    /// the clip's, once for every channel, and the views lay out every name each frame - and so are
+    /// the names in a Live Set (#1230).
+    #[test]
+    fn a_huge_name_in_a_file_is_cut() {
+        let td = crate::test_dir::TestDir::new("midi-1230");
+        // (its length as MIDI writes it: seven bits a byte, 1,048,576)
+        let mut ev = vec![0x00, 0xFF, 0x03, 0xC0, 0x80, 0x00];
+        ev.extend(std::iter::repeat_n(b'n', 1 << 20));
+        for ch in 0..3u8 {
+            ev.extend_from_slice(&[0x00, 0x90 | ch, 60, 100, 0x60, 0x80 | ch, 60, 0]);
+        }
+        ev.extend_from_slice(&[0x00, 0xFF, 0x2F, 0x00]);
+        let mut file = b"MThd\0\0\0\x06\0\x01\0\x01\0\x60MTrk".to_vec();
+        file.extend_from_slice(&(ev.len() as u32).to_be_bytes());
+        file.extend_from_slice(&ev);
+        std::fs::write(td.join("long.mid"), &file).unwrap();
+        for view in [View::Session, View::Arrange] {
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            app.view = view;
+            app.finish_edit();
+            app.import_midi_path(&td.join("long.mid"));
+            let clips = |t: &crate::model::Track| -> Vec<String> { t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)).map(|c| c.name.clone()).collect() };
+            let names: Vec<String> = app.song.tracks.iter().filter(|t| !clips(t).is_empty()).flat_map(|t| clips(t).into_iter().chain([t.name.clone()])).collect();
+            assert_eq!(names.len(), 6, "a track and a clip for each channel: {}", app.status);
+            assert!(names.iter().all(|n| (200..=260).contains(&n.chars().count())), "{:?}", names.iter().map(String::len).collect::<Vec<_>>());
+        }
+    }
+
     /// `live_state` counts bars from 0, as `add_clip`, `transport` and `set_info` take them: the
     /// Set's start is bar 0, and the loop's start bar too (#365).
     #[test]

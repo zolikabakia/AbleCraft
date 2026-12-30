@@ -525,7 +525,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     if let Some(list) = child(live, "Locators").and_then(|l| child(l, "Locators")) {
         for l in list.children().filter(|c| c.has_tag_name("Locator")) {
             if let Some(t) = num(l, "Time") {
-                song.locators.push(Locator { beat: t.clamp(0.0, 1e6), name: val(l, "Name").unwrap_or("").to_string() });
+                song.locators.push(Locator { beat: t.clamp(0.0, 1e6), name: short_name(val(l, "Name").unwrap_or("")) });
             }
         }
         song.locators.sort_by(|a, b| a.beat.total_cmp(&b.beat));
@@ -561,7 +561,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     }
     // scenes
     if let Some(sc) = child(live, "Scenes") {
-        let names: Vec<String> = sc.children().filter(|c| c.has_tag_name("Scene")).map(|s| val(s, "Name").unwrap_or("").to_string()).collect();
+        let names: Vec<String> = sc.children().filter(|c| c.has_tag_name("Scene")).map(|s| short_name(val(s, "Name").unwrap_or(""))).collect();
         // (memory grows as tracks times scenes: a file past the limits is refused)
         if names.len() > MAX_SCENES {
             return Err(format!("This Live Set has {} scenes; AbleCraft opens Sets with up to {MAX_SCENES}.", names.len()));
@@ -589,7 +589,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             _ => continue,
         };
         let uid = song.uid();
-        let name = child(tn, "Name").and_then(|n| val(n, "UserName").filter(|v| !v.is_empty()).or_else(|| val(n, "EffectiveName"))).unwrap_or("Track").to_string();
+        let name = short_name(child(tn, "Name").and_then(|n| val(n, "UserName").filter(|v| !v.is_empty()).or_else(|| val(n, "EffectiveName"))).unwrap_or("Track"));
         let color = color_of(tn).unwrap_or(CLIP_COLORS[(uid as usize * 5) % CLIP_COLORS.len()]);
         let mut t = Track::new(uid, &name, kind, color);
         t.is_group = is_group;
@@ -783,7 +783,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             rk.on = false;
         }
         if let Some(n) = child(dn, "UserName").and_then(|n| n.attribute("Value")).filter(|v| !v.is_empty()) {
-            rk.preset = n.to_string();
+            rk.preset = short_name(n);
         }
         let mut chains = vec![];
         let mut maps = vec![];
@@ -802,7 +802,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             }
             let mixer = child(b, "MixerDevice");
             let gain = mixer.and_then(|m| manual(m, "Volume")).and_then(|v| fin::<f32>(&v)).unwrap_or(1.0);
-            let name = child(b, "Name").and_then(|n| val(n, "EffectiveName").or_else(|| n.attribute("Value"))).unwrap_or("Chain").to_string();
+            let name = short_name(child(b, "Name").and_then(|n| val(n, "EffectiveName").or_else(|| n.attribute("Value"))).unwrap_or("Chain"));
             let mut ch = Chain {
                 name,
                 devices: holder.devices,
@@ -884,7 +884,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         d.on = false;
     }
     if let Some(n) = child(dn, "UserName").and_then(|n| n.attribute("Value")).filter(|v| !v.is_empty()) {
-        d.preset = n.to_string();
+        d.preset = short_name(n);
     }
     apply_settings(dn, tag, &mut d, notes);
     match kind {
@@ -922,7 +922,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                     read_device(inner, &mut holder, song, cx, notes, depth + 1);
                 }
                 // (a pad plays one sample through audio effects: what else is on it is said)
-                let name = child(b, "Name").and_then(|n| val(n, "EffectiveName")).unwrap_or("Pad").to_string();
+                let name = short_name(child(b, "Name").and_then(|n| val(n, "EffectiveName")).unwrap_or("Pad"));
                 let mut dropped = vec![];
                 let devices = pad_effects(holder.devices, &mut dropped);
                 notes.skipped_devices.extend(dropped.into_iter().map(|x| format!("{x} (on the drum pad {name})")));
@@ -1155,7 +1155,7 @@ fn file_name(abs: &Option<String>, rel: &Option<String>) -> String {
 /// One clip. Times are in beats; an audio clip that isn't warped keeps its times in seconds
 /// in the file, so they are turned into beats at the Set's tempo.
 fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) -> Option<Clip> {
-    let name = val(cn, "Name").unwrap_or("").to_string();
+    let name = short_name(val(cn, "Name").unwrap_or(""));
     let color = color_of(cn).unwrap_or([0, 0, 0]);
     let audio = cn.has_tag_name("AudioClip");
     let warped = !audio || val(cn, "IsWarped") != Some("false");
@@ -1758,6 +1758,25 @@ pub(crate) mod tests {
         assert_eq!(c.launch_mode, LaunchMode::Gate);
         assert_eq!(c.launch_quant, Some(4.0));
         assert!(c.legato);
+    }
+
+    /// Every name in a Live Set is cut to 256 characters as it is read: the views lay out each in
+    /// full every frame (#1230).
+    #[test]
+    fn huge_names_are_cut() {
+        let long = "é".repeat(5_000);
+        let set = format!(
+            r#"<Ableton><LiveSet><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="{long}"/><UserName Value=""/></Name><DeviceChain><MainSequencer><ClipSlotList>
+            <ClipSlot Id="0"><ClipSlot><Value><MidiClip Id="0" Time="0"><CurrentStart Value="0"/><CurrentEnd Value="4"/><Name Value="{long}"/></MidiClip></Value></ClipSlot></ClipSlot></ClipSlotList></MainSequencer>
+            <DeviceChain><Devices><AudioEffectGroupDevice><UserName Value="{long}"/><Branches><AudioEffectBranch><Name><EffectiveName Value="{long}"/></Name></AudioEffectBranch></Branches></AudioEffectGroupDevice></Devices></DeviceChain></DeviceChain></MidiTrack></Tracks>
+            <Scenes><Scene Id="0"><Name Value="{long}"/></Scene></Scenes>
+            <Locators><Locators><Locator Id="0"><Time Value="4"/><Name Value="{long}"/></Locator></Locators></Locators></LiveSet></Ableton>"#
+        );
+        let (s, _) = parse_als_with(&set, Path::new("."), &[], false).expect("opens");
+        let t = &s.tracks[0];
+        let rack = t.devices.first().expect("the rack");
+        let names = [&t.name, &t.slots[0].as_ref().expect("the clip").name, &rack.preset, &rack.chains[0].name, &s.scenes[0].name, &s.locators[0].name];
+        assert_eq!(names.map(|n| n.chars().count()), [256; 6]);
     }
 
     /// An arrangement clip with its start marker past its loop start plays from the start marker

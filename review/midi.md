@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 1230. A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported (Medium)
+### - [x] 1230. A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:52 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:38 UTC. `model::short_name` cuts a name out of a file to 256 characters; the MIDI import uses it before the name is copied for each channel. The Live Set import had the same: its track, clip, scene, locator, chain, pad and device names go through it too.
+- **To verify:** `app_tests::a_huge_name_in_a_file_is_cut` imports a MIDI file in both views; `als::tests::huge_names_are_cut`.
 
 `src/midifile.rs:50`: `parse` keeps the name at any length (craft-midi doesn't limit it either) and copies it once per channel used. Import then makes it the track's and the clip's name, and the Session header clones and lays out the whole name every frame. Example: A .mid file holds one track with a 50 MB track-name event and one note on each of 16 channels. The import makes 16 parts, each with its own 50 MB name, which is copied again into the track and the clip. That is over 1.5 GB, and every frame then lays out names of 50 million characters, so the window stops answering.
 

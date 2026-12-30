@@ -242,10 +242,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
-- #1230 (Medium): A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported
+- #1230 (Medium - fixed, not yet verified): A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported
 - #1254 (High - fixed, not yet verified): A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched
-- #1255 (Medium): Changing the Seg
-- #1292 (Medium): Extract Chain turns a silenced chain back on
+- #1255 (Medium - fixed, not yet verified): Changing the Seg
+- #1292 (Medium - fixed, not yet verified): Extract Chain turns a silenced chain back on
 
 ## 73. Tool arguments (1 Medium)
 

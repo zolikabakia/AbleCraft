@@ -758,7 +758,13 @@ impl App {
         t.devices = c.devices;
         t.volume_db = c.vol_db;
         t.pan = c.pan;
-        self.notify(&format!("Chain \"{}\" is on a track of its own now.", c.name));
+        // (off or soloed as it was: a silenced chain sounded at once. A track has no zones: the
+        // ones it had are named - #1292)
+        (t.mute, t.solo) = (c.mute, c.solo);
+        let zones = [("Key", c.key_lo > 0 || c.key_hi < 127), ("Velocity", c.vel_lo > 1 || c.vel_hi < 127), ("Chain", c.sel_lo > 0 || c.sel_hi < 127)];
+        let lost: Vec<&str> = zones.iter().filter(|z| z.1).map(|z| z.0).collect();
+        let lost = if lost.is_empty() { String::new() } else { format!(" A track has no zones: it plays without its {} zone{}.", lost.join(" and "), if lost.len() == 1 { "" } else { "s" }) };
+        self.notify(&format!("Chain \"{}\" is on a track of its own now.{lost}", c.name));
         true
     }
 }
@@ -866,6 +872,50 @@ mod extract_place_tests {
         let c = chain(&mut app);
         assert!(app.extract_chain(c));
         assert!(app.song.tracks[3].group.is_none() && app.song.tracks[3].name.ends_with("Wet"), "after the group's members");
+    }
+}
+
+/// Extract Chain from the chain's own menu: the track is off or soloed as the chain was, with its
+/// volume and pan, and the notice names the zones a track can't have (#1292).
+#[cfg(test)]
+mod extract_state_tests {
+    use crate::app::{App, DetailMode};
+    use crate::model::{Chain, Song, TrackKind, TrackRef};
+
+    #[test]
+    fn an_extracted_chain_stays_off_or_soloed() {
+        for (mute, solo, zones) in [(true, false, false), (false, true, true), (false, false, false)] {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            let t = app.song.add_track(TrackKind::Midi, 0);
+            let mut rack = app.song.device("rack").unwrap();
+            let synth = app.song.device("subtractive_synth").unwrap();
+            let mut low = Chain { name: "Low".into(), devices: vec![synth], vol_db: -3.0, mute, solo, ..Default::default() };
+            if zones {
+                (low.key_hi, low.vel_lo) = (47, 64);
+            }
+            rack.chains = vec![Chain { name: "Rest".into(), ..Default::default() }, low];
+            let row = egui::Id::new(("rk_ch", rack.uid, 1usize));
+            app.song.tracks[t].devices = vec![rack];
+            app.finish_edit();
+            app.sel.set_track(TrackRef::Track(t));
+            app.detail = DetailMode::Devices;
+            app.show_detail = true;
+            let mut h = crate::testui::Harness::new(1600.0, 360.0);
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let r = h.rect_of(row).expect("the chain's row");
+            h.click(r.center(), true, &mut view);
+            assert!(h.click_label("Extract Chain", &mut view), "{:?}", h.labels());
+            drop(view);
+            let n = &app.song.tracks[t + 1];
+            assert!(n.name.ends_with("Low") && n.volume_db == -3.0, "{}: {}", n.name, app.status);
+            assert_eq!((n.mute, n.solo), (mute, solo), "as the chain was");
+            assert_eq!(app.song.tracks[t].devices[0].chains.len(), 1, "it left the rack");
+            let told = app.status.contains("Key and Velocity zones");
+            assert!(told == zones && !app.status.contains("Chain zone"), "{}", app.status);
+        }
     }
 }
 

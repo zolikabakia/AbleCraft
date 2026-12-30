@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 87 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 90 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 63 | Nothing to verify yet |
+| Open, not fixed (here) | 60 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -304,7 +304,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1232 | Security and network | Medium | Wrongly typed values inside a note are silently replaced by defaults, so an assistant or script can write a clip with every note in the wrong place | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:35 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 1230 | MIDI | Medium | A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported | Open | 2026-12-30 18:52 |  |  |
+| 1230 | MIDI | Medium | A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported | Fixed, not yet verified | 2026-12-30 18:52 | 2026-12-30 20:38 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
@@ -336,7 +336,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1288 | Interface | Medium | Only the first few stored macro variations of a rack can be reached | Open | 2026-12-30 19:20 |  |  |
 | 1289 | Interface | Medium | A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there | Open | 2026-12-30 19:20 |  |  |
 | 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Open | 2026-12-30 19:20 |  |  |
-| 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Open | 2026-12-30 19:20 |  |  |
+| 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:38 |  |
 | 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Open | 2026-12-30 19:20 |  |  |
 | 1294 | Interface | Medium | The crossfader's position is not part of the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:30 |  |
 | 1296 | Interface | Medium | Tags a person adds to a sample disappear or land on other files when samples share a name | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
@@ -423,7 +423,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1319 | Code quality | Low | The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905 | Open | 2026-12-30 19:28 |  |  |
 | 1254 | Song model and editing | High | A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:35 |  |
 | 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Open | 2026-12-30 19:09 |  |  |
-| 1255 | Song model and editing | Medium | Changing the Seg | Open | 2026-12-30 19:01 |  |  |
+| 1255 | Song model and editing | Medium | Changing the Seg | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:38 |  |
 | 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
 | 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:26 |  |
 | 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |

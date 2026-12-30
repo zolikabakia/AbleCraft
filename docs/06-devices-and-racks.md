@@ -85,7 +85,8 @@ and Solo. Instrument racks layer or split sounds; effect racks run effects in pa
 - The **Chain Mixer** (the round button in a rack track's title) shows the chains as mixer
   columns beside the track.
 - Right-click a device > **Group** makes a rack of it; **Ungroup** takes the devices back out;
-  **Extract Chain** turns a chain into a device of its own.
+  right-click a chain > **Extract Chain** moves it to a track of its own, with its volume, pan,
+  On and Solo (a track has no key, velocity or chain zones: the notice says when it had one).
 
 ## Plug-ins
 

@@ -442,10 +442,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Take the nearer edge, and for a tiny zone choose the edge by the drag's direction.
 
-### - [ ] 1292. Extract Chain turns a silenced chain back on (Medium)
+### - [x] 1292. Extract Chain turns a silenced chain back on (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:38 UTC. Extract Chain gives the track the chain's On and Solo; a track has no zones, so the notice names the key, velocity or chain zone it plays without. The manual says what Extract Chain does.
+- **To verify:** `rackview::extract_state_tests::an_extracted_chain_stays_off_or_soloed` through the chain's menu.
 
 `src/rackview.rs:759`: `extract_chain` copies the chain's devices, name, volume and pan, but not its mute or solo, and it drops the key, velocity and select zones without saying so. Example: Switch a rack chain off, then choose Extract Chain. The new track sounds at once. A chain limited to the low keys now answers to the whole keyboard.
 

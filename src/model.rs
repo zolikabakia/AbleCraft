@@ -2268,7 +2268,7 @@ impl GridLines {
 
 /// Changes a warped clip's tempo, keeping the same stretch of audio between its markers (they
 /// are in beats, so they scale with it).
-pub fn set_warp_bpm(c: &mut Clip, bpm: f64) {
+pub fn set_warp_bpm(c: &mut Clip, bpm: f64) -> f64 {
     let bpm = clamp_tempo(bpm);
     // (no tempo yet: the one asked for, as it will be kept - a 10 asked for is 20)
     let old = if c.warp_bpm > 0.0 { c.warp_bpm } else { bpm };
@@ -2279,6 +2279,7 @@ pub fn set_warp_bpm(c: &mut Clip, bpm: f64) {
         m[0] *= k;
     }
     c.warp_bpm = bpm;
+    k
 }
 
 /// Stretches a clip's own timeline by `k`: its length, loop start, start and end markers, and
@@ -4222,6 +4223,13 @@ pub fn remap_lanes(lanes: &mut [AutoLane], map: &[(u64, u64)]) {
                 *dev = m.1;
             }
     }
+}
+
+/// A name out of a file, at most 256 characters of it (as an assistant's: `given_name` in
+/// src/mcp.rs): the views lay out every name in full each frame, and one of 50 MB froze them
+/// (#1230).
+pub fn short_name(name: &str) -> String {
+    name.chars().take(256).collect()
 }
 
 /// The furthest a clip, a note or a position on the timeline may reach, in beats (a million:

@@ -289,6 +289,17 @@ impl App {
         open
     }
 
+    /// The clip in the panel was stretched by `k`: where an Arrangement clip starts in it is on the
+    /// same beats, so it moves along - a split or trimmed piece played another part of the
+    /// recording, or other notes (#1255).
+    fn stretch_place(&mut self, k: f64) {
+        if let Some(crate::app::ClipSel::Arr(t, i)) = self.sel.clip()
+            && let Some(c) = self.song.tracks.get_mut(t).and_then(|t| t.arrangement.get_mut(i))
+        {
+            c.offset *= k;
+        }
+    }
+
     /// The left-hand clip panel. `changed` is set when the clip was edited.
     pub fn clip_panel(&mut self, ui: &mut egui::Ui, r: Rect, nc: &mut Clip, changed: &mut bool) {
         let p = ui.painter().with_clip_rect(r);
@@ -667,11 +678,11 @@ impl App {
                 let (bresp, bs) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_wbpm"), &format!("{bpm:.2}"), 4.0);
                 if bs != 0 && nc.warp {
                     let step = if ui.input(|i| i.modifiers.shift) { 0.01 } else { 1.0 };
-                    crate::model::set_warp_bpm(nc, bpm + bs as f64 * step);
+                    self.stretch_place(crate::model::set_warp_bpm(nc, bpm + bs as f64 * step));
                     *changed = true;
                 }
                 if bresp.double_clicked() && nc.warp {
-                    crate::model::set_warp_bpm(nc, self.song.tempo);
+                    self.stretch_place(crate::model::set_warp_bpm(nc, self.song.tempo));
                     *changed = true;
                 }
                 y += 22.0;
@@ -705,7 +716,7 @@ impl App {
                     let br = Rect::from_min_size(pos2(rx + k as f32 * (hw + 4.0), y), vec2(hw, 16.0));
                     let r = flat_btn(ui, br, Id::new(("cp_wbpm_k", k)), lab, false, nc.warp);
                     if r.clicked() && nc.warp {
-                        crate::model::set_warp_bpm(nc, bpm * f);
+                        self.stretch_place(crate::model::set_warp_bpm(nc, bpm * f));
                         *changed = true;
                     }
                     self.hint(&r, if k == 0 { "Halve the BPM" } else { "Double the BPM" }, "For a loop read at half or double its tempo.");
@@ -917,6 +928,7 @@ impl App {
                     if all {
                         // (the whole clip: its loop, markers and envelopes with it)
                         crate::model::scale_clip_time(nc, k);
+                        self.stretch_place(k);
                         nc.length = nc.length.max(0.25);
                     }
                     *changed = true;
@@ -1455,6 +1467,80 @@ fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
 fn loop_len_text(span: f64, bar: f64) -> String {
     let (b, bt, six) = crate::widgets::bbs_parts(span, bar);
     format!("{b}.  {bt}.  {six}")
+}
+
+/// The clip panel's tempo and stretch buttons on a piece of a split Arrangement clip.
+#[cfg(test)]
+mod stretch_tests {
+    use crate::app::{App, ClipSel, DetailMode};
+    use crate::model::{ArrClip, AudioData, AudioRef, Clip, Note, Song, TrackKind};
+
+    /// `:2`, `*2`, a drag and a double-click on Seg. BPM, and Stretch x2 and /2 on a MIDI clip: a
+    /// piece that starts inside its clip goes on starting at the same second of the audio, or the
+    /// same note (#1255).
+    #[test]
+    fn a_split_piece_plays_the_same_part_after_a_stretch() {
+        for (what, audio) in [("half", true), ("double", true), ("drag", true), ("double-click", true), ("x2", false), ("/2", false)] {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.song.tempo = 90.0;
+            let t = app.song.add_track(if audio { TrackKind::Audio } else { TrackKind::Midi }, 0);
+            let mut c = Clip::midi("loop", [0, 0, 0], 16.0);
+            if audio {
+                c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(8_000.0, vec![vec![0.1; 64_000]]))) });
+                c.warp = true;
+                c.warp_bpm = 120.0;
+            } else {
+                c.notes = (0..16).map(|k| Note { pitch: 40 + k, start: k as f64, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
+            }
+            // (split at beat 9: the right piece is the one in the panel, the left stays as it is)
+            let mut right = ArrClip::new(9.0, 7.0, c.clone());
+            right.offset = 9.0;
+            app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 9.0, c), right];
+            app.song.fix();
+            app.finish_edit();
+            app.sel.set_clip(Some(ClipSel::Arr(t, 1)));
+            app.detail = DetailMode::Clip;
+            app.show_detail = true;
+            let mut h = crate::testui::Harness::new(1500.0, 1400.0);
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let id = match what {
+                "half" => egui::Id::new(("cp_wbpm_k", 0usize)),
+                "double" => egui::Id::new(("cp_wbpm_k", 1usize)),
+                "x2" => egui::Id::new("cp_x2"),
+                "/2" => egui::Id::new("cp_d2"),
+                _ => egui::Id::new("cp_wbpm"),
+            };
+            let at = h.rect_of(id).unwrap_or_else(|| panic!("{what}: not shown")).center();
+            let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            if what == "drag" {
+                h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+                h.frame(vec![button(true)], &mut view);
+                for k in 1..12 {
+                    h.frame(vec![egui::Event::PointerMoved(at - egui::vec2(0.0, 6.0 * k as f32))], &mut view);
+                }
+                h.frame(vec![button(false)], &mut view);
+            } else {
+                h.click(at, false, &mut view);
+                if what == "double-click" {
+                    h.click(at, false, &mut view);
+                }
+            }
+            drop(view);
+            let a = &app.song.tracks[t].arrangement;
+            let now = &a[1];
+            if audio {
+                assert!((now.clip.warp_bpm - 120.0).abs() > 1.0, "{what}: the tempo changed: {}", now.clip.warp_bpm);
+                assert!((now.offset * 60.0 / now.clip.warp_bpm - 4.5).abs() < 1e-6, "{what}: starts {} s into the audio, 4.5 before", now.offset * 60.0 / now.clip.warp_bpm);
+            } else {
+                assert_ne!(now.clip.notes[9].start, 9.0, "{what}: stretched");
+                assert!((now.offset - now.clip.notes[9].start).abs() < 1e-9, "{what}: starts at beat {}, its first note is at {}", now.offset, now.clip.notes[9].start);
+            }
+            assert_eq!((now.start, now.len, a[0].offset), (9.0, 7.0, 0.0), "{what}: its place in the Arrangement stays, and the other piece");
+        }
+    }
 }
 
 #[cfg(test)]
