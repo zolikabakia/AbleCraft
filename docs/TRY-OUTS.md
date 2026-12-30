@@ -62,6 +62,8 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 1305 | Write a few lines in the Script window, close AbleCraft without saving them, then uninstall and say Yes to removing the settings. | `script-draft.luau` is still in the app's data folder; after installing again the lines are back in the editor. |
 | 1086 | In a command window, start `ablecraft-cli --stress report.md` and press Ctrl+C. | No `ablecraft.exe` is left in Task Manager. |
 | 1187 | Install, then run a newer setup and choose another folder. | The copy in the old folder is gone, and one AbleCraft is listed under installed apps. |
+| 1307 | Install, start `ablecraft-cli --mcp-stdio` from that folder in a command window, then run a newer setup and choose another folder. | The setup asks to close it, or says at the end which of the old programs is still there. |
+| 1308 | Install with both boxes ticked, then run a newer setup, choose another folder and untick both. | Double-clicking a Set and the desktop shortcut both open the new copy; uninstalling takes both away. |
 | 1188 | Uninstall while AbleCraft is open. | It asks you to close AbleCraft first, and nothing is removed until it is closed. |
 
 ## In the popped-out windows
@@ -86,6 +88,8 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 308 | Happens by itself once there are more than 30 fix-list issues. | No second "fix list (main)" issue appears. |
 | 430 | Two pushes to main a few minutes apart, while the first one's release is uploading. | The first release has all its files. |
 | 1185 | While the newest commit's release job waits, re-run an older Build run on main. | The newest commit still gets its release, marked Latest. |
+| 1306 | After the next two pushes, open a Build run and look at "Post Run Swatinem/rust-cache" and the caches list (Actions > Caches). | The caches are hundreds of MB, one for each system of the tests, and the second run compiles far less. |
+| 1310 | Push to a branch and delete it on GitHub while its Review run is still going. | Its "fix list" issue stays closed. |
 | 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
 
 ## Can only be read, not shown

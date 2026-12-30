@@ -69,7 +69,7 @@ Source: "{#AppCli}"; DestDir: "{app}"; DestName: "ablecraft-cli.exe"; Flags: ign
 
 [Icons]
 Name: "{autoprograms}\AbleCraft"; Filename: "{app}\ablecraft.exe"
-Name: "{autodesktop}\AbleCraft"; Filename: "{app}\ablecraft.exe"; Tasks: desktopicon
+Name: "{autodesktop}\AbleCraft"; Filename: "{app}\ablecraft.exe"; Check: WantsShortcut
 
 [Registry]
 ; where it went and which version, for the next update and for AbleCraft itself
@@ -77,11 +77,11 @@ Name: "{autodesktop}\AbleCraft"; Filename: "{app}\ablecraft.exe"; Tasks: desktop
 ; never share one key, and uninstalling one leaves the other's - #559)
 Root: HKA; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
-; the .ablecraft file type
-Root: HKA; Subkey: "Software\Classes\.ablecraft"; ValueType: string; ValueName: ""; ValueData: "AbleCraft.Set"; Flags: uninsdeletevalue; Tasks: assoc
-Root: HKA; Subkey: "Software\Classes\AbleCraft.Set"; ValueType: string; ValueName: ""; ValueData: "AbleCraft Set"; Flags: uninsdeletekey; Tasks: assoc
-Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ablecraft.exe,0"; Tasks: assoc
-Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ablecraft.exe"" ""%1"""; Tasks: assoc
+; the .ablecraft file type (`OpensSets`: when its task is ticked, or it opens the copy that goes)
+Root: HKA; Subkey: "Software\Classes\.ablecraft"; ValueType: string; ValueName: ""; ValueData: "AbleCraft.Set"; Flags: uninsdeletevalue; Check: OpensSets
+Root: HKA; Subkey: "Software\Classes\AbleCraft.Set"; ValueType: string; ValueName: ""; ValueData: "AbleCraft Set"; Flags: uninsdeletekey; Check: OpensSets
+Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ablecraft.exe,0"; Check: OpensSets
+Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ablecraft.exe"" ""%1"""; Check: OpensSets
 
 [Run]
 Filename: "{app}\ablecraft.exe"; Description: "Start AbleCraft"; Flags: nowait postinstall skipifsilent
@@ -94,11 +94,48 @@ const
 var
   // where the install being updated is, and its uninstaller, as they were before this setup
   OldDir, OldUninstaller: String;
+  // whether .ablecraft files, and the desktop shortcut, opened that install when this setup began
+  SetsOpenOld, ShortcutOpensOld: Boolean;
 
 // The registry this setup's mode writes to: all users' (HKLM) or this user's (HKCU).
 function ModeRoot(): Integer;
 begin
   if IsAdminInstallMode() then Result := HKLM else Result := HKCU;
+end;
+
+// Looks up what opens the install in `OldDir` (before anything is changed): the .ablecraft file
+// type in this setup's mode, and the desktop shortcut.
+procedure FindWhatOpensOld();
+var
+  Old, Command, Link: String;
+  Shell: Variant;
+begin
+  if OldDir = '' then
+    Exit;
+  Old := AddBackslash(OldDir) + 'ablecraft.exe';
+  if RegQueryStringValue(ModeRoot(), 'Software\Classes\AbleCraft.Set\shell\open\command', '', Command) then
+    SetsOpenOld := Pos(Lowercase(Old), Lowercase(Command)) > 0;
+  Link := ExpandConstant('{autodesktop}\AbleCraft.lnk');
+  if FileExists(Link) then
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    ShortcutOpensOld := CompareText(Shell.CreateShortcut(Link).TargetPath, Old) = 0;
+  except
+    // (a shortcut that can't be read is left as it is)
+  end;
+end;
+
+// The file type, and the desktop shortcut, are written when their tasks are ticked, and also when
+// they open the install this one replaces: unticked after a move to another folder, they went on
+// naming a program that was taken away (#1308).
+function OpensSets(): Boolean;
+begin
+  Result := WizardIsTaskSelected('assoc') or SetsOpenOld;
+end;
+
+function WantsShortcut(): Boolean;
+begin
+  Result := WizardIsTaskSelected('desktopicon') or ShortcutOpensOld;
 end;
 
 // The installed version (from the last install in this setup's mode), or '' when there is none.
@@ -131,11 +168,15 @@ begin
   end;
 end;
 
-// The copy in the folder installed to before is closed too when it runs (#1187).
+// The copy in the folder installed to before is closed too when it runs (#1187), its command-line
+// program as well: an assistant or a terminal may be using it (#1307).
 procedure RegisterExtraCloseApplicationsResources();
 begin
   if OldDir <> '' then
+  begin
     RegisterExtraCloseApplicationsResource(False, AddBackslash(OldDir) + 'ablecraft.exe');
+    RegisterExtraCloseApplicationsResource(False, AddBackslash(OldDir) + 'ablecraft-cli.exe');
+  end;
 end;
 
 // Installed into another folder than last time: the old program and its uninstaller are taken
@@ -144,12 +185,12 @@ end;
 // own files, and the folder when nothing else is in it.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Old: String;
+  Old, Left: String;
 begin
   if (CurStep <> ssPostInstall) or (OldDir = '') then
     Exit;
   Old := AddBackslash(OldDir);
-  if not FileExists(Old + 'ablecraft.exe') then
+  if not FileExists(Old + 'ablecraft.exe') and not FileExists(Old + 'ablecraft-cli.exe') then
     Exit;
   if SameFolder(OldDir, ExpandConstant('{app}')) then
     Exit;
@@ -162,9 +203,15 @@ begin
     DeleteFile(ChangeFileExt(OldUninstaller, '.msg'));
   end;
   RemoveDir(OldDir);
-  if FileExists(Old + 'ablecraft.exe') and not WizardSilent() then
-    MsgBox('AbleCraft is in its new folder now. The old copy couldn''t be removed: delete '
-      + Old + 'ablecraft.exe yourself.', mbInformation, MB_OK);
+  // (each program that is still there is named: the command-line one stayed without a word - #1307)
+  Left := '';
+  if FileExists(Old + 'ablecraft.exe') then
+    Left := #13#10 + Old + 'ablecraft.exe';
+  if FileExists(Old + 'ablecraft-cli.exe') then
+    Left := Left + #13#10 + Old + 'ablecraft-cli.exe';
+  if (Left <> '') and not WizardSilent() then
+    MsgBox('AbleCraft is in its new folder now. The old copy couldn''t be removed whole; delete this yourself:'
+      + Left, mbInformation, MB_OK);
 end;
 
 // -1, 0 or 1 as version a is older than, the same as or newer than b (x.y.z, numbers only;
@@ -234,6 +281,7 @@ begin
   Result := True;
   if not RegQueryStringValue(ModeRoot(), 'Software\AbleCraft', 'InstallDir', OldDir) then
     OldDir := '';
+  FindWhatOpensOld();
   if RegQueryStringValue(ModeRoot(), 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B2F8E4C-5A1D-4C3B-9E7F-2D8A41C0B7A1}_is1',
     'UninstallString', OldUninstaller) then
     OldUninstaller := RemoveQuotes(OldUninstaller)

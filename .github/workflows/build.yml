@@ -35,6 +35,10 @@ jobs:
         with:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
+          # and leaves out: the cache was empty, and every job built everything - #1306)
+          cache-workspace-crates: true
       - name: Build and package
         id: build
         env:
@@ -76,6 +80,10 @@ jobs:
       - name: Install Linux system libraries
         run: sh tools/install-linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
+          # and leaves out: the cache was empty, and every job built everything - #1306)
+          cache-workspace-crates: true
       - name: Build and package AppImage
         id: build
         env:
@@ -118,6 +126,10 @@ jobs:
         with:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
+          # and leaves out: the cache was empty, and every job built everything - #1306)
+          cache-workspace-crates: true
       - name: Build exe
         id: build
         shell: bash
@@ -169,6 +181,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sh tools/install-linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
+          # and leaves out: the cache was empty, and every job built everything - #1306)
+          cache-workspace-crates: true
+          # (a cache for each system: Ubuntu 22.04 and 24.04 shared one, and what is built on the
+          # newer needs a newer glibc)
+          key: ${{ matrix.runner }}
       - name: Clippy
         # (this system's own code - cfg(windows), cfg(target_os = "macos") - is linted here too)
         shell: bash

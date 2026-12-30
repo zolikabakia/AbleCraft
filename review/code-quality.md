@@ -39,10 +39,12 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Add Track::clips_mut(&mut self) -> impl Iterator<Item = &mut Clip> without the frozen track (as the new TimeChunk::clips_mut does for a time chunk), use it in the seven places, and make each_clip_mut that loop plus its frozen recursion.
 
-### - [ ] 1314. Six tests cut one routine out of the Windows setup script with the same split expression (Low)
+### - [x] 1314. Six tests cut one routine out of the Windows setup script with the same split expression (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:28 UTC, commit `82bcaf2f` (Cycle 15 duplicate and filler check)
+- **Fixed:** 2026-12-30 22:14 UTC. `routine(iss, head)` in the packaging tests, used in all six places and by the new setup tests
+- **To verify:** the packaging tests pass (main.rs)
 
 `src/main.rs:756`: `iss.split("function X").nth(1).and_then(|s| s.split("\nend;").next()).expect(..)` is at main.rs:756, 782, 784, 900, 913 and 914; four of them came with this fix run. Example: Six long copies of one parsing rule in the setup tests; a change in how the script ends its routines means six edits.
 

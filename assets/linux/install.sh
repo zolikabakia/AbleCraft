@@ -84,7 +84,10 @@ case "$1" in
 esac
 
 if [ "$1" = "--remove" ]; then
-    rm -f "${old_dir:-$HOME/.local/bin}/ablecraft" "$apps_dir/ablecraft.desktop" "$mime_dir/packages/ablecraft-mime.xml"
+    program="${old_dir:-$HOME/.local/bin}/ablecraft"
+    # (an older install.sh put the program inside a folder of that name: only that file goes)
+    if [ -d "$program" ]; then program="$program/ablecraft.new"; fi
+    rm -f "$program" "$apps_dir/ablecraft.desktop" "$mime_dir/packages/ablecraft-mime.xml"
     for d in "$icons_dir"/*/apps; do
         rm -f "$d/ablecraft.png"
     done
@@ -108,6 +111,13 @@ case "$bin_dir" in
         echo "The install folder's path can't hold \" \` \$ or \\ : choose another with --dir" >&2
         exit 1 ;;
 esac
+
+# (a folder named ablecraft there - the source, cloned - can't become the program: `mv` put it
+# inside that folder and the menu entry started nothing - #1309)
+if [ -d "$bin_dir/ablecraft" ]; then
+    echo "$bin_dir/ablecraft is a folder, so the program can't be put there: choose another place with --dir" >&2
+    exit 1
+fi
 
 # the program: the download's, or the source folder's build (in CARGO_TARGET_DIR when that is
 # set, as the build scripts use it; a relative one from the source folder - #632)

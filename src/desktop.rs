@@ -347,7 +347,13 @@ mod install_script_tests {
     /// Runs `script` (an install.sh) with `args` in the home folder `home`, with `env` set too;
     /// it must succeed.
     fn run_script(script: &Path, home: &Path, args: &[&OsStr], env: &[(&str, &Path)]) {
-        let out = std::process::Command::new("sh")
+        let out = output_of(script, home, args, env);
+        assert!(out.status.success(), "install.sh: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// As `run_script`, whatever comes of it.
+    fn output_of(script: &Path, home: &Path, args: &[&OsStr], env: &[(&str, &Path)]) -> std::process::Output {
+        std::process::Command::new("sh")
             .arg(script)
             .args(args)
             .env("HOME", home)
@@ -357,8 +363,35 @@ mod install_script_tests {
             .env_remove("ABLECRAFT_VERSION")
             .stdin(std::process::Stdio::null())
             .output()
-            .expect("sh runs");
-        assert!(out.status.success(), "install.sh: {}", String::from_utf8_lossy(&out.stderr));
+            .expect("sh runs")
+    }
+
+    /// A folder named `ablecraft` where the program is to go (the source, cloned) stops the
+    /// install before anything is copied, and an install an older script made that way is taken
+    /// out by --remove, the folder's own files kept (#1309).
+    #[test]
+    fn a_folder_in_the_programs_place_stops_the_install() {
+        let td = crate::test_dir::TestDir::new("install-sh-folder");
+        let root = td.path().to_path_buf();
+        let dl = download(&root, b"#!/bin/sh\n");
+        std::fs::write(dl.join("VERSION"), "1.0.0\n").unwrap();
+        let (home, bin) = (root.join("home"), root.join("bin"));
+        let clone = bin.join("ablecraft");
+        std::fs::create_dir_all(&clone).unwrap();
+        std::fs::write(clone.join("README.md"), "mine").unwrap();
+        let script = dl.join("install.sh");
+        let out = output_of(&script, &home, &[OsStr::new("--dir"), bin.as_os_str()], &[]);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && said.contains("is a folder"), "{said}");
+        assert_eq!((std::fs::read_dir(&clone).unwrap().count(), std::fs::read_dir(&bin).unwrap().count()), (1, 1), "nothing copied");
+        assert!(!home.join(".local/share/applications/ablecraft.desktop").exists(), "no menu entry");
+        // (as the script before left it)
+        std::fs::write(clone.join("ablecraft.new"), "program").unwrap();
+        std::fs::create_dir_all(home.join(".config/AbleCraft")).unwrap();
+        std::fs::write(home.join(".config/AbleCraft/install.conf"), format!("dir={}\nversion=1.0.0\n", bin.display())).unwrap();
+        run_script(&script, &home, &[OsStr::new("--remove")], &[]);
+        assert!(!clone.join("ablecraft.new").exists() && clone.join("README.md").exists());
+        assert!(!home.join(".config/AbleCraft/install.conf").exists());
     }
 
     /// The download `dl`, as `version`, installed in the home folder `home` with `args`.

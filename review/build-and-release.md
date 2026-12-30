@@ -240,28 +240,34 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Add 'script-draft.luau' to KeptAtUninstall and to the test `uninstall_keeps_the_audio_sets_may_use`.
 
-### - [ ] 1307. Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word (Low)
+### - [x] 1307. Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:14 UTC. Both programs of the old folder are asked to close, and the notice names each one that is still there. #1187's fix registered only the window's program. Inno Setup isn't on the computer the fix was made on, so the changed script was not compiled there
+- **To verify:** `the_setup_takes_the_old_copy_from_another_folder_away` (main.rs), a setup built by CI, and the row in docs/TRY-OUTS.md
 
 `tools/ablecraft-setup.iss:138`: Only the old folder's ablecraft.exe is registered to be closed (line 138), the result of deleting the cli at line 157 is ignored, and the 'couldn't be removed' notice at line 165 looks only for ablecraft.exe. Example: A terminal or an assistant is running C:\Apps\AbleCraft\ablecraft-cli.exe while the setup installs into D:\Music\AbleCraft. The old ablecraft.exe is removed, but the cli is locked and stays, so its folder stays too. No message appears, and the leftover cli now only says 'AbleCraft isn't beside it'.
 
 **Fix:** Register the old ablecraft-cli.exe too, and show the notice when either file is still there.
 
-### - [ ] 1308. After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone (Low)
+### - [x] 1308. After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:14 UTC. The setup looks up, before it changes anything, whether the file type and the desktop shortcut open the copy it replaces; those that do are written for the new folder even with their boxes unticked. Not compiled here either (see #1307)
+- **To verify:** `what_opened_the_old_copy_opens_the_new_one` (main.rs), a setup built by CI, and the row in docs/TRY-OUTS.md
 
 `tools/ablecraft-setup.iss:156`: CurStepChanged deletes the old program, but the old `AbleCraft.Set` registry command and the desktop shortcut are rewritten only when their tasks are ticked this time. Example: The first install has 'Open .ablecraft Sets with AbleCraft' and the desktop shortcut ticked. The update picks a new folder and the person unticks both. The old ablecraft.exe is deleted, while HKCU\Software\Classes\AbleCraft.Set\shell\open\command and the shortcut still name it, so both fail with a missing program.
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
 
-### - [ ] 1309. The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` (Low)
+### - [x] 1309. The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:14 UTC. install.sh stops with an error, before anything is copied, when a folder has the program's name; --remove takes out what the old script put inside such a folder, and nothing else of it
+- **To verify:** `a_folder_in_the_programs_place_stops_the_install` (desktop.rs, Linux: the script itself is run)
 
 `assets/linux/install.sh:149`: `mv -f ablecraft.new ablecraft` then moves the program inside that folder instead of replacing a file. Example: The source is cloned to ~/ablecraft and the person runs `sh install.sh --dir ~`. The program lands at ~/ablecraft/ablecraft.new, the menu entry runs the folder ~/ablecraft and does nothing, and the script prints that AbleCraft is in the app menu. A later --remove can't delete it either, as `rm -f` fails on a folder.
 

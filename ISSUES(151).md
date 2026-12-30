@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 132 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 138 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 18 | Nothing to verify yet |
+| Open, not fixed (here) | 12 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -389,14 +389,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
-| 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Open | 2026-12-30 19:20 |  |  |
-| 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Open | 2026-12-30 19:20 |  |  |
-| 1309 | Build and release | Low | The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` | Open | 2026-12-30 19:20 |  |  |
-| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Open | 2026-12-30 19:20 |  |  |
+| 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
+| 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
+| 1309 | Build and release | Low | The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
+| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
-| 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Open | 2026-12-30 19:20 |  |  |
+| 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1234 | Files | Medium | A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1235 | Files | Medium | An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
 | 1236 | Files | Medium | SFZ regions meant only for legato playing sound on every note, on top of the normal ones | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
@@ -415,7 +415,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1311 | Code quality | Low | The choice of what a MIDI effect does to the block's notes is written out three times | Open | 2026-12-30 19:28 |  |  |
 | 1312 | Code quality | Low | The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand | Open | 2026-12-30 19:28 |  |  |
 | 1313 | Code quality | Low | The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain | Open | 2026-12-30 19:28 |  |  |
-| 1314 | Code quality | Low | Six tests cut one routine out of the Windows setup script with the same split expression | Open | 2026-12-30 19:28 |  |  |
+| 1314 | Code quality | Low | Six tests cut one routine out of the Windows setup script with the same split expression | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:14 |  |
 | 1315 | Code quality | Low | click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three | Open | 2026-12-30 19:28 |  |  |
 | 1316 | Code quality | Low | The new clip editor tests write the move, press and release frames of a click by hand three times | Open | 2026-12-30 19:28 |  |  |
 | 1317 | Code quality | Low | Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper | Open | 2026-12-30 19:28 |  |  |

@@ -31,9 +31,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1188 (Medium - fixed, not yet verified): Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back
 - #1211 (High - fixed, not yet verified): The macOS Intel package can't be made: the disk image runs out of space, so no platform gets a release
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
-- #1307 (Low): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
-- #1308 (Low): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
-- #1309 (Low): The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft`
+- #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
+- #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
+- #1309 (Low - fixed, not yet verified): The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft`
 
 ## 46. Imported and collected files (1 High)
 
@@ -159,8 +159,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Each commit gets its own release, published and marked Latest by a check that fails loudly.
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
-- #1306 (Medium): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
-- #1310 (Low): A deleted branch's fix-list issue can come back open and stay open
+- #1306 (Medium - fixed, not yet verified): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
+- #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
 ## 90. Copies and stranded comments (10 Low)
 
@@ -170,7 +170,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1311 (Low): The choice of what a MIDI effect does to the block's notes is written out three times
 - #1312 (Low): The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand
 - #1313 (Low): The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain
-- #1314 (Low): Six tests cut one routine out of the Windows setup script with the same split expression
+- #1314 (Low - fixed, not yet verified): Six tests cut one routine out of the Windows setup script with the same split expression
 - #1315 (Low): click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three
 - #1316 (Low): The new clip editor tests write the move, press and release frames of a click by hand three times
 - #1317 (Low): Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper

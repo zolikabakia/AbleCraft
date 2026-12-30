@@ -680,6 +680,11 @@ mod packaging_tests {
     use super::*;
     use crate::test_dir::repo_text;
 
+    /// The routine `head` ("function X", "procedure X") of the Windows setup script, up to its end.
+    fn routine<'a>(iss: &'a str, head: &str) -> &'a str {
+        iss.split(head).nth(1).and_then(|s| s.split("\nend;").next()).unwrap_or_else(|| panic!("the setup has no {head}"))
+    }
+
     /// The repo packer copies only what `build-files.txt` lists; a checkout of that must build.
     /// Every file and folder the build reads has to be on the list (the person's GitHub copy
     /// once lacked `docs/`, which the manual is built from, and didn't build).
@@ -768,7 +773,7 @@ mod packaging_tests {
     fn the_uninstaller_asks_for_a_running_ablecraft_to_be_closed() {
         let iss = repo_text("tools/ablecraft-setup.iss").expect("the setup script");
         assert!(iss.contains(&format!("RunningMutexes = '{}';", RUNNING_MUTEXES.join(","))), "the names the program holds");
-        let ask = iss.split("function InitializeUninstall").nth(1).and_then(|s| s.split("\nend;").next()).expect("the uninstaller's start");
+        let ask = routine(&iss, "function InitializeUninstall");
         assert!(ask.contains("CheckForMutexes(RunningMutexes)") && ask.contains("MB_OKCANCEL"), "{ask}");
         // (the first thing the program does; its line's own start is looked for, which no test has)
         let main = repo_text("src/main.rs").expect("this file");
@@ -794,14 +799,87 @@ mod packaging_tests {
     #[test]
     fn the_setup_takes_the_old_copy_from_another_folder_away() {
         let iss = repo_text("tools/ablecraft-setup.iss").expect("the setup script");
-        let start = iss.split("function InitializeSetup").nth(1).and_then(|s| s.split("\nend;").next()).expect("the setup's start");
+        let start = routine(&iss, "function InitializeSetup");
         assert!(start.find("'InstallDir', OldDir").expect("the old folder is read") < start.find("Exit;").unwrap(), "in a silent update too: {start}");
-        let step = iss.split("procedure CurStepChanged").nth(1).and_then(|s| s.split("\nend;").next()).expect("the step after installing");
+        let step = routine(&iss, "procedure CurStepChanged");
         let same = step.find("SameFolder(OldDir, ExpandConstant('{app}'))").expect("the same folder is left alone");
         for gone in ["DeleteFile(Old + 'ablecraft.exe')", "DeleteFile(Old + 'ablecraft-cli.exe')", "DeleteFile(OldUninstaller)"] {
             assert!(same < step.find(gone).unwrap_or_else(|| panic!("{gone} is missing")), "{step}");
         }
+        // both programs are asked to close first, and each that is still there is named (#1307)
+        let close = routine(&iss, "procedure RegisterExtraCloseApplicationsResources");
+        let told = step.split("RemoveDir(OldDir);").nth(1).expect("the folder goes last");
+        for exe in ["ablecraft.exe", "ablecraft-cli.exe"] {
+            assert!(close.contains(&format!("RegisterExtraCloseApplicationsResource(False, AddBackslash(OldDir) + '{exe}');")), "{exe}: {close}");
+            assert!(told.contains(&format!("if FileExists(Old + '{exe}') then\n    Left := ")), "{exe}: {told}");
+        }
+        assert!(told.contains("if (Left <> '') and not WizardSilent() then\n    MsgBox(") && told.contains("+ Left, mbInformation"), "{told}");
         assert!(step.contains("CurStep <> ssPostInstall") && !step.contains("DelTree"), "after the new copy is in, and only AbleCraft's own files: {step}");
+    }
+
+    /// Moved to another folder with their boxes unticked, the file type and the desktop shortcut
+    /// that opened the old copy open the new one: each entry is written when its task is ticked or
+    /// it names the old folder, which is looked up before anything changes (#1308).
+    #[test]
+    fn what_opened_the_old_copy_opens_the_new_one() {
+        let iss = repo_text("tools/ablecraft-setup.iss").expect("the setup script");
+        let entries: Vec<&str> = iss.lines().filter(|l| l.contains("Software\\Classes\\") && l.starts_with("Root:")).collect();
+        assert_eq!(entries.len(), 4, "the file type's entries: {entries:?}");
+        assert!(entries.iter().all(|l| l.ends_with("Check: OpensSets") && !l.contains("Tasks:")), "{entries:?}");
+        let shortcut = iss.lines().find(|l| l.starts_with("Name: \"{autodesktop}\\AbleCraft\"")).expect("the shortcut");
+        assert!(shortcut.ends_with("Check: WantsShortcut"), "{shortcut}");
+        assert!(routine(&iss, "function OpensSets").contains("WizardIsTaskSelected('assoc') or SetsOpenOld"));
+        assert!(routine(&iss, "function WantsShortcut").contains("WizardIsTaskSelected('desktopicon') or ShortcutOpensOld"));
+        let find = routine(&iss, "procedure FindWhatOpensOld");
+        assert!(find.contains("AddBackslash(OldDir) + 'ablecraft.exe'") && find.contains("ModeRoot(), 'Software\\Classes\\AbleCraft.Set\\shell\\open\\command'") && find.contains("{autodesktop}\\AbleCraft.lnk"), "{find}");
+        let start = routine(&iss, "function InitializeSetup");
+        let looked = start.find("FindWhatOpensOld();").expect("looked up as the setup starts");
+        assert!(start.find("'InstallDir', OldDir").unwrap() < looked && looked < start.find("Exit;").unwrap(), "in a silent update too: {start}");
+    }
+
+    /// Every job of the workflows keeps what it built of vendor/, where all the crates are, and the
+    /// tests' two Ubuntus don't share a cache (#1306).
+    #[test]
+    fn the_rust_cache_holds_the_vendored_crates() {
+        for (file, jobs) in [(".github/workflows/build.yml", 4), (".github/workflows/review.yml", 2)] {
+            let Some(yml) = repo_text(file) else { return };
+            let caches: Vec<&str> = yml.split("- uses: Swatinem/rust-cache@").skip(1).map(|s| s.split("\n      - ").next().unwrap_or("")).collect();
+            assert_eq!(caches.len(), jobs, "{file}");
+            for c in caches {
+                assert!(c.contains("\n        with:\n") && c.contains("\n          cache-workspace-crates: true"), "{file}: {c}");
+            }
+        }
+        let Some(yml) = repo_text(".github/workflows/build.yml") else { return };
+        let tests = yml.split("\n  tests:\n").nth(1).and_then(|s| s.split("\n  release:\n").next()).expect("the tests job");
+        assert!(tests.contains("\n          key: ${{ matrix.runner }}\n"), "a cache for each system");
+    }
+
+    /// The review's last step, run as GitHub runs it with a `gh` of the test's own: the fix list of
+    /// a branch that is gone is left alone, and any other is updated - also when GitHub gives no
+    /// answer about the branch (#1310).
+    #[test]
+    #[cfg(unix)]
+    fn a_deleted_branchs_fix_list_stays_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(yml) = repo_text(".github/workflows/review.yml") else { return };
+        let step = yml.split("- name: Update this branch's fix-list issue").nth(1).and_then(|s| s.split("\n        run: |\n").nth(1)).expect("the step");
+        let script: String = step.lines().take_while(|l| l.is_empty() || l.starts_with("          ")).map(|l| format!("{}\n", l.trim_start_matches("          "))).collect();
+        let run = |branch: &str, answer: &str| {
+            let dir = crate::test_dir::TestDir::new("review-1310");
+            let gh = dir.join("gh");
+            std::fs::write(&gh, format!("#!/bin/sh\necho \"$*\" >> calls.txt\ncase \"$1 $2\" in\n  api*) {answer} ;;\n  'issue list') echo 7 ;;\nesac\n")).unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
+            let out = std::process::Command::new("bash").args(["-e", "-c", &script]).current_dir(dir.path()).env("PATH", path).env("BRANCH", branch).env("GH_REPO", "o/r").output().expect("bash runs");
+            assert!(out.status.success(), "{branch}: {}", String::from_utf8_lossy(&out.stderr));
+            std::fs::read_to_string(dir.join("calls.txt")).unwrap()
+        };
+        let gone = run("fix/a#1", "echo 'gh: Not Found (HTTP 404)' >&2; exit 1");
+        assert_eq!(gone, "api repos/o/r/git/ref/heads/fix/a%231\n", "only asked");
+        for answer in ["exit 0", "echo 'gh: Bad gateway (HTTP 502)' >&2; exit 1"] {
+            let there = run("fix/b", answer);
+            assert!(there.contains("issue edit 7 --body-file review-report.md") && there.contains("issue reopen 7"), "{answer}: {there}");
+        }
     }
 
     /// Every download carries the licences of what it is built from: they are inside the program -
@@ -912,7 +990,7 @@ mod packaging_tests {
     #[test]
     fn an_all_users_uninstall_leaves_each_users_settings() {
         let Some(iss) = repo_text("tools/ablecraft-setup.iss") else { return };
-        let step = iss.split("procedure CurUninstallStepChanged").nth(1).and_then(|s| s.split("\nend;").next()).expect("the uninstall step");
+        let step = routine(&iss, "procedure CurUninstallStepChanged");
         let admin = step.find("IsAdminInstallMode()").expect("the all-users case is told apart");
         let remove = step.find("RemoveSettings(").expect("the settings can still be removed");
         assert!(admin < remove, "the all-users case comes first and doesn't reach RemoveSettings: {step}");
@@ -925,8 +1003,8 @@ mod packaging_tests {
     #[test]
     fn the_setup_reads_its_own_modes_install() {
         let Some(iss) = repo_text("tools/ablecraft-setup.iss") else { return };
-        let f = iss.split("function InstalledVersion").nth(1).and_then(|s| s.split("\nend;").next()).expect("InstalledVersion");
-        let root = iss.split("function ModeRoot").nth(1).and_then(|s| s.split("\nend;").next()).expect("ModeRoot");
+        let f = routine(&iss, "function InstalledVersion");
+        let root = routine(&iss, "function ModeRoot");
         assert!(f.contains("ModeRoot()") && root.contains("IsAdminInstallMode()"), "the mode decides: {f}{root}");
         assert_eq!(f.matches("RegQueryStringValue(").count(), 1, "one key read, the mode's: {f}");
         assert!(iss.contains("Root: HKA; Subkey: \"Software\\AbleCraft\"; ValueType: string; ValueName: \"Version\""), "written under the mode's own key");

@@ -42,6 +42,10 @@ jobs:
       - name: Install Linux system libraries
         run: sh tools/install-linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
+          # and leaves out: the cache was empty, and every job built everything - #1306)
+          cache-workspace-crates: true
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2
         with:
           tool: cargo-audit
@@ -74,6 +78,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
         run: |
+          # (a branch deleted while this ran has had its list closed: it isn't opened again, which
+          # left a list open for a branch that is gone - #1310. Only GitHub's "not found" counts:
+          # with no answer the list is updated as usual)
+          ref=$(printf '%s' "$BRANCH" | sed 's/%/%25/g; s/#/%23/g')
+          if ! gh api "repos/$GH_REPO/git/ref/heads/$ref" > branch.txt 2>&1 && grep -q 'HTTP 404' branch.txt; then
+            echo "The branch $BRANCH is gone: its fix list stays closed."
+            exit 0
+          fi
           export TITLE="Automated review: fix list ($BRANCH)"
           # (found by its label among up to 1000 issues and matched by its whole title, passed to
           # jq as a variable: the search lagged behind a new issue and stopped at 30, so a second
@@ -118,6 +130,10 @@ jobs:
       - name: Install Linux system libraries
         run: sh tools/install-linux-deps.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
+          # and leaves out: the cache was empty, and every job built everything - #1306)
+          cache-workspace-crates: true
       - name: Run the tests
         run: cargo test --release --offline --locked
       - name: Real OpenGL keep (EGL and GLX under Xvfb)
