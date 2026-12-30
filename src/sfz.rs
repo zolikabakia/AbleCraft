@@ -15,7 +15,10 @@ pub struct Region {
     pub sample: String,
     pub lokey: u8,
     pub hikey: u8,
-    pub key_center: u8,
+    /// (None: the sample's own, `pitch_keycenter=sample` - #1241)
+    pub key_center: Option<u8>,
+    /// `pitch_keytrack`: how far each key moves the pitch, in cents (0: the same on every key)
+    pub key_track: f32,
     pub lovel: u8,
     pub hivel: u8,
     /// level in dB
@@ -35,7 +38,7 @@ pub struct Region {
     /// `loop_mode` is given: without it a sample with a loop of its own plays that (#1102)
     pub loop_given: bool,
     /// the keyswitches that pick it (`sw_last`, or `sw_lolast`..`sw_hilast`)
-    switch: Option<(u8, u8)>,
+    switch: Option<(i32, i32)>,
     /// it doesn't play with every controller at rest and no keyswitch pressed (#1088)
     asleep: bool,
     /// `loop_mode=one_shot`: a note-off doesn't end it, it plays to the end (#715)
@@ -256,25 +259,37 @@ pub fn parse(text: &str) -> Vec<Region> {
         // later round-robin or a random layer past the first would all sound at once with the
         // first - so only the region a plain key press plays is kept - #503)
         let release_trigger = get("trigger").is_some_and(|t| matches!(t.trim(), "release" | "release_key"));
+        // (a legato transition: only a key played while another is held brings it, and it sounded on
+        // every key with the attack - #1236)
+        let legato = get("trigger").is_some_and(|t| t.trim() == "legato");
         let later_round = get("seq_position").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|p| p > 1.0);
         let later_layer = get("lorand").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|r| r > 1e-6);
         // a region for a controller only - key -1 (lokey/hikey -1 too) or started by a
         // controller (on_locc/on_hicc) - isn't played by notes at all (#605)
         // `key` sets lokey, hikey and pitch_keycenter at its own level: nearer the region it wins
         // over theirs from further out (#1089)
-        let keyed = |k: &str| [cur, group, master, global].into_iter().find_map(|m| m.get(k).or_else(|| m.get("key")));
+        let either = |a: &str, b: &str| [cur, group, master, global].into_iter().find_map(|m| m.get(a).or_else(|| m.get(b)));
+        let keyed = |k: &str| either(k, "key");
+        // (the whole instrument moved along the keys: every key it names is that far off - #1240)
+        let offset = |k: &str| control.get(k).and_then(|v| v.trim().parse::<i32>().ok()).filter(|v| (-127..=127).contains(v)).unwrap_or(0);
+        let shift = offset("note_offset") + 12 * offset("octave_offset");
+        let key = |v: &String| note_value(v).map(|n| n as i32 + shift);
         let no_key = ["lokey", "hikey"].iter().any(|k| keyed(k).is_some_and(|v| v.trim() == "-1"));
         let cc_trigger = [cur, group, master, global].iter().any(|m| m.keys().any(|k| k.starts_with("on_locc") || k.starts_with("on_hicc")));
         // (`end=-1`: there to choke others, it doesn't sound itself - #1097)
         let no_sound = get("end").is_some_and(|v| v.trim() == "-1");
-        if release_trigger || later_round || later_layer || no_key || cc_trigger || no_sound {
+        // (its keys, moved off either end of the keyboard with the offset: nothing plays it)
+        let (lokey, hikey) = (keyed("lokey").and_then(key).unwrap_or(0), keyed("hikey").and_then(key).unwrap_or(127));
+        let (lokey, hikey) = (lokey.min(hikey), hikey.max(lokey));
+        let off_keys = hikey < 0 || lokey > 127;
+        if release_trigger || legato || later_round || later_layer || no_key || cc_trigger || no_sound || off_keys {
             skipped.set(skipped.get() + 1);
             return;
         }
         if sw_default.get().is_none() {
-            sw_default.set(get("sw_default").or_else(|| control.get("sw_default")).and_then(|v| note_value(v)));
+            sw_default.set(get("sw_default").or_else(|| control.get("sw_default")).and_then(key));
         }
-        let sw = |k: &str| get(k).and_then(|v| note_value(v));
+        let sw = |k: &str| get(k).and_then(key);
         let switch = sw("sw_last").map(|n| (n, n)).or_else(|| Some((sw("sw_lolast")?, sw("sw_hilast")?)));
         if sw_first.get().is_none() {
             sw_first.set(switch.map(|s| s.0));
@@ -295,19 +310,22 @@ pub fn parse(text: &str) -> Vec<Region> {
         let path = format!("{}{}", control.get("default_path").map(String::as_str).unwrap_or(""), sample).replace('\\', "/");
         // (a finite number only: "nan" parses, and passes through `clamp` into the zone's gain)
         let num = |k: &str| get(k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
-        let note = |k: &str| keyed(k).and_then(|v| note_value(v));
-        let lokey = note("lokey").unwrap_or(0);
-        let hikey = note("hikey").unwrap_or(127);
-        let center = note("pitch_keycenter").unwrap_or(60);
+        let center = keyed("pitch_keycenter");
+        let of_sample = center.is_some_and(|v| v.trim() == "sample");
         let vel = |k: &str, d: u8| num(k).map(|v| v.clamp(1.0, 127.0) as u8).unwrap_or(d);
-        let looped = get("loop_mode").is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
+        // (`loopmode`, `loopstart` and `loopend` are the same settings, as older files write them:
+        // the mode wasn't read, and a pad stopped at its sample's end - #1239)
+        let mode = either("loop_mode", "loopmode");
+        let looped = mode.is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
         // (on the region, or from its group, master or global, as every setting here)
-        let one_shot = get("loop_mode").is_some_and(|m| m.trim() == "one_shot");
+        let one_shot = mode.is_some_and(|m| m.trim() == "one_shot");
+        let point = |a: &str, b: &str| either(a, b).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
         regions.push(Region {
             sample: path,
-            lokey: lokey.min(hikey),
-            hikey: hikey.max(lokey),
-            key_center: center,
+            lokey: lokey.clamp(0, 127) as u8,
+            hikey: hikey.clamp(0, 127) as u8,
+            key_center: if of_sample { None } else { Some(center.and_then(key).unwrap_or(60).clamp(0, 127) as u8) },
+            key_track: num("pitch_keytrack").unwrap_or(100.0).clamp(-1200.0, 1200.0),
             lovel: vel("lovel", 1),
             hivel: vel("hivel", 127),
             volume: num("volume").unwrap_or(0.0).clamp(-144.0, 6.0),
@@ -318,7 +336,7 @@ pub fn parse(text: &str) -> Vec<Region> {
             decay: num("ampeg_decay"),
             sustain: num("ampeg_sustain"),
             release: num("ampeg_release"),
-            loop_given: get("loop_mode").is_some(),
+            loop_given: mode.is_some(),
             switch,
             asleep,
             looped,
@@ -326,8 +344,8 @@ pub fn parse(text: &str) -> Vec<Region> {
             // (frame places at most MAX_ZONE_FRAME: 1e30 became usize::MAX and overflowed - #770)
             offset: num("offset").filter(|v| *v >= 0.0).map_or(0, frame),
             end: num("end").filter(|v| *v > 0.0).map(frame),
-            loop_start: num("loop_start").or_else(|| num("loopstart")).filter(|v| *v >= 0.0).map(frame),
-            loop_end: num("loop_end").or_else(|| num("loopend")).filter(|v| *v > 0.0).map(frame),
+            loop_start: point("loop_start", "loopstart").filter(|v| *v >= 0.0).map(frame),
+            loop_end: point("loop_end", "loopend").filter(|v| *v > 0.0).map(frame),
         });
     };
     let mut rest = clean.as_str();
@@ -385,7 +403,7 @@ pub fn parse(text: &str) -> Vec<Region> {
         skipped.set(skipped.get() + all - regions.len());
     }
     if skipped.get() > 0 {
-        log::info!("SFZ: {} release-trigger, round-robin, random-layer, keyswitched or controller-only region(s) left out (one zone plays per key)", skipped.get());
+        log::info!("SFZ: {} release-trigger, legato, round-robin, random-layer, keyswitched or controller-only region(s) left out (one zone plays per key)", skipped.get());
     }
     regions
 }
@@ -432,8 +450,20 @@ struct Includes {
     defines: Defines,
 }
 
-/// The loop a WAV file carries itself (its `smpl` chunk's first loop): its first and last frame.
-fn wav_loop(path: &Path) -> Option<(usize, usize)> {
+/// What a WAV file says of itself for a sampler (its `smpl` chunk): the key it sounds at its own
+/// pitch on, with the part of a semitone, and its first loop's first and last frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct OwnSettings {
+    root: Option<f32>,
+    looped: Option<(usize, usize)>,
+}
+
+/// Those settings, where the file has them.
+fn wav_own(path: &Path) -> OwnSettings {
+    wav_smpl(path).unwrap_or_default()
+}
+
+fn wav_smpl(path: &Path) -> Option<OwnSettings> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
     let mut head = [0u8; 12];
@@ -447,11 +477,16 @@ fn wav_loop(path: &Path) -> Option<(usize, usize)> {
         f.read_exact(&mut h).ok()?;
         let len = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as i64;
         if &h[..4] == b"smpl" {
+            // (36 bytes, then 24 for each loop: a file with no loop has none of those)
             let mut b = [0u8; 52];
-            f.read_exact(&mut b).ok()?;
-            let at = |k: usize| u32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]) as usize;
-            let (loops, start, end) = (at(28), at(44), at(48));
-            return (loops > 0 && end > start && end <= crate::model::MAX_ZONE_FRAME).then_some((start, end));
+            f.read_exact(&mut b[..36]).ok()?;
+            let word = |b: &[u8; 52], k: usize| u32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]);
+            let root = Some(word(&b, 12)).filter(|n| *n <= 127).map(|n| n as f32 + (word(&b, 16) as f64 / 4_294_967_296.0) as f32);
+            let mut looped = None;
+            if word(&b, 28) > 0 && f.read_exact(&mut b[36..]).is_ok() {
+                looped = Some((word(&b, 44) as usize, word(&b, 48) as usize)).filter(|(start, end)| end > start && *end <= crate::model::MAX_ZONE_FRAME);
+            }
+            return Some(OwnSettings { root, looped });
         }
         f.seek(SeekFrom::Current(len + (len & 1))).ok()?;
     }
@@ -577,7 +612,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     let mut cache: HashMap<String, Option<Arc<AudioData>>> = files.into_iter().zip(loaded).collect();
     let mut missing = skipped;
     let mut envelopes = vec![];
-    let mut own_loops: HashMap<String, Option<(usize, usize)>> = HashMap::new();
+    let mut own_settings: HashMap<String, OwnSettings> = HashMap::new();
     for r in regions.iter().take(MAX_REGIONS) {
         let file = dir.join(&r.sample);
         let fs = file.to_string_lossy().to_string();
@@ -594,15 +629,19 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
         }
         // (transposing the sound up is the same as its root key down; past the ends of the keys,
         // the rest goes into the tuning, so the pitch stays right)
-        let want = r.key_center as f32 - r.transpose;
+        // (Not where the keys don't move the pitch by a semitone each - `pitch_keytrack`: a noise
+        // layer went up and down the keyboard - #1241 - there it is all in the tuning)
+        let own = if r.looped || !r.loop_given || r.key_center.is_none() { *own_settings.entry(fs.clone()).or_insert_with(|| wav_own(&file)) } else { OwnSettings::default() };
+        let center = r.key_center.map(f32::from).or(own.root).unwrap_or(60.0);
+        let (want, more) = if r.key_track == 100.0 { (center - r.transpose, 0.0) } else { (center, r.transpose * 100.0) };
         let root = want.round().clamp(0.0, 127.0);
-        let tune = r.tune + (root - want) * 100.0;
+        let tune = r.tune + (root - want) * r.key_track + more;
         let root = root as u8;
         // the part played and its loop (frames): from offset to end - the loop's end when it loops
         let start = r.offset;
         // (a sample with a loop of its own plays it, unless the instrument says otherwise; and
         // the points the instrument leaves out are the sample's - #1102)
-        let own = if r.looped || !r.loop_given { *own_loops.entry(fs.clone()).or_insert_with(|| wav_loop(&file)) } else { None };
+        let own = own.looped.filter(|_| r.looped || !r.loop_given);
         let looped = r.looped || (!r.loop_given && own.is_some());
         let (ls, le) = if looped { (r.loop_start.or(own.map(|o| o.0)), r.loop_end.or(own.map(|o| o.1))) } else { (r.loop_start, r.loop_end) };
         let end = match (looped, le, r.end) {
@@ -628,6 +667,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
             beats: 0.0,
             loop_start,
             one_shot: r.one_shot,
+            track: r.key_track,
         });
         // (a release not given: a sampled instrument rings on a little after the key comes up)
         envelopes.push(((r.lokey, r.hikey), [r.attack.unwrap_or(0.001).max(0.0), r.decay.unwrap_or(0.0).max(0.0), (r.sustain.unwrap_or(100.0) / 100.0).clamp(0.0, 1.0), r.release.unwrap_or(0.0).max(0.0)]));
@@ -727,7 +767,7 @@ mod tests {
     #[test]
     fn a_regions_own_key_wins_and_end_minus_one_is_silent() {
         let r = parse("<global> lokey=0 hikey=127 pitch_keycenter=60\n<region> sample=kick.wav key=36\n<region> sample=snare.wav key=38 hikey=39\n<group> key=50\n<region> sample=tom.wav lokey=48\n<region> sample=choke.wav key=42 end=-1\n");
-        assert_eq!(r.iter().map(|r| (r.lokey, r.hikey, r.key_center)).collect::<Vec<_>>(), [(36, 36, 36), (38, 39, 38), (48, 50, 50)]);
+        assert_eq!(r.iter().map(|r| (r.lokey, r.hikey, r.key_center)).collect::<Vec<_>>(), [(36, 36, Some(36)), (38, 39, Some(38)), (48, 50, Some(50))]);
         assert_eq!(parse("<global> hikey=-1\n<region> sample=a.wav key=36").len(), 1);
         assert!(parse("<region> sample=a.wav key=-1").is_empty());
     }
@@ -775,7 +815,93 @@ mod tests {
         assert_eq!(zone("loop_mode=loop_continuous"), (true, 1_000, 3_000));
         assert_eq!(zone("loop_mode=loop_continuous loop_start=500 loop_end=1500"), (true, 500, 1_501));
         assert_eq!(zone("loop_mode=no_loop"), (false, 0, 0));
-        assert_eq!(wav_loop(&dir.join("i.sfz")), None);
+        assert_eq!(wav_own(&dir.join("i.sfz")), OwnSettings::default());
+        // (written the older way, on the region or further out - #1239)
+        assert_eq!(zone("loopmode=loop_continuous loopstart=500 loopend=1500"), (true, 500, 1_501));
+        assert_eq!(zone("loopmode=no_loop"), (false, 0, 0));
+        std::fs::write(dir.join("i.sfz"), "<global> loop_mode=no_loop loop_start=10 loop_end=3500\n<region> sample=a.wav loopmode=loop_continuous loopstart=500 loopend=1500\n<region> sample=a.wav loopmode=one_shot").unwrap();
+        let (d, _) = load(&mut Song::empty(), &dir.join("i.sfz")).unwrap();
+        assert_eq!((d.zones[0].looped, d.zones[0].loop_start, d.zones[0].end), (true, 500, 1_501), "the region's own wins");
+        assert!(d.zones[1].one_shot && !d.zones[0].one_shot);
+    }
+
+    /// A plain key press plays an instrument's first-note regions, not its legato transitions with
+    /// them (#1236).
+    #[test]
+    fn legato_transitions_are_left_out() {
+        let r = parse("<group> trigger=first\n<region> sample=sus.wav key=60\n<group> trigger=legato\n<region> sample=leg.wav key=60\n<group>\n<region> sample=plain.wav trigger=attack key=61\n");
+        assert_eq!(r.iter().map(|r| r.sample.as_str()).collect::<Vec<_>>(), ["sus.wav", "plain.wav"]);
+    }
+
+    /// `note_offset` and `octave_offset` move every key the instrument names: its zones, their
+    /// roots and its keyswitches; a zone moved off the keyboard is left out (#1240).
+    #[test]
+    fn an_instruments_key_offsets_move_all_its_keys() {
+        let keys = |control: &str, text: &str| parse(&format!("<control> {control}\n{text}")).iter().map(|r| (r.sample.clone(), r.lokey, r.hikey, r.key_center)).collect::<Vec<_>>();
+        let r = |s: &str, lo, hi, c| (s.to_string(), lo, hi, Some(c));
+        let text = "<region> sample=a.wav key=48\n<region> sample=b.wav lokey=c4 hikey=d4 pitch_keycenter=62\n<region> sample=c.wav\n<region> sample=d.wav lokey=100 hikey=124";
+        assert_eq!(keys("octave_offset=1", text), [r("a.wav", 60, 60, 60), r("b.wav", 72, 74, 74), r("c.wav", 0, 127, 60), r("d.wav", 112, 127, 60)]);
+        assert_eq!(keys("note_offset=-2 octave_offset=-1", text)[0], r("a.wav", 34, 34, 34));
+        assert_eq!(keys("octave_offset=3", text).len(), 3, "the last is off the keyboard");
+        let sw = "<region> sample=x.wav sw_last=24\n<region> sample=y.wav sw_last=25";
+        assert_eq!(keys("sw_default=25 octave_offset=1", sw)[0].0, "y.wav");
+        assert_eq!(keys("octave_offset=1", &format!("<global> sw_default=c#1\n{sw}"))[0].0, "y.wav");
+    }
+
+    /// `pitch_keycenter=sample` takes the root the WAV file names, with its part of a semitone, also
+    /// from a file with no loop, else middle C; `pitch_keytrack=0` plays the same pitch on every
+    /// key, and one of 50 half as much apart - heard through the engine (#1241).
+    #[test]
+    fn a_samples_own_root_and_the_key_tracking_are_heard() {
+        let dir = crate::test_dir::TestDir::new("sfz-1241");
+        // (a 382 Hz tone: 0.05 radians a frame)
+        write_tone(&dir.join("bare.wav"), 48_000);
+        let mut w = std::fs::read(dir.join("bare.wav")).unwrap();
+        let mut smpl = vec![0u8; 36];
+        smpl[12..16].copy_from_slice(&45u32.to_le_bytes());
+        smpl[16..20].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        w.extend(b"smpl");
+        w.extend((smpl.len() as u32).to_le_bytes());
+        w.extend(smpl);
+        let len = (w.len() - 8) as u32;
+        w[4..8].copy_from_slice(&len.to_le_bytes());
+        std::fs::write(dir.join("a2.wav"), w).unwrap();
+        // the pitch heard at a key, in semitones from the sample's own
+        let heard = |ops: &str, key: u8| {
+            std::fs::write(dir.join("i.sfz"), format!("<region> {ops}")).unwrap();
+            let mut s = Song::empty();
+            let t = s.add_track(crate::model::TrackKind::Midi, 0);
+            let (dev, _) = load(&mut s, &dir.join("i.sfz")).unwrap();
+            s.tracks[t].devices = vec![dev];
+            let mut c = crate::model::Clip::midi("c", [0, 0, 0], 4.0);
+            c.notes = vec![crate::model::Note { pitch: key, start: 0.0, len: 1.0, vel: 127, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+            s.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
+            s.fix();
+            let mut rt = crate::engine::Rt::new_offline(&s, 48_000.0);
+            rt.playing = true;
+            let mut out: Vec<f32> = vec![];
+            for _ in 0..40 {
+                rt.render(512);
+                out.extend(rt.out.iter().step_by(2));
+            }
+            let ups: Vec<usize> = (4_096..out.len()).filter(|&i| out[i - 1] < 0.0 && out[i] >= 0.0).collect();
+            assert!(ups.len() > 5, "{ops}: silent at key {key}");
+            let period = (ups[ups.len() - 1] - ups[0]) as f64 / (ups.len() - 1) as f64;
+            12.0 * (std::f64::consts::TAU / 0.05 / period).log2()
+        };
+        for (ops, key, semis) in [
+            ("sample=a2.wav lokey=43 hikey=47 pitch_keycenter=sample", 47, 1.5),
+            ("sample=a2.wav lokey=43 hikey=47 pitch_keycenter=sample transpose=12", 47, 13.5),
+            ("sample=bare.wav pitch_keycenter=sample", 62, 2.0),
+            ("sample=bare.wav pitch_keytrack=0", 36, 0.0),
+            ("sample=bare.wav pitch_keytrack=0", 84, 0.0),
+            ("sample=bare.wav pitch_keytrack=0 transpose=-5 tune=50", 84, -4.5),
+            ("sample=bare.wav pitch_keytrack=50 pitch_keycenter=50", 60, 5.0),
+            ("sample=bare.wav pitch_keycenter=50", 60, 10.0),
+        ] {
+            let got = heard(ops, key);
+            assert!((got - semis).abs() < 0.1, "{ops}, key {key}: {got} semitones from the sample, not {semis}");
+        }
     }
 
     /// A header takes at most 1,024 settings: past them nothing more is read (#231).
@@ -870,10 +996,10 @@ mod tests {
         let r = parse(text);
         assert_eq!(r.len(), 3);
         assert_eq!(r[0].sample, "Samples/Piano/C4 soft.wav");
-        assert_eq!((r[0].lokey, r[0].hikey, r[0].key_center, r[0].lovel, r[0].hivel), (58, 62, 60, 1, 64));
+        assert_eq!((r[0].lokey, r[0].hikey, r[0].key_center, r[0].lovel, r[0].hivel), (58, 62, Some(60), 1, 64));
         assert_eq!(r[0].volume, -3.0);
         assert_eq!(r[0].release, Some(0.8));
-        assert_eq!((r[1].lokey, r[1].hikey, r[1].key_center, r[1].tune), (64, 64, 64, -12.0));
+        assert_eq!((r[1].lokey, r[1].hikey, r[1].key_center, r[1].tune), (64, 64, Some(64), -12.0));
         // the second group starts afresh: no volume from the first
         assert_eq!((r[2].lovel, r[2].hivel, r[2].volume, r[2].pan, r[2].looped), (65, 127, 0.0, -50.0, true));
     }

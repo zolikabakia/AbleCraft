@@ -82,10 +82,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Use `dk.min(rk)` once the key is up.
 
-### - [ ] 1253. The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing (Medium)
+### - [x] 1253. The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:48 UTC. `bounce_times` works each time out as it is taken, and Bounce's waiting notes have their room from the start.
+- **To verify:** `engine::...::midi_effects_on_busy_chords_ask_for_no_memory` now has a Bounce in its chain.
 
 `src/fx5.rs:520`: `bounce_times` makes a new Vec, and `midi_fx_timed_apply` (src/engine.rs:2184) calls it each time it runs, before it looks for notes. The project allows no allocation there, and the test for it covers Strum, CC Control and Latch but not Bounce. Example: Put Bounce on a MIDI track and play the Set, or leave it idle. Each audio block allocates and frees once per Bounce device. When the system's allocator is busy (a sample loading, another thread freeing a lot), the callback waits and the sound can drop out at small buffer sizes.
 

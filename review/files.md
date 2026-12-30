@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** For unwarped clips, also divide the clip's times by the speed from `PitchCoarse` and `PitchFine`.
 
-### - [ ] 1236. SFZ regions meant only for legato playing sound on every note, on top of the normal ones (Medium)
+### - [x] 1236. SFZ regions meant only for legato playing sound on every note, on top of the normal ones (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:48 UTC. `trigger=legato` regions are left out, as release triggers are.
+- **To verify:** `sfz::tests::legato_transitions_are_left_out`.
 
 `src/sfz.rs:258`: `parse` leaves out `trigger=release` and `release_key`, but not `trigger=legato`, which a plain key press doesn't play. Example: An SFZ has `<group> trigger=first` sustain regions and `<group> trigger=legato` transition regions over the same keys. Both groups become zones, and the Multi Sampler starts a voice for every matching zone. A single key press then plays the attack sample and the legato transition together.
 
@@ -74,28 +76,34 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Keep `AudioRef { path, data: None }` there, as the version 2 path and the kits do.
 
-### - [ ] 1239. SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked (Low)
+### - [x] 1239. SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:48 UTC. `loopmode` is read as `loop_mode` everywhere; so are `loopstart` and `loopend`, and of the two ways of writing one the setting nearest the region wins (a `<global> loop_start` beat a region's `loopstart`).
+- **To verify:** `sfz::tests::a_wavs_own_loop_is_played`.
 
 `src/sfz.rs:303`: `parse` accepts the aliases `loopstart` and `loopend` but reads only `loop_mode` for the mode (lines 303, 305 and 321). Example: `<region> sample=pad.wav loopmode=loop_continuous loopstart=1000 loopend=40000` loads as a zone that doesn't loop, so a held note stops at the sample's end. With `loopmode=one_shot`, drum hits are cut at note-off again (#715's symptom). With `loopmode=no_loop`, a loop stored in the WAV is played anyway.
 
 **Fix:** Look up `loop_mode`, then `loopmode`, in all three places.
 
-### - [ ] 1240. SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys (Medium)
+### - [x] 1240. SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:48 UTC. `note_offset` and `octave_offset` move every key the instrument names: lokey, hikey, key, pitch_keycenter and the keyswitches; a region moved off the keyboard is left out.
+- **To verify:** `sfz::tests::an_instruments_key_offsets_move_all_its_keys`.
 
 `src/sfz.rs:295`: `parse` reads only `default_path`, `sw_default` and the `set_cc` settings from the control header. Example: A file starts with `<control> octave_offset=1` and has `<region> sample=c4.wav key=48`. The sample should answer at key 60, but it is placed on key 48. The whole instrument plays an octave away from where it was mapped.
 
 **Fix:** Add `note_offset + 12 * octave_offset` to every key it reads (`key`, `lokey`, `hikey`, `pitch_keycenter`, `sw_*`).
 
-### - [ ] 1241. SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch (Medium)
+### - [x] 1241. SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:48 UTC. `pitch_keycenter=sample` takes the root (and its part of a semitone) from the WAV's `smpl` chunk, also in a file with no loop. `pitch_keytrack` is a new setting of a Multi Sampler zone (`Zone::track`, 100 cents a key in every Set saved before).
+- **To verify:** `sfz::tests::a_samples_own_root_and_the_key_tracking_are_heard` measures the pitch through the engine.
 
 `src/sfz.rs:301`: `note_value("sample")` is None, so the root falls back to 60, and `pitch_keytrack` is never read. Example: A region with `sample=a2.wav lokey=43 hikey=47 pitch_keycenter=sample`, whose WAV gives unity note 45, is loaded with root 60, so every key plays about 15 semitones low. A noise layer with `lokey=0 hikey=127 pitch_keytrack=0`, meant to sound the same on every key, is pitched up and down the keyboard.
 

@@ -2220,7 +2220,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
             // each played note, then copies of it coming quicker and quicker and softer, like
             // a bouncing ball coming to rest (each one shorter than the gap before it)
             let first = sync(g("rate"));
-            let times = crate::fx5::bounce_times(first, g("bounces").round().max(1.0) as usize, (g("shrink") / 100.0) as f64);
+            let times = || crate::fx5::bounce_times(first, g("bounces").round().max(1.0) as usize, (g("shrink") / 100.0) as f64);
             let decay = (g("decay") / 100.0).clamp(0.0, 1.0);
             let step = g("pitch").round() as i32;
             for e in incoming.iter() {
@@ -2230,7 +2230,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 }
                 let at0 = frame0 + e.offset as u64;
                 let mut prev = 0.0;
-                for (k, &tb) in times.iter().enumerate() {
+                for (k, tb) in times().enumerate() {
                     let v = ((e.vel as f32) * (1.0 - decay).powi(k as i32 + 1)).round();
                     if v < 1.0 {
                         break;
@@ -5957,7 +5957,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], chains: vec![], macro_maps: vec![] };
                         if trust_plugin {
                             // (the Set's own values count as already sent: the restored patch is
                             // the plug-in's truth, and those values - its defaults when it was
@@ -6097,7 +6097,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                     // a Multi Sampler gets its zones (handed over again only when they change)
                     let key = d.zones.iter().enumerate().fold(17usize, |h, (i, z)| {
                         let a = z.sample.data.as_ref().map(|a| Arc::as_ptr(a) as usize).unwrap_or(0);
-                        let bits = [z.key_lo as u32, z.key_hi as u32, z.root as u32, z.vel_lo as u32, z.vel_hi as u32, z.tune.to_bits(), z.gain_db.to_bits(), z.pan.to_bits(), z.looped as u32, z.start as u32, z.end as u32, z.warp as u32, (z.beats as f32).to_bits(), z.loop_start as u32];
+                        let bits = [z.key_lo as u32, z.key_hi as u32, z.root as u32, z.vel_lo as u32, z.vel_hi as u32, z.tune.to_bits(), z.gain_db.to_bits(), z.pan.to_bits(), z.looped as u32, z.start as u32, z.end as u32, z.warp as u32, (z.beats as f32).to_bits(), z.loop_start as u32, z.one_shot as u32, z.track.to_bits()];
                         bits.iter().fold(h.wrapping_mul(31).wrapping_add(a ^ i), |h, b| h.wrapping_mul(131).wrapping_add(*b as usize))
                     });
                     if key != dr.sample_ptr {
@@ -6113,7 +6113,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                             // (the editor stores the beats when Warp is switched on; 120 BPM only
                             // stands in if none are stored)
                             let beats = z.warp_beats(120.0) as f32;
-                            for (id, v) in [("z_lo", z.key_lo as f32), ("z_hi", z.key_hi as f32), ("z_root", z.root as f32), ("z_vlo", z.vel_lo as f32), ("z_vhi", z.vel_hi as f32), ("z_tune", z.tune), ("z_gain", z.gain_db), ("z_pan", z.pan), ("z_loop", if z.looped { 1.0 } else { 0.0 }), ("z_start_k", sk), ("z_start_r", sr_), ("z_end_k", ek), ("z_end_r", er), ("z_warp", if z.warp { 1.0 } else { 0.0 }), ("z_beats", beats), ("z_ls_k", lk), ("z_ls_r", lr), ("z_one_shot", if z.one_shot { 1.0 } else { 0.0 })] {
+                            for (id, v) in [("z_lo", z.key_lo as f32), ("z_hi", z.key_hi as f32), ("z_root", z.root as f32), ("z_vlo", z.vel_lo as f32), ("z_vhi", z.vel_hi as f32), ("z_tune", z.tune), ("z_gain", z.gain_db), ("z_pan", z.pan), ("z_loop", if z.looped { 1.0 } else { 0.0 }), ("z_start_k", sk), ("z_start_r", sr_), ("z_end_k", ek), ("z_end_r", er), ("z_warp", if z.warp { 1.0 } else { 0.0 }), ("z_beats", beats), ("z_ls_k", lk), ("z_ls_r", lr), ("z_one_shot", if z.one_shot { 1.0 } else { 0.0 }), ("z_track", z.track)] {
                                 dr.plugin.set_param(id, v);
                             }
                         }
@@ -13218,7 +13218,7 @@ mod new_midi_fx_tests {
 
     #[test]
     fn bounce_repeats_come_quicker_and_softer() {
-        let t = crate::fx5::bounce_times(1.0, 4, 0.5);
+        let t: Vec<f64> = crate::fx5::bounce_times(1.0, 4, 0.5).collect();
         assert_eq!(t, vec![1.0, 1.5, 1.75, 1.875]);
         // a quarter at 120 bpm = 24000 frames; then half that, and so on
         let mut chunks = vec![vec![on(0, 60)], vec![off(0, 60)]];
@@ -14217,9 +14217,11 @@ mod playing_alloc_tests {
         let mut strum = s.device("midi_strum").unwrap();
         strum.set("spread", 5.0);
         let cc = s.device("midi_cc").unwrap();
+        let mut bounce = s.device("midi_bounce").unwrap();
+        bounce.set("rate", 2.0);
         let latch = s.device("midi_latch").unwrap();
         let synth = s.device("subtractive_synth").unwrap();
-        s.tracks[t].devices = vec![rack, strum, cc, latch, synth];
+        s.tracks[t].devices = vec![rack, strum, cc, bounce, latch, synth];
         // a three-note chord on every sixteenth
         let mut c = Clip::midi("busy", [0, 0, 0], 4.0);
         for k in 0..16 {

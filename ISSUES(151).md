@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 90 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 95 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 60 | Nothing to verify yet |
+| Open, not fixed (here) | 55 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -364,7 +364,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1248 | Instruments and effects | Medium | Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence | Open | 2026-12-30 19:09 |  |  |
 | 1249 | Instruments and effects | Medium | Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates | Open | 2026-12-30 19:09 |  |  |
 | 1250 | Instruments and effects | Medium | The Bus Compressor's Auto release holds the level down for over a second after a single short peak | Open | 2026-12-30 19:09 |  |  |
-| 1253 | Instruments and effects | Medium | The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing | Open | 2026-12-30 19:09 |  |  |
+| 1253 | Instruments and effects | Medium | The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:48 |  |
 | 1251 | Instruments and effects | Low | Letting go of an Electric Piano key can make the note ring longer than holding it | Open | 2026-12-30 19:09 |  |  |
 | 1302 | Tests and startup | Medium | The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it | Open | 2026-12-30 19:16 |  |  |
 | 1303 | Tests and startup | Medium | AbleCraft crashes at startup when any argument isn't valid Unicode | Open | 2026-12-30 19:16 |  |  |
@@ -399,15 +399,15 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Open | 2026-12-30 19:20 |  |  |
 | 1234 | Files | Medium | A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1235 | Files | Medium | An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length | Open | 2026-12-30 18:58 |  |  |
-| 1236 | Files | Medium | SFZ regions meant only for legato playing sound on every note, on top of the normal ones | Open | 2026-12-30 18:58 |  |  |
+| 1236 | Files | Medium | SFZ regions meant only for legato playing sound on every note, on top of the normal ones | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1237 | Files | Medium | An SFZ zone whose sample isn't found is dropped for good | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1238 | Files | Medium | An older device preset (version 1) whose sample can't be opened loses the sample's path | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
-| 1240 | Files | Medium | SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys | Open | 2026-12-30 18:58 |  |  |
-| 1241 | Files | Medium | SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch | Open | 2026-12-30 18:58 |  |  |
+| 1240 | Files | Medium | SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
+| 1241 | Files | Medium | SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1243 | Files | Medium | On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1208 | Files | Low | Extract Groove misses a hit exactly at the start of the clip | Open | 2026-12-30 16:37 |  |  |
 | 1210 | Files | Low | A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids | Fixed, not yet verified | 2026-12-30 17:36 | 2026-12-30 20:13 |  |
-| 1239 | Files | Low | SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked | Open | 2026-12-30 18:58 |  |  |
+| 1239 | Files | Low | SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:48 |  |
 | 1242 | Files | Low | Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1244 | Files | Low | Extract Groove counts notes that are switched off | Open | 2026-12-30 18:58 |  |  |
 | 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Open | 2026-12-30 18:58 |  |  |

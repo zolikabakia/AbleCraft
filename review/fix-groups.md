@@ -265,10 +265,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1236 (Medium): SFZ regions meant only for legato playing sound on every note, on top of the normal ones
-- #1239 (Low): SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked
-- #1240 (Medium): SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys
-- #1241 (Medium): SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch
+- #1236 (Medium - fixed, not yet verified): SFZ regions meant only for legato playing sound on every note, on top of the normal ones
+- #1239 (Low - fixed, not yet verified): SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked
+- #1240 (Medium - fixed, not yet verified): SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys
+- #1241 (Medium - fixed, not yet verified): SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch
 
 ## 81. Filters, gain and tuning in devices (1 High, 3 Medium)
 
@@ -303,7 +303,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** No allocation per block.
 
-- #1253 (Medium): The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing
+- #1253 (Medium - fixed, not yet verified): The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing
 
 ## 91. Recording keeps the take (5 High, 3 Medium)
 

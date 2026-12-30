@@ -11,7 +11,7 @@
 //!
 //! The engine hands the zones over through the plug-in interface: `zone_clear`, then for each
 //! zone `target_zone` (its number), its sample (`set_sample`) and `z_lo` / `z_hi` / `z_root` /
-//! `z_vlo` / `z_vhi` / `z_tune` / `z_gain` / `z_pan` / `z_loop` / `z_one_shot` / `z_warp` / `z_beats`, and its
+//! `z_vlo` / `z_vhi` / `z_tune` / `z_gain` / `z_pan` / `z_loop` / `z_one_shot` / `z_track` / `z_warp` / `z_beats`, and its
 //! start and end in frames as `z_start_k` / `z_start_r` (4096s and the rest: an f32 holds
 //! frame numbers exactly only up to 16.7 million) and likewise `z_end_*` (0: the sample's end).
 
@@ -54,10 +54,12 @@ struct ZoneRt {
     beats: f64,
     /// one-shot: a note-off doesn't end it, it plays to the end of its part (#715)
     one_shot: bool,
+    /// semitones of pitch a key (0: the same on every key - #1241)
+    track: f32,
 }
 impl Default for ZoneRt {
     fn default() -> Self {
-        Self { sample: None, lo: 0, hi: 127, root: 60.0, vlo: 1, vhi: 127, tune: 0.0, gain: 1.0, gl: 1.0, gr: 1.0, looped: false, loop_start: 0, start: 0, end: 0, warp: false, beats: 4.0, one_shot: false }
+        Self { sample: None, lo: 0, hi: 127, root: 60.0, vlo: 1, vhi: 127, tune: 0.0, gain: 1.0, gl: 1.0, gr: 1.0, looped: false, loop_start: 0, start: 0, end: 0, warp: false, beats: 4.0, one_shot: false, track: 1.0 }
     }
 }
 impl ZoneRt {
@@ -186,7 +188,7 @@ impl MultiSampler {
             if src.frames() < 2 {
                 continue;
             }
-            let semis = note as f64 - z.root as f64 + transpose as f64 + z.tune as f64 / 100.0;
+            let semis = (note as f64 - z.root as f64) * z.track as f64 + transpose as f64 + z.tune as f64 / 100.0;
             let step = 2f64.powf(semis / 12.0) * src.sample_rate().max(1.0) as f64 / self.sr as f64;
             let gain = z.gain * velg;
             // a free voice, else the oldest
@@ -307,6 +309,7 @@ impl Plugin for MultiSampler {
             "z_pan" => self.zone().map(|z| z.set_pan(v)).unwrap_or(()),
             "z_loop" => self.zone().map(|z| z.looped = v >= 0.5).unwrap_or(()),
             "z_one_shot" => self.zone().map(|z| z.one_shot = v >= 0.5).unwrap_or(()),
+            "z_track" => self.zone().map(|z| z.track = v / 100.0).unwrap_or(()),
             "z_warp" => self.zone().map(|z| z.warp = v >= 0.5).unwrap_or(()),
             "z_beats" => self.zone().map(|z| z.beats = (v as f64).max(0.25)).unwrap_or(()),
             // (4096s at most 2^28 of them - MAX_ZONE_FRAME: a larger count overflowed here, on the

@@ -31,7 +31,9 @@ recordings, renders, slices and consolidations go into `Samples/...` beside the 
   effect rack can go on audio tracks and groups too.
 - **Sampled instruments** (`.sfz`, the format most free multi-sampled libraries use) load as one
   Multi Sampler, a zone per sample, each playing its own keys and velocities from its own root
-  key, level, pan and tuning (they are listed inside the Multi Sampler in the browser).
+  key (the sample file's own where the instrument says so), level, pan and tuning (they are
+  listed inside the Multi Sampler in the browser). What only a release, a legato transition or a
+  controller would play is left out.
 - **MIDI files** (`.mid`): **File > Import MIDI File** or drop one on the window; each part
   becomes a new MIDI track.
 - **Audio**: WAV, AIFF, FLAC, MP3, OGG and M4A / ALAC can be dropped anywhere.

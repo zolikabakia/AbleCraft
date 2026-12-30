@@ -1481,12 +1481,20 @@ pub struct Zone {
     /// SFZ instrument's `loop_mode=one_shot`, cut off at note-off before - #715)
     #[serde(default)]
     pub one_shot: bool,
+    /// How far each key moves the pitch, in cents (100: a semitone; 0: the same on every key, a
+    /// noise layer of an SFZ instrument)
+    #[serde(default = "semitone")]
+    pub track: f32,
+}
+
+fn semitone() -> f32 {
+    100.0
 }
 
 impl Zone {
     /// A sample over every key and velocity, at its own pitch on `root`.
     pub fn whole(sample: AudioRef, root: u8) -> Self {
-        Self { sample, key_lo: 0, key_hi: 127, root, vel_lo: 1, vel_hi: 127, tune: 0.0, gain_db: 0.0, pan: 0.0, looped: false, start: 0, end: 0, warp: false, beats: 0.0, loop_start: 0, one_shot: false }
+        Self { sample, key_lo: 0, key_hi: 127, root, vel_lo: 1, vel_hi: 127, tune: 0.0, gain_db: 0.0, pan: 0.0, looped: false, start: 0, end: 0, warp: false, beats: 0.0, loop_start: 0, one_shot: false, track: semitone() }
     }
     /// How many beats the warped part lasts: its own setting, else its length at the tempo its
     /// file name gives (or `tempo`), to the nearest beat.
@@ -3564,7 +3572,7 @@ impl Song {
                     for z in d.zones.iter_mut() {
                         // (as wide as the importers make them: a SoundFont zone keeps the rest of
                         // an out-of-range root key in its tune, and zones go down to -120 dB)
-                        for (v, lo, hi) in [(&mut z.gain_db, -144.0, 24.0), (&mut z.tune, -12_700.0, 12_700.0), (&mut z.pan, -1.0, 1.0)] {
+                        for (v, lo, hi) in [(&mut z.gain_db, -144.0, 24.0), (&mut z.tune, -12_700.0, 12_700.0), (&mut z.pan, -1.0, 1.0), (&mut z.track, -1200.0, 1200.0)] {
                             let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
                             if w != *v {
                                 *v = w;

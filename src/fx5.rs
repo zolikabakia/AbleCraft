@@ -517,18 +517,18 @@ pub static MIDI_BOUNCE_INFO: PluginInfo = PluginInfo { id: "midi_bounce", name: 
 
 /// When the bounces of a note come, in beats after it: the first after `first`, each next gap
 /// `shrink` times the last, like a ball coming to rest.
-pub fn bounce_times(first: f64, bounces: usize, shrink: f64) -> Vec<f64> {
-    let mut out = Vec::with_capacity(bounces);
+/// (Worked out as they are taken: a list of them asked for memory on the audio thread, in every
+/// block - #1253.)
+pub fn bounce_times(first: f64, bounces: usize, shrink: f64) -> impl Iterator<Item = f64> {
     let (mut t, mut gap) = (0.0, first);
-    for _ in 0..bounces {
-        t += gap;
-        out.push(t);
-        gap *= shrink;
-        if gap < 1.0 / 128.0 {
-            break;
+    (0..bounces).map_while(move |k| {
+        if k > 0 && gap < 1.0 / 128.0 {
+            return None;
         }
-    }
-    out
+        t += gap;
+        gap *= shrink;
+        Some(t)
+    })
 }
 
 pub const LATCH_MODES: &[&str] = &["Until Next Chord", "Toggle"];
