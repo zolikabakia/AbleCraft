@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(142).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(151).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 107 | Nothing to verify yet |
-| Numbered findings | 1310 | 1168 fully verified (89 %) |
+| Open, not fixed (here) | 116 | Nothing to verify yet |
+| Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-30 the list holds 18 High, 74 Medium and 50 Low findings
-and 0 Info: 107 open, 1 fixed in part and 34 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-30 the list holds 18 High, 74 Medium and 59 Low findings
+and 0 Info: 116 open, 1 fixed in part and 34 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -412,6 +412,15 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1244 | Files | Low | Extract Groove counts notes that are switched off | Open | 2026-12-30 18:58 |  |  |
 | 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Open | 2026-12-30 18:58 |  |  |
 | 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Open | 2026-12-30 16:37 |  |  |
+| 1311 | Code quality | Low | The choice of what a MIDI effect does to the block's notes is written out three times | Open | 2026-12-30 19:28 |  |  |
+| 1312 | Code quality | Low | The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand | Open | 2026-12-30 19:28 |  |  |
+| 1313 | Code quality | Low | The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain | Open | 2026-12-30 19:28 |  |  |
+| 1314 | Code quality | Low | Six tests cut one routine out of the Windows setup script with the same split expression | Open | 2026-12-30 19:28 |  |  |
+| 1315 | Code quality | Low | click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three | Open | 2026-12-30 19:28 |  |  |
+| 1316 | Code quality | Low | The new clip editor tests write the move, press and release frames of a click by hand three times | Open | 2026-12-30 19:28 |  |  |
+| 1317 | Code quality | Low | Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper | Open | 2026-12-30 19:28 |  |  |
+| 1318 | Code quality | Low | Three new tests look a device's control up by hand instead of calling Device::get | Open | 2026-12-30 19:28 |  |  |
+| 1319 | Code quality | Low | The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905 | Open | 2026-12-30 19:28 |  |  |
 | 1254 | Song model and editing | High | A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched | Open | 2026-12-30 19:01 |  |  |
 | 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Open | 2026-12-30 19:09 |  |  |
 | 1255 | Song model and editing | Medium | Changing the Seg | Open | 2026-12-30 19:01 |  |  |
@@ -435,4 +444,4 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Build and release](review/build-and-release.md) (21)
 - [CI](review/ci.md) (5)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
-- [Code quality](review/code-quality.md) (1)
+- [Code quality](review/code-quality.md) (10)

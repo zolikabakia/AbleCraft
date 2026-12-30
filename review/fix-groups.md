@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(142).md`](../ISSUES(142).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(151).md`](../ISSUES(151).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-30 19:20 UTC: every finding of `ISSUES(142).md` in its group.
+As of 2026-12-30 19:28 UTC: every finding of `ISSUES(151).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -162,11 +162,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1306 (Medium): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
 - #1310 (Low): A deleted branch's fix-list issue can come back open and stay open
 
-## 90. Copies and stranded comments (1 Low)
+## 90. Copies and stranded comments (10 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
 - #1209 (Low): A doc line about Audio Quantize sits on another test
+- #1311 (Low): The choice of what a MIDI effect does to the block's notes is written out three times
+- #1312 (Low): The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand
+- #1313 (Low): The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain
+- #1314 (Low): Six tests cut one routine out of the Windows setup script with the same split expression
+- #1315 (Low): click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three
+- #1316 (Low): The new clip editor tests write the move, press and release frames of a click by hand three times
+- #1317 (Low): Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper
+- #1318 (Low): Three new tests look a device's control up by hand instead of calling Device::get
+- #1319 (Low): The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905
 
 ## 68. Notes and controllers in the engine (6 Medium, 2 Low)
 
