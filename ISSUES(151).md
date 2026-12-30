@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 73 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 85 | Nothing to verify yet |
+| Open, not fixed (here) | 77 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -286,16 +286,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1212 | Audio engine | Medium | Notes sent to outside gear are cut after about a millisecond when they come from another track, or are held by Latch, Note Length or Echo | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1214 | Audio engine | Medium | Pressing Back to Arrangement while playing silences held notes on every track, including tracks that were already playing the arrangement | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1215 | Audio engine | Medium | Moving the playhead while a note sounds leaves silence if the new place is inside a long note of the same pitch | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1216 | Audio engine | Medium | A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar | Open | 2026-12-30 18:58 |  |  |
-| 1217 | Audio engine | Medium | With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them | Open | 2026-12-30 18:58 |  |  |
-| 1218 | Audio engine | Medium | After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in | Open | 2026-12-30 18:58 |  |  |
+| 1216 | Audio engine | Medium | A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
+| 1217 | Audio engine | Medium | With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
+| 1218 | Audio engine | Medium | After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1219 | Audio engine | Medium | A note passed from another track hangs if the receiving track stops hearing its input while the note is down | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1220 | Audio engine | Medium | Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click | Open | 2026-12-30 18:58 |  |  |
+| 1220 | Audio engine | Medium | Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1221 | Audio engine | Medium | A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
-| 1222 | Audio engine | Medium | Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat | Open | 2026-12-30 18:58 |  |  |
+| 1222 | Audio engine | Medium | Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1227 | Audio engine | Medium | Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played | Open | 2026-12-30 18:58 |  |  |
-| 1223 | Audio engine | Low | The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars | Open | 2026-12-30 18:58 |  |  |
-| 1224 | Audio engine | Low | A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency | Open | 2026-12-30 18:58 |  |  |
+| 1223 | Audio engine | Low | The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
+| 1224 | Audio engine | Low | A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1225 | Audio engine | Low | A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1226 | Audio engine | Low | A CC Control in a muted or soloed-out chain of a MIDI effect rack still sends its controllers to the instrument | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1228 | Security and network | Medium | An assistant's script_write can replace what the person typed, even though the version check is meant to stop that | Open | 2026-12-30 18:52 |  |  |
@@ -425,7 +425,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Open | 2026-12-30 19:09 |  |  |
 | 1255 | Song model and editing | Medium | Changing the Seg | Open | 2026-12-30 19:01 |  |  |
 | 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Open | 2026-12-30 19:01 |  |  |
-| 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Open | 2026-12-30 19:01 |  |  |
+| 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:26 |  |
 | 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Open | 2026-12-30 19:01 |  |  |
 | 1261 | Song model and editing | Medium | Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 19:35 |  |
 | 1257 | Song model and editing | Low | Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file | Open | 2026-12-30 19:01 |  |  |

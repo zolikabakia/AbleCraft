@@ -52,10 +52,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Require `c.clip.active` in both tests, and in the `first` and warp checks of `render_audio_range`.
 
-### - [ ] 1258. Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped (Medium)
+### - [x] 1258. Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. Where playback stopped is kept, and Continue Playback starts from it; once the insert marker is moved or set, Stop pressed again or another Set opened, it starts from the marker.
+- **To verify:** `actions::continue_tests::continue_playback_goes_on_from_the_stop`
 
 `src/actions.rs:92`: `continue_play` reads `rv.beat`, but `App::stop` (src/app.rs:2275) has already set the engine's beat back to `start_marker`, and the next frame copies that into `rv.beat`. Example: Put the insert marker at bar 1, press Space, let it play to bar 9 and press Space to stop. Shift+Space should go on from bar 9, but it plays from bar 1 again. The existing test only checks that the marker is kept, so it passes.
 

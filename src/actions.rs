@@ -94,9 +94,13 @@ impl App {
 
     /// Shift+Space: carries on from where playback stopped.
     pub fn continue_play(&mut self) {
-        let b = self.rv.beat;
         let mut rt = self.engine.lock();
-        rt.beat = b;
+        if rt.playing {
+            return;
+        }
+        // (the playhead went back to the insert marker when it stopped: read from there, this was
+        // Play again - #1258)
+        rt.beat = self.stopped_at.take().filter(|(_, marker)| *marker == self.start_marker).map_or(self.start_marker, |(b, _)| b);
         rt.metronome = self.metronome;
         rt.play();
     }
@@ -508,6 +512,70 @@ impl App {
         if let Some((back, k)) = go {
             self.history_go(back, k);
         }
+    }
+}
+
+/// Continue Playback (#1258).
+#[cfg(test)]
+mod continue_tests {
+    use crate::app::{App, Pending2};
+
+    /// Shift+Space carries on from where playback stopped, not from the insert marker, unless the
+    /// position was set since.
+    #[test]
+    fn continue_playback_goes_on_from_the_stop() {
+        type Case = (&'static str, fn(&mut App), f64);
+        let ways: [Case; 7] = [
+            ("nothing in between", |_| {}, 9.0),
+            ("the marker set", |a| a.set_position(4.0), 4.0),
+            ("the marker set where it was", |a| a.set_position(2.0), 2.0),
+            ("a time selected", |a| a.start_marker = 5.0, 5.0),
+            ("Stop pressed again", |a| a.stop_pressed(), 0.0),
+            ("Return Play Position", |a| a.set_position(0.0), 0.0),
+            ("another Set", |a| a.do_action(Pending2::New), 0.0),
+        ];
+        for (what, then, from) in ways {
+            for stop in ["Space", "Shift+Space", "the Stop button"] {
+                let ctx = egui::Context::default();
+                let mut app = App::for_tests();
+                app.set_position(2.0);
+                app.run_command(&ctx, "playback.play");
+                app.engine.lock().beat = 9.0;
+                match stop {
+                    "Space" => {
+                        app.run_command(&ctx, "playback.play");
+                    }
+                    "Shift+Space" => {
+                        app.run_command(&ctx, "playback.continue");
+                    }
+                    _ => app.stop_pressed(),
+                };
+                assert_eq!(app.engine.lock().beat, 2.0, "back at the marker, as ever");
+                app.rv.beat = 2.0;
+                then(&mut app);
+                app.rv.beat = app.engine.lock().beat;
+                app.run_command(&ctx, "playback.continue");
+                let rt = app.engine.lock();
+                assert!(rt.playing);
+                assert_eq!(rt.beat, from, "{what}, stopped by {stop}");
+            }
+        }
+        // stopped again further on: from there; Play starts from the marker
+        let mut app = App::for_tests();
+        app.play();
+        app.engine.lock().beat = 9.0;
+        app.stop();
+        app.continue_play();
+        app.engine.lock().beat = 12.0;
+        app.stop();
+        app.play();
+        assert_eq!(app.engine.lock().beat, 0.0);
+        // another Set, the marker at the start in both
+        app.engine.lock().beat = 9.0;
+        app.stop();
+        app.do_action(Pending2::New);
+        app.continue_play();
+        assert_eq!(app.engine.lock().beat, 0.0, "a new Set");
     }
 }
 

@@ -89,28 +89,34 @@ count a busy lock as an input underrun.
 
 **Fix:** Have `chase_notes` ignore held entries that have no time left, or send the note-offs before chasing.
 
-### - [ ] 1216. A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar (Medium)
+### - [x] 1216. A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. Before the Set's start the bar lines are counted back from it, so a clip or scene launched in a count-in (or while waiting for other copies) waits for the next one.
+- **To verify:** `engine::playback_tests::a_launch_in_the_count_in_waits_for_the_bar`
 
 `src/engine.rs:2785`: `next_bars_at` clamps the playhead to 0 with `beat.max(0.0)` and then returns `clock + (start - pos)`, which for a negative beat is simply the clock now. The wait for other copies under Network Sync has the same negative beat. Example: Count-in of 1 bar from beat 0, launch quantization 1 Bar. At beat -2.5 the person launches a clip: pos = 0, start = 0, so it returns the current clock and the clip starts 2.5 beats early, off the bar grid for good.
 
 **Fix:** Measure the distance from the real beat (`clock + (start - beat)`), with bar lines counted back from 0 for negative beats.
 
-### - [ ] 1217. With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them (Medium)
+### - [x] 1217. With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. What starts the transport (a clip, a scene, a group's row, a clip kept ready from the last stop, a slot take) begins where the song does, after Network Sync's wait, not at its start.
+- **To verify:** `engine::playback_tests::a_launch_that_starts_the_transport_keeps_step_with_other_copies`
 
 `src/engine.rs:3633`: `play` moves beat and clock back by the wait so that beat 0 lands on the others' bar line. `launch`, `launch_scene`, `launch_row` and the resumed clips then start at `self.clock`, which is the beginning of that wait. Example: Another copy is at beat 1.5 of its 4-beat bar. Here the transport is stopped at 0 and a clip is clicked. `play` sets the clock to -2.5 and the launch uses at = -2.5, so the clip's beat 1 sounds immediately at the others' beat 1.5 and stays 2.5 beats off their bars.
 
 **Fix:** When `play` has moved the clock back, start those clips at the clock position before the wait was taken off.
 
-### - [ ] 1218. After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in (Medium)
+### - [x] 1218. After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. Before the Set's start plug-ins are told a time before 0, which reaches 0 at its first beat, in a count-in and in Network Sync's wait.
+- **To verify:** `engine::playback_tests::plug_ins_are_told_the_time_before_the_start`
 
 `src/engine.rs:4162`: At a negative beat the place is worked out with `a0.max(0.0)`, giving 0. It is then counted up block by block through the count-in and is not worked out again at beat 0, because the beat didn't jump. The Network Sync wait does the same. Example: 120 BPM at 48 kHz with a 1-bar count-in from beat 0. `trans_samples` is 0 at beat -4 and reaches 96,000 at beat 0. Hosted plug-ins that sync to the sample or seconds position run 2 s ahead of the song until the next locate or loop wrap.
 
@@ -127,10 +133,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Remember the routed notes that are down and end them when the track stops hearing the source or the route changes, or at least let note-offs through.
 
-### - [ ] 1220. Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click (Medium)
+### - [x] 1220. Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. What a track plays goes on, sound and notes, up to the exact frame of a queued launch or stop (`play_part`, run for both parts of the block); a Legato clip starts at that frame too, not with the block.
+- **To verify:** `engine::playback_tests::a_change_in_the_middle_of_a_block_leaves_no_gap`, `engine::playback_tests::the_last_notes_before_a_change_are_played`
 
 `src/engine.rs:4397`: The pending launch or stop swaps `tr.playing` before the block is mixed. Only the new clip is then mixed, from its own start, and the part of the block before `at` plays neither the old clip nor the arrangement. Example: A looping pad sample has a follow action Play Again or Next, or another audio clip is launched on the bar. The bar line falls 50 samples into a 64-sample block, so those 50 samples are silent between two full-level clips and every such change clicks. A quantized Stop cuts the audio up to 63 samples early the same way.
 
@@ -147,28 +155,34 @@ count a busy lock as an input underrun.
 
 **Fix:** Call `kit_with_pad_fx` here for a `drum_kit` with a non-empty `kit_sep`, as `run_devices_in_order` does.
 
-### - [ ] 1222. Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat (Medium)
+### - [x] 1222. Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. The clock tick that marks the position itself goes out right after Start or Continue, so hardware plays its first step on the beat. (With real gear: docs/TRY-OUTS.md.)
+- **To verify:** `engine::playback_tests::the_first_clock_comes_with_start`, `engine::cycle14_tests::hardware_clock_stands_where_the_playhead_does`
 
 `src/engine.rs:3935`: Line 3940 does the same after a loop wrap or a locate. Example: Playback starts at beat 0 at 120 BPM with a drum machine on a Sync port. It receives Start, then its first clock 20.8 ms later, and plays its first step then. Its pattern trails AbleCraft's by 20.8 ms throughout.
 
 **Fix:** Send one clock immediately with Start or Continue (begin the count one tick higher), and check it against a real slave.
 
-### - [ ] 1223. The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars (Low)
+### - [x] 1223. The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. After a wrap the click is looked for from the loop's start itself, as the notes are, and none sounds on the loop's end.
+- **To verify:** `engine::playback_tests::the_click_marks_the_loops_first_beat`
 
 `src/engine.rs:4924`: After a wrap the playhead stands a hair past the loop start. Notes make up for that with `e0`, but the click uses `a0`, so `ceil` moves on to the next beat, and the 1 Bar rhythm (line 4921) moves on to the next bar. Example: Loop from 0 to 3.5 in 4/4 with the metronome on. After each wrap a0 is about 0.00001, so the next click is at beat 1 and the loop's first beat has no click. With a loop from 0 to 3, the only click there is the one at beat 3, which sounds as a weak beat instead of the bar's accent.
 
 **Fix:** Use `e0`, the loop start, for the click's search after a wrap, and don't click on the loop's end itself.
 
-### - [ ] 1224. A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency (Low)
+### - [x] 1224. A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:26 UTC. A kit's return chains start, for their keys, once the kit's slowest pad is done; the pads' own chains start with the kit.
+- **To verify:** `engine::playback_tests::a_kit_returns_key_waits_for_the_slowest_pad`
 
 `src/engine.rs:3294`: `key_lags` starts the return chains at the same time `at` as the kit itself, but `kit_with_pad_fx` feeds the returns with pads already held back by the slowest pad's latency (`slow_pads`). Example: One kit pad has an effect with 2,048 samples of latency, and a kit return has a compressor keyed by the kick track. The return's sound arrives 2,048 samples (43 ms) after the time the key is lined up for, so the compressor ducks 43 ms before the sound it should duck.
 

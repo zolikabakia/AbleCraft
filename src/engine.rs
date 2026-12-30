@@ -1714,6 +1714,9 @@ pub struct Rt {
     pub ext_out: Vec<f32>,
     /// While the arrangement position is below this beat, the click plays (count-in).
     pub count_in_end: Option<f64>,
+    /// The session clock where the transport last started, before Network Sync's wait was taken
+    /// off it: what starts with the transport starts there.
+    started_from: f64,
     /// Master crossfader position 0 = A .. 1 = B, applied to tracks assigned A/B.
     pub xfader: f32,
     /// While an offline render rings out its tail: the song place it ended at. The mixer keeps
@@ -2818,8 +2821,17 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
 /// wraps there - so the loop's end is taken instead.
 fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
     let bars = bars.max(1);
-    let pos = beat.max(0.0);
-    let (mut idx, mut start, mut len) = song.bar_info(pos);
+    let pos = beat;
+    // (before the Set's start - a count-in, or the wait for other copies - the bar lines are
+    // counted back from it by its first signature: taken as the start itself, a clip launched
+    // there began at once, off the bars for good - #1216)
+    let (mut idx, mut start, mut len) = if pos >= 0.0 {
+        song.bar_info(pos)
+    } else {
+        let len = song.bar_len().max(0.0625);
+        let k = (pos / len + 1e-9).floor();
+        (k as i64, k * len, len)
+    };
     if (start - pos).abs() >= 1e-9 && start < pos {
         idx += 1;
         start += len;
@@ -2829,7 +2841,7 @@ fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
         if idx.rem_euclid(bars) == 0 {
             break;
         }
-        len = song.bar_info(start + 1e-7).2;
+        len = song.bar_info((start + 1e-7).max(0.0)).2;
         idx += 1;
         start += len;
     }
@@ -3078,6 +3090,7 @@ impl Rt {
             ext_tmp: vec![vec![0.0; CHUNK]; 2],
             ext_out: Vec::new(),
             count_in_end: None,
+            started_from: 0.0,
             xfader: 0.5,
             ring_beat: None,
             click_vol: 1.0,
@@ -3330,8 +3343,13 @@ impl Rt {
                     Some(s) if on => at.saturating_sub(done.get(s).copied().unwrap_or(0)),
                     _ => 0,
                 };
-                for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                for c in d.chains.iter_mut() {
                     lags(&mut c.devs, at, on, tracks, done, sr, None);
+                }
+                // (a kit's returns are fed once its slowest pad's effects are done - #1224)
+                let fed = at + if on && !d.returns.is_empty() { kit_latency(d, sr).0 } else { 0 };
+                for c in d.returns.iter_mut() {
+                    lags(&mut c.devs, fed, on, tracks, done, sr, None);
                 }
                 at += match (on, trip) {
                     (false, _) => 0,
@@ -3502,7 +3520,7 @@ impl Rt {
     /// Arms a session slot take on track `uid`: it records from the next launch quantization
     /// step (at once when the transport was stopped and starts now).
     pub fn begin_slot_rec(&mut self, uid: u64, slot: usize, just_started: bool) {
-        let at = if just_started || self.start_if_stopped() { self.clock } else { self.quantized(self.song.quant) };
+        let at = if just_started || self.start_if_stopped() { self.started_from } else { self.quantized(self.song.quant) };
         self.takes.remove(&uid);
         self.slot_rec.insert(uid, slot);
         self.slot_rec_from.insert(uid, at);
@@ -3540,7 +3558,7 @@ impl Rt {
                 return;
             }
         }
-        let at = if self.start_if_stopped() { self.clock } else { self.quantized(quant) };
+        let at = if self.start_if_stopped() { self.started_from } else { self.quantized(quant) };
         if let Some(t) = self.tracks.get_mut(&uid) {
             t.repeat_held = false;
             t.queued = Some((Pending::Launch(slot), at));
@@ -3588,7 +3606,7 @@ impl Rt {
             // (the routing plan stays: a tempo doesn't change it)
             self.song = Arc::new(s);
         }
-        let at = if self.start_if_stopped() { self.clock } else { self.quantized(song.quant) };
+        let at = if self.start_if_stopped() { self.started_from } else { self.quantized(song.quant) };
         self.queue_row(song.tracks.iter(), scene, at);
     }
 
@@ -3613,7 +3631,7 @@ impl Rt {
     /// clips in that row start, the ones playing with nothing there stop.
     pub fn launch_row(&mut self, scene: usize, uids: &[u64]) {
         let song = self.song.clone();
-        let at = if self.start_if_stopped() { self.clock } else { self.quantized(song.quant) };
+        let at = if self.start_if_stopped() { self.started_from } else { self.quantized(song.quant) };
         self.queue_row(song.tracks.iter().filter(|t| uids.contains(&t.uid)), scene, at);
     }
 
@@ -3647,6 +3665,9 @@ impl Rt {
     pub fn play(&mut self) {
         if !self.playing {
             self.clock = self.beat;
+            // (clips started with the transport begin here, not with the wait below: they began
+            // at once, out of step with the other copies - #1217)
+            self.started_from = self.clock;
             // Network Sync: other copies play - start in step with them within the bar
             // (waiting up to a bar, or skipping a little when they are only just ahead)
             if let Some((sp, q)) = self.readout.session_phase() {
@@ -3659,7 +3680,7 @@ impl Rt {
             }
             self.chase_pending = true;
             // the session clips kept ready at the last stop start again from their beginning
-            let at = self.clock;
+            let at = self.started_from;
             let song = self.song.clone();
             for (uid, tr) in self.tracks.iter_mut() {
                 if let Some(s) = tr.resume.take() {
@@ -3955,7 +3976,10 @@ impl Rt {
         // hardware told the sixteenth stands where the playhead does (#1060)
         let at = self.beat.max(0.0) * 4.0;
         let spp = ((at + 1e-9).floor() as u32).min(wire::MAX_POSITION as u32) as u16;
-        let passed = (at - spp as f64).clamp(0.0, 1.0) * wire::CLOCKS_PER_QUARTER as f64 / 4.0;
+        // (and the tick that marks the sixteenth itself: hardware plays its first step on the first
+        // clock after Start or Continue, and without it ran a tick - 21 ms at 120 BPM - late -
+        // #1222)
+        let passed = 1.0 + (at - spp as f64).clamp(0.0, 1.0) * wire::CLOCKS_PER_QUARTER as f64 / 4.0;
         if playing && !self.clock_running {
             if spp == 0 {
                 all([wire::START, 0, 0]);
@@ -4190,7 +4214,9 @@ impl Rt {
         // (the transport's place counted on; worked out from the beat only after a jump)
         // (NaN - nothing counted yet - counts as a jump)
         if self.trans_beat.is_nan() || (a0 - self.trans_beat).abs() > 1e-6 {
-            self.trans_secs = crate::model::secs_between(&song, 0.0, a0.max(0.0));
+            // (before the Set's start, in a count-in, as long before 0 as it still takes: from 0
+            // there, plug-ins ran ahead of the song by the whole count - #1218)
+            self.trans_secs = if a0 < 0.0 { a0 / bpf / self.sr as f64 } else { crate::model::secs_between(&song, 0.0, a0) };
             self.trans_samples = self.trans_secs * self.sr as f64;
         }
         // (the bar and the signature in force here, after any signature changes - #1061; before
@@ -4208,7 +4234,7 @@ impl Rt {
             tempo: song.tempo,
             numerator,
             denominator,
-            samples: self.trans_samples as i64,
+            samples: self.trans_samples.round() as i64,
             seconds: self.trans_secs,
             quarters: a0,
             bar_start,
@@ -4411,10 +4437,20 @@ impl Rt {
                             }
                         }
                     }
+            let block = Place { c0, c1, a0, a1, e0, a_lim, bpf, n, chase: chase_now || chase_here };
             // pending launch/stop
             if let Some((p, at)) = tr.queued
                 && playing && at < c1 + 1e-12 {
                     let off = (((at - c0) / bpf).max(0.0) as usize).min(n - 1) as f64 * bpf;
+                    // (what plays now goes on up to there: it stopped with the block before, and up
+                    // to 63 samples of silence clicked at every change - #1220)
+                    // (its frames are those before `at`, as the new clip's are those from it on)
+                    let frames = (off / bpf) as usize..n;
+                    let frames = frames.into_iter().find(|&i| c0 + i as f64 * bpf >= at).unwrap_or(n);
+                    if frames > 0 {
+                        let here = a0 + (at - c0);
+                        play_part(t, tr, song.tempo, &Place { c1: at, a1: here, a_lim: a_lim.min(here), n: frames, ..block });
+                    }
                     match p {
                         Pending::Launch(slot) => {
                             let clip = t.slots.get(slot).and_then(Option::as_ref);
@@ -4440,42 +4476,7 @@ impl Rt {
                     tr.queued = None;
                 }
             if playing {
-                if let Some(ps) = tr.playing {
-                    if let Some(Some(clip)) = t.slots.get(ps.slot) {
-                        let end = clip_stops_at(clip, ps.started_at);
-                        if !clip.looping && c0 >= end {
-                            tr.playing = None;
-                        } else if !clip.active {
-                            // a deactivated clip runs silently
-                        } else if t.kind == TrackKind::Audio {
-                            mix_audio(clip, ps.origin, ps.origin, end, c0, bpf, n, song.tempo, &mut tr.buf);
-                        } else {
-                            emit_notes(clip, ps.origin, ps.origin, end, c0, c1, bpf, n, &mut tr.events, &mut tr.held);
-                            if clip.launch_velocity != 0 {
-                                for e in tr.events.iter_mut().filter(|e| e.on) {
-                                    e.vel = (e.vel as i32 * (100 + clip.launch_velocity as i32) / 100).clamp(1, 127) as u8;
-                                }
-                            }
-                        }
-                    }
-                } else if !tr.arr_off {
-                    for ac in &t.arrangement {
-                        let (s, e) = (ac.start, ac.start + ac.len);
-                        // a deactivated clip stays silent in the arrangement too
-                        if e <= a0 || s >= a1 || !ac.clip.active {
-                            continue;
-                        }
-                        let origin = s - ac.offset;
-                        if t.kind == TrackKind::Audio {
-                            mix_audio_faded(&ac.clip, origin, s, e, a0, bpf, n, song.tempo, ac.fades(), &mut tr.buf);
-                        } else {
-                            if chase_now || chase_here {
-                                chase_notes(&ac.clip, origin, s, e, a0, bpf, &mut tr.events, &mut tr.held);
-                            }
-                            emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, &mut tr.events, &mut tr.held);
-                        }
-                    }
-                }
+                play_part(t, tr, song.tempo, &block);
             }
             // note offs that fall in this chunk (the others have its beats less to go)
             let span = n as f64 * bpf;
@@ -4977,13 +4978,15 @@ impl Rt {
             // the click interval (Rhythm): every beat, the chosen note value, or (below 0) every
             // bar of the signature in force (count-in: beats)
             let b = if self.click_div < 0.0 && !counting {
-                let (_, start, len) = song.bar_info(a0);
-                if (start - a0).abs() < 1e-9 { a0 } else { start + len }
+                let (_, start, len) = song.bar_info(e0);
+                if (start - e0).abs() < 1e-9 { e0 } else { start + len }
             } else {
                 let div = if self.click_div > 0.0 && !counting { self.click_div } else { 1.0 };
-                (a0 / div).ceil() * div
+                (e0 / div).ceil() * div
             };
-            if b < a1 {
+            // (from the loop's start itself after a wrap, as the notes, and not on the loop's end,
+            // which is its start again: the first beat went without a click - #1223)
+            if b < a_lim {
                 let off = (((b - a0) / bpf).max(0.0) as usize).min(n - 1);
                 // the bar's first beat clicks higher (time signature changes included)
                 let (_, bar_start, _) = song.bar_info(b + 1e-7);
@@ -5347,6 +5350,66 @@ pub(crate) fn chance_roll(beat: f64, pitch: u8) -> f32 {
     h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     h ^= h >> 33;
     (h >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// A block, or its first frames, on the session clock (`c0` to `c1`) and in the arrangement (`a0`
+/// to `a1`; its notes from `e0` to `a_lim`, the loop's ends), `n` frames of `bpf` beats.
+#[derive(Clone, Copy)]
+struct Place {
+    c0: f64,
+    c1: f64,
+    a0: f64,
+    a1: f64,
+    e0: f64,
+    a_lim: f64,
+    bpf: f64,
+    n: usize,
+    /// The notes already sounding here are started too.
+    chase: bool,
+}
+
+/// What track `t` plays over `p`: its session clip, or the arrangement.
+fn play_part(t: &Track, tr: &mut TrackRt, tempo: f64, p: &Place) {
+    let &Place { c0, c1, a0, a1, e0, a_lim, bpf, n, chase } = p;
+    if let Some(ps) = tr.playing {
+        if let Some(Some(clip)) = t.slots.get(ps.slot) {
+            let end = clip_stops_at(clip, ps.started_at);
+            // (from where it was launched: a Legato clip's origin lies before that)
+            let from = ps.origin.max(ps.started_at);
+            if !clip.looping && c0 >= end {
+                tr.playing = None;
+            } else if !clip.active {
+                // a deactivated clip runs silently
+            } else if t.kind == TrackKind::Audio {
+                mix_audio(clip, ps.origin, from, end, c0, bpf, n, tempo, &mut tr.buf);
+            } else {
+                let old = tr.events.len();
+                emit_notes(clip, ps.origin, from, end, c0, c1, bpf, n, &mut tr.events, &mut tr.held);
+                if clip.launch_velocity != 0 {
+                    for e in tr.events[old..].iter_mut().filter(|e| e.on) {
+                        e.vel = (e.vel as i32 * (100 + clip.launch_velocity as i32) / 100).clamp(1, 127) as u8;
+                    }
+                }
+            }
+        }
+    } else if !tr.arr_off {
+        for ac in &t.arrangement {
+            let (s, e) = (ac.start, ac.start + ac.len);
+            // a deactivated clip stays silent in the arrangement too
+            if e <= a0 || s >= a1 || !ac.clip.active {
+                continue;
+            }
+            let origin = s - ac.offset;
+            if t.kind == TrackKind::Audio {
+                mix_audio_faded(&ac.clip, origin, s, e, a0, bpf, n, tempo, ac.fades(), &mut tr.buf);
+            } else {
+                if chase {
+                    chase_notes(&ac.clip, origin, s, e, a0, bpf, &mut tr.events, &mut tr.held);
+                }
+                emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, &mut tr.events, &mut tr.held);
+            }
+        }
+    }
 }
 
 /// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held.
@@ -11459,9 +11522,9 @@ mod cycle14_tests {
         rt.play();
         rt.render(4_800);
         let m = got(&rx);
-        // (0.2 beat more: 4.8 + 4.8 ticks)
+        // (the tick on beat 5 itself, 4.8 to 5.2 and 4.8 in the 0.2 beat more - #1222)
         assert_eq!((m[0], m[1]), (0xF2, 0xFB), "{m:?}");
-        assert_eq!(m.iter().filter(|m| **m == 0xF8).count(), 9, "{m:?}");
+        assert_eq!(m.iter().filter(|m| **m == 0xF8).count(), 10, "{m:?}");
     }
 
     /// Plug-ins are told the bar and signature in force after a signature change (#1061).
@@ -14800,3 +14863,6 @@ mod pan_law_tests {
 #[cfg(test)]
 #[path = "note_tests.rs"]
 mod note_tests;
+#[cfg(test)]
+#[path = "playback_tests.rs"]
+mod playback_tests;

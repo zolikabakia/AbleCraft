@@ -15,6 +15,7 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 369 | Start AbleCraft and plug the keyboard in while it is starting (in the first second or two). | The keyboard plays, and a note sounds once, not twice. |
 | 491 | With a MIDI output (a synth or a virtual port) plug it in or out while AbleCraft starts. | It shows once in Settings > Link, Tempo & MIDI, and notes reach it. |
 | 444 | (Only if a MIDI output is slow to open, for example a Bluetooth one.) Start AbleCraft. | The outputs are listed and work, even if they took a few seconds. |
+| 1222 | With a drum machine on MIDI clock from AbleCraft, play a click on beat 1 in both, from bar 1 and from bar 5. | Both sound together; the drum machine isn't a clock tick (about 21 ms at 120 BPM) behind. |
 | 1059 | With a drum machine on MIDI clock from AbleCraft, record from bar 1 with a 2-bar count-in. | The drum machine starts at bar 1, not with the count-in. |
 
 ## With a sound card

@@ -194,24 +194,24 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Launches, stops and Set changes finish what is running first.
 
-- #1216 (Medium): A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar
-- #1217 (Medium): With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them
-- #1220 (Medium): Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click
-- #1258 (Medium): Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped
+- #1216 (Medium - fixed, not yet verified): A clip or scene launched during a count-in from the Set's start begins at once instead of on the bar
+- #1217 (Medium - fixed, not yet verified): With Network Sync on and other copies playing, starting the transport by launching a clip or scene plays it out of step with them
+- #1220 (Medium - fixed, not yet verified): Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click
+- #1258 (Medium - fixed, not yet verified): Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped
 
 ## 69. MIDI clock, metronome and position (2 Medium, 1 Low)
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
-- #1218 (Medium): After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in
-- #1222 (Medium): Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat
-- #1223 (Low): The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars
+- #1218 (Medium - fixed, not yet verified): After a count-in from the Set's start, plug-ins and devices are told a sample and seconds position that is ahead by the whole count-in
+- #1222 (Medium - fixed, not yet verified): Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat
+- #1223 (Low - fixed, not yet verified): The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars
 
 ## 67. Delay Compensation for keys and cue (1 Low)
 
 **Shared fix:** Work the lags out for every path, kit returns too.
 
-- #1224 (Low): A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency
+- #1224 (Low - fixed, not yet verified): A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency
 
 ## 65. Renders for freeze, bounce, export and consolidate (4 Medium, 1 Low)
 

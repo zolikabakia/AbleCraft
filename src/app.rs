@@ -558,6 +558,9 @@ pub struct App {
     /// The time ruler's format: 0 = minutes:seconds, 1..=5 = frames at 24, 25, 30, 29.97 drop
     /// frame, 29.97 non-drop.
     pub time_fmt: u8,
+    /// Where playback last stopped, for Continue Playback, and where the insert marker was then:
+    /// moved since, playback carries on from the marker.
+    pub stopped_at: Option<(f64, f64)>,
     pub arr_scroll: f32,
     pub arr_scroll_y: f32,
     pub session_scroll_x: f32,
@@ -1031,6 +1034,7 @@ impl App {
             time_fmt: 0,
             arr_scroll: 0.0,
             arr_scroll_y: 0.0,
+            stopped_at: None,
             session_scroll_x: 0.0,
             mixer_scroll_x: 0.0,
             session_scroll_y: 0.0,
@@ -2307,6 +2311,8 @@ impl App {
         self.record_held_notes();
         self.end_rec_pass();
         let mut rt = self.engine.lock();
+        // (kept for Continue Playback; a Stop while stopped goes home, and forgets it)
+        self.stopped_at = rt.playing.then_some((rt.beat.max(0.0), self.start_marker));
         rt.stop();
         rt.beat = self.start_marker;
     }
@@ -2372,6 +2378,7 @@ impl App {
     pub fn set_position(&mut self, beat: f64) {
         let b = beat.max(0.0);
         self.start_marker = b;
+        self.stopped_at = None;
         if !self.on_script_copy {
             self.engine.lock().locate(b);
         }
@@ -4758,6 +4765,7 @@ impl App {
         self.arr_sel = None;
         self.sel_scene = None;
         self.sel_locator = None;
+        self.stopped_at = None;
         self.sel.set_device(None);
         self.head_sel_at = None;
         self.sel.set_editor(None);
