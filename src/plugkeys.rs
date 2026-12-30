@@ -54,6 +54,60 @@ pub fn key_down(key: egui::Key) -> bool {
     }
 }
 
+/// Whether Ctrl, Alt or the Windows key is held: a key pressed now is a shortcut in the
+/// plug-in's window, not a note (#1085).
+pub fn shortcut_held() -> bool {
+    #[cfg(windows)]
+    {
+        // (VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN)
+        // SAFETY: plain queries of one key's state each
+        [0x11, 0x12, 0x5B, 0x5C].iter().any(|&vk| (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0)
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// What a note key does now: start its note (`Some(true)`), end it (`Some(false)`), or nothing.
+/// `down`: the key is down; `held`: its note sounds; `shortcut`: a modifier is held. A key
+/// pressed as part of a shortcut (kept in `in_shortcut`) starts nothing until it has been let go,
+/// also when the modifier goes up first; one whose note sounds always ends it.
+pub fn note_key(in_shortcut: &mut Vec<egui::Key>, key: egui::Key, down: bool, held: bool, shortcut: bool) -> Option<bool> {
+    let at = in_shortcut.iter().position(|k| *k == key);
+    if !down {
+        if let Some(k) = at {
+            in_shortcut.swap_remove(k);
+        }
+        return held.then_some(false);
+    }
+    if held || at.is_some() {
+        return None;
+    }
+    if shortcut {
+        in_shortcut.push(key);
+        return None;
+    }
+    Some(true)
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+
+    /// A shortcut's key plays no note, whichever key goes up first; a plain one plays and ends,
+    /// also when a modifier went down meanwhile (#1085).
+    #[test]
+    fn a_shortcut_in_a_plug_ins_window_plays_no_note() {
+        let mut s = vec![];
+        let k = egui::Key::S;
+        assert_eq!(note_key(&mut s, k, true, false, true), None);
+        assert_eq!(note_key(&mut s, k, true, false, false), None, "Ctrl up first");
+        assert_eq!(note_key(&mut s, k, false, false, false), None);
+        assert_eq!(note_key(&mut s, k, true, false, false), Some(true));
+        assert_eq!(note_key(&mut s, k, true, true, true), None);
+        assert_eq!(note_key(&mut s, k, false, true, true), Some(false));
+    }
+}
+
 /// The Windows virtual-key code of a note key (letters are their capital's code).
 #[cfg(windows)]
 fn virtual_key(key: egui::Key) -> Option<i32> {

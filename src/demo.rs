@@ -210,7 +210,7 @@ pub fn showcase_song(samples: &Path) -> Song {
     let kit_file = crate::library::core_index().iter().find(|i| i.is_kit && i.category != crate::library::SFZ_CAT).map(|i| i.path.clone());
     let mut kit = s.device("drum_kit");
     if let (Some(k), Some(f)) = (kit.as_mut(), kit_file)
-        && let Ok((name, pads)) = crate::library::load_kit(&f) {
+        && let Ok((name, pads, _)) = crate::library::load_kit(&f) {
             k.pads = pads;
             k.pads_by_note = true;
             k.preset = name;

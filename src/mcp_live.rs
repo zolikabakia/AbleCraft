@@ -1077,10 +1077,15 @@ impl App {
                 let _ = p.reply.send(refuse(&p.msg, "the person did not answer in time"));
             }
         }
+        // (what an assistant set going is ticked off as it lands, waiting or not: left standing,
+        // it took the person's own Play later for the assistant's - #1082)
+        if !self.mcp.own_target.is_empty() {
+            let now = self.live_snapshot();
+            self.absorb_own(&now);
+        }
         // waiting assistants: answered at the person's next change, or when their time is up
         if !self.mcp.waits.is_empty() {
             let now = self.live_snapshot();
-            self.absorb_own(&now);
             let mut keep = Vec::new();
             for w in std::mem::take(&mut self.mcp.waits) {
                 let what = now.differences(&w.snap, self);
@@ -1173,7 +1178,7 @@ impl App {
         if self.mcp.own_target.is_empty() {
             return;
         }
-        let (_, intent) = self.engine_intent();
+        let (runs, intent) = self.engine_intent();
         let targets = std::mem::take(&mut self.mcp.own_target);
         for (t, at) in targets {
             let landed = match t {
@@ -1193,6 +1198,7 @@ impl App {
                 continue;
             }
             let given_up = at.elapsed() > Duration::from_secs(60)
+                || matches!(t, OwnTarget::Playing(p) if p != runs)
                 || matches!(t, OwnTarget::Clip(u, to) if intent.iter().find(|(x, _)| *x == u).map(|(_, c)| *c) != Some(to));
             if !given_up {
                 self.mcp.own_target.push((t, at));
@@ -1902,7 +1908,7 @@ impl App {
 
     /// The text to paste into an assistant's settings to connect it to AbleCraft.
     pub fn mcp_client_config(&self) -> String {
-        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "ablecraft".into());
+        let exe = crate::desktop::program_file().map(|p| p.display().to_string()).unwrap_or_else(|| "ablecraft".into());
         serde_json::to_string_pretty(&json!({"mcpServers": {"ablecraft": {"command": exe, "args": ["--mcp-stdio"]}}})).unwrap_or_default()
     }
 
@@ -2264,6 +2270,31 @@ mod wait_tests {
         let arrived = Instant::now() - Duration::from_secs(30);
         app.mcp_take(McpRequest { msg, reply: tx, at: arrived });
         assert_eq!(app.mcp.pending.back().map(|p| p.at), Some(arrived), "the Allow wait counts from its arrival");
+    }
+
+    /// An assistant's Play that landed with no wait open is done with: the person's Play later
+    /// wakes a wait (#1082).
+    #[test]
+    fn the_persons_play_after_an_assistants_wakes_a_wait() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        let ctx = egui::Context::default();
+        let show = |app: &mut App| {
+            app.engine.lock().render(4_800);
+            app.read_engine(0.0);
+            app.mcp_logic(&ctx);
+        };
+        app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "transport", "arguments": {"action": "play"}}}));
+        show(&mut app);
+        app.stop();
+        show(&mut app);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let snap = app.live_snapshot();
+        app.mcp.waits.push(McpWait { msg: json!({"jsonrpc": "2.0", "id": 9}), reply: tx, until: Instant::now() + Duration::from_secs(30), snap });
+        app.play();
+        show(&mut app);
+        let answer = rx.try_recv().expect("woken").expect("a reply").to_string();
+        assert!(answer.contains("Playback started"), "{answer}");
     }
 
     /// A wait_for_change isn't woken by the assistant's own doings - a scene it launched on the

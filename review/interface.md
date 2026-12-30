@@ -99,19 +99,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** build it in two rounds: (1) the script engine with one undo step, trial run, limits and the MCP tools; (2) the window with shared editing and saved scripts. **Tests:** a script's edits undo in one step; an error halfway leaves the Set as it was; an endless loop and a memory hog are stopped; files, network and programs are out of reach; the AI's change does not overwrite the person's typing; a trial run changes nothing.
 
-### - [ ] 1084. During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it) (Medium)
+### - [x] 1084. During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. The remembered table is kept under the id that was asked for as well as the one the host gave. #912's fix compared the ids exactly, so a Set's id in the other byte order never matched.
+- **To verify:** `plugins::info_seen_tests::a_table_is_kept_under_the_id_asked_for`
 
 `src/plugins.rs:668`: `info_seen` compares ids exactly, but the host returns the plug-in's local id when the Set names the class in the other byte order. The remembered table is therefore never found under the Set's id. Example: A Set saved on macOS with a VST3 plug-in is opened on Windows and plays. The person clicks Rescan Plug-Ins: while it runs, `info(id)` misses the cache and returns `None`, so the device shows as missing and its knobs don't respond until the scan ends.
 
 **Fix:** Remember the table under the requested id as well, or compare with `same_plugin`.
 
-### - [ ] 1085. Keyboard shortcuts used in a plug-in's window also play notes (Medium)
+### - [x] 1085. Keyboard shortcuts used in a plug-in's window also play notes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. `plugkeys::shortcut_held` and `note_key`: no note starts while Ctrl, Alt or Win is down; notes held end as before.
+- **To verify:** `plugkeys::shortcut_tests::a_shortcut_in_a_plug_ins_window_plays_no_note`
 
 `src/plugkeys.rs:43`: `key_down` reads each note key from the system without looking at Ctrl, Alt or the Windows key, and its caller `plugin_window_keys` (src/app.rs) doesn't check them either. Example: The computer MIDI keyboard is on and a synth's editor is in front. The person presses Ctrl+S or Ctrl+A in the plug-in: S or A also plays a note on the selected track, and is recorded if recording is on.
 
@@ -130,10 +134,12 @@ Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another S
 
 **Fix:** Stop the run in `replace_song`, or record `set_gen` at the start and compare it in `script_finish`.
 
-### - [ ] 1140. Freezing an armed track leaves it armed, with no Arm button shown to switch it off, and what it then records is lost (High)
+### - [x] 1140. Freezing an armed track leaves it armed, with no Arm button shown to switch it off, and what it then records is lost (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. Freezing disarms the track, a track can't be frozen while it records, and a frozen track can't be armed (#1081's rule).
+- **To verify:** `app::app_tests::a_frozen_track_is_never_armed`
 
 `src/app.rs:5397`: `freeze_track` never clears `arm` and turns the track into an audio track, so with Record on it records from the sound card. `place_audio_takes` (line 7074) then places the take with no frozen check, and `keep_frozen_clips` puts the old clips back. Example: Arm a track with clips, freeze it, press Record and play, then stop. The track records an audio take, the message says it was recorded, and the take is removed again because the track is frozen.
 
@@ -369,10 +375,12 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Use `selected_tracks()` when it contains this track, as the clip menu does for a picked block (#795).
 
-### - [ ] 1165. Save as Default Track on a frozen track saves an empty audio track as the default (Low)
+### - [x] 1165. Save as Default Track on a frozen track saves an empty audio track as the default (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. `default_track_of` saves the original a frozen track keeps.
+- **To verify:** `app::app_tests::a_frozen_track_is_never_armed`
 
 `src/session.rs:1926`: `freeze_track` clears the track's devices and sets its kind to Audio, and `save_default_track` stores that state instead of the kept original in `frozen`. Example: Freeze a MIDI track with an instrument and choose Save as Default Audio Track. The saved audio default is replaced, and new audio tracks take that track's colour and mixer settings with no devices.
 

@@ -89,28 +89,34 @@ Also found by the review of part 6b (`src/scriptview.rs:360`): A Trial Run, a fa
 
 **Fix:** When a slice is well overrun without yielding, end the run with a clear error, or run scripts off the interface thread.
 
-### - [ ] 1079. Switching Network Sync back on while playing can stop playback (Medium)
+### - [x] 1079. Switching Network Sync back on while playing can stop playback (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. `net_new_session` starts every remembered count anew with the new connection (`net_run_events` too), wherever a session is started.
+- **To verify:** `app::app_tests::a_new_network_session_starts_with_nothing_heard`
 
 `src/app.rs:7701`: `net_frame` makes a new `NetSync`, whose `run_events` starts at 0 and `run` at false, but `net_run_events` keeps the count from the earlier connection. The difference is taken for a stop sent by another copy. Example: With Start/Stop Sync on, another copy starts or stops playback once, so `net_run_events` is 1. The person switches Network Sync off, plays, and switches it on again. In that same frame 0 differs from 1 and `run` (false) differs from playing (true), so AbleCraft calls `stop()` in the middle of the song, even with no other copy on the network.
 
 **Fix:** Set `self.net_run_events = 0` where the new `NetSync` is started, beside `net_tempo_seen` and `net_playing_seen`.
 
-### - [ ] 1080. On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage (Medium)
+### - [x] 1080. On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. One shared helper, `desktop::program_file`, names the AppImage itself when AbleCraft runs from one; the assistant setup and the app-menu entry both use it.
+- **To verify:** `desktop::program_file_tests::an_appimage_is_named_not_its_mount`
 
 `src/mcp_live.rs:1885`: `mcp_client_config` names `current_exe()`, which inside an AppImage is a path in a temporary mount that goes away when AbleCraft closes. `src/desktop.rs` already uses the `APPIMAGE` variable for this reason, but this place doesn't. Example: A person runs the released `.AppImage`, copies the MCP setup into their assistant and later restarts AbleCraft. The command in the setup points into the old mount folder, which no longer exists, so the assistant can't start `--mcp-stdio` and never connects.
 
 **Fix:** Use `APPIMAGE` when it is set, else `current_exe()`, through one shared helper.
 
-### - [ ] 1082. `wait_for_change` can miss the person pressing Play or Stop (Low)
+### - [x] 1082. `wait_for_change` can miss the person pressing Play or Stop (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. `absorb_own` runs every frame, waits or not, and a play or stop target is dropped as soon as the engine no longer matches it.
+- **To verify:** `mcp_live::wait_tests::the_persons_play_after_an_assistants_wakes_a_wait`
 
 `src/mcp_live.rs:1191`: `absorb_own` runs only while an assistant is waiting, so a transport target that landed earlier stays in `own_target`. Unlike clip targets, a `Playing` target is dropped only after 60 s. The person's later press is then taken as the assistant's own. Example: An assistant sends `transport` play with no wait open. Ten seconds later the person stops playback, and the assistant then calls `wait_for_change`. The person presses Play: the old `Playing(true)` target matches, the snapshot is updated, and the wait ends with "Nothing changed while waiting."
 

@@ -423,7 +423,7 @@ impl App {
                 failed.push(name);
             }
         }
-        self.collect_all_and_save();
+        let got = self.collect_all_and_save().unwrap_or_default();
         let left = chains_not_portable(&self.song);
         // (plug-ins only on chains that can't be frozen: none was frozen, but it isn't that no
         // track uses one - said so, then named in `still` - #1020)
@@ -451,7 +451,13 @@ impl App {
         if !failed.is_empty() {
             still.push_str(&format!(" Couldn't be frozen, so they still need their plug-ins: {}.", failed.join(", ")));
         }
-        self.notify(&format!("Exported a portable Set to {}: {what}; every sample is in its folder.{still}", p.display()));
+        // (said of the samples only when it is so - #1092)
+        still.insert_str(0, &got.left_out());
+        if !got.saved {
+            still.push_str(" The Set itself couldn't be saved after that: see the message before, and save it again.");
+        }
+        let samples = if got.missing.is_empty() && got.failed.is_empty() { "every sample is in its folder" } else { "not every sample is in its folder" };
+        self.notify(&format!("Exported a portable Set to {}: {what}; {samples}.{still}", p.display()));
     }
 
     /// A frozen track's device view: the devices it had, each named, with plug-ins marked
@@ -657,6 +663,26 @@ mod portable_tests {
         app.export_portable_to(tdir.join("Song (portable).ablecraft"));
         assert!(!app.status.contains("no track uses a plug-in"), "{}", app.status);
         assert!(app.status.contains("froze no track (the plug-ins are on chains that can't be frozen)") && app.status.contains(&name), "{}", app.status);
+    }
+
+    /// A portable export with a sample that couldn't be copied names it, and only one with every
+    /// sample says so (#1092).
+    #[test]
+    fn a_portable_export_says_which_samples_are_not_there() {
+        use crate::model::{ArrClip, AudioRef, Clip, Song, TrackKind};
+        let dir = crate::test_dir::TestDir::new("portable-1092");
+        let mut app = crate::app::App::for_tests();
+        app.song = Song::empty();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("a", [0, 0, 0], 4.0);
+        c.audio = Some(AudioRef { path: "Z:/unplugged/loop.wav".into(), data: None });
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        app.song.fix();
+        app.export_portable_to(dir.join("Out.ablecraft"));
+        assert!(app.status.contains("not every sample") && app.status.contains("loop.wav"), "{}", app.status);
+        app.song.tracks[t].arrangement.clear();
+        app.export_portable_to(dir.join("Out2.ablecraft"));
+        assert!(app.status.contains("every sample is in its folder") && !app.status.contains("not every"), "{}", app.status);
     }
 
     /// A Set whose plug-ins are all on tracks with clips (frozen by the export): nothing to ask,

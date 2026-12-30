@@ -26,9 +26,18 @@ pub struct Region {
     pub tune: f32,
     /// semitones
     pub transpose: f32,
-    /// the release time in seconds, if given
+    /// the envelope, where given: times in seconds, the sustain in percent (#1101)
+    pub attack: Option<f32>,
+    pub decay: Option<f32>,
+    pub sustain: Option<f32>,
     pub release: Option<f32>,
     pub looped: bool,
+    /// `loop_mode` is given: without it a sample with a loop of its own plays that (#1102)
+    pub loop_given: bool,
+    /// the keyswitches that pick it (`sw_last`, or `sw_lolast`..`sw_hilast`)
+    switch: Option<(u8, u8)>,
+    /// it doesn't play with every controller at rest and no keyswitch pressed (#1088)
+    asleep: bool,
     /// `loop_mode=one_shot`: a note-off doesn't end it, it plays to the end (#715)
     pub one_shot: bool,
     /// where the sample starts and ends, and its loop (frames; `end` and `loop_end` inclusive)
@@ -150,49 +159,81 @@ fn strip_comments(line: &str, in_block: &mut bool) -> String {
     l
 }
 
+/// The `#define`s met so far in an instrument's text, longest name first (so $NOTE2 isn't taken
+/// for $NOTE): each holds from its own line on, until the name is defined again (#1087). One
+/// reading for `parse` and the include walk (#1196).
+#[derive(Default)]
+struct Defines(Vec<(String, String)>);
+
+impl Defines {
+    /// Takes in `line` (its comments out) when it is a `#define`; true when it is.
+    fn take(&mut self, line: &str) -> bool {
+        let Some(rest) = line.trim_start().strip_prefix("#define") else { return false };
+        let mut parts = rest.split_whitespace();
+        if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
+            // (a value naming others takes theirs as they are now; up to 4 KB: a define is a name
+            // or a number, not a book)
+            if let Some(v) = self.put_in(v, 4096) {
+                if let Some(d) = self.0.iter_mut().find(|(n, _)| n == k) {
+                    d.1 = v;
+                } else if self.0.len() < 256 {
+                    // (at most 256: a file can't make the replacing run near forever)
+                    self.0.push((k.to_string(), v));
+                    self.0.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
+                }
+            }
+        }
+        true
+    }
+
+    /// `text` with every defined name put in; None when that makes it longer than `limit`.
+    fn put_in(&self, text: &str, limit: usize) -> Option<String> {
+        let mut out = text.to_string();
+        for (k, v) in &self.0 {
+            // (the new length worked out first: one define used millions of times would make
+            // `replace` ask for terabytes before any check after it)
+            let uses = out.matches(k.as_str()).count();
+            if uses > 0 {
+                let grows = uses.saturating_mul(v.len().saturating_sub(k.len()));
+                if out.len().saturating_add(grows) > limit {
+                    return None;
+                }
+                out = out.replace(k.as_str(), v);
+            }
+        }
+        (out.len() <= limit).then_some(out)
+    }
+}
+
+/// Where a MIDI controller stands before anyone moves it: volume, pan and expression at their
+/// usual places, the rest at 0 (the pedal up).
+fn resting_cc(n: u8) -> f32 {
+    match n {
+        7 => 100.0,
+        10 => 64.0,
+        11 => 127.0,
+        _ => 0.0,
+    }
+}
+
 /// Reads an instrument's text: its regions, every level's settings folded in (global, master,
 /// group, then the region's own), with `#define`d names put in and comments left out.
 pub fn parse(text: &str) -> Vec<Region> {
     // comments and #defines
-    let mut defines: Vec<(String, String)> = vec![];
+    let mut defines = Defines::default();
     let mut clean = String::with_capacity(text.len());
+    // (defines can make the text grow: past a few times the file's own size - and a few MB -
+    // the file is refused rather than filling the memory)
+    let limit = text.len().saturating_mul(4).saturating_add(4 << 20);
     let mut in_block = false;
     for line in text.lines() {
         let l = strip_comments(line, &mut in_block);
-        let t = l.trim_start();
-        if let Some(rest) = t.strip_prefix("#define") {
-            let mut parts = rest.split_whitespace();
-            // (at most 256: a file can't make the replacing below run near forever)
-            if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
-                // (a value up to 4 KB: a define is a name or a number, not a book)
-                if defines.len() < 256 && v.len() <= 4096 {
-                    defines.push((k.to_string(), v.to_string()));
-                }
-            }
+        if defines.take(&l) || l.trim_start().starts_with('#') {
             continue;
         }
-        if t.starts_with('#') {
-            continue;
-        }
+        let Some(l) = defines.put_in(&l, limit.saturating_sub(clean.len())) else { return vec![] };
         clean.push_str(&l);
         clean.push('\n');
-    }
-    // (longest names first, so $NOTE2 isn't taken for $NOTE)
-    defines.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
-    // (a define naming another can double the text each time: past a few times the file's own
-    // size - and a few MB - the file is refused rather than filling the memory)
-    let limit = text.len().saturating_mul(4).saturating_add(4 << 20);
-    for (k, v) in &defines {
-        // (the new length worked out first: one define used millions of times would make
-        // `replace` ask for terabytes before any check after it)
-        let uses = clean.matches(k.as_str()).count();
-        if uses > 0 {
-            let grows = uses.saturating_mul(v.len().saturating_sub(k.len()));
-            if clean.len().saturating_add(grows) > limit {
-                return vec![];
-            }
-            clean = clean.replace(k.as_str(), v);
-        }
     }
     type Ops = HashMap<String, String>;
     let (mut global, mut master, mut group, mut control): (Ops, Ops, Ops, Ops) = Default::default();
@@ -200,6 +241,8 @@ pub fn parse(text: &str) -> Vec<Region> {
     let mut header = String::new();
     let mut cur: Ops = HashMap::new();
     let skipped = std::cell::Cell::new(0usize);
+    // (the keyswitch in force at the start: `sw_default`, else the first one named)
+    let (sw_default, sw_first) = (std::cell::Cell::new(None), std::cell::Cell::new(None));
     let finish = |header: &str, cur: &Ops, global: &Ops, master: &Ops, group: &Ops, control: &Ops, regions: &mut Vec<Region>| {
         // (at most `MAX_REGIONS`: a huge file stops there)
         if header != "region" || regions.len() >= MAX_REGIONS {
@@ -217,20 +260,45 @@ pub fn parse(text: &str) -> Vec<Region> {
         let later_layer = get("lorand").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|r| r > 1e-6);
         // a region for a controller only - key -1 (lokey/hikey -1 too) or started by a
         // controller (on_locc/on_hicc) - isn't played by notes at all (#605)
-        let no_key = ["key", "lokey", "hikey"].iter().any(|k| get(k).is_some_and(|v| v.trim() == "-1"));
+        // `key` sets lokey, hikey and pitch_keycenter at its own level: nearer the region it wins
+        // over theirs from further out (#1089)
+        let keyed = |k: &str| [cur, group, master, global].into_iter().find_map(|m| m.get(k).or_else(|| m.get("key")));
+        let no_key = ["lokey", "hikey"].iter().any(|k| keyed(k).is_some_and(|v| v.trim() == "-1"));
         let cc_trigger = [cur, group, master, global].iter().any(|m| m.keys().any(|k| k.starts_with("on_locc") || k.starts_with("on_hicc")));
-        if release_trigger || later_round || later_layer || no_key || cc_trigger {
+        // (`end=-1`: there to choke others, it doesn't sound itself - #1097)
+        let no_sound = get("end").is_some_and(|v| v.trim() == "-1");
+        if release_trigger || later_round || later_layer || no_key || cc_trigger || no_sound {
             skipped.set(skipped.get() + 1);
             return;
+        }
+        if sw_default.get().is_none() {
+            sw_default.set(get("sw_default").or_else(|| control.get("sw_default")).and_then(|v| note_value(v)));
+        }
+        let sw = |k: &str| get(k).and_then(|v| note_value(v));
+        let switch = sw("sw_last").map(|n| (n, n)).or_else(|| Some((sw("sw_lolast")?, sw("sw_hilast")?)));
+        if sw_first.get().is_none() {
+            sw_first.set(switch.map(|s| s.0));
+        }
+        // (one only heard while a keyswitch or a pedal is down, or a controller is up)
+        let mut asleep = sw("sw_down").is_some();
+        for name in [cur, group, master, global].iter().flat_map(|m| m.keys()) {
+            for (lo, hi, scale) in [("locc", "hicc", 1.0), ("lohdcc", "hihdcc", 127.0)] {
+                let Some(n) = name.strip_prefix(lo).or_else(|| name.strip_prefix(hi)).and_then(|n| n.parse::<u8>().ok()).filter(|n| *n < 128) else { continue };
+                let num = |k: String| get(&k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
+                let set = |k: String, by: f32| control.get(&k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite()).map(|v| v * by);
+                let rest = set(format!("set_cc{n}"), 1.0).or_else(|| set(format!("set_hdcc{n}"), 127.0)).unwrap_or(resting_cc(n));
+                if num(format!("{lo}{n}")).is_some_and(|v| rest < v * scale - 1e-3) || num(format!("{hi}{n}")).is_some_and(|v| rest > v * scale + 1e-3) {
+                    asleep = true;
+                }
+            }
         }
         let path = format!("{}{}", control.get("default_path").map(String::as_str).unwrap_or(""), sample).replace('\\', "/");
         // (a finite number only: "nan" parses, and passes through `clamp` into the zone's gain)
         let num = |k: &str| get(k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
-        let note = |k: &str| get(k).and_then(|v| note_value(v));
-        let key = note("key");
-        let lokey = note("lokey").or(key).unwrap_or(0);
-        let hikey = note("hikey").or(key).unwrap_or(127);
-        let center = note("pitch_keycenter").or(key).unwrap_or(60);
+        let note = |k: &str| keyed(k).and_then(|v| note_value(v));
+        let lokey = note("lokey").unwrap_or(0);
+        let hikey = note("hikey").unwrap_or(127);
+        let center = note("pitch_keycenter").unwrap_or(60);
         let vel = |k: &str, d: u8| num(k).map(|v| v.clamp(1.0, 127.0) as u8).unwrap_or(d);
         let looped = get("loop_mode").is_some_and(|m| m.starts_with("loop_continuous") || m.starts_with("loop_sustain"));
         // (on the region, or from its group, master or global, as every setting here)
@@ -246,7 +314,13 @@ pub fn parse(text: &str) -> Vec<Region> {
             pan: num("pan").unwrap_or(0.0).clamp(-100.0, 100.0),
             tune: num("tune").unwrap_or(0.0).clamp(-100.0, 100.0),
             transpose: num("transpose").unwrap_or(0.0).clamp(-48.0, 48.0),
+            attack: num("ampeg_attack"),
+            decay: num("ampeg_decay"),
+            sustain: num("ampeg_sustain"),
             release: num("ampeg_release"),
+            loop_given: get("loop_mode").is_some(),
+            switch,
+            asleep,
             looped,
             one_shot,
             // (frame places at most MAX_ZONE_FRAME: 1e30 became usize::MAX and overflowed - #770)
@@ -300,8 +374,18 @@ pub fn parse(text: &str) -> Vec<Region> {
         rest = &rest[p + q + 1..];
     }
     finish(&header, &cur, &global, &master, &group, &control, &mut regions);
+    // a keyswitched or controller-switched instrument plays as it stands when it is opened: its
+    // default articulation, its pedal-up layer - every articulation sounded at once (#1088). (One
+    // with nothing awake at all keeps everything rather than being silent.)
+    let picked = sw_default.get().or(sw_first.get());
+    let awake = |r: &Region| !r.asleep && r.switch.is_none_or(|(lo, hi)| picked.is_some_and(|k| (lo..=hi).contains(&k)));
+    if regions.iter().any(awake) {
+        let all = regions.len();
+        regions.retain(awake);
+        skipped.set(skipped.get() + all - regions.len());
+    }
     if skipped.get() > 0 {
-        log::info!("SFZ: {} release-trigger, round-robin, random-layer or controller-only region(s) left out (one zone plays per key)", skipped.get());
+        log::info!("SFZ: {} release-trigger, round-robin, random-layer, keyswitched or controller-only region(s) left out (one zone plays per key)", skipped.get());
     }
     regions
 }
@@ -344,8 +428,54 @@ struct Includes {
     room: u64,
     tries: usize,
     cut: usize,
-    /// the `#define`s met so far, longest name first, with `parse`'s limits (#1039)
-    defines: Vec<(String, String)>,
+    /// the `#define`s met so far (#1039)
+    defines: Defines,
+}
+
+/// The loop a WAV file carries itself (its `smpl` chunk's first loop): its first and last frame.
+fn wav_loop(path: &Path) -> Option<(usize, usize)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).ok()?;
+    if &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
+        return None;
+    }
+    // (a file of nothing but tiny chunks can't keep it busy)
+    for _ in 0..1_000 {
+        let mut h = [0u8; 8];
+        f.read_exact(&mut h).ok()?;
+        let len = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as i64;
+        if &h[..4] == b"smpl" {
+            let mut b = [0u8; 52];
+            f.read_exact(&mut b).ok()?;
+            let at = |k: usize| u32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]) as usize;
+            let (loops, start, end) = (at(28), at(44), at(48));
+            return (loops > 0 && end > start && end <= crate::model::MAX_ZONE_FRAME).then_some((start, end));
+        }
+        f.seek(SeekFrom::Current(len + (len & 1))).ok()?;
+    }
+    None
+}
+
+/// The one envelope a sampled instrument's zones share in the Multi Sampler: the longest attack
+/// and release, and the decay and sustain of the zone that plays middle C (else the first): from
+/// each zone (its keys, attack, decay and release in seconds, sustain 0..1). `fall`: how many
+/// time constants the format's decay time holds.
+pub(crate) fn set_envelope(dev: &mut Device, zones: &[((u8, u8), [f32; 4])], fall: f32, least_release: f32) {
+    let Some(mid) = zones.iter().find(|z| (z.0.0..=z.0.1).contains(&60)).or(zones.first()) else { return };
+    let most = |k: usize| zones.iter().map(|z| z.1[k]).filter(|v| v.is_finite()).fold(0.0f32, f32::max);
+    dev.set("attack", (most(0) * 1000.0).clamp(0.1, 5000.0));
+    let [_, decay, sustain, _] = mid.1;
+    // (no fall to speak of: the control's own rest, as before)
+    if sustain < 0.999 {
+        dev.set("decay", (decay * 1000.0 / fall).clamp(1.0, 20_000.0));
+        dev.set("sustain", (sustain * 100.0).clamp(0.0, 100.0));
+    }
+    dev.set("release", (most(3) * 1000.0).clamp(least_release, 10_000.0));
+    if zones.iter().any(|z| (z.1[2] - sustain).abs() > 0.05 || (z.1[1] - decay).abs() > 0.1 * decay.max(0.01)) {
+        log::info!("{}: its zones have envelopes of their own; the one at middle C is used for all", dev.preset);
+    }
 }
 
 #[cfg(test)]
@@ -369,14 +499,7 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
         // line goes on as it is, `parse` leaving its comments out)
         let clean = strip_comments(line, &mut in_block);
         let t = clean.trim_start();
-        if let Some(d) = t.strip_prefix("#define") {
-            let mut parts = d.split_whitespace();
-            if let (Some(k), Some(v)) = (parts.next(), parts.next())
-                && left.defines.len() < 256 && v.len() <= 4096 {
-                    left.defines.push((k.to_string(), v.to_string()));
-                    left.defines.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
-                }
-        }
+        left.defines.take(t);
         let Some(rest) = t.strip_prefix("#include") else {
             out.push_str(line);
             out.push('\n');
@@ -390,14 +513,7 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
         // (written with backslashes on Windows, as sample paths are: read the same everywhere -
         // #1019; the plain-path check below still applies)
         // (its #define'd names put in first, as `parse` puts them in everywhere else - #1039)
-        let mut name = include_name(rest).to_string();
-        for (k, v) in &left.defines {
-            if name.len() > 4096 {
-                break;
-            }
-            name = name.replace(k.as_str(), v);
-        }
-        let name = if name.len() > 4096 { String::new() } else { name.replace('\\', "/") };
+        let name = left.defines.put_in(include_name(rest), 4096).unwrap_or_default().replace('\\', "/");
         let name = name.as_str();
         let rel = Path::new(name);
         let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
@@ -440,7 +556,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     // (the files it `#include`s put in where they are named: many instruments keep their
     // regions there, and they loaded as "no samples in it" - #975)
     let mut skipped = vec![];
-    let mut left = Includes { room: SFZ_LIMIT.saturating_sub(text.len() as u64), tries: 0, cut: 0, defines: vec![] };
+    let mut left = Includes { room: SFZ_LIMIT.saturating_sub(text.len() as u64), tries: 0, cut: 0, defines: Defines::default() };
     let text = with_includes(&text, dir, 0, &mut left, &mut skipped);
     if left.cut > 0 {
         skipped.push(format!("{} more #includes (skipped: the size limit was used up, or too many were tried)", left.cut));
@@ -460,7 +576,8 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     let loaded = crate::par::map(&files, |f| if crate::library::may_open(Path::new(f), &[dir]) { crate::model::load_audio(f).ok() } else { None });
     let mut cache: HashMap<String, Option<Arc<AudioData>>> = files.into_iter().zip(loaded).collect();
     let mut missing = skipped;
-    let mut release: Option<f32> = None;
+    let mut envelopes = vec![];
+    let mut own_loops: HashMap<String, Option<(usize, usize)>> = HashMap::new();
     for r in regions.iter().take(MAX_REGIONS) {
         let file = dir.join(&r.sample);
         let fs = file.to_string_lossy().to_string();
@@ -479,12 +596,17 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
         let root = root as u8;
         // the part played and its loop (frames): from offset to end - the loop's end when it loops
         let start = r.offset;
-        let end = match (r.looped, r.loop_end, r.end) {
+        // (a sample with a loop of its own plays it, unless the instrument says otherwise; and
+        // the points the instrument leaves out are the sample's - #1102)
+        let own = if r.looped || !r.loop_given { *own_loops.entry(fs.clone()).or_insert_with(|| wav_loop(&file)) } else { None };
+        let looped = r.looped || (!r.loop_given && own.is_some());
+        let (ls, le) = if looped { (r.loop_start.or(own.map(|o| o.0)), r.loop_end.or(own.map(|o| o.1))) } else { (r.loop_start, r.loop_end) };
+        let end = match (looped, le, r.end) {
             (true, Some(le), _) if le > start => le.saturating_add(1),
             (_, _, Some(e)) if e > start => e.saturating_add(1),
             _ => 0,
         };
-        let loop_start = r.loop_start.filter(|ls| *ls >= start && (end == 0 || *ls < end)).map_or(0, |ls| ls - start);
+        let loop_start = ls.filter(|ls| *ls >= start && (end == 0 || *ls < end)).map_or(0, |ls| ls - start);
         dev.zones.push(Zone {
             sample: AudioRef { path: fs, data: Some(data) },
             key_lo: r.lokey,
@@ -495,7 +617,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
             tune,
             gain_db: r.volume,
             pan: r.pan / 100.0,
-            looped: r.looped,
+            looped,
             start,
             end,
             warp: false,
@@ -503,15 +625,17 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
             loop_start,
             one_shot: r.one_shot,
         });
-        if let Some(rl) = r.release {
-            release = Some(release.map_or(rl, |x: f32| x.max(rl)));
-        }
+        // (a release not given: a sampled instrument rings on a little after the key comes up)
+        envelopes.push(((r.lokey, r.hikey), [r.attack.unwrap_or(0.001).max(0.0), r.decay.unwrap_or(0.0).max(0.0), (r.sustain.unwrap_or(100.0) / 100.0).clamp(0.0, 1.0), r.release.unwrap_or(0.0).max(0.0)]));
     }
     if dev.zones.is_empty() {
         return Err(format!("{}: none of its {} samples were found ({}...)", path.display(), missing.len(), missing.first().cloned().unwrap_or_default()));
     }
-    // (a sampled instrument rings on a little after the key comes up)
-    dev.set("release", release.map(|s| s * 1000.0).unwrap_or(300.0).clamp(1.0, 10000.0));
+    if regions.iter().all(|r| r.release.is_none()) {
+        envelopes.iter_mut().for_each(|e| e.1[3] = 0.3);
+    }
+    // (the format's decay falls by about nine time constants in its time)
+    set_envelope(&mut dev, &envelopes, 9.0, 1.0);
     Ok((dev, missing))
 }
 
@@ -527,6 +651,90 @@ mod tests {
             w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
         }
         w.finalize().unwrap();
+    }
+
+    /// A name defined again takes its new value from there on, also inside included files and
+    /// their names, and one naming another takes it as it is then (#1087).
+    #[test]
+    fn a_name_defined_again_changes_from_there_on() {
+        let r = parse("#define $KEY 36\n<region> sample=kick.wav key=$KEY\n#define $KEY 38\n<region> sample=snare.wav key=$KEY\n#define $N 4\n#define $NOTE $N2\n#define $N 5\n<region> sample=x.wav key=$NOTE");
+        assert_eq!(r.iter().map(|r| (r.lokey, r.hikey)).collect::<Vec<_>>(), [(36, 36), (38, 38), (42, 42)]);
+        let dir = crate::test_dir::TestDir::new("sfz-1087");
+        write_tone(&dir.join("a.wav"), 64);
+        std::fs::write(dir.join("kick.sfz"), "<region> sample=a.wav key=$KEY\n").unwrap();
+        std::fs::write(dir.join("snare.sfz"), "<region> sample=a.wav key=$KEY\n").unwrap();
+        std::fs::write(dir.join("kit.sfz"), "#define $KEY 36\n#define $F kick\n#include \"$F.sfz\"\n#define $KEY 38\n#define $F snare\n#include \"$F.sfz\"\n").unwrap();
+        let (d, missing) = load(&mut Song::empty(), &dir.join("kit.sfz")).unwrap();
+        assert!(missing.is_empty(), "{missing:?}");
+        assert_eq!(d.zones.iter().map(|z| z.key_lo).collect::<Vec<_>>(), [36, 38]);
+    }
+
+    /// A keyswitched instrument opens on its default articulation, a controller-switched one with
+    /// its controllers at rest (the pedal up), not with all of them at once (#1088).
+    #[test]
+    fn one_articulation_plays_at_a_time() {
+        let names = |t: &str| parse(t).into_iter().map(|r| r.sample).collect::<Vec<_>>();
+        let sw = "<group> sw_last=24\n<region> sample=sus.wav\n<group> sw_last=25\n<region> sample=stac.wav\n<group>\n<region> sample=always.wav\n";
+        assert_eq!(names(sw), ["sus.wav", "always.wav"], "the first switch");
+        assert_eq!(names(&format!("<global> sw_default=25\n{sw}")), ["stac.wav", "always.wav"]);
+        assert_eq!(names("<group> hicc64=63\n<region> sample=up.wav\n<group> locc64=64\n<region> sample=down.wav\n"), ["up.wav"]);
+        assert_eq!(names("<control> set_cc1=100\n<region> sample=soft.wav hicc1=63\n<region> sample=loud.wav locc1=64\n"), ["loud.wav"]);
+        assert_eq!(names("<region> sample=a.wav sw_down=20\n<region> sample=b.wav sw_down=21\n"), ["a.wav", "b.wav"], "nothing else to play: kept");
+    }
+
+    /// A region's own `key` wins over keys set further out (#1089); `end=-1` doesn't play (#1097).
+    #[test]
+    fn a_regions_own_key_wins_and_end_minus_one_is_silent() {
+        let r = parse("<global> lokey=0 hikey=127 pitch_keycenter=60\n<region> sample=kick.wav key=36\n<region> sample=snare.wav key=38 hikey=39\n<group> key=50\n<region> sample=tom.wav lokey=48\n<region> sample=choke.wav key=42 end=-1\n");
+        assert_eq!(r.iter().map(|r| (r.lokey, r.hikey, r.key_center)).collect::<Vec<_>>(), [(36, 36, 36), (38, 39, 38), (48, 50, 50)]);
+        assert_eq!(parse("<global> hikey=-1\n<region> sample=a.wav key=36").len(), 1);
+        assert!(parse("<region> sample=a.wav key=-1").is_empty());
+    }
+
+    /// The instrument's envelope is taken over: a decay to nothing dies away while the key is
+    /// held, a slow attack fades in (#1101).
+    #[test]
+    fn the_envelope_is_taken_over() {
+        let dir = crate::test_dir::TestDir::new("sfz-1101");
+        write_tone(&dir.join("a.wav"), 64);
+        let get = |text: &str| {
+            std::fs::write(dir.join("i.sfz"), text).unwrap();
+            let (d, _) = load(&mut Song::empty(), &dir.join("i.sfz")).unwrap();
+            let p = |id: &str| d.params[d.info().unwrap().params.iter().position(|p| p.id == id).unwrap()];
+            [p("attack"), p("decay"), p("sustain"), p("release")]
+        };
+        assert_eq!(get("<region> sample=a.wav"), [1.0, 20_000.0, 100.0, 300.0]);
+        let e = get("<region> sample=a.wav hikey=40 ampeg_sustain=100\n<region> sample=a.wav lokey=41 ampeg_attack=2 ampeg_decay=9 ampeg_sustain=0 ampeg_release=0.5");
+        assert_eq!(e, [2_000.0, 1_000.0, 0.0, 500.0]);
+    }
+
+    /// A sample with a loop stored in its WAV file loops there when the instrument says nothing
+    /// of loops, or only that it loops; `no_loop` doesn't (#1102).
+    #[test]
+    fn a_wavs_own_loop_is_played() {
+        let dir = crate::test_dir::TestDir::new("sfz-1102");
+        write_tone(&dir.join("a.wav"), 4_000);
+        let mut w = std::fs::read(dir.join("a.wav")).unwrap();
+        let mut smpl = vec![0u8; 60];
+        smpl[28..32].copy_from_slice(&1u32.to_le_bytes());
+        smpl[44..48].copy_from_slice(&1_000u32.to_le_bytes());
+        smpl[48..52].copy_from_slice(&2_999u32.to_le_bytes());
+        w.extend(b"smpl");
+        w.extend((smpl.len() as u32).to_le_bytes());
+        w.extend(smpl);
+        let len = (w.len() - 8) as u32;
+        w[4..8].copy_from_slice(&len.to_le_bytes());
+        std::fs::write(dir.join("a.wav"), w).unwrap();
+        let zone = |ops: &str| {
+            std::fs::write(dir.join("i.sfz"), format!("<region> sample=a.wav {ops}")).unwrap();
+            let (d, _) = load(&mut Song::empty(), &dir.join("i.sfz")).unwrap();
+            (d.zones[0].looped, d.zones[0].loop_start, d.zones[0].end)
+        };
+        assert_eq!(zone(""), (true, 1_000, 3_000));
+        assert_eq!(zone("loop_mode=loop_continuous"), (true, 1_000, 3_000));
+        assert_eq!(zone("loop_mode=loop_continuous loop_start=500 loop_end=1500"), (true, 500, 1_501));
+        assert_eq!(zone("loop_mode=no_loop"), (false, 0, 0));
+        assert_eq!(wav_loop(&dir.join("i.sfz")), None);
     }
 
     /// A header takes at most 1,024 settings: past them nothing more is read (#231).

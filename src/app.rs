@@ -506,6 +506,8 @@ pub struct App {
     pub octave: i32,
     pub velocity: u8,
     held_keys: HashMap<Key, u8>,
+    /// The note keys down as part of a shortcut in a plug-in's window: no notes until let go.
+    plug_shortcut_keys: Vec<Key>,
     /// Notes held down on MIDI keyboards now (channel, note): lit on the piano roll's keys, and
     /// the MIDI In light stays on while any is held.
     pub midi_held: std::collections::BTreeSet<(u8, u8)>,
@@ -985,6 +987,7 @@ impl App {
             octave: prefs.keyboard_octave,
             velocity: prefs.keyboard_velocity,
             held_keys: HashMap::new(),
+            plug_shortcut_keys: vec![],
             midi_held: Default::default(),
             rec_notes: HashMap::new(),
             take_pass: HashMap::new(),
@@ -1216,7 +1219,7 @@ impl App {
         // track and opens its device view, for pictures (=high also scrolls the pads up a bank)
         if std::env::var("ABLECRAFT_KITVIEW").is_ok()
             && let (TrackRef::Track(ti), Some(item)) = (app.sel.track(), crate::library::core_index().iter().find(|i| i.is_kit))
-                && let (Ok((name, pads)), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
+                && let (Ok((name, pads, _)), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
                     d.preset = name;
                     d.pads = pads;
                     d.show_chains = true;
@@ -2422,17 +2425,23 @@ impl App {
         if !self.plugin_keys_on(ctx) {
             return;
         }
+        let shortcut = crate::plugkeys::shortcut_held();
         for (key, off) in NOTE_KEYS {
             let down = crate::plugkeys::key_down(key);
             let held = self.held_keys.contains_key(&key);
-            if down && !held {
-                let p = ((self.octave + 2) * 12 + off as i32).clamp(0, 127) as u8;
-                self.held_keys.insert(key, p);
-                self.live_note(p, true, self.velocity);
-            } else if !down && held
-                && let Some(p) = self.held_keys.remove(&key) {
-                    self.live_note(p, false, 0);
+            match crate::plugkeys::note_key(&mut self.plug_shortcut_keys, key, down, held, shortcut) {
+                Some(true) => {
+                    let p = ((self.octave + 2) * 12 + off as i32).clamp(0, 127) as u8;
+                    self.held_keys.insert(key, p);
+                    self.live_note(p, true, self.velocity);
                 }
+                Some(false) => {
+                    if let Some(p) = self.held_keys.remove(&key) {
+                        self.live_note(p, false, 0);
+                    }
+                }
+                None => {}
+            }
         }
         // (no key events reach AbleCraft meanwhile: it looks again shortly)
         ctx.request_repaint_after(std::time::Duration::from_millis(10));
@@ -2969,6 +2978,13 @@ impl App {
             }
             None => false,
         }
+    }
+
+    /// Says why track `ti` wasn't armed (`Track::can_arm`).
+    pub(crate) fn cant_arm(&mut self, ti: usize) {
+        let Some(t) = self.song.tracks.get(ti) else { return };
+        let msg = format!("{} can't be armed: it is {}", t.name, if t.frozen.is_some() { "frozen" } else { "a group" });
+        self.notify(&msg);
     }
 
     /// Why track `ti` can't take a new clip: its clips are locked (`clips_locked`: frozen, and
@@ -3550,7 +3566,10 @@ impl App {
                             }
                             return Some(d);
                         }
-                let (name, pads) = crate::library::load_kit(path).map_err(|e| self.status = e).ok()?;
+                let (name, pads, missing) = crate::library::load_kit(path).map_err(|e| self.status = e).ok()?;
+                if let Some(t) = crate::library::kit_missing_text(&name, &missing) {
+                    self.notify(&t);
+                }
                 let mut d = self.song.device("drum_kit")?;
                 d.preset = name;
                 d.pads = pads;
@@ -3581,15 +3600,10 @@ impl App {
             }
             BrowserItem::DevicePreset(path) => {
                 let f = crate::library::load_device_preset(path).map_err(|e| self.status = e).ok()?;
-                let mut d = self.song.device(&f.kind)?;
-                for (id, v) in &f.params {
-                    d.set(id, *v);
+                let (d, missing) = crate::library::device_of_preset(&mut self.song, f, path)?;
+                if let Some(t) = crate::library::kit_missing_text(&d.preset, &missing) {
+                    self.notify(&t.replace("their pads keep the place", "it keeps their places"));
                 }
-                if let Some(s) = &f.sample
-                    && let Ok(data) = load_audio(s) {
-                        d.sample = Some(AudioRef { path: s.clone(), data: Some(data) });
-                    }
-                d.preset = f.name;
                 Some(d)
             }
             _ => None,
@@ -4365,6 +4379,8 @@ impl App {
                 }
                 self.prefs.save();
                 self.allow_close = true;
+                // (a Set double-clicked from now on opens in an AbleCraft of its own - #1095)
+                crate::single::closing();
             }
         }
     }
@@ -5067,18 +5083,33 @@ impl App {
     /// File > Collect All and Save: every sample from outside the Set's folder is copied into its
     /// Samples/Collected folder and the Set points at the copy, then the Set is saved - so the
     /// folder holds everything it needs. Nothing is moved or deleted.
-    pub fn collect_all_and_save(&mut self) {
+    /// What it did, for the notice it shows and Export Portable Set's (None: there was no file to
+    /// save to yet).
+    pub fn collect_all_and_save(&mut self) -> Option<Collected> {
         let Some(set) = self.path.clone() else {
             self.notify("Save the Set first (File > Save Set As); then Collect All and Save copies its samples into its folder.");
             self.save(true);
-            return;
+            return None;
         };
         let home = set.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
         let into = home.join("Samples").join("Collected");
-        let (mut copied, mut failed) = (0usize, 0usize);
+        let mut got = Collected::default();
         let mut done: Vec<(String, String)> = vec![];
+        let note = |list: &mut Vec<String>, p: &std::path::Path| {
+            let n = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().to_string());
+            if !list.contains(&n) {
+                list.push(n);
+            }
+        };
         self.song.audio_refs_mut(&mut |a: &mut crate::model::AudioRef| {
-            if a.path.is_empty() || std::path::Path::new(&a.path).starts_with(&home) {
+            if a.path.is_empty() {
+                return;
+            }
+            // (one in the folder already: there, or missing like any other)
+            if std::path::Path::new(&a.path).starts_with(&home) {
+                if !std::path::Path::new(&a.path).is_file() {
+                    note(&mut got.missing, std::path::Path::new(&a.path));
+                }
                 return;
             }
             if let Some((_, to)) = done.iter().find(|(from, _)| *from == a.path) {
@@ -5087,6 +5118,7 @@ impl App {
             }
             let src = PathBuf::from(&a.path);
             if !src.is_file() {
+                note(&mut got.missing, &src);
                 return;
             }
             let _ = std::fs::create_dir_all(&into);
@@ -5106,21 +5138,19 @@ impl App {
                 let to = dst.to_string_lossy().to_string();
                 done.push((a.path.clone(), to.clone()));
                 a.path = to;
-                copied += 1;
+                got.copied += 1;
             } else {
-                failed += 1;
+                note(&mut got.failed, &src);
             }
         });
-        if copied > 0 {
+        if got.copied > 0 {
             self.changed();
         }
-        if self.save(false) {
-            self.notify(&if failed > 0 {
-                format!("Collected {copied} samples into {}; {failed} could not be copied.", into.display())
-            } else {
-                format!("Collected {copied} samples into {} and saved.", into.display())
-            });
+        got.saved = self.save(false);
+        if got.saved {
+            self.notify(&format!("Collected {} samples into {} and saved.{}", got.copied, into.display(), got.left_out()));
         }
+        Some(got)
     }
 
     // -------------------------------------------------------------- clipboard
@@ -5435,6 +5465,11 @@ impl App {
         if t.frozen.is_some() {
             return;
         }
+        // (a take going on now would be lost with it - #1140)
+        if t.arm && self.rv.playing && (self.record || self.engine.lock().slot_rec.contains_key(&t.uid)) {
+            self.notify(&format!("{} is recording: stop it first, then {}", t.name, if keep { "freeze it" } else { "bounce it" }));
+            return;
+        }
         if !t.has_clips() {
             self.notify("The track has no clips to render");
             return;
@@ -5512,6 +5547,9 @@ impl App {
                 tt.frozen = Some(Box::new(t.clone()));
             }
             tt.kind = TrackKind::Audio;
+            // (no Arm button is shown on it any more to switch it off, and what it recorded was
+            // lost - #1140)
+            tt.arm = false;
             tt.devices.clear();
             tt.arrangement = arr;
             tt.slots = slots;
@@ -6394,6 +6432,7 @@ impl App {
                 match t {
                     MapTarget::Activator(_) => tr.mute = !tr.mute,
                     MapTarget::Solo(_) => tr.solo = !tr.solo,
+                    _ if !tr.can_arm() => return self.cant_arm(ti),
                     _ => tr.arm = !tr.arm,
                 }
                 self.changed();
@@ -6548,6 +6587,7 @@ impl App {
                 if let Some(t) = track(self, strip) {
                     let tr = &mut self.song.tracks[t];
                     match a {
+                        Act::Arm(_) if !tr.can_arm() => return self.cant_arm(t),
                         Act::Arm(_) => tr.arm = !tr.arm,
                         Act::Solo(_) => tr.solo = !tr.solo,
                         _ => tr.mute = !tr.mute,
@@ -7738,13 +7778,21 @@ impl App {
         self.plugin_scan_seen = running;
     }
 
+    /// A new Network Sync connection starts with nothing heard: what was kept beside the last one
+    /// goes with it (its count of starts and stops stayed, and the difference read as a stop sent
+    /// by another copy - #1079).
+    fn net_new_session(&mut self) {
+        self.net_tempo_seen = f64::NAN;
+        self.net_playing_seen = self.rv.playing;
+        self.net_run_events = 0;
+    }
+
     /// Network Sync, once a frame: starts or stops it with its setting, sends a tempo or a start /
     /// stop made here to the other copies, and takes theirs.
     fn net_frame(&mut self) {
         if self.prefs.net_sync != self.netsync.is_some() {
             self.netsync = self.prefs.net_sync.then(|| crate::netsync::NetSync::start(self.engine.readout(), crate::netsync::PORT, false));
-            self.net_tempo_seen = f64::NAN;
-            self.net_playing_seen = self.rv.playing;
+            self.net_new_session();
         }
         let Some(ns) = self.netsync.as_ref() else { return };
         let mut st = ns.state();
@@ -8144,6 +8192,31 @@ pub(crate) fn clipboard_keys(ctx: &egui::Context, paste: impl Fn() -> Option<Str
     }
     if !add.is_empty() {
         ctx.input_mut(|i| i.events.extend(add));
+    }
+}
+
+/// What Collect All and Save did: samples copied, the ones not there, the ones that couldn't be
+/// copied, and whether the Set was saved after it.
+#[derive(Default, Debug)]
+pub struct Collected {
+    pub copied: usize,
+    pub missing: Vec<String>,
+    pub failed: Vec<String>,
+    pub saved: bool,
+}
+
+impl Collected {
+    /// What isn't in the Set's folder after all, for a notice; empty when everything is.
+    pub fn left_out(&self) -> String {
+        let list = |v: &[String]| if v.len() > 3 { format!("{} and {} more", v[..3].join(", "), v.len() - 3) } else { v.join(", ") };
+        let mut s = String::new();
+        if !self.missing.is_empty() {
+            s.push_str(&format!(" Not found, so silent there too: {}.", list(&self.missing)));
+        }
+        if !self.failed.is_empty() {
+            s.push_str(&format!(" Couldn't be copied: {}.", list(&self.failed)));
+        }
+        s
     }
 }
 
@@ -8716,6 +8789,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        crate::single::closing();
         if self.screenshot.is_none() {
             self.prefs.save();
             self.script_keep_draft(&crate::scripteditor::draft_path());
@@ -8799,6 +8873,46 @@ mod app_tests {
         assert!(app.song.tracks[t].slots[2].as_ref().is_some_and(|c| c.is_audio()), "{}", app.status);
         app.place_slot_take(uid, usize::MAX, take(), 48_000.0, 0.0);
         assert!(app.song.tracks[t].slots[0].as_ref().is_some_and(|c| c.is_audio()));
+    }
+
+    /// Freezing an armed track disarms it, a frozen or group track is never armed - by a mapped
+    /// button, a control surface, or a Set file that says so - and one recording now isn't frozen
+    /// (#1081, #1140).
+    #[test]
+    fn a_frozen_track_is_never_armed() {
+        let dir = crate::test_dir::TestDir::new("arm-1140");
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let t = midi_with_clip(&mut app);
+        let uid = app.song.tracks[t].uid;
+        app.song.tracks[t].arm = true;
+        app.record = true;
+        app.rv.playing = true;
+        app.freeze_track(t, true);
+        assert!(app.song.tracks[t].frozen.is_none() && app.status.contains("recording"), "{}", app.status);
+        app.record = false;
+        app.rv.playing = false;
+        app.freeze_track(t, true);
+        assert!(app.song.tracks[t].frozen.is_some() && !app.song.tracks[t].arm, "{}", app.status);
+        app.run_mapping(MapTarget::Arm(uid));
+        assert!(!app.song.tracks[t].arm && app.status.contains("frozen"), "{}", app.status);
+        app.song.tracks[t].arm = true;
+        app.song.fix();
+        assert!(!app.song.tracks[t].arm, "nor from a file");
+        assert!(include_str!("app.rs").contains("Act::Arm(_) if !tr.can_arm() => return self.cant_arm(t)"), "the surface's button asks too");
+        // Save as Default Track takes what the track is under the freeze (#1165)
+        let d = crate::session::default_track_of(&app.song.tracks[t]);
+        assert!(d.kind == TrackKind::Midi && d.arrangement.is_empty() && d.frozen.is_none());
+    }
+
+    /// A new Network Sync connection forgets what the last one heard (#1079).
+    #[test]
+    fn a_new_network_session_starts_with_nothing_heard() {
+        let mut app = App::for_tests();
+        app.net_run_events = 3;
+        app.rv.playing = true;
+        app.net_new_session();
+        assert!(app.net_run_events == 0 && app.net_playing_seen && app.net_tempo_seen.is_nan());
     }
 
     /// Freeze keeps the patch a hosted plug-in has now: it is what the render plays, what Unfreeze

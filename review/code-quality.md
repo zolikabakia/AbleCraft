@@ -12,10 +12,12 @@ progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(
 
 **Fix:** Move each older paragraph back above its own function.
 
-### - [ ] 1196. with_includes repeats parse's #define reading, its limits and its longest-name-first order (Low)
+### - [x] 1196. with_includes repeats parse's #define reading, its limits and its longest-name-first order (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 duplicate and filler check)
+- **Fixed:** 2026-12-30 14:30 UTC. Both readers use the one `Defines` helper.
+- **To verify:** `sfz::tests::a_name_defined_again_changes_from_there_on`
 
 `src/sfz.rs:371`: The split into name and value, the 256-define and 4096-byte limits and the sort at sfz.rs:371-379 are the same as in parse at sfz.rs:163-173 and 182. Example: A fix to how #defines are read must be made twice: #1087 (a name defined again keeps its first value) fixed only in parse would leave #include names using the old value; about 8 lines.
 

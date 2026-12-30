@@ -6,6 +6,39 @@
 
 use std::path::{Path, PathBuf};
 
+/// The program's own file, to be started again later by something else (the desktop's app-menu
+/// entry, an assistant's setup): an AppImage runs from a temporary mount that goes when it
+/// closes, so there it is the AppImage itself (#1080).
+pub fn program_file() -> Option<PathBuf> {
+    program_file_from(std::env::var_os("APPIMAGE").map(PathBuf::from), std::env::var_os("APPDIR").map(PathBuf::from), std::env::current_exe().ok())
+}
+
+/// `appimage` and `mount` as the AppImage sets them (`APPIMAGE`, `APPDIR`): they are ours only
+/// while the running program is in that mount - a program started from another AppImage (a
+/// terminal) inherits them.
+fn program_file_from(appimage: Option<PathBuf>, mount: Option<PathBuf>, exe: Option<PathBuf>) -> Option<PathBuf> {
+    match (appimage, mount) {
+        (Some(a), Some(m)) if exe.as_ref().is_none_or(|e| e.starts_with(&m)) => Some(a),
+        (Some(a), None) => Some(a),
+        _ => exe,
+    }
+}
+
+#[cfg(test)]
+mod program_file_tests {
+    use super::*;
+
+    /// Inside its AppImage AbleCraft is started again as the AppImage, elsewhere as itself
+    /// (#1080).
+    #[test]
+    fn an_appimage_is_named_not_its_mount() {
+        let p = |s: &str| Some(PathBuf::from(s));
+        assert_eq!(program_file_from(p("/home/me/AbleCraft.AppImage"), p("/tmp/.mount_Able1"), p("/tmp/.mount_Able1/usr/bin/ablecraft")), p("/home/me/AbleCraft.AppImage"));
+        assert_eq!(program_file_from(p("/home/me/Term.AppImage"), p("/tmp/.mount_Term"), p("/usr/bin/ablecraft")), p("/usr/bin/ablecraft"));
+        assert_eq!(program_file_from(None, None, p("/usr/bin/ablecraft")), p("/usr/bin/ablecraft"));
+    }
+}
+
 const MIME_XML: &str = include_str!("../assets/linux/ablecraft-mime.xml");
 const DESKTOP: &str = include_str!("../assets/linux/ablecraft.desktop");
 const ICON_256: &[u8] = include_bytes!("../assets/icon/ablecraft-256.png");
@@ -169,9 +202,7 @@ pub fn register_in_background() {
                 None => return,
             },
         };
-        // (an AppImage runs from a temporary mount: the entry names the AppImage file itself)
-        let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok());
-        let Some(exe) = exe else { return };
+        let Some(exe) = program_file() else { return };
         match register(&data, &exe) {
             Ok(ch) => {
                 let run = |prog: &str, arg: PathBuf| {

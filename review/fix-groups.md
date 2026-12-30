@@ -200,47 +200,47 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** State kept beside a connection is reset with it; one helper names the program.
 
-- #1079 (Medium): Switching Network Sync back on while playing can stop playback
-- #1080 (Medium): On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage
-- #1082 (Low): `wait_for_change` can miss the person pressing Play or Stop
+- #1079 (Medium - fixed, not yet verified): Switching Network Sync back on while playing can stop playback
+- #1080 (Medium - fixed, not yet verified): On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage
+- #1082 (Low - fixed, not yet verified): `wait_for_change` can miss the person pressing Play or Stop
 - #1083 (Low - fixed, not yet verified): `set_info` gives a wrong song length for a Set with tempo automation
 
 ## 75. Frozen tracks (1 High, 1 Medium, 1 Low)
 
 **Shared fix:** One rule for arming, recording and saving a frozen track.
 
-- #1081 (Medium): A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it)
-- #1140 (High): Freezing an armed track leaves it armed, with no Arm button shown to switch it off, and what it then records is lost
-- #1165 (Low): Save as Default Track on a frozen track saves an empty audio track as the default
+- #1081 (Medium - fixed, not yet verified): A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it)
+- #1140 (High - fixed, not yet verified): Freezing an armed track leaves it armed, with no Arm button shown to switch it off, and what it then records is lost
+- #1165 (Low - fixed, not yet verified): Save as Default Track on a frozen track saves an empty audio track as the default
 
 ## 76. Plug-in hosting (2 Medium)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
-- #1084 (Medium): During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it)
-- #1085 (Medium): Keyboard shortcuts used in a plug-in's window also play notes
+- #1084 (Medium - fixed, not yet verified): During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it)
+- #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 
 ## 78. SFZ and SoundFont playback rules (6 Medium, 1 Low)
 
 **Shared fix:** Read the opcodes and levels as the format says.
 
-- #1087 (Medium): An SFZ instrument that defines the same #define name again plays every part with the first value
-- #1088 (Medium): SFZ instruments with keyswitches or controller-switched layers play all their articulations at once
-- #1089 (Medium): A region's own `key=` is ignored when its group, master or global sets `lokey`/`hikey`
-- #1097 (Low): An SFZ region switched off with `end=-1` plays its whole sample
-- #1098 (Medium): A huge file named `.sf2` is read whole into memory before anything checks it
-- #1101 (Medium): Sampled instruments that should die away while a key is held ring on at full level instead
-- #1102 (Medium): SFZ instruments that rely on the loop stored in their WAV files don't loop properly
+- #1087 (Medium - fixed, not yet verified): An SFZ instrument that defines the same #define name again plays every part with the first value
+- #1088 (Medium - fixed, not yet verified): SFZ instruments with keyswitches or controller-switched layers play all their articulations at once
+- #1089 (Medium - fixed, not yet verified): A region's own `key=` is ignored when its group, master or global sets `lokey`/`hikey`
+- #1097 (Low - fixed, not yet verified): An SFZ region switched off with `end=-1` plays its whole sample
+- #1098 (Medium - fixed, not yet verified): A huge file named `.sf2` is read whole into memory before anything checks it
+- #1101 (Medium - fixed, not yet verified): Sampled instruments that should die away while a key is held ring on at full level instead
+- #1102 (Medium - fixed, not yet verified): SFZ instruments that rely on the loop stored in their WAV files don't loop properly
 
 ## 79. Files keep everything and say what is missing (1 High, 3 Medium, 1 Low)
 
 **Shared fix:** Save the whole device or refuse; report what was left out.
 
-- #1090 (High): Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound
-- #1091 (Medium): A `.ackit` kit whose samples are missing or unreadable loads with those pads empty and says nothing
-- #1092 (Medium): Export Portable Set always ends with 'every sample is in its folder', even when samples were missing or couldn't be copied
-- #1095 (Medium): A Set double-clicked while AbleCraft is closing can be lost
-- #1096 (Low): A Live Set's arrangement loop shorter than one beat opens as a one-beat loop
+- #1090 (High - fixed, not yet verified): Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound
+- #1091 (Medium - fixed, not yet verified): A `.ackit` kit whose samples are missing or unreadable loads with those pads empty and says nothing
+- #1092 (Medium - fixed, not yet verified): Export Portable Set always ends with 'every sample is in its folder', even when samples were missing or couldn't be copied
+- #1095 (Medium - fixed, not yet verified): A Set double-clicked while AbleCraft is closing can be lost
+- #1096 (Low - fixed, not yet verified): A Live Set's arrangement loop shorter than one beat opens as a one-beat loop
 
 ## 80. Audio to notes, grooves and tempo lanes (4 Medium, 5 Low)
 
@@ -370,7 +370,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
 - #1195 (Low): Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040
-- #1196 (Low): with_includes repeats parse's #define reading, its limits and its longest-name-first order
+- #1196 (Low - fixed, not yet verified): with_includes repeats parse's #define reading, its limits and its longest-name-first order
 - #1197 (Low - fixed, not yet verified): The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts
 - #1198 (Low - fixed, not yet verified): The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two
 - #1199 (Low): The held-Nudge test writes out the 'another thread holds the engine's lock' code that frame_while_locked in the same module already has. dialogs.rs:1363-1371 repeats dialogs.rs:1305-1313 line for line, and both end with the same release and join

@@ -512,7 +512,7 @@ impl App {
             // (a sampled instrument has no quick preview)
             BrowserItem::Kit(p) if crate::library::is_sfz(p) => return None,
             BrowserItem::Kit(p) => match crate::library::load_kit(p) {
-                Ok((_, pads)) => ("drum_kit", &[], pads),
+                Ok((_, pads, _)) => ("drum_kit", &[], pads),
                 Err(e) => {
                     self.status = e;
                     return None;

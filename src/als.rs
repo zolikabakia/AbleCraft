@@ -534,7 +534,9 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
         if let (Some(s), Some(l)) = (num(tr, "LoopStart"), num(tr, "LoopLength")) {
             // (held to a million beats, like every song position read)
             song.loop_start = s.clamp(0.0, 1e6);
-            song.loop_len = l.clamp(1.0, 1e6);
+            // (as short as AbleCraft's own loop goes: an eighth note opened as a whole beat -
+            // #1096)
+            song.loop_len = l.clamp(0.25, 1e6);
         }
         song.loop_on = val(tr, "LoopOn") == Some("true");
     }
@@ -1488,6 +1490,9 @@ pub(crate) mod tests {
         let a = song.tracks[1].slots[0].as_ref().expect("the audio clip");
         assert!(a.gain_db == 24.0 && a.transpose == 48.0 && a.detune == -50.0, "{} {} {}", a.gain_db, a.transpose, a.detune);
         assert!(song.locators.iter().all(|l| l.beat <= 1e6));
+        // (a loop as short as AbleCraft's own goes opens as it is - #1096)
+        let (song, _) = parse_als_with(&set.replace("<LoopLength Value=\"1e300\"/>", "<LoopLength Value=\"0.5\"/>"), Path::new("."), &[], false).expect("opens");
+        assert_eq!(song.loop_len, 0.5);
         assert!(song.loop_start <= 1e6 && song.loop_len <= 1e6, "{} {}", song.loop_start, song.loop_len);
         assert!(song.quant.is_finite());
         for l in song.tracks.iter().chain([&song.master]).flat_map(|t| t.auto.iter()) {

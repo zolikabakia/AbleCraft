@@ -656,22 +656,36 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
         return None;
     }
     let i = if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) }?;
-    remember_info(i);
+    // (under the id asked for: a Set made on another system names a VST3 class the other way
+    // round, and the table was never found again under that name - #1084)
+    remember_info(id, i);
     Some(i)
 }
 
 /// The hosted plug-ins' parameter tables read so far (each read once from its host; they live
 /// for the whole run).
-static INFO_SEEN: std::sync::Mutex<Vec<&'static PluginInfo>> = std::sync::Mutex::new(Vec::new());
+static INFO_SEEN: std::sync::Mutex<Vec<(String, &'static PluginInfo)>> = std::sync::Mutex::new(Vec::new());
 
 fn info_seen(id: &str) -> Option<&'static PluginInfo> {
-    INFO_SEEN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|i| i.id == id).copied()
+    INFO_SEEN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, _)| k == id).map(|(_, i)| *i)
 }
 
-fn remember_info(i: &'static PluginInfo) {
+fn remember_info(id: &str, i: &'static PluginInfo) {
     let mut seen = INFO_SEEN.lock().unwrap_or_else(|p| p.into_inner());
-    if !seen.iter().any(|x| x.id == i.id) {
-        seen.push(i);
+    if !seen.iter().any(|(k, _)| k == id) {
+        seen.push((id.to_string(), i));
+    }
+}
+
+#[cfg(test)]
+mod info_seen_tests {
+    /// A table is found again under the id the Set uses, though its host gives another (#1084).
+    #[test]
+    fn a_table_is_kept_under_the_id_asked_for() {
+        let i = crate::fx::info("stereo_utility").unwrap();
+        super::remember_info("vst3:other-byte-order-1084", i);
+        assert!(super::info_seen("vst3:other-byte-order-1084").is_some_and(|x| std::ptr::eq(x, i)));
+        assert!(super::info_seen(i.id).is_none());
     }
 }
 
@@ -986,7 +1000,7 @@ mod tests {
         let base = crate::fx::info("gain").unwrap();
         let id: &'static str = "clap:test.read-before-the-rescan";
         let info: &'static PluginInfo = Box::leak(Box::new(PluginInfo { id, ..base.clone() }));
-        remember_info(info);
+        remember_info(info.id, info);
         SCAN_RUNNING_HERE.with(|r| r.set(true));
         let got = super::info(id).map(|i| i.id);
         let other = super::info("clap:test.never-read").map(|i| i.id);

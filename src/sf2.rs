@@ -47,8 +47,24 @@ fn content_hash(bytes: &[u8]) -> u64 {
 
 /// Builds the SoundFont at `path` as one Multi Sampler. Returns it and notes on what was left out.
 pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = read_font(path, SF2_LIMIT)?;
     load_into(song, path, &bytes, &sample_dir(path, &bytes))
+}
+
+/// The largest SoundFont read: the big orchestral ones are about 1 GB.
+const SF2_LIMIT: u64 = 2 << 30;
+
+/// A SoundFont's bytes, refused past `limit` before any is read (#1098), and when its first
+/// bytes say it is no SoundFont.
+fn read_font(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut head = [0u8; 12];
+    let open = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    open.map_err(|e| format!("{}: {e}", path.display()))?;
+    if &head[..4] != b"RIFF" || &head[8..] != b"sfbk" {
+        return Err(format!("{}: not a SoundFont", path.display()));
+    }
+    crate::files::read_bytes_limited(path, limit, "too big for a SoundFont")
 }
 
 fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(Device, Vec<String>), String> {
@@ -63,7 +79,7 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
     }
     // each stretch of the pool once, as a 32-bit float WAV at its recorded rate
     let mut written: HashMap<(usize, usize, u32), String> = HashMap::new();
-    let (mut attack, mut release) = (0f32, 0f32);
+    let mut envelopes = vec![];
     // (what a font may write: four times its sample pool, or a minute at 48 kHz for a small
     // one - regions built to cover the whole pool again and again would fill the disk)
     let budget = sf2_write_budget(font.pool.len());
@@ -128,8 +144,8 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
             loop_start,
             ..Zone::whole(AudioRef { path: file, data }, root as u8)
         });
-        attack = attack.max(r.envelope.attack);
-        release = release.max(r.envelope.release);
+        let e = &r.envelope;
+        envelopes.push(((r.keys.0.min(r.keys.1), r.keys.1.max(r.keys.0)), [e.attack, e.decay, e.sustain, e.release]));
     }
     if dev.zones.is_empty() {
         return Err(format!("{}: its first preset plays no samples", path.display()));
@@ -137,14 +153,37 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
     if preset.regions.len() > MAX_REGIONS {
         notes.push(format!("only its first {MAX_REGIONS} of {} zones were loaded", preset.regions.len()));
     }
-    dev.set("attack", (attack * 1000.0).clamp(0.1, 5000.0));
-    dev.set("release", (release * 1000.0).clamp(1.0, 10000.0).max(30.0));
+    // (its decay and sustain too: a piano's short loops rang on at full level like an organ -
+    // #1101; the format's decay falls by 100 dB in its time)
+    crate::sfz::set_envelope(&mut dev, &envelopes, 11.5, 30.0);
     Ok((dev, notes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file past the size limit, or one that is no SoundFont, isn't read (#1098); a font's
+    /// decay to silence is taken over (#1101).
+    #[test]
+    fn a_font_is_checked_first_and_its_decay_kept() {
+        use craft_sf2::fixture::{Sample, range};
+        let dir = crate::test_dir::TestDir::new("sf2-1098");
+        // (generator 36: the volume envelope's decay in timecents, 3,986 is about 10 s; 37: its
+        // sustain in tenths of a dB down)
+        let bytes = craft_sf2::fixture::build(&[Sample { data: vec![8_000; 4_000], rate: 44_100, pitch: 60, gens: vec![(43, range(0, 127)), (36, 3_986), (37, 1_000)] }], &[], 1);
+        let p = dir.join("piano.sf2");
+        std::fs::write(&p, &bytes).unwrap();
+        assert!(read_font(&p, 1_000).unwrap_err().contains("too big"));
+        assert_eq!(read_font(&p, SF2_LIMIT).unwrap(), bytes);
+        let not = dir.join("not.sf2");
+        std::fs::write(&not, vec![0u8; 4_096]).unwrap();
+        assert!(read_font(&not, SF2_LIMIT).unwrap_err().contains("not a SoundFont"));
+        let (d, _) = load_into(&mut Song::empty(), &p, &bytes, &dir.join("out")).unwrap();
+        let get = |id: &str| d.params[d.info().unwrap().params.iter().position(|p| p.id == id).unwrap()];
+        assert!(get("sustain") < 0.1, "{}", get("sustain"));
+        assert!((get("decay") - 10_000.0 / 11.5).abs() < 20.0, "{}", get("decay"));
+    }
 
     /// Two fonts of one name get folders of their own; the same font, the same folder (#41).
     #[test]

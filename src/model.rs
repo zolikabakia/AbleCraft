@@ -997,6 +997,12 @@ pub fn find_device_deep(devs: &[Device], uid: u64) -> Option<&Device> {
 }
 
 impl Track {
+    /// Whether the track can be armed: an audio or MIDI track, not a group nor frozen - they
+    /// record nothing, and show no Arm button (#616, #1081).
+    pub fn can_arm(&self) -> bool {
+        matches!(self.kind, TrackKind::Midi | TrackKind::Audio) && !self.is_group && self.frozen.is_none()
+    }
+
     /// Whether the track holds clips to play or render: on the timeline or in a slot.
     pub fn has_clips(&self) -> bool {
         !self.arrangement.is_empty() || self.slots.iter().any(Option::is_some)
@@ -3202,6 +3208,11 @@ impl Song {
     /// Keeps slots and sends in step with scenes and returns.
     pub fn fix(&mut self) {
         self.unique_clip_ids();
+        // (a track that can't be armed isn't, whatever a file says: it shows no button to
+        // disarm it - #1140)
+        for t in &mut self.tracks {
+            t.arm &= t.can_arm();
+        }
         let r = self.returns.len();
         // every device, inside racks and kit returns at any depth, on every track (the Main
         // track too): drum kits from before every note had a pad get their pads moved, and

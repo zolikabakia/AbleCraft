@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 1081. A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it) (Medium)
+### - [x] 1081. A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:30 UTC. `Track::can_arm` is the one rule for every way to arm (surface strip, mapped control, shortcut, buttons, assistants), and `Song::fix` disarms what can't be armed. #616 and #672 had covered only the on-screen buttons and the shortcut.
+- **To verify:** `app::app_tests::a_frozen_track_is_never_armed`
 
 `src/app.rs:6506`: `Act::Arm` flips `arm` without checking, and so does a mapped Arm control in `run_mapping_in` (line 6352). Such a track then counts as armed, although nothing can be recorded on it and its strip shows no Arm button to undo it. Example: The person presses Rec on the surface strip of a frozen MIDI track, then selects another, unarmed MIDI track and records. `live_targets` now returns only the frozen track, so the keyboard doesn't play the selected one, and `record_note` skips the frozen track because its clips are locked. The performance is not recorded, and no message says so.
 

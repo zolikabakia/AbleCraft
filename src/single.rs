@@ -530,7 +530,23 @@ fn acknowledged(conn: Stream) -> bool {
 #[cfg(test)]
 static READ_BEGAN: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
 
+/// AbleCraft is closing: nothing it is handed from now on would be opened.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here on a hand-over gets no ACK, so the launch opens its Sets itself: acknowledged while
+/// the window was closing, a double-clicked Set opened nowhere (#1095).
+pub fn closing() {
+    // (only the copy that listens - the one keeping an intake - has hand-overs to refuse)
+    if INTAKE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() {
+        CLOSING.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 fn read_handover(conn: Stream) -> Option<(Vec<u8>, bool)> {
+    read_handover_unless(conn, &CLOSING)
+}
+
+fn read_handover_unless(conn: Stream, closing: &std::sync::atomic::AtomicBool) -> Option<(Vec<u8>, bool)> {
     let began = std::time::Instant::now();
     let _ = conn.set_recv_timeout(Some(HANDOVER_WAIT));
     // (line by line, to the END line - then `ACK` is sent back - or the sender closing, as an
@@ -576,6 +592,10 @@ fn read_handover(conn: Stream) -> Option<(Vec<u8>, bool)> {
         // dropped without a word - #828)
         let lines: Vec<&[u8]> = out.split(|b| *b == b'\n').filter(|l| !l.trim_ascii().is_empty()).collect();
         if lines.len() > HANDOVER_LINES || lines.iter().any(|l| l.len() >= HANDOVER_LINE_MAX) {
+            return None;
+        }
+        // (nobody is left to open them - #1095)
+        if closing.load(std::sync::atomic::Ordering::Acquire) {
             return None;
         }
         let c = r.get_mut();
@@ -946,6 +966,25 @@ mod tests {
         assert!(got.iter().any(|r| matches!(r, craft_platform::open::Intake::Open(p) if p == &vec![set.clone()])), "{got:?}");
         drop(idle);
         settle_front();
+    }
+
+    /// A copy that is closing takes no hand-over: no ACK, so the launch opens its Set itself
+    /// (#1095); an open one acknowledges the same lines.
+    #[test]
+    fn a_closing_copy_takes_no_hand_over() {
+        for closing in [true, false] {
+            let name = test_name(if closing { "closing" } else { "open" });
+            let listener = ListenerOptions::new().name(name()).create_sync().expect("listens");
+            let reader = std::thread::spawn(move || read_handover_unless(listener.accept().expect("a launch"), &std::sync::atomic::AtomicBool::new(closing)));
+            let mut conn = Stream::connect(name()).expect("connects");
+            conn.write_all(format!("a.ablecraft\n{END}\n").as_bytes()).and_then(|_| conn.flush()).expect("writes");
+            let mut line = String::new();
+            if !closing {
+                BufReader::new(&mut conn).read_line(&mut line).expect("answered");
+            }
+            let got = reader.join().unwrap();
+            assert_eq!((got.is_none(), line.trim() == ACK), (closing, !closing));
+        }
     }
 
     /// A hand-over cut off partway - a path line sent, then nothing until the wait is over - is

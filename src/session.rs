@@ -1921,7 +1921,7 @@ impl App {
                 self.changed();
             }
             ui.separator();
-            let label = if t.kind == TrackKind::Midi { "Save as Default MIDI Track" } else { "Save as Default Audio Track" };
+            let label = if t.frozen.as_deref().unwrap_or(&t).kind == TrackKind::Midi { "Save as Default MIDI Track" } else { "Save as Default Audio Track" };
             if item(ui, label, "", true) {
                 self.save_default_track(&t);
             }
@@ -1960,19 +1960,16 @@ impl App {
     /// Remembers this track's devices, colour and mixer settings as the starting point for new
     /// tracks of its kind (Insert Audio / MIDI Track use it).
     pub fn save_default_track(&mut self, t: &Track) {
-        let mut d = t.clone();
-        d.slots.iter_mut().for_each(|s| *s = None);
-        d.arrangement.clear();
-        d.name.clear();
+        let d = default_track_of(t);
         match serde_json::to_string(&d) {
             Ok(js) => {
-                if t.kind == TrackKind::Midi {
+                if d.kind == TrackKind::Midi {
                     self.prefs.default_midi_track = Some(js);
                 } else {
                     self.prefs.default_audio_track = Some(js);
                 }
                 self.prefs.save();
-                self.notify(&format!("New {} tracks now start like this one", if t.kind == TrackKind::Midi { "MIDI" } else { "audio" }));
+                self.notify(&format!("New {} tracks now start like this one", if d.kind == TrackKind::Midi { "MIDI" } else { "audio" }));
             }
             Err(e) => self.notify(&format!("Couldn't save the default track: {e}")),
         }
@@ -2582,6 +2579,18 @@ pub fn crop_notes(c: &mut Clip) {
             n.len = len - n.start;
         }
     }
+}
+
+
+/// What Save as Default Track keeps of `t`: its devices, colour and mixer, no clips and no name -
+/// of a frozen track, what it is under the freeze (#1165: an empty audio track was saved).
+pub(crate) fn default_track_of(t: &Track) -> Track {
+    let mut d = t.frozen.as_deref().unwrap_or(t).clone();
+    d.slots.iter_mut().for_each(|s| *s = None);
+    d.arrangement.clear();
+    d.takes.clear();
+    d.name.clear();
+    d
 }
 
 #[cfg(test)]

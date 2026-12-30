@@ -160,7 +160,7 @@ impl App {
         // frozen track can't be - the arm buttons aren't shown on them either - #616)
         let TrackRef::Track(ti) = self.sel.track() else { return };
         let Some(t) = self.song.tracks.get_mut(ti) else { return };
-        if !matches!(t.kind, TrackKind::Midi | TrackKind::Audio) || t.is_group || t.frozen.is_some() {
+        if !t.can_arm() {
             return;
         }
         t.arm = !t.arm;

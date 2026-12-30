@@ -624,7 +624,10 @@ impl App {
                 }
             }
             if save.clicked() {
-                match crate::library::save_device_preset(&d) {
+                // (a plug-in's patch as it is now, not of the last save - #1090)
+                self.keep_hosted_states();
+                let now = self.song.track(tr).and_then(|t| t.devices.get(di)).unwrap_or(&d).clone();
+                match crate::library::save_device_preset(&now) {
                     Ok(path) => {
                         crate::browser::refresh_folders();
                         let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -683,10 +686,15 @@ impl App {
                     let uid = d.uid;
                     let dialog = craft_dialogs::FileDialog::open().filter("AbleCraft Kit", &[crate::library::KIT_EXT]).directory(crate::library::library_dir().join("Kits"));
                     self.ask_file(dialog, move |app, _, f| match crate::library::load_kit(&f) {
-                        Ok((name, pads)) => app.edit_device(uid, |dev| {
-                            dev.pads = pads;
-                            dev.preset = name;
-                        }),
+                        Ok((name, pads, missing)) => {
+                            if let Some(t) = crate::library::kit_missing_text(&name, &missing) {
+                                app.notify(&t);
+                            }
+                            app.edit_device(uid, |dev| {
+                                dev.pads = pads;
+                                dev.preset = name;
+                            })
+                        }
                         Err(e) => app.status = e,
                     });
                 }
