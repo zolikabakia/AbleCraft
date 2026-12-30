@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1273 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
 | Numbered findings | 1319 | 1273 fully verified (96 %) |
 
@@ -320,7 +320,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed in part | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
+| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 23:43 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |

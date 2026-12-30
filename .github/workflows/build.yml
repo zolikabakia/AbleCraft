@@ -34,11 +34,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: ./.github/actions/vendor-cache
         with:
-          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
-          # and leaves out: the cache was empty, and every job built everything - #1306)
-          cache-workspace-crates: true
+          name: macos-${{ matrix.arch }}
       - name: Build and package
         id: build
         env:
@@ -58,6 +56,10 @@ jobs:
           name: ablecraft-macos-${{ matrix.arch }}
           path: dist/*.dmg
           if-no-files-found: error
+      - uses: ./.github/actions/vendor-cache
+        # (last: it takes AbleCraft's own output out of target/ first)
+        with:
+          save: true
 
   linux:
     # (a newer push to the same branch cancels this job; another branch's run never does - #105;
@@ -79,11 +81,9 @@ jobs:
           toolchain: "1.99.1"
       - name: Install Linux system libraries
         run: sh tools/install-linux-deps.sh
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: ./.github/actions/vendor-cache
         with:
-          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
-          # and leaves out: the cache was empty, and every job built everything - #1306)
-          cache-workspace-crates: true
+          name: linux
       - name: Build and package AppImage
         id: build
         env:
@@ -108,6 +108,10 @@ jobs:
             dist/*.tar.gz
             dist/*.pdf
           if-no-files-found: error
+      - uses: ./.github/actions/vendor-cache
+        # (last: it takes AbleCraft's own output out of target/ first)
+        with:
+          save: true
 
   windows:
     # (a newer push to the same branch cancels this job; another branch's run never does - #105;
@@ -125,11 +129,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: ./.github/actions/vendor-cache
         with:
-          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
-          # and leaves out: the cache was empty, and every job built everything - #1306)
-          cache-workspace-crates: true
+          name: windows
       - name: Build exe
         id: build
         shell: bash
@@ -154,6 +156,10 @@ jobs:
           name: ablecraft-windows-x86_64
           path: dist/*.exe
           if-no-files-found: error
+      - uses: ./.github/actions/vendor-cache
+        # (last: it takes AbleCraft's own output out of target/ first)
+        with:
+          save: true
 
   tests:
     # (a newer push to the same branch cancels this job; another branch's run never does - #105;
@@ -180,14 +186,9 @@ jobs:
       - name: Install Linux system libraries
         if: runner.os == 'Linux'
         run: sh tools/install-linux-deps.sh
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: ./.github/actions/vendor-cache
         with:
-          # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
-          # and leaves out: the cache was empty, and every job built everything - #1306)
-          cache-workspace-crates: true
-          # (a cache for each system: Ubuntu 22.04 and 24.04 shared one, and what is built on the
-          # newer needs a newer glibc)
-          key: ${{ matrix.runner }}
+          name: tests-${{ matrix.runner }}
       - name: Clippy
         # (this system's own code - cfg(windows), cfg(target_os = "macos") - is linted here too)
         shell: bash
@@ -203,6 +204,10 @@ jobs:
         run: |
           ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24" cargo test --release --offline --locked glkeep::real_gl_tests -- --ignored --test-threads=1 2>&1 | tee real-gl.log
           grep -q "test result: ok. 2 passed" real-gl.log
+      - uses: ./.github/actions/vendor-cache
+        # (last: it takes AbleCraft's own output out of target/ first)
+        with:
+          save: true
 
   release:
     # puts the builds on the Releases page, one release per commit: v<version>-<commit>, marked

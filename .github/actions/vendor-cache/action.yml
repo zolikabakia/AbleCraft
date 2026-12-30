@@ -1,0 +1,51 @@
+name: The vendored crates' build output
+description: Brings back what an earlier run built of vendor/, or keeps it for the next (tools/ci-cache.sh)
+
+# Swatinem/rust-cache kept next to nothing: every crate lies in vendor/, which it takes for the
+# project's own output and leaves out, whatever its settings (#1306). What is kept instead, and why
+# it can't make a wrong build pass, is in tools/ci-cache.sh.
+# Ten caches in all, one for each job that builds in its own way, and only main keeps any: other
+# branches read main's. About 520 MB each on Linux (2 GB unpacked); GitHub has 10 GB for them all and
+# drops the longest unused first, so those of an older vendor/ go by themselves.
+
+inputs:
+  name:
+    description: The job and its system, with the first step (no two systems share one)
+    default: ""
+  save:
+    description: "true in the job's last step, which keeps what was built when none was found"
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.save != 'true'
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: |
+        key=$(sh tools/ci-cache.sh key "$NAME")
+        sh tools/ci-cache.sh settle
+        echo "VENDOR_CACHE=$key" >> "$GITHUB_ENV"
+        # (AbleCraft is built from nothing each time: no use for parts to go on from)
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+    # (no restore-keys: another vendor/'s output is never taken for this one's)
+    - if: inputs.save != 'true'
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: ${{ env.VENDOR_CACHE }}
+    - if: inputs.save != 'true'
+      shell: bash
+      env:
+        HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: echo "VENDOR_CACHE_HIT=$HIT" >> "$GITHUB_ENV"
+    - if: inputs.save == 'true' && env.VENDOR_CACHE_HIT != 'true' && github.ref == 'refs/heads/main'
+      shell: bash
+      run: sh tools/ci-cache.sh trim
+    - if: inputs.save == 'true' && env.VENDOR_CACHE_HIT != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: ${{ env.VENDOR_CACHE }}

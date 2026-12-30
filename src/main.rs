@@ -837,21 +837,145 @@ mod packaging_tests {
         assert!(start.find("'InstallDir', OldDir").unwrap() < looked && looked < start.find("Exit;").unwrap(), "in a silent update too: {start}");
     }
 
-    /// Every job of the workflows keeps what it built of vendor/, where all the crates are, and the
-    /// tests' two Ubuntus don't share a cache (#1306).
+    /// Every job that builds reads what an earlier run built of vendor/ before it builds, under a
+    /// name no other job or system shares, and keeps it at its end; the review's tests only read what
+    /// Build's keep. A cache is only ever taken whole, for the same name (#1306).
     #[test]
-    fn the_rust_cache_holds_the_vendored_crates() {
-        for (file, jobs) in [(".github/workflows/build.yml", 4), (".github/workflows/review.yml", 2)] {
-            let Some(yml) = repo_text(file) else { return };
-            let caches: Vec<&str> = yml.split("- uses: Swatinem/rust-cache@").skip(1).map(|s| s.split("\n      - ").next().unwrap_or("")).collect();
-            assert_eq!(caches.len(), jobs, "{file}");
-            for c in caches {
-                assert!(c.contains("\n        with:\n") && c.contains("\n          cache-workspace-crates: true"), "{file}: {c}");
+    fn every_building_job_keeps_what_it_built_of_vendor() {
+        let (Some(build), Some(review)) = (repo_text(".github/workflows/build.yml"), repo_text(".github/workflows/review.yml")) else { return };
+        let job = |yml: &str, name: &str| {
+            let rest = yml.split(&format!("\n  {name}:\n")).nth(1).unwrap_or_else(|| panic!("the job {name}")).to_string();
+            rest.lines().take_while(|l| l.is_empty() || l.starts_with("   ")).map(|l| format!("{l}\n")).collect::<String>()
+        };
+        let reads = "      - uses: ./.github/actions/vendor-cache\n        with:\n          name: ";
+        let mut names = vec![];
+        for (yml, name, keeps) in [(&build, "macos", true), (&build, "linux", true), (&build, "windows", true), (&build, "tests", true), (&review, "review", true), (&review, "tests", false)] {
+            let j = job(yml, name);
+            let steps: Vec<&str> = j.split("\n      - ").collect();
+            let read = j.find(reads).unwrap_or_else(|| panic!("{name} reads no cache: {j}"));
+            assert!(j.find("dtolnay/rust-toolchain").unwrap() < read, "{name}: the Rust its name tells of is in first");
+            let builds = ["cargo clippy", "cargo test", "sh build-linux.sh", "sh tools/package-macos.sh", "sh tools/package-windows.sh"];
+            assert!(builds.iter().filter_map(|b| j.find(b)).min().expect("it builds") > read, "{name} reads it before it builds");
+            names.push(j[read + reads.len()..].lines().next().unwrap().to_string());
+            let last = steps.last().unwrap();
+            assert_eq!(last.starts_with("uses: ./.github/actions/vendor-cache\n") && last.contains("\n          save: true"), keeps, "{name}: {last}");
+            assert_eq!(j.matches("save: true").count(), usize::from(keeps), "{name}");
+        }
+        assert_eq!(names, ["macos-${{ matrix.arch }}", "linux", "windows", "tests-${{ matrix.runner }}", "review", "tests-ubuntu-24.04"]);
+        let action = repo_text(".github/actions/vendor-cache/action.yml").expect("the action");
+        assert_eq!((action.matches("path: target\n").count(), action.matches("key: ${{ env.VENDOR_CACHE }}\n").count()), (2, 2), "read and kept alike: {action}");
+        assert!(!action.contains("\n        restore-keys:"), "never another vendor/'s: {action}");
+        assert_eq!(action.matches("inputs.save == 'true' && env.VENDOR_CACHE_HIT != 'true' && github.ref == 'refs/heads/main'").count(), 2, "only main keeps any: {action}");
+        // GitHub's own step, like every other one from outside, is pinned to a commit
+        for yml in [&build, &review, &action] {
+            for used in yml.lines().filter_map(|l| l.trim_start().trim_start_matches("- ").strip_prefix("uses: ")).filter(|u| !u.starts_with("./")) {
+                let commit = used.split('@').nth(1).and_then(|c| c.split(' ').next()).unwrap_or("");
+                assert!(commit.len() == 40 && commit.bytes().all(|c| c.is_ascii_hexdigit()), "{used}");
             }
         }
-        let Some(yml) = repo_text(".github/workflows/build.yml") else { return };
-        let tests = yml.split("\n  tests:\n").nth(1).and_then(|s| s.split("\n  release:\n").next()).expect("the tests job");
-        assert!(tests.contains("\n          key: ${{ matrix.runner }}\n"), "a cache for each system");
+    }
+
+    /// What tools/ci-cache.sh keeps, tried with Cargo on a small project laid out like this one: in a
+    /// new checkout with the kept `target/`, the crates in vendor/ - one by its path, one from
+    /// crates.io with a build script - aren't compiled again and AbleCraft is. Its name is another
+    /// one as soon as a file in vendor/ changes, which Cargo itself doesn't see (#1306).
+    #[test]
+    fn a_kept_build_spares_vendor_and_never_ablecraft() {
+        let Some(script) = repo_text("tools/ci-cache.sh") else { return };
+        let dir = crate::test_dir::TestDir::new("ci-cache");
+        let d = dir.path();
+        let put = |f: &str, text: &str| {
+            let f = d.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        };
+        let run = |exe: &str, args: &[&str], ci: bool| {
+            let mut c = std::process::Command::new(exe);
+            c.args(args).current_dir(d).env("ImageOS", "one").env_remove("GITHUB_ACTIONS");
+            for v in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "CARGO_INCREMENTAL", "RUSTFLAGS"] {
+                c.env_remove(v);
+            }
+            if ci {
+                c.env("GITHUB_ACTIONS", "true");
+            }
+            c.output().ok().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)))
+        };
+        // (a Windows without Git's sh can't run the script; GitHub's has it)
+        if cfg!(windows) && run("sh", &["-c", "command -v find && command -v git"], false).is_none_or(|r| !r.0) {
+            return;
+        }
+        let ok = |exe: &str, args: &[&str]| {
+            let (ok, said) = run(exe, args, true).unwrap_or_else(|| panic!("{exe} runs"));
+            assert!(ok, "{exe} {args:?}: {said}");
+            said
+        };
+        put("tools/ci-cache.sh", &script);
+        put("Cargo.toml", "[package]\nname = \"ablecraft\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nnear = { path = \"vendor/near\" }\nfar = \"1\"\n\n[workspace]\n");
+        put(".cargo/config.toml", "[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"vendor/crates\"\n");
+        put(".gitignore", "target/\n");
+        put("build.rs", "fn main() {}\n");
+        put("src/main.rs", "fn main() { println!(\"{}\", near::n() + far::n()) }\n");
+        let krate = |at: &str, name: &str| {
+            put(&format!("{at}/Cargo.toml"), &format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\nbuild = \"build.rs\"\n"));
+            put(&format!("{at}/build.rs"), "fn main() { println!(\"cargo:rerun-if-changed=src\") }\n");
+            put(&format!("{at}/src/lib.rs"), "pub fn n() -> i32 { 1 }\n");
+        };
+        krate("vendor/near", "near");
+        krate("vendor/crates/far", "far");
+        put("vendor/crates/far/.cargo-checksum.json", "{\"files\":{}}");
+        ok("cargo", &["generate-lockfile", "--offline"]);
+        ok("git", &["init", "-q"]);
+        let commit = || {
+            ok("git", &["add", "-A"]);
+            ok("git", &["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
+        };
+        commit();
+        let key = |job: &str| ok("sh", &["tools/ci-cache.sh", "key", job]).trim().to_string();
+        let first = key("linux");
+        // the first run
+        ok("sh", &["tools/ci-cache.sh", "settle"]);
+        let build = || ok("cargo", &["build", "--release", "--offline", "--locked", "-v"]);
+        let said = build();
+        assert!(["near", "far", "ablecraft"].iter().all(|c| said.contains(&format!("Compiling {c} v"))), "{said}");
+        put("target/doc/x.html", "x");
+        assert!(!run("sh", &["tools/ci-cache.sh", "trim"], false).unwrap().0 && d.join("target/doc").exists(), "a person's own build folder is left alone");
+        ok("sh", &["tools/ci-cache.sh", "trim"]);
+        let mut kept = vec![];
+        let mut dirs = vec![d.join("target")];
+        while let Some(at) = dirs.pop() {
+            for e in std::fs::read_dir(at).unwrap().flatten() {
+                kept.push(e.path().strip_prefix(d).unwrap().to_string_lossy().replace('\\', "/"));
+                if e.path().is_dir() {
+                    dirs.push(e.path());
+                }
+            }
+        }
+        assert!(kept.iter().all(|f| !f.contains("ablecraft") && !f.contains("target/doc") && !f.contains("incremental")), "{kept:?}");
+        assert!(["libnear", "libfar"].iter().all(|l| kept.iter().any(|f| f.starts_with("target/release/") && f.contains(&format!("/{l}")))), "{kept:?}");
+        // the next run: every file written anew, a while later
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        for f in ["vendor", "src", "build.rs", "Cargo.toml"].map(|f| d.join(f)) {
+            if f.is_dir() { std::fs::remove_dir_all(&f) } else { std::fs::remove_file(&f) }.unwrap();
+        }
+        ok("git", &["checkout", "-q", "--", "."]);
+        assert_eq!(key("linux"), first, "the same vendor/, the same cache");
+        ok("sh", &["tools/ci-cache.sh", "settle"]);
+        let said = build();
+        assert!(["near", "far"].iter().all(|c| said.contains(&format!("Fresh {c} v"))) && !said.contains("Compiling near") && !said.contains("Compiling far"), "{said}");
+        assert!(said.contains("Compiling ablecraft v"), "{said}");
+        // the name: AbleCraft's own code doesn't change it; vendor/, the job and the system do
+        put("src/main.rs", "fn main() { println!(\"{}\", near::n() - far::n()) }\n");
+        commit();
+        assert_eq!(key("linux"), first);
+        assert_ne!(key("windows"), first);
+        assert_ne!(ok("sh", &["-c", "ImageOS=two sh tools/ci-cache.sh key linux"]).trim(), first);
+        put("vendor/crates/far/src/lib.rs", "pub fn n() -> i32 { 2 }\n");
+        commit();
+        let second = key("linux");
+        assert_ne!(second, first, "a vendored file changed, its version not");
+        put("Cargo.toml", &(std::fs::read_to_string(d.join("Cargo.toml")).unwrap() + "\n[profile.release]\nopt-level = 1\n"));
+        commit();
+        assert_ne!(key("linux"), second);
     }
 
     /// The review's last step, run as GitHub runs it with a `gh` of the test's own: the fix list of
@@ -1098,8 +1222,8 @@ mod packaging_tests {
     fn no_plain_workflow_value_holds_a_colon_and_space() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let Ok(dir) = std::fs::read_dir(root.join(".github/workflows")) else { return };
-        for f in dir.flatten() {
-            let Ok(yml) = std::fs::read_to_string(f.path()) else { continue };
+        for f in dir.flatten().map(|f| f.path()).chain([root.join(".github/actions/vendor-cache/action.yml")]) {
+            let Ok(yml) = std::fs::read_to_string(&f) else { continue };
             for (n, l) in yml.lines().enumerate() {
                 let t = l.trim_start().trim_start_matches("- ");
                 if t.starts_with('#') {
@@ -1111,7 +1235,7 @@ mod packaging_tests {
                 if key.contains(' ') || v.is_empty() || v.starts_with(['"', '\'', '[', '{', '|', '>', '&', '*', '!']) {
                     continue;
                 }
-                assert!(!v.contains(": "), "{}:{}: quote this value: {l}", f.path().display(), n + 1);
+                assert!(!v.contains(": "), "{}:{}: quote this value: {l}", f.display(), n + 1);
             }
         }
     }

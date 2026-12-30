@@ -88,7 +88,7 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 308 | Happens by itself once there are more than 30 fix-list issues. | No second "fix list (main)" issue appears. |
 | 430 | Two pushes to main a few minutes apart, while the first one's release is uploading. | The first release has all its files. |
 | 1185 | While the newest commit's release job waits, re-run an older Build run on main. | The newest commit still gets its release, marked Latest. |
-| 1306 | After the next two pushes, open a Build run and look at "Post Run Swatinem/rust-cache" and the caches list (Actions > Caches). | The caches are hundreds of MB, one for each system of the tests, and the second run compiles far less. |
+| 1306 | After a push whose Build run is green, look at the caches list (Actions > Caches). In the next Build run, open each job's first "vendor-cache" step and its build step. | Ten caches named `vendor-...`, some hundred MB each and under 10 GB together. In the second run the step says the cache was restored, and the build compiles only `ablecraft`. |
 | 1310 | Push to a branch and delete it on GitHub while its Review run is still going. | Its "fix list" issue stays closed. |
 | 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
 

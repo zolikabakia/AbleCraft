@@ -159,7 +159,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Each commit gets its own release, published and marked Latest by a check that fails loudly.
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
-- #1306 (Medium - fixed in part): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
+- #1306 (Medium - fixed, not yet verified): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
 ## 90. Copies and stranded comments (10 Low)
