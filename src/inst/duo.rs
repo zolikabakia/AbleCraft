@@ -552,9 +552,6 @@ mod tests {
         assert_eq!(d.v.iter().find(|x| x.id == 7).and_then(|x| x.ex), Some([12.0, 0.5, 0.0]));
     }
 
-    /// The sustain pedal lets each held-over note go by its own id: a key pressed again while
-    /// the pedal is down keeps sounding when the pedal comes up. A note-off whose id no voice has
-    /// never lets go of another finger's note.
     /// A plain keyboard (no note ids): pedal down, C played and let go, C struck again and held,
     /// pedal up - the key still down keeps sounding (#512).
     #[test]
@@ -574,6 +571,9 @@ mod tests {
         assert!(d.v.iter().any(|x| x.env.active() && x.env.stage != 4), "the key still down sounds");
     }
 
+    /// The sustain pedal lets each held-over note go by its own id: a key pressed again while
+    /// the pedal is down keeps sounding when the pedal comes up. A note-off whose id no voice has
+    /// never lets go of another finger's note.
     #[test]
     fn the_pedal_and_lost_note_offs_spare_other_notes() {
         let held = |d: &DuoSynth| -> Vec<u32> { d.v.iter().filter(|x| x.env.active() && x.env.stage != 4).map(|x| x.id).collect() };

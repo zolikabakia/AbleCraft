@@ -338,12 +338,12 @@ fn local_name(v: &str, port: u16, origin: bool) -> bool {
     ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| v == *h || v == format!("{h}:{port}"))
 }
 
-/// Answer one HTTP connection: checks, then hand the JSON-RPC message to the app and wait.
 /// For tests: the ports whose server has queued a request for the app, one entry a request, so a
 /// test can wait for its request to be queued instead of guessing a time (#994).
 #[cfg(test)]
 pub(crate) static QUEUED_ON: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
 
+/// Answer one HTTP connection: checks, then hand the JSON-RPC message to the app and wait.
 fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpRequest>, ctx: Option<&egui::Context>, sessions: &Sessions) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -500,8 +500,6 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
     }
 }
 
-/// The longest an answer to `msg` can take: a minute for the person's Allow, and for an export
-/// (rendered on a worker thread) up to half an hour more.
 /// How long the HTTP side waits for the app's answer to `msg` from its arrival before it says
 /// it timed out (504): the app takes it on only within this, so a call told it timed out never
 /// runs afterwards and a retry can't run it twice (#911).
@@ -509,6 +507,8 @@ fn http_deadline(msg: &Value) -> Duration {
     answer_wait(msg) + Duration::from_secs(15)
 }
 
+/// The longest an answer to `msg` can take: a minute for the person's Allow, and for an export
+/// (rendered on a worker thread) up to half an hour more.
 fn answer_wait(msg: &Value) -> Duration {
     let export = calls_in(msg).iter().any(|(n, _)| n == "export_audio");
     CONFIRM_TIMEOUT + if export { EXPORT_TIMEOUT } else { Duration::ZERO }
@@ -800,7 +800,6 @@ fn calls_in(msg: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
-/// A tools/call answer with an error the assistant can read.
 /// The folder an assistant's files go in (AbleCraft's MCP folder; a test's own folder in tests).
 fn mcp_dir() -> std::path::PathBuf {
     #[cfg(test)]
@@ -816,6 +815,7 @@ thread_local! {
     static TEST_MCP_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
+/// A tools/call answer with an error the assistant can read.
 fn tool_error(m: &Value, why: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": m.get("id").cloned().unwrap_or(Value::Null), "result": text_result(why, true)})
 }
@@ -921,9 +921,6 @@ fn clock_now() -> String {
 }
 
 impl App {
-    /// Keep the server in step with Settings and answer requests. Runs in every pass's logic
-    /// step, also while the window is minimized, so assistants work in real time; the Allow /
-    /// Deny window (`mcp_confirm_window`) is drawn in the window's own pass.
     /// One request the HTTP side handed over. One whose HTTP wait has run out is answered as
     /// timed out and changes nothing; a change waiting for Allow is timed from its arrival, not
     /// from when the app took it (#911: the app 20 s behind, Allow clicked at 58 s, ran a change
@@ -970,6 +967,9 @@ impl App {
         }
     }
 
+    /// Keep the server in step with Settings and answer requests. Runs in every pass's logic
+    /// step, also while the window is minimized, so assistants work in real time; the Allow /
+    /// Deny window (`mcp_confirm_window`) is drawn in the window's own pass.
     pub fn mcp_logic(&mut self, ctx: &egui::Context) {
         if self.mcp.ctx.is_none() {
             self.mcp.ctx = Some(ctx.clone());

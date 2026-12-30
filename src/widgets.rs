@@ -661,7 +661,6 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     resp
 }
 
-/// Small square toggle with a label, as on the mixer strips.
 /// Drag across toggles of one `kind` (fold buttons, track on/off...): a press flips the toggle
 /// under it, and every toggle of the kind the held mouse then passes over is set the same way -
 /// so a sweep folds (or opens, or switches off) a row of tracks. Returns the state this toggle
@@ -682,6 +681,7 @@ pub fn paint_toggle(ui: &Ui, resp: &Response, kind: &'static str, on: bool) -> O
     (at.is_some_and(|p| resp.rect.contains(p)) && want != on).then_some(want)
 }
 
+/// Small square toggle with a label, as on the mixer strips.
 pub fn toggle_box(ui: &mut Ui, id: egui::Id, rect: Rect, on: bool, label: &str, on_color: Color32) -> Response {
     let resp = crate::craftpress::press(ui, id, rect, label, crate::craftpress::Kind::Button, Some(on), false);
     let p = ui.painter();

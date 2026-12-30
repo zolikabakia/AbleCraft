@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733 and #700 added).
+Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can show added).
 
 ## With a MIDI keyboard (Windows)
 
@@ -57,6 +57,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 | 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
 | 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
 | 1184 | Save a script and a default Set (Settings), then uninstall and say no to deleting your things. | `Scripts` and `Default.ablecraft` are still in the app's data folder. |
+| 1086 | In a command window, start `ablecraft-cli --stress report.md` and press Ctrl+C. | No `ablecraft.exe` is left in Task Manager. |
 | 1187 | Install, then run a newer setup and choose another folder. | The copy in the old folder is gone, and one AbleCraft is listed under installed apps. |
 | 1188 | Uninstall while AbleCraft is open. | It asks you to close AbleCraft first, and nothing is removed until it is closed. |
 
@@ -81,6 +82,7 @@ Written 2026-12-17; updated 2026-12-20 (#439, #643 and #690 verified; #727, #733
 | 565, 434 | Delete one of the old branches (for example `fix/engine-569-576`) while a Review run of another branch is going. | The other branch's Review run is not cancelled. |
 | 308 | Happens by itself once there are more than 30 fix-list issues. | No second "fix list (main)" issue appears. |
 | 430 | Two pushes to main a few minutes apart, while the first one's release is uploading. | The first release has all its files. |
+| 1185 | While the newest commit's release job waits, re-run an older Build run on main. | The newest commit still gets its release, marked Latest. |
 | 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
 
 ## Can only be read, not shown

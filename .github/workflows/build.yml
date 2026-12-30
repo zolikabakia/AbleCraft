@@ -193,10 +193,12 @@ jobs:
     # branch builds it but releases nothing (#97).
     needs: [macos, linux, windows, tests]
     if: github.ref == 'refs/heads/main'
-    # (never cancelled halfway through its upload, which left a tag with only some files: a newer
-    # run's release waits for it - #430)
+    # (never cancelled halfway through its upload, which left a tag with only some files - #430.
+    # One group a commit: GitHub keeps one waiting job a group and drops the others, so in one
+    # group for all of main an older run started again took the newest commit's place, which then
+    # never got a release - #1185. Two of the same commit do the same, one after the other)
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-${{ github.sha }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
@@ -206,6 +208,7 @@ jobs:
         with:
           sparse-checkout: |
             Cargo.toml
+            tools/release.sh
             tools/version.sh
           sparse-checkout-cone-mode: false
           # (every commit, without their files: the version counts them - tools/version.sh)
@@ -220,21 +223,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          ls out/* >/dev/null 2>&1 || { echo "nothing was built"; exit 1; }
-          V=$(sh tools/version.sh)
-          S=${GITHUB_SHA::7}
-          T="v$V-$S"
-          # (Latest only while this commit is still the branch's newest: re-running an older run
-          # made its older builds the Latest release - #634)
-          HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
-          if [ "$HEAD_SHA" = "$GITHUB_SHA" ]; then LATEST=--latest; else LATEST=--latest=false; fi
-          if gh release view "$T" >/dev/null 2>&1; then
-            # the same commit built again (run by hand): its files replace the earlier ones, and
-            # its Latest mark follows the same rule as a new release's (#930)
-            gh release upload "$T" out/* --clobber
-            gh release edit "$T" "$LATEST"
-          else
-            gh release create "$T" out/* --target "$GITHUB_SHA" "$LATEST" --title "AbleCraft $V ($S)" \
-              --notes "Windows: the setup installs or updates an earlier install in place (the install folder can be chosen); the plain .exe runs on its own. macOS (Apple silicon and Intel): open the .dmg and drag AbleCraft onto Applications (Replace updates the earlier one). Linux: unpack the .tar.gz and run sh install.sh (updates an earlier install; --dir chooses the folder), or run the AppImage. The manual is the PDF. Builds of commit $S."
-          fi
+        run: sh tools/release.sh

@@ -1517,10 +1517,6 @@ impl App {
         }
     }
 
-    /// The audio clip's waveform with its warp markers: double-click the waveform to add a
-    /// marker (it pins the audio playing there), drag a marker sideways to move that moment of
-    /// the audio to another beat, double-click a marker to remove it. Returns true when the
-    /// clip changed.
     /// The rows a drum track's instrument names: a drum kit's filled pads (by their samples'
     /// names) or the drum synth's sounds. Empty for other tracks.
     pub fn drum_names(&self, ti: usize) -> Vec<(u8, String)> {
@@ -1538,6 +1534,10 @@ impl App {
         vec![]
     }
 
+    /// The audio clip's waveform with its warp markers: double-click the waveform to add a
+    /// marker (it pins the audio playing there), drag a marker sideways to move that moment of
+    /// the audio to another beat, double-click a marker to remove it. Returns true when the
+    /// clip changed.
     fn audio_editor(&mut self, ui: &mut egui::Ui, r: Rect, clip: &mut Clip, sel: ClipSel) -> bool {
         let mut changed = false;
         let p = ui.painter().with_clip_rect(r);
@@ -1642,7 +1642,6 @@ impl App {
         self.pr_scroll = new_scroll;
     }
 
-    /// The note editor. Returns true when notes changed.
     /// The note editor's right-click menu on its empty grid (`grid`: with Paste and Select All)
     /// or on its keys: the fold views.
     fn pr_view_menu(&mut self, ui: &mut egui::Ui, grid: bool) {
@@ -1667,6 +1666,7 @@ impl App {
         }
     }
 
+    /// The note editor. Returns true when notes changed.
     fn piano_roll(&mut self, ui: &mut egui::Ui, r: Rect, clip: &mut Clip, sel: ClipSel) -> bool {
         let mut changed = false;
         let row_h = self.pr_row_h.clamp(5.0, 240.0);
@@ -3288,10 +3288,6 @@ enum DevAct {
     Ungroup,
 }
 
-/// A device's menu (its title bar's options button or right-click), in the original's order:
-/// edit commands, naming, delete and grouping, fold and the preset-name switch, then saving
-/// the default. Group puts the device into a new rack (one chain); Ungroup takes a rack's
-/// devices out of it.
 /// The start of every notice that a device can't move there.
 const MOVE_REFUSED: &str = "The device can't move";
 
@@ -3316,6 +3312,10 @@ pub(crate) fn can_move(devs: &[Device], di: usize, dir: i32) -> Result<usize, &'
     Ok(to)
 }
 
+/// A device's menu (its title bar's options button or right-click), in the original's order:
+/// edit commands, naming, delete and grouping, fold and the preset-name switch, then saving
+/// the default. Group puts the device into a new rack (one chain); Ungroup takes a rack's
+/// devices out of it.
 fn device_menu(ui: &mut egui::Ui, d: &Device, moves: (bool, bool)) -> DevAct {
     use crate::menus::{ctx_check as check, ctx_item as item};
     let mut act = DevAct::None;
@@ -3620,8 +3620,6 @@ mod note_copy_drag_tests {
     }
 }
 
-/// A clip envelope's last point dragged when its neighbour lies past the envelope's end (the clip
-/// was shortened after they were drawn) (#259).
 /// A clip of a huge length in the envelope editor: the grid's lines are counted and thinned to
 /// one per two pixels, so a frame draws a bounded number of them, not one per bar (#67).
 #[cfg(test)]
@@ -3645,6 +3643,8 @@ mod huge_envelope_tests {
     }
 }
 
+/// A clip envelope's last point dragged when its neighbour lies past the envelope's end (the clip
+/// was shortened after they were drawn) (#259).
 #[cfg(test)]
 mod envelope_drag_tests {
     use super::*;

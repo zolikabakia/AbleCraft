@@ -6,12 +6,14 @@ file, with MCP_FAKE_MODE set) that behaves as asked, and checks the verdict.
   refused - the check must FAIL and name them (#792);
 - "never_answers": the second assistant's wait_for_change is never answered - the check must
   still end, and FAIL (#560: a live run can't make that case);
+- "stops_answering": AbleCraft never answers load_demo while the bridge stays open - the check must
+  end, and FAIL naming it (#1194);
 - "woken_by_assistant": another assistant's playback ends the wait (what #826 ruled out) - the
   check must FAIL (#993);
 - "never_wakes": the person's playback, through the control channel, doesn't end the wait - the
   check must FAIL (#993).
 Exit status 0 when every case gives the verdict it must."""
-import json, os, subprocess, sys, time
+import concurrent.futures, json, os, subprocess, sys, time
 
 MODE = os.environ.get("MCP_FAKE_MODE")
 
@@ -112,6 +114,8 @@ def fake_bridge(waiter):
             answer(i, {"tools": [{"name": "set_info"}]})
         elif m == "tools/call":
             name, args = p.get("name"), p.get("arguments") or {}
+            if name == "load_demo" and MODE == "stops_answering":
+                time.sleep(3600)
             if name == "wait_for_change":
                 fake_wait(i, args, home)
             elif name == "transport" and args.get("action") == "play":
@@ -155,18 +159,30 @@ if MODE:
 check = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp-check.py")
 me = os.path.abspath(__file__)
 cases = [("right", 0, ["PASS"]), ("carries_out", 1, ["FAIL", "file.quit", "save_set ../escape"]), ("never_answers", 1, ["FAIL", "wait_for_change"]),
+         ("stops_answering", 1, ["FAIL", "no answer to tools/call load_demo"]),
          ("woken_by_assistant", 1, ["FAIL", "another assistant"]), ("never_wakes", 1, ["FAIL", "the person's playback"])]
-bad = []
-for mode, status, words in cases:
+
+
+def verdict(case):
+    """Runs the check for one case: what is wrong with its verdict, or nothing."""
+    mode, status, words = case
     t0 = time.time()
+    # (the stand-in answers at once: 8 s is plenty; only "stops_answering" waits it out)
+    env = dict(os.environ, MCP_FAKE_MODE=mode, MCP_CHECK_WAIT="8")
     try:
-        r = subprocess.run([sys.executable, check, me], env=dict(os.environ, MCP_FAKE_MODE=mode), capture_output=True, text=True, timeout=150)
+        r = subprocess.run([sys.executable, check, me], env=env, capture_output=True, text=True, timeout=150)
     except subprocess.TimeoutExpired:
-        bad.append(f"{mode}: the check never ended (150 s)")
-        continue
-    last = (r.stdout.strip().splitlines() or [""])[-1]
+        return f"{mode}: the check never ended (150 s)"
+    # (the verdict: the check's last line, or the one it left with - sys.exit - on the error output)
+    said = [x.strip().splitlines()[-1] for x in (r.stdout, r.stderr) if x.strip()]
+    last = next((x for x in said if x.startswith(("PASS", "FAIL"))), "no verdict")
     print(f"{mode}: exit {r.returncode} after {time.time() - t0:.0f} s: {last}")
     if r.returncode != status or not all(w in last for w in words):
-        bad.append(f"{mode}: exit {r.returncode}, '{last}' (expected exit {status} naming {words})")
+        return f"{mode}: exit {r.returncode}, '{last}' (expected exit {status} naming {words})"
+
+
+# (side by side: each has a home and ports of its own, by its process id)
+with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    bad = [b for b in pool.map(verdict, cases) if b]
 print("FAIL: " + "; ".join(bad) if bad else "PASS")
 sys.exit(1 if bad else 0)

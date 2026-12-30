@@ -192,8 +192,6 @@ impl ExportJob {
         Ok(format!("Exported {secs:.1} s ({}) to {}, peak {peak:.1} dB.", self.opts.format.label(), self.path.display()))
     }
 }
-/// The call's `notes` ([{pitch, start, length, velocity}], beats), for add_clip and
-/// set_clip_notes; none when it has none.
 /// The most notes one call writes, and the most a clip holds after it (each edit keeps a copy of
 /// the Set for undo: an assistant's floods would use up the memory).
 const MAX_CALL_NOTES: usize = 100_000;
@@ -220,6 +218,8 @@ fn set_size(s: &Song) -> (usize, usize, usize) {
 const MAX_CALL_EFFECTS: usize = 32;
 const MAX_TRACK_DEVICES: usize = 64;
 
+/// The call's `notes` ([{pitch, start, length, velocity}], beats), for add_clip and
+/// set_clip_notes; none when it has none.
 fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
     let list = match a.get("notes") {
         None | Some(Value::Null) => return Ok(vec![]),

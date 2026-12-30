@@ -3,7 +3,7 @@ on, then talks to it the way an assistant does, through `ablecraft --mcp-stdio`,
 answer. Nothing of the person's own settings is touched. The person's own doings (playback
 started as if by hand) go through AbleCraft's control channel.
     python tools/mcp-check.py path/to/ablecraft[.exe] [level 0-3] [confirm 0/1]"""
-import json, os, subprocess, sys, time
+import json, os, queue, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ablecraft_home import started  # noqa: E402
@@ -20,6 +20,18 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
     failures = []
     bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     n = 0
+    # (the bridge's answers are read by a thread of their own: AbleCraft that stopped answering
+    # kept the check waiting for good, with no verdict - #1194. An answer takes AbleCraft a
+    # minute at most; MCP_CHECK_WAIT: tools/mcp-check-test.py waits less)
+    answer_wait = float(os.environ.get("MCP_CHECK_WAIT", "90"))
+    lines = queue.Queue()
+
+    def read_answers():
+        for line in bridge.stdout:
+            lines.put(line)
+        lines.put("")
+
+    threading.Thread(target=read_answers, daemon=True).start()
 
     def send(method, params=None, note=False):
         global n
@@ -33,7 +45,11 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
         bridge.stdin.flush()
         if note:
             return None
-        line = bridge.stdout.readline()
+        try:
+            line = lines.get(timeout=answer_wait)
+        except queue.Empty:
+            bridge.kill()
+            sys.exit(f"FAIL: no answer to {method} {(params or {}).get('name', '')} in {answer_wait:.0f} s")
         if not line:
             sys.exit(f"FAIL: the bridge closed before answering {method}")
         try:
@@ -87,7 +103,6 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
     time.sleep(1.5)
     tool("live_state")
     tool("set_clip_notes", {"track": 0, "scene": 0, "notes": [{"pitch": 36, "start": 0}, {"pitch": 38, "start": 1}], "mode": "add"})
-    import threading
 
     def wait_while(seconds, change):
         """A second assistant, through plain --mcp, waits up to `seconds` for the next change while

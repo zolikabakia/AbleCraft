@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1014 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 169 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 186 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 20 | Nothing to verify yet |
+| Open, not fixed (here) | 3 | Nothing to verify yet |
 | Numbered findings | 1204 | 1014 fully verified (84 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-30 the list holds 14 High, 103 Medium and 73 Low findings
-and 0 Info: 20 open, 1 fixed in part and 169 fixed and not yet verified
+and 0 Info: 3 open, 1 fixed in part and 186 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -358,9 +358,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1174 | Interface | Medium | Unsaved script text is thrown away without a question | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1176 | Interface | Medium | A Rename dialog left open while a Set finishes loading renames something in the new Set | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:18 |  |
 | 1177 | Interface | Medium | Extract Chain puts its new track in the wrong place when groups are involved | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:01 |  |
-| 1178 | Interface | Medium | Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded | Open | 2026-12-30 13:32 |  |  |
-| 1179 | Interface | Medium | The browser's All section hides samples that share a file name | Open | 2026-12-30 13:32 |  |  |
-| 1180 | Interface | Medium | Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden | Open | 2026-12-30 13:32 |  |  |
+| 1178 | Interface | Medium | Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:43 |  |
+| 1179 | Interface | Medium | The browser's All section hides samples that share a file name | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:43 |  |
+| 1180 | Interface | Medium | Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:43 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -395,9 +395,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1121 | Instruments and effects | Low | A long held Cycle Blend note in Loop mode drifts in speed and finally stops moving | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1086 | Tests and startup | Low | Ctrl+C in the console ends only `ablecraft-cli`, and the AbleCraft it started keeps running unseen | Open | 2026-12-30 13:08 |  |  |
-| 1181 | Tests and startup | Low | `--profile` reports the sample instruments as costing almost nothing | Open | 2026-12-30 13:32 |  |  |
-| 1182 | Tests and startup | Low | An empty ABLECRAFT_WRITE_GOLDEN_ONLY turns the device sound test off and it still passes | Open | 2026-12-30 13:32 |  |  |
+| 1086 | Tests and startup | Low | Ctrl+C in the console ends only `ablecraft-cli`, and the AbleCraft it started keeps running unseen | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 15:43 |  |
+| 1181 | Tests and startup | Low | `--profile` reports the sample instruments as costing almost nothing | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:43 |  |
+| 1182 | Tests and startup | Low | An empty ABLECRAFT_WRITE_GOLDEN_ONLY turns the device sound test off and it still passes | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:43 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -419,11 +419,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1191 | Build and release | Low | A source copy that is not its own git repository but sits inside another one gets a wrong version | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1192 | Build and release | Low | The C++ compiler check passes on systems where the build then fails | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1193 | Build and release | Low | Installing from the source folder can record a version the installed program doesn't have | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
-| 1186 | CI | Medium | Re-running a release that was interrupted can report success while the release stays hidden | Open | 2026-12-30 13:36 |  |  |
-| 1190 | CI | Medium | One failed GitHub API call leaves the newest build not marked Latest, with no message | Open | 2026-12-30 13:36 |  |  |
+| 1186 | CI | Medium | Re-running a release that was interrupted can report success while the release stays hidden | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1190 | CI | Medium | One failed GitHub API call leaves the newest build not marked Latest, with no message | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
-| 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Open | 2026-12-30 13:36 |  |  |
+| 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1090 | Files | High | Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1087 | Files | Medium | An SFZ instrument that defines the same #define name again plays every part with the first value | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
 | 1088 | Files | Medium | SFZ instruments with keyswitches or controller-switched layers play all their articulations at once | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:30 |  |
@@ -458,17 +458,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1132 | Song model and editing | Low | Ungrouping a rack that is switched off turns its effects on without a word | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1135 | Song model and editing | Low | A warped Multi Sampler zone can take its tempo from a folder's name instead of the sample's | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1138 | Song model and editing | Low | The Navigate menu's Previous and Next can select a track that isn't shown | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
-| 1194 | Tools and check scripts | Low | The MCP check can still hang for good when AbleCraft stops answering | Open | 2026-12-30 13:36 |  |  |
-| 1195 | Code quality | Low | Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040 | Open | 2026-12-30 13:36 |  |  |
+| 1194 | Tools and check scripts | Low | The MCP check can still hang for good when AbleCraft stops answering | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1195 | Code quality | Low | Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040 | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1196 | Code quality | Low | with_includes repeats parse's #define reading, its limits and its longest-name-first order | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 14:30 |  |
 | 1197 | Code quality | Low | The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 14:04 |  |
 | 1198 | Code quality | Low | The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 14:04 |  |
-| 1199 | Code quality | Low | The held-Nudge test writes out the 'another thread holds the engine's lock' code that frame_while_locked in the same module already has. dialogs.rs:1363-1371 repeats dialogs.rs:1305-1313 line for line, and both end with the same release and join | Open | 2026-12-30 13:36 |  |  |
-| 1200 | Code quality | Low | The first two install.sh tests build the same fake download folder and run the script with the same Command set-up. desktop.rs:345-357 repeats desktop.rs:301-316 (folders, install.sh, the two desktop files, the icon, the program and its mode), and both run closures set the same HOME, XDG and stdin options and the same success check | Open | 2026-12-30 13:36 |  |  |
-| 1201 | Code quality | Low | Eight stranded doc paragraphs in the engine and sound code sit on the wrong item | Open | 2026-12-30 13:36 |  |  |
-| 1202 | Code quality | Low | Four doc paragraphs are left over from older code and describe nothing that follows. engine.rs:1882-1884 (a rack switched off lets go) sits on chain_note_offs, though let_go (1960) has its own doc saying this; engine.rs:5561-5562 describes chain_rt keeping `old` devices, which its next paragraph replaced with `pool`; app.rs:716-717 is an older version of the bottom_hidden_info text right below it; controlbar.rs:1224 says bbs_text draws a field, but it only returns text and the drawing is bbs_field (145), which has its own doc | Open | 2026-12-30 13:36 |  |  |
-| 1203 | Code quality | Low | About 20 stranded doc paragraphs in the interface, file, model and MCP code sit on the wrong item | Open | 2026-12-30 13:36 |  |  |
-| 1204 | Code quality | Low | Eleven stranded doc paragraphs sit on the wrong test item | Open | 2026-12-30 13:36 |  |  |
+| 1199 | Code quality | Low | The held-Nudge test writes out the 'another thread holds the engine's lock' code that frame_while_locked in the same module already has. dialogs.rs:1363-1371 repeats dialogs.rs:1305-1313 line for line, and both end with the same release and join | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1200 | Code quality | Low | The first two install.sh tests build the same fake download folder and run the script with the same Command set-up. desktop.rs:345-357 repeats desktop.rs:301-316 (folders, install.sh, the two desktop files, the icon, the program and its mode), and both run closures set the same HOME, XDG and stdin options and the same success check | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1201 | Code quality | Low | Eight stranded doc paragraphs in the engine and sound code sit on the wrong item | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1202 | Code quality | Low | Four doc paragraphs are left over from older code and describe nothing that follows. engine.rs:1882-1884 (a rack switched off lets go) sits on chain_note_offs, though let_go (1960) has its own doc saying this; engine.rs:5561-5562 describes chain_rt keeping `old` devices, which its next paragraph replaced with `pool`; app.rs:716-717 is an older version of the bottom_hidden_info text right below it; controlbar.rs:1224 says bbs_text draws a field, but it only returns text and the drawing is bbs_field (145), which has its own doc | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1203 | Code quality | Low | About 20 stranded doc paragraphs in the interface, file, model and MCP code sit on the wrong item | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
+| 1204 | Code quality | Low | Eleven stranded doc paragraphs sit on the wrong test item | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 
 ## Findings in full, by category
 

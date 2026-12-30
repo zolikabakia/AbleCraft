@@ -1221,7 +1221,6 @@ impl App {
     }
 }
 
-/// Draws "bar. beat. sixteenth" spread across a field like the original.
 /// A position or length as typed text, e.g. "9.1.1" (or "4.0.0" for a length).
 pub(crate) fn bbs_text(beat: f64, bl: f64, length: bool) -> String {
     let (bar, bt, six) = crate::widgets::bbs_parts(beat, bl);

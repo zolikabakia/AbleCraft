@@ -1035,11 +1035,63 @@ mod packaging_tests {
     fn a_rebuilt_release_gets_its_latest_mark() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/build.yml")) else { return };
-        let publish = yml.split("- name: Publish release").nth(1).expect("the publish step");
+        let job = yml.split("\n  release:").nth(1).expect("the release job");
+        assert!(job.contains("run: sh tools/release.sh") && job.contains("            tools/release.sh\n"), "the job runs the script, and checks it out");
+        assert!(job.contains("group: release-${{ github.sha }}"), "a commit's release waits only for its own: in one group for the branch, an older run started again dropped the newest one's (#1185)");
+        let Ok(publish) = std::fs::read_to_string(root.join("tools/release.sh")) else { return };
         let again = publish.split("gh release upload").nth(1).and_then(|r| r.split("else").next()).expect("the branch for a release that exists");
         assert!(again.contains("gh release edit \"$T\" \"$LATEST\""), "its Latest mark is set: {again}");
         let new = publish.split("gh release create").nth(1).expect("the branch for a new release");
         assert!(new.lines().next().is_some_and(|l| l.contains("\"$LATEST\"")), "a new release's mark too");
+    }
+
+    /// tools/release.sh with a stand-in for `gh`: GitHub not answering is asked again, and ends
+    /// the job rather than taking the commit for an older one (#1190); a release left a draft by
+    /// an interrupted run is published by the next (#1186).
+    #[cfg(unix)]
+    #[test]
+    fn a_release_is_published_and_marked_or_the_job_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let run = |newest: &str, failures: u32, exists: bool| -> (bool, Vec<String>) {
+            let td = crate::test_dir::TestDir::new("release-sh");
+            let d = td.path();
+            for f in ["out", "bin", "tools"] {
+                std::fs::create_dir_all(d.join(f)).unwrap();
+            }
+            for f in ["release.sh", "version.sh"] {
+                std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tools").join(f), d.join("tools").join(f)).unwrap();
+            }
+            std::fs::write(d.join("out/setup.exe"), "x").unwrap();
+            std::fs::write(d.join("fail"), failures.to_string()).unwrap();
+            if exists {
+                std::fs::write(d.join("exists"), "").unwrap();
+            }
+            let gh = "#!/bin/sh\necho \"$*\" >> log\ncase \"$1 $2\" in\n\"release view\") [ -e exists ];;\napi*) n=$(cat fail)\n[ \"$n\" = 0 ] || { echo $((n - 1)) > fail; echo 'HTTP 502' >&2; exit 1; }\necho \"$NEWEST\";;\nesac\n";
+            std::fs::write(d.join("bin/gh"), gh).unwrap();
+            std::fs::set_permissions(d.join("bin/gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = format!("{}:{}", d.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+            let o = std::process::Command::new("sh")
+                .arg("tools/release.sh")
+                .current_dir(d)
+                .envs([("PATH", path.as_str()), ("NEWEST", newest), ("RETRY_WAIT", "0"), ("ABLECRAFT_VERSION", "1.2.3")])
+                .envs([("GITHUB_REPOSITORY", "o/r"), ("GITHUB_REF_NAME", "main"), ("GITHUB_SHA", "0123456789abcdef")])
+                .output()
+                .expect("sh runs");
+            let log = std::fs::read_to_string(d.join("log")).unwrap_or_default();
+            (o.status.success(), log.lines().filter(|l| !l.starts_with("api") && !l.starts_with("release view")).map(str::to_string).collect())
+        };
+        let me = "0123456789abcdef";
+        let (ok, did) = run(me, 0, false);
+        assert!(ok && did.len() == 1 && did[0].starts_with("release create v1.2.3-0123456 out/setup.exe --target 0123456789abcdef --latest --title"), "{did:?}");
+        let (ok, did) = run("another", 0, false);
+        assert!(ok && did[0].contains(" --latest=false "), "an older commit: {did:?}");
+        let (ok, did) = run(me, 2, false);
+        assert!(ok && did[0].contains(" --latest "), "GitHub answers at the third try: {did:?}");
+        let (ok, did) = run(me, 99, false);
+        assert!(!ok && did.is_empty(), "no answer: the job fails and releases nothing: {did:?}");
+        let (ok, did) = run(me, 0, true);
+        assert!(ok, "{did:?}");
+        assert_eq!(did, ["release upload v1.2.3-0123456 out/setup.exe --clobber", "release edit v1.2.3-0123456 --latest --draft=false"]);
     }
 
     /// The fix list never calls a failed clippy clean: with errors only outside this project's

@@ -879,7 +879,6 @@ mod tests {
         assert!(peak > 0.01, "{peak}");
     }
 
-    /// Cycle Blend takes the pitch bend, the sustain pedal and the panic messages (#132, #249).
     /// A Stop's all-notes-off drops a note-on queued for the block: it doesn't start after it,
     /// held, with nothing to end it (#514).
     #[test]
@@ -895,6 +894,7 @@ mod tests {
         assert!(c.v.iter().all(|v| !v.held), "no note held after the Stop");
     }
 
+    /// Cycle Blend takes the pitch bend, the sustain pedal and the panic messages (#132, #249).
     #[test]
     fn cycle_blend_takes_bend_pedal_and_panic() {
         let mut c = CycleBlend::new();

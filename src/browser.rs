@@ -150,9 +150,6 @@ struct Row {
     file: Option<String>,
 }
 
-/// A favorite's identity: a file by its path, a plug-in by its id, a built-in device by its kind
-/// or its preset's name, anything else by its type and name. (Favorites were kept by name: every
-/// row of that name was marked, and only rows also in 'All' were listed - #683.)
 /// A row's identity in the list, for the selection: its folder, its device and its item (#789).
 fn row_key(r: &Row) -> String {
     format!("{}\u{1}{}\u{1}{}", r.group.as_deref().unwrap_or(""), r.parent.as_deref().unwrap_or(""), fav_key(r))
@@ -171,6 +168,9 @@ impl App {
     }
 }
 
+/// A favorite's identity: a file by its path, a plug-in by its id, a built-in device by its kind
+/// or its preset's name, anything else by its type and name. (Favorites were kept by name: every
+/// row of that name was marked, and only rows also in 'All' were listed - #683.)
 fn fav_key(r: &Row) -> String {
     // (every kind of item by what it is, no catch-all: a template track and a library clip of
     // the same name shared a key, and tunings and template tracks were never listed - #861)
@@ -237,10 +237,22 @@ fn tag_keys(r: &Row, show_ext: bool) -> Vec<String> {
 /// A row for a favorite file (a sample, a kit, a Set, a preset, a groove or a tuning, wherever it
 /// lies), by its extension; None for a file AbleCraft doesn't list.
 fn file_row(p: &std::path::Path) -> Option<Row> {
-    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let mut r = row(None, name, file_item(p)?, &[]);
+    if matches!(r.item, Some(BrowserItem::Sample(_))) {
+        r.size = Some(file_size(p));
+    }
+    r.file = Some(p.to_string_lossy().to_string());
+    Some(r)
+}
+
+/// What a file is in the browser, by its extension: the one place that says so, for Favorites,
+/// the User Library and the folders the person added (a preset, a groove, a tuning or a Set there
+/// was taken for a sample - #1178). `None` for a file the browser doesn't know.
+fn file_item(p: &std::path::Path) -> Option<BrowserItem> {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let pb = p.to_path_buf();
-    let item = match ext.as_str() {
+    Some(match ext.as_str() {
         "ackit" | "adg" | "adv" | "sfz" | "sf2" => BrowserItem::Kit(pb),
         "ablecraft" | "als" => BrowserItem::SetFile(pb),
         e if e == crate::library::PRESET_EXT => BrowserItem::DevicePreset(pb),
@@ -248,13 +260,24 @@ fn file_row(p: &std::path::Path) -> Option<Row> {
         e if e == crate::library::SCALA_EXT => BrowserItem::TuningFile(pb),
         e if crate::model::is_audio_ext(e) => BrowserItem::Sample(pb),
         _ => return None,
-    };
-    let mut r = row(None, name, item, &[]);
-    if matches!(r.item, Some(BrowserItem::Sample(_))) {
-        r.size = Some(file_size(p));
+    })
+}
+
+/// The rows of the files in `dir` that the browser knows (`folder_items`), each under its
+/// sub-folder's path within `root` (`top` for the files right in it).
+fn folder_rows(dir: &std::path::Path, root: &std::path::Path, top: Option<&str>) -> Vec<Row> {
+    let mut rows = vec![];
+    for it in folder_items(dir) {
+        let Some(item) = file_item(&it.path) else { continue };
+        let sub = it.path.parent().and_then(|p| p.strip_prefix(root).ok()).map(|p| p.to_string_lossy().replace('\\', "/")).filter(|g| !g.is_empty());
+        let sized = matches!(item, BrowserItem::Sample(_) | BrowserItem::DevicePreset(_) | BrowserItem::TuningFile(_));
+        let mut r = row(sub.as_deref().or(top), it.name.clone(), item, &[]);
+        if sized {
+            r.size = Some(file_size(&it.path));
+        }
+        rows.push(r);
     }
-    r.file = Some(p.to_string_lossy().to_string());
-    Some(r)
+    rows
 }
 
 fn row(group: Option<&str>, name: impl Into<String>, item: BrowserItem, tags: &[(&'static str, &str)]) -> Row {
@@ -333,8 +356,6 @@ fn icon_kind(i: RowIcon) -> &'static str {
     }
 }
 
-/// The open/closed triangle in front of a folder or device, in `col` (grey; on a selected row
-/// the same colour as its text, so it reads on the highlight).
 /// An open/close arrow in the list at `c`, lit with a round backing while the pointer is on it
 /// (the person's ask: the arrows had no hover look of their own, only the row did).
 fn disclosure_hover(ui: &egui::Ui, p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
@@ -346,6 +367,8 @@ fn disclosure_hover(ui: &egui::Ui, p: &egui::Painter, c: egui::Pos2, open: bool,
     disclosure(p, c, open, if hot { crate::theme::g(240) } else { col });
 }
 
+/// The open/closed triangle in front of a folder or device, in `col` (grey; on a selected row
+/// the same colour as its text, so it reads on the highlight).
 fn disclosure(p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
     let tri = if open {
         vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.0)]
@@ -854,36 +877,10 @@ impl App {
                 static MADE: std::sync::Once = std::sync::Once::new();
                 MADE.call_once(crate::library::ensure_user_library);
                 for folder in crate::library::USER_FOLDERS {
-                    let mut any = false;
-                    for it in folder_items(&root.join(folder)) {
-                        any = true;
-                        let is_set = it.category == "Set";
-                        let is_preset = it.category == "Preset";
-                        let item = if it.is_kit {
-                            BrowserItem::Kit(it.path.clone())
-                        } else if is_set {
-                            BrowserItem::SetFile(it.path.clone())
-                        } else if is_preset {
-                            BrowserItem::DevicePreset(it.path.clone())
-                        } else if it.category == "Groove" {
-                            BrowserItem::UserGroove(it.path.clone())
-                        } else {
-                            BrowserItem::Sample(it.path.clone())
-                        };
-                        // files in subfolders sit in nested groups ("Presets/Instruments")
-                        let group = it
-                            .path
-                            .parent()
-                            .and_then(|p| p.strip_prefix(&root).ok())
-                            .map(|p| p.to_string_lossy().replace('\\', "/"))
-                            .filter(|g| !g.is_empty())
-                            .unwrap_or_else(|| folder.to_string());
-                        let mut r = row(Some(&group), it.name.clone(), item, &[]);
-                        if !it.is_kit && !is_set && it.category != "Groove" {
-                            r.size = Some(file_size(&it.path));
-                        }
-                        rows.push(r);
-                    }
+                    // (files in subfolders sit in nested groups: "Presets/Instruments")
+                    let files = folder_rows(&root.join(folder), &root, Some(folder));
+                    let any = !files.is_empty();
+                    rows.extend(files);
                     if !any {
                         // Presets holds one folder per kind of device, like the original's
                         let subs: Vec<String> = if folder == "Presets" {
@@ -992,15 +989,24 @@ impl App {
                 for (i, t) in TEMPLATES.iter().enumerate() {
                     rows.push(row(None, *t, BrowserItem::Template(i), &[("Content", "Set")]));
                 }
+                // (samples that share a file name - 808/Kick.wav and 909/Kick.wav - by their path
+                // in the sample folder, as in Samples, so they can be told apart - #1179)
+                let mut named: HashMap<&std::ffi::OsStr, usize> = HashMap::new();
+                for n in self.sample_files.iter().filter_map(|f| f.file_name()) {
+                    *named.entry(n).or_default() += 1;
+                }
                 for f in &self.sample_files {
-                    let name = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                    let mut r = row(None, name, BrowserItem::Sample(f.clone()), &[("Content", "Sample")]);
+                    let file = f.file_name().unwrap_or_default();
+                    let alone = named.get(file).is_none_or(|n| *n < 2);
+                    let shown = if alone { std::path::Path::new(file) } else { self.sample_dir.as_ref().and_then(|b| f.strip_prefix(b).ok()).unwrap_or(f) };
+                    let mut r = row(None, shown.to_string_lossy(), BrowserItem::Sample(f.clone()), &[("Content", "Sample")]);
                     r.size = Some(file_size(f));
                     rows.push(r);
                 }
-                // keep one row per name (a clip and a device can share one)
+                // each item once, by what it is: by its name, every later file of a name was left
+                // out (#1179)
                 let mut seen = std::collections::HashSet::new();
-                rows.retain(|r| seen.insert((r.parent.clone(), r.name.clone(), r.icon as u8)));
+                rows.retain(|r| seen.insert((r.parent.clone(), fav_key(r))));
             }
             "Favorites" => {
                 // (by identity, from every list: the built-in ones from the lists that hold them,
@@ -1107,17 +1113,9 @@ impl App {
                 }
             }
             l if l.starts_with("folder:") => {
-                // a folder the person added: its samples and any kit files, by sub-folder
+                // a folder the person added: every file in it the browser knows, by sub-folder
                 let dir = std::path::PathBuf::from(&l[7..]);
-                for it in folder_items(&dir) {
-                    let grp = it.path.parent().and_then(|p| p.strip_prefix(&dir).ok()).map(|p| p.to_string_lossy().to_string()).filter(|s| !s.is_empty());
-                    let item = if it.is_kit { BrowserItem::Kit(it.path.clone()) } else { BrowserItem::Sample(it.path.clone()) };
-                    let mut r = row(grp.as_deref(), it.name.clone(), item, &[]);
-                    if !it.is_kit {
-                        r.size = Some(file_size(&it.path));
-                    }
-                    rows.push(r);
-                }
+                rows.extend(folder_rows(&dir, &dir, None));
                 if rows.is_empty() {
                     note = Some("No WAV files or kit files in this folder.");
                 }
@@ -2377,7 +2375,6 @@ fn group_tags(rows: &[Row], sec: &str) -> Vec<String> {
     tags
 }
 
-/// Whether a row has a picked tag in every group with picks (but `except`), building no strings.
 /// The rows left by the picked tags: those that match in every section that has a pick, a
 /// device whose preset matches (picking Bass keeps every instrument with a bass sound, just those
 /// sounds inside it), and a preset whose device matches. Each row is judged as itself, by its
@@ -2395,6 +2392,7 @@ fn keep_tagged(rows: &mut Vec<Row>, sections: &[&str], picked: &HashMap<String, 
     });
 }
 
+/// Whether a row has a picked tag in every group with picks (but `except`), building no strings.
 fn row_passes(r: &Row, sections: &[&str], picked: &HashMap<String, HashSet<String>>, except: Option<&str>) -> bool {
     sections.iter().filter(|s| Some(**s) != except).all(|sec| match picked.get(*sec) {
         None => true,
@@ -2626,6 +2624,59 @@ mod folder_tests {
             vec!["place:Packs/Core Library", "place:Packs/Core Library/Drums", "place:Packs/Core Library/Drums/Kits"]
         );
         assert_eq!(folder_levels("x", "One"), vec!["x/One"]);
+    }
+
+    /// Every kind of file in a folder the person added, and a tuning in the User Library, is
+    /// listed as what it is, so a double-click loads it (#1178).
+    #[test]
+    fn files_in_folders_are_listed_as_what_they_are() {
+        use crate::library::{GROOVE_EXT, KIT_EXT, PRESET_EXT, SCALA_EXT};
+        let dir = crate::test_dir::TestDir::new("folder-kinds");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        for (name, ext) in [("a", "wav"), ("b", PRESET_EXT), ("c", GROOVE_EXT), ("d", SCALA_EXT), ("e", "ablecraft"), ("f", KIT_EXT), ("sub/g", PRESET_EXT)] {
+            std::fs::write(dir.join(format!("{name}.{ext}")), b"x").unwrap();
+        }
+        refresh_folders();
+        let kind = |i: &Option<BrowserItem>| match i {
+            Some(BrowserItem::Sample(_)) => "sample",
+            Some(BrowserItem::DevicePreset(_)) => "preset",
+            Some(BrowserItem::UserGroove(_)) => "groove",
+            Some(BrowserItem::TuningFile(_)) => "tuning",
+            Some(BrowserItem::SetFile(_)) => "set",
+            Some(BrowserItem::Kit(_)) => "kit",
+            _ => "other",
+        };
+        let app = App::for_tests();
+        let list = |rows: &[Row]| {
+            let mut v: Vec<(char, &str, Option<String>)> = rows.iter().map(|r| (r.name.chars().next().unwrap(), kind(&r.item), r.group.clone())).collect();
+            v.sort();
+            v
+        };
+        let added = app.rows_for(&format!("folder:{}", dir.display())).0;
+        let want = [('a', "sample"), ('b', "preset"), ('c', "groove"), ('d', "tuning"), ('e', "set"), ('f', "kit")].map(|(n, k)| (n, k, None));
+        assert_eq!(list(&added), [&want[..], &[('g', "preset", Some("sub".to_string()))]].concat());
+        // (the User Library's list is made of the same rows, under its folder's name)
+        let lib = folder_rows(&dir, &dir, Some("Tunings"));
+        assert!(lib.iter().any(|r| kind(&r.item) == "tuning" && r.group.as_deref() == Some("Tunings")));
+    }
+
+    /// Samples of one file name in two folders are both in All, each by its folder (#1179).
+    #[test]
+    fn all_lists_every_sample_of_a_name() {
+        let mut app = App::for_tests();
+        let dir = std::path::PathBuf::from("samples");
+        let files = ["808/Kick.wav", "909/Kick.wav", "909/Snare.wav"].map(|f| dir.join(f));
+        app.sample_dir = Some(dir);
+        app.sample_files = files.to_vec();
+        app.prefs.show_ext = true;
+        let rows = app.rows_for("All").0;
+        let shown = |f: &std::path::PathBuf| rows.iter().filter(|r| matches!(&r.item, Some(BrowserItem::Sample(p)) if p == f)).map(|r| r.name.replace('\\', "/")).collect::<Vec<_>>();
+        assert_eq!(files.each_ref().map(shown), [vec!["808/Kick.wav"], vec!["909/Kick.wav"], vec!["Snare.wav"]]);
+        // and nothing twice
+        let mut seen = std::collections::HashSet::new();
+        for r in &rows {
+            assert!(seen.insert((r.parent.clone(), r.name.clone(), r.icon as u8)), "{} is listed twice", r.name);
+        }
     }
 }
 

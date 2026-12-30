@@ -638,8 +638,6 @@ mod tests {
         assert!(msg.starts_with("Chopped 1 notes"), "{msg}");
     }
 
-    /// On a clip a billion beats long, the generators stop at their limits at once, and Connect
-    /// across a gap of 900,000 beats does too (#134, #250).
     /// Chop and Ornament stop at MAX_GEN_NOTES, as the generators do: 20,000 four-beat notes
     /// chopped into 16 parts end with at most that many, and an Ornament on a full clip adds
     /// nothing (#1040: 320,000 notes).
@@ -663,6 +661,8 @@ mod tests {
         assert!(before > 20_000, "it did chop up to the limit: {before}");
     }
 
+    /// On a clip a billion beats long, the generators stop at their limits at once, and Connect
+    /// across a gap of 900,000 beats does too (#134, #250).
     #[test]
     fn generators_stop_at_their_limits() {
         let t0 = std::time::Instant::now();

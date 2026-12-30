@@ -724,8 +724,6 @@ pub struct App {
     pub mixer_split_y: Option<f32>,
     /// Top edge of the arrangement's mixer section this frame (for its divider).
     pub arr_mixer_split_y: Option<f32>,
-    /// The bottom panel was shut from its top edge; remembers what it showed
-    /// (Info View on, which view, both views stacked) so it opens the same way.
     /// What the bottom panel showed when it was shut: (Info View, the views, which view, both
     /// views, History panel).
     pub bottom_hidden_info: Option<(bool, bool, DetailMode, bool, bool)>,
@@ -4591,11 +4589,6 @@ impl App {
         self.modified = false;
     }
 
-    /// What another Set starts with on screen, whoever brings it (File > New / Open, or an
-    /// assistant's new_set, load_demo, open_set): playback stopped, nothing selected - no clip,
-    /// no clips picked with it, no time selection, scene, locator or device - the note editor
-    /// let go, and the insert marker at the start (Play would otherwise start far past the end
-    /// of a shorter Set).
     /// Hot-swap, macro mapping and a kit pad's effects being edited end (another Set, an undo
     /// step, a deleted track: the device ids they name may now be another device).
     pub(crate) fn end_device_modes(&mut self) {
@@ -4604,6 +4597,11 @@ impl App {
         self.kit_fx_edit = None;
     }
 
+    /// What another Set starts with on screen, whoever brings it (File > New / Open, or an
+    /// assistant's new_set, load_demo, open_set): playback stopped, nothing selected - no clip,
+    /// no clips picked with it, no time selection, scene, locator or device - the note editor
+    /// let go, and the insert marker at the start (Play would otherwise start far past the end
+    /// of a shorter Set).
     pub(crate) fn fresh_set_view(&mut self) {
         self.engine.lock().stop();
         self.end_device_modes();
@@ -4633,7 +4631,6 @@ impl App {
         self.notify("New Set");
     }
 
-    /// Help > Load Demo Set: AbleCraft's own short song.
     /// Help > Open Feature Showcase: a Set that shows most of AbleCraft (see src/demo.rs);
     /// hover a track's name for what it shows.
     pub fn load_showcase(&mut self) {
@@ -4643,6 +4640,7 @@ impl App {
         self.notify("Feature Showcase loaded: hover a track's name to read what it shows, press Space to play the arrangement or launch the scenes.");
     }
 
+    /// Help > Load Demo Set: AbleCraft's own short song.
     pub fn load_demo(&mut self) {
         self.replace_song(demo_song(), None);
         self.sel.set_clip(Some(ClipSel::Slot(0, 1)));
@@ -5958,8 +5956,6 @@ impl App {
         self.changed();
     }
 
-    /// A click on a track's name plate (Session or Arrangement): selects it, or with Ctrl adds
-    /// or removes it, with Shift picks every shown track from the selected one to it.
     /// A double-click on a track's title: the Device View with that track's devices opens, or
     /// closes when it already shows them.
     pub fn toggle_track_devices(&mut self, tr: TrackRef) {
@@ -5983,6 +5979,8 @@ impl App {
         }
     }
 
+    /// A click on a track's name plate (Session or Arrangement): selects it, or with Ctrl adds
+    /// or removes it, with Shift picks every shown track from the selected one to it.
     pub fn pick_track_header(&mut self, tr: TrackRef, mods: egui::Modifiers) {
         let head_active = self.head_sel_at == Some((self.sel.track(), self.sel.clip()));
         if let (true, true, TrackRef::Track(ti), TrackRef::Track(anchor)) = (mods.command || mods.shift, head_active, tr, self.sel.track()) {
@@ -6633,10 +6631,6 @@ impl App {
         }
     }
 
-    /// MIDI from keyboards and controllers, each frame: in MIDI Map mode with a control picked,
-    /// the next knob or pad becomes its mapping; a mapped knob sets its control between Min and
-    /// Max (a mapped pad or key works a button); other notes play the monitored tracks like the
-    /// computer keyboard does.
     /// One clock message from an input set to Sync: ticks set the tempo, Start plays from the
     /// beginning, Continue from where Song Position put it, Stop stops.
     pub fn follow_clock(&mut self, port: usize, m: [u8; 3], stamp: u64, at: u64) {
@@ -7011,6 +7005,10 @@ impl App {
         }
     }
 
+    /// MIDI from keyboards and controllers, each frame: in MIDI Map mode with a control picked,
+    /// the next knob or pad becomes its mapping; a mapped knob sets its control between Min and
+    /// Max (a mapped pad or key works a button); other notes play the monitored tracks like the
+    /// computer keyboard does.
     pub fn handle_midi(&mut self) {
         use crate::midi_in::{Msg, parse};
         // output ports that were slow to open: their names, once they come

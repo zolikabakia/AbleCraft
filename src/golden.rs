@@ -39,18 +39,6 @@ fn input() -> [Vec<f32>; 2] {
     [l, r]
 }
 
-/// The sample the sample-based instruments play: a fixed half second, a decaying 220 Hz tone with
-/// a little of its octave, different on each side. They played nothing before - no sample - so
-/// their runs were all silence and checked nothing (#89).
-fn test_sample() -> std::sync::Arc<dyn soundcraft_dsp::SampleSource> {
-    let n = (SR * 0.5) as usize;
-    let ch = |k: f32| (0..n).map(|i| {
-        let t = i as f32 / SR;
-        ((std::f32::consts::TAU * 220.0 * t).sin() + k * (std::f32::consts::TAU * 440.0 * t).sin()) * 0.4 * (-t * 4.0).exp()
-    }).collect::<Vec<f32>>();
-    std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![ch(0.3), ch(0.5)] })
-}
-
 /// The note an instrument plays: a drum's kick (36) for the drum instruments - they play
 /// nothing on C3 - else C3.
 fn note_for(kind: &str) -> u8 {
@@ -79,7 +67,7 @@ fn acting(kind: &str) -> &'static [(&'static str, f32)] {
 }
 
 /// Plays one device: effects get the test input, instruments a note (velocity 100, see
-/// `note_for`) that is let go halfway, the sample instruments with `test_sample` loaded.
+/// `note_for`) that is let go halfway, the sample instruments with `bench::give_sample`'s loaded.
 /// Returns the two output channels.
 fn render(kind: &str, moved: bool) -> Option<[Vec<f32>; 2]> {
     render_with(crate::fx::create(kind)?, kind, moved)
@@ -90,10 +78,9 @@ fn render_with(mut p: Box<dyn soundcraft_dsp::Plugin>, kind: &str, moved: bool) 
     let info = p.info();
     p.prepare(SR, BLOCK, 2);
     if info.is_instrument {
-        if kind == "drum_kit" {
-            p.set_param("target_pad", note_for(kind) as f32);
-        }
-        p.set_sample(Some(test_sample()));
+        // (half a second of it: they played nothing before - no sample - so their runs were all
+        // silence and checked nothing - #89)
+        crate::bench::give_sample(p.as_mut(), &[note_for(kind)], SR, 0.5);
     }
     let note = note_for(kind);
     if moved {
@@ -210,6 +197,12 @@ fn write_flag(v: Option<&str>) -> bool {
     v == Some("1")
 }
 
+/// The devices ABLECRAFT_WRITE_GOLDEN_ONLY names, if it names any: left set to nothing, or to a
+/// comma alone, it recorded no device again and the test passed without comparing one (#1182).
+fn named(only: Option<String>) -> Option<String> {
+    only.filter(|o| o.split(',').any(|k| !k.trim().is_empty()))
+}
+
 /// The largest difference between two summaries, relative to the recorded one's largest value;
 /// infinite when a value isn't a number (`max` drops NaN, so it passed - #180).
 fn difference(old: &[f32], new: &[f32]) -> f32 {
@@ -297,8 +290,8 @@ fn every_device_sounds_as_recorded() {
     let Ok(text) = std::fs::read_to_string(golden_path()) else { panic!("{} is missing", golden_path().display()) };
     let mut old: BTreeMap<String, Vec<f32>> = serde_json::from_str(&text).unwrap();
     // (only the devices named recorded again: a device moved onto craft-libs, the rest as they were)
-    if let Some(only) = std::env::var_os("ABLECRAFT_WRITE_GOLDEN_ONLY") {
-        if let Err(e) = record_only(&mut old, &now, &only.to_string_lossy()) {
+    if let Some(only) = named(std::env::var("ABLECRAFT_WRITE_GOLDEN_ONLY").ok()) {
+        if let Err(e) = record_only(&mut old, &now, &only) {
             panic!("{e}");
         }
         std::fs::write(golden_path(), serde_json::to_string(&old).unwrap()).unwrap();
@@ -483,4 +476,10 @@ fn only_one_rewrites_the_golden_data() {
     }
     assert!(!write_flag(None), "unset checks");
     assert!(write_flag(Some("1")));
+    // and no device named is none to record again (#1182)
+    for v in ["", ",", " , "] {
+        assert_eq!(named(Some(v.into())), None, "{v:?} checks");
+    }
+    assert_eq!(named(None), None);
+    assert_eq!(named(Some("phaser,".into())).as_deref(), Some("phaser,"));
 }

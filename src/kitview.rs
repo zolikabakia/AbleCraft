@@ -500,8 +500,44 @@ impl App {
         }
 
         // ---- the selected pad's own panel: sample, level, pan, tuning
+        let pr = Rect::from_min_max(pos2(x, body.top() + 2.0), pos2(x + PANEL_W - 8.0, body.bottom() - 2.0));
+        // the effect being edited, a pad's or a return chain's: its controls in a small window,
+        // whether or not the Pad Panel shows (inside it, a return's effect couldn't be edited
+        // with the panel hidden - #1180)
+        if let Some((kit, fx_uid)) = self.kit_fx_edit.filter(|(k, _)| *k == d.uid) {
+            // (a pad's effect, or one on the kit's returns: the returns come after the pads)
+            let npads = nd.chains.len();
+            let found = nd.chains.iter().chain(nd.kit_returns.iter()).enumerate().find_map(|(c, ch)| ch.devices.iter().position(|x| x.uid == fx_uid).map(|k| (c, k)));
+            match found {
+                Some((c, k)) => {
+                    let mut open = true;
+                    let chain_name = if c < npads { nd.chains[c].name.clone() } else { nd.kit_returns[c - npads].name.clone() };
+                    let dev_name = if c < npads { nd.chains[c].devices[k].display_name() } else { nd.kit_returns[c - npads].devices[k].display_name() };
+                    let title = format!("{chain_name} \u{00B7} {dev_name}");
+                    let place = crate::craftdlg::Place::At(egui::Align2::LEFT_TOP, pos2(pr.left(), (pr.top() - 330.0).max(40.0)));
+                    crate::craftdlg::tool_window(ui.ctx(), ("kitfx_win", kit, fx_uid), &title, &mut open, [260.0, 400.0], place, |ui| {
+                        let dv = if c < npads { &mut nd.chains[c].devices[k] } else { &mut nd.kit_returns[c - npads].devices[k] };
+                        if let Some(info) = dv.info() {
+                            for (pk, pi) in info.params.iter().enumerate() {
+                                let mut v = dv.params.get(pk).copied().unwrap_or(pi.default);
+                                let r = ui.add(egui::Slider::new(&mut v, pi.min..=pi.max).text(pi.name).custom_formatter(|x, _| pi.format(x as f32)));
+                                if r.changed() {
+                                    if let Some(slot) = dv.params.get_mut(pk) {
+                                        *slot = pi.clamp(v);
+                                    }
+                                    *changed = true;
+                                }
+                            }
+                        }
+                    });
+                    if !open {
+                        self.kit_fx_edit = None;
+                    }
+                }
+                None => self.kit_fx_edit = None,
+            }
+        }
         if d.show_pad_panel {
-            let pr = Rect::from_min_max(pos2(x, body.top() + 2.0), pos2(x + PANEL_W - 8.0, body.bottom() - 2.0));
             p.rect_filled(pr, crate::theme::rr(2.0), crate::theme::g(46));
             p.rect_stroke(pr, crate::theme::rr(2.0), Stroke::new(1.0, LINE()), StrokeKind::Inside);
             let i = d.sel_pad.min(crate::fx::KIT_PADS - 1);
@@ -606,40 +642,6 @@ impl App {
                     }
                     *changed = true;
                 }
-            // the effect being edited: its controls in a small window
-            if let Some((kit, fx_uid)) = self.kit_fx_edit.filter(|(k, _)| *k == d.uid) {
-                // (a pad's effect, or one on the kit's returns: the returns come after the pads)
-                let npads = nd.chains.len();
-                let found = nd.chains.iter().chain(nd.kit_returns.iter()).enumerate().find_map(|(c, ch)| ch.devices.iter().position(|x| x.uid == fx_uid).map(|k| (c, k)));
-                match found {
-                    Some((c, k)) => {
-                        let mut open = true;
-                        let chain_name = if c < npads { nd.chains[c].name.clone() } else { nd.kit_returns[c - npads].name.clone() };
-                        let dev_name = if c < npads { nd.chains[c].devices[k].display_name() } else { nd.kit_returns[c - npads].devices[k].display_name() };
-                        let title = format!("{chain_name} \u{00B7} {dev_name}");
-                        let place = crate::craftdlg::Place::At(egui::Align2::LEFT_TOP, pos2(pr.left(), (pr.top() - 330.0).max(40.0)));
-                        crate::craftdlg::tool_window(ui.ctx(), ("kitfx_win", kit, fx_uid), &title, &mut open, [260.0, 400.0], place, |ui| {
-                            let dv = if c < npads { &mut nd.chains[c].devices[k] } else { &mut nd.kit_returns[c - npads].devices[k] };
-                            if let Some(info) = dv.info() {
-                                for (pk, pi) in info.params.iter().enumerate() {
-                                    let mut v = dv.params.get(pk).copied().unwrap_or(pi.default);
-                                    let r = ui.add(egui::Slider::new(&mut v, pi.min..=pi.max).text(pi.name).custom_formatter(|x, _| pi.format(x as f32)));
-                                    if r.changed() {
-                                        if let Some(slot) = dv.params.get_mut(pk) {
-                                            *slot = pi.clamp(v);
-                                        }
-                                        *changed = true;
-                                    }
-                                }
-                            }
-                        });
-                        if !open {
-                            self.kit_fx_edit = None;
-                        }
-                    }
-                    None => self.kit_fx_edit = None,
-                }
-            }
             let wr = Rect::from_min_max(pos2(pr.left() + 4.0, title.bottom() + 24.0), pos2(pr.right() - 4.0, wave_bottom));
             p.rect_filled(wr, crate::theme::rr(2.0), crate::theme::g(26));
             match d.pads.get(i).and_then(|p| p.as_ref()).and_then(|a| a.data.as_ref()) {
@@ -969,6 +971,35 @@ mod pad_fx_remove_tests {
 mod kit_return_fx_tests {
     use super::*;
     use crate::model::Chain;
+
+    /// A return's effect opens its window with the Pad Panel hidden too (#1180).
+    #[test]
+    fn a_returns_effect_opens_without_the_pad_panel() {
+        for panel in [true, false] {
+            let mut app = App::for_tests();
+            let t = app.song.tracks[0].uid;
+            let mut kit = app.song.device("drum_kit").unwrap();
+            let reverb = app.song.device("room_reverb").unwrap();
+            let first = reverb.info().unwrap().params[0].name;
+            kit.kit_returns = vec![Chain { name: "Return A".into(), devices: vec![reverb], ..Default::default() }];
+            kit.show_chains = true;
+            kit.show_pad_panel = panel;
+            let d = kit.clone();
+            let mut nd = kit;
+            let mut h = crate::testui::Harness::new(1200.0, 800.0);
+            let body = Rect::from_min_max(pos2(0.0, 500.0), pos2(1200.0, 800.0));
+            let mut changed = false;
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(h.find_all(first).is_empty(), "no window yet");
+            let chip = h.rect_of(Id::new(("kitret", d.uid, 0usize, 0usize))).expect("the reverb's chip");
+            h.click(chip.center(), false, &mut view);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(!h.find_all(first).is_empty(), "Pad Panel {panel}: its controls show: {:?}", h.labels());
+        }
+    }
 
     #[test]
     fn return_chain_effects_are_found_by_id() {

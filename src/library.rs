@@ -23,7 +23,6 @@ pub fn user_library_dir() -> PathBuf {
 
 pub const USER_FOLDERS: [&str; 8] = ["Clips", "Defaults", "Grooves", "MIDI Tools", "Presets", "Samples", "Templates", "Tunings"];
 
-/// Makes the User Library folders when they are missing.
 /// The grooves in the User Library's Grooves folder, read once (the Groove chooser asks every
 /// frame it is open) until `forget_user_grooves` - a section opened in the browser, a groove saved.
 pub fn user_grooves() -> Vec<GrooveFile> {
@@ -37,6 +36,7 @@ pub fn forget_user_grooves() {
 
 static USER_GROOVES: std::sync::Mutex<Option<Vec<GrooveFile>>> = std::sync::Mutex::new(None);
 
+/// Makes the User Library folders when they are missing.
 pub fn ensure_user_library() {
     for f in USER_FOLDERS {
         let _ = std::fs::create_dir_all(user_library_dir().join(f));
@@ -117,15 +117,15 @@ pub fn load_kit(path: &Path) -> Result<RackPreset, String> {
     Ok((kit.name, pads, missing))
 }
 
+/// A rack preset read for its samples: its name, the pads, and the samples not found.
+pub type RackPreset = (String, Vec<Option<AudioRef>>, Vec<String>);
+
 /// Reads a rack or instrument preset saved by another program (.adg / .adv: XML, usually
 /// gzip-compressed) for the samples it plays: a drum rack's pads by the note each listens to
 /// (the files' own note numbering is counted down from 128), else its samples in order. A
 /// sample is looked for where the file says, then beside the preset, then by name in the
 /// preset's folder and the browser's Places. Returns the name, the 16 pads, and the names of
 /// samples that couldn't be found.
-/// A rack preset read for its samples: its name, the pads, and the samples not found.
-pub type RackPreset = (String, Vec<Option<AudioRef>>, Vec<String>);
-
 pub fn load_rack_preset(path: &Path) -> Result<RackPreset, String> {
     let text = read_maybe_gz(path)?;
     let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
@@ -290,8 +290,6 @@ pub fn may_open(p: &Path, roots: &[&Path]) -> bool {
     ok
 }
 
-/// Finds a sample a file refers to: where it says, then beside the file (or one folder up),
-/// then by its name in the file's folder and the browser's Places (four folders deep).
 /// The files under `root` (four folders deep, the first 50,000), by lower-case name - the first
 /// found of a name, as a walk would find it. Kept for half a minute: one load asks for many.
 fn name_index(root: &Path) -> std::sync::Arc<std::collections::HashMap<String, PathBuf>> {
@@ -328,6 +326,8 @@ fn name_index(root: &Path) -> std::sync::Arc<std::collections::HashMap<String, P
     ix
 }
 
+/// Finds a sample a file refers to: where it says, then beside the file (or one folder up),
+/// then by its name in the file's folder and the browser's Places (four folders deep).
 pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Path, places: &[PathBuf]) -> Option<PathBuf> {
     let mut tries: Vec<PathBuf> = vec![];
     if let Some(a) = abs {

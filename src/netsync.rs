@@ -134,7 +134,6 @@ impl Packet {
     }
 }
 
-/// `x` brought into -q/2 .. q/2.
 /// An address on a local network: private, link-local, this computer, or a VPN's shared range
 /// (100.64.0.0/10, as Tailscale uses). Never an internet address: packets are taken only from
 /// these (`handle`), and only these are passed on to.
@@ -173,6 +172,7 @@ fn learn(known: &mut HashMap<SocketAddr, Instant>, peers: &mut HashMap<u64, Peer
     }
 }
 
+/// `x` brought into -q/2 .. q/2.
 pub fn wrap(x: f64, q: f64) -> f64 {
     (x + q / 2.0).rem_euclid(q) - q / 2.0
 }

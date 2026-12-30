@@ -266,7 +266,6 @@ impl App {
         }
     }
 
-    /// Saves the current Set as the one File > New starts from.
     /// Save Set As Template: a copy of this Set in the User Library's Templates folder, where
     /// the browser lists it (double-click opens it as a new start).
     pub fn save_template(&mut self) {
@@ -297,6 +296,7 @@ impl App {
         self.detail = crate::app::DetailMode::Clip;
     }
 
+    /// Saves the current Set as the one File > New starts from.
     pub fn save_default_set(&mut self) {
         self.save_default_set_to(&crate::prefs::app_dir().join("Default.ablecraft"));
     }

@@ -543,28 +543,34 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Take the position and parent group from `place_after(Some(ti))` and set the new track's `group`.
 
-### - [ ] 1178. Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded (Medium)
+### - [x] 1178. Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:43 UTC. One place says what a file is by its extension (`browser::file_item`), used by Favorites, the User Library and added folders; both folder lists make their rows with `folder_rows`.
+- **To verify:** `browser::folder_tests::files_in_folders_are_listed_as_what_they_are`
 
 `src/browser.rs:1114`: The `folder:` list turns everything that isn't a kit into `BrowserItem::Sample`, though `scan_dir` also returns Preset, Groove, Tuning and Set files; the User Library list (line 871) does the same to `.scl` tunings. Example: The person adds a folder holding device presets; Settings says presets in these folders show in the browser. Double-clicking one tries to decode it as audio and only shows an error in the status line. A Scala file put in User Library > Tunings fails the same way when double-clicked under Places > User Library, though it works in the Tunings section.
 
 **Fix:** Build the item by file type in one shared helper, as `file_row` already does for Favorites, and use it in both lists.
 
-### - [ ] 1179. The browser's All section hides samples that share a file name (Medium)
+### - [x] 1179. The browser's All section hides samples that share a file name (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:43 UTC. All leaves out only what it already lists (by `fav_key`, a file by its path); samples of one file name show their folder.
+- **To verify:** `browser::folder_tests::all_lists_every_sample_of_a_name`
 
 `src/browser.rs:1003`: Its sample rows are named by file name only, and the clean-up at the end keeps one row per parent, name and icon, so every later file of that name is dropped. Example: The sample folder holds `808/Kick.wav` and `909/Kick.wav`. All lists one Kick.wav, and searching for "kick" there finds only that one. The other can't be reached from All, and nothing says that it was left out.
 
 **Fix:** Remove duplicates by the item's identity (`fav_key`, which holds the file's path) instead of by name.
 
-### - [ ] 1180. Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden (Medium)
+### - [x] 1180. Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:43 UTC. The effect's window is drawn beside the Pad Panel's code, not inside it.
+- **To verify:** `kitview::kit_return_fx_tests::a_returns_effect_opens_without_the_pad_panel`
 
 `src/kitview.rs:610`: The return chains are drawn with the Chain List, but the window with the effect's controls is drawn only inside the `if d.show_pad_panel` block. Example: The person shows the Chain List, hides the Pad Panel and adds a reverb to Return A. No window opens, and clicking the reverb's chip only highlights it, so its controls can't be reached. Hiding the Pad Panel while an effect's window is open makes that window vanish too.
 

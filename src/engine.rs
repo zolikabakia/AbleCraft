@@ -605,11 +605,6 @@ struct Ev {
     id: u32,
 }
 
-/// Note events to an instrument with each note's id (`Plugin::note_on_id` / `note_off_id`).
-/// An instrument that knows notes only by pitch (`note_ids` false) would let both of two
-/// same-pitch live notes go at the first release: its note-off is held back while another live
-/// note of that pitch (`live_held`, the track's live notes still down) sounds, and the last
-/// release lets it go.
 /// A controller message for the instruments, and where it goes among the block's notes: before
 /// every note from that offset on (a keyboard's come where they came among its notes).
 type Ctl = (usize, [u8; 3]);
@@ -632,6 +627,11 @@ fn deliver(plugin: &mut dyn Plugin, sounding: &mut Vec<(u8, u32)>, evs: &[Ev], c
     deliver_notes(plugin, sounding, &evs[from..], live_held, n);
 }
 
+/// Note events to an instrument with each note's id (`Plugin::note_on_id` / `note_off_id`).
+/// An instrument that knows notes only by pitch (`note_ids` false) would let both of two
+/// same-pitch live notes go at the first release: its note-off is held back while another live
+/// note of that pitch (`live_held`, the track's live notes still down) sounds, and the last
+/// release lets it go.
 fn deliver_notes(plugin: &mut dyn Plugin, sounding: &mut Vec<(u8, u32)>, evs: &[Ev], live_held: &[(u8, u32)], n: usize) {
     let by_id = plugin.note_ids();
     for e in evs {
@@ -1900,9 +1900,6 @@ fn let_go_timed(st: &mut MidiFxState, evs: &mut Vec<Ev>) {
     st.step = 0;
 }
 
-/// A rack switched off (or one inside it): every timed MIDI effect in its chains, at any depth,
-/// lets go of what it holds - a Latch's notes, an Arpeggiator's, a Note Length's waiting
-/// note-offs - so nothing drones after the rack goes off.
 /// A rack chain that makes no sound this block (muted, or soloed out): its devices still get the
 /// block's note-offs - its timed MIDI effects let go of the notes they hold, its instruments of
 /// theirs, a rack inside it the same way - without running its audio.
@@ -2463,8 +2460,6 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
     *evs = out;
     st.scratch = incoming;
 }
-/// Arrangement automation of device controls: each drawn envelope sets its control to the
-/// envelope's value at `beat` (and keeps the shown value in step).
 /// Whether an audio track takes the sound card's input (its In is Ext. In).
 pub fn ext_input(t: &Track) -> bool {
     t.kind == TrackKind::Audio && !t.is_group && (t.input.is_empty() || t.input == "Ext. In")
@@ -2819,6 +2814,8 @@ fn modulated(target: AutoTarget, t: &Track, now: f32, add: Option<f32>) -> f32 {
     target.denorm(t, (base + add).clamp(0.0, 1.0)).unwrap_or(now)
 }
 
+/// Arrangement automation of device controls: each drawn envelope sets its control to the
+/// envelope's value at `beat` (and keeps the shown value in step).
 fn apply_device_auto(devs: &mut [DevRt], lanes: &[AutoLane], beat: f64, elapsed: f64) {
     for d in devs.iter_mut() {
         // (a rack's chains and a kit's returns: their devices follow their envelopes too)
@@ -5275,14 +5272,13 @@ fn mix_out(t: &Track, tr: &mut TrackRt, n: usize, solo: SoloOut, xf: f32, ret: &
     }
 }
 
-/// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held.
-/// A repeatable number in 0..1 for one occurrence of a note (its position on the
-/// timeline and its pitch), so each pass of a loop rolls its own chance.
 /// A note's velocity within its range: `roll` (0..1) of the way from `vel` to `vel + dev`.
 pub(crate) fn range_vel(vel: u8, dev: i8, roll: f32) -> u8 {
     (vel as f32 + dev as f32 * roll).round().clamp(1.0, 127.0) as u8
 }
 
+/// A repeatable number in 0..1 for one occurrence of a note (its position on the
+/// timeline and its pitch), so each pass of a loop rolls its own chance.
 pub(crate) fn chance_roll(beat: f64, pitch: u8) -> f32 {
     let mut h = beat.to_bits() ^ ((pitch as u64) << 56) ^ 0x9E37_79B9_7F4A_7C15;
     h ^= h >> 33;
@@ -5293,6 +5289,7 @@ pub(crate) fn chance_roll(beat: f64, pitch: u8) -> f32 {
     (h >> 40) as f32 / (1u64 << 24) as f32
 }
 
+/// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held.
 #[allow(clippy::too_many_arguments)]
 fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64, bpf: f64, n: usize, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
     // a clip that doesn't loop plays up to its End marker
@@ -5454,10 +5451,6 @@ fn cc_control_msgs(p: &dyn Plugin, st: &mut MidiFxState, out: &mut dyn FnMut([u8
     }
 }
 
-/// The MIDI messages for a note's expression this block (see `expression_at`): on the first
-/// block the pitch bend range is set to 12 semitones (RPN 0), then pitch bend, CC 74 (slide)
-/// and channel pressure; when the expression ends everything goes back to rest and to the
-/// usual 2-semitone range.
 /// Up to nine controller messages, held in place: no list is made for them on the audio thread
 /// (#20).
 #[derive(Default)]
@@ -5487,6 +5480,10 @@ impl std::ops::Deref for ExprMsgs {
     }
 }
 
+/// The MIDI messages for a note's expression this block (see `expression_at`): on the first
+/// block the pitch bend range is set to 12 semitones (RPN 0), then pitch bend, CC 74 (slide)
+/// and channel pressure; when the expression ends everything goes back to rest and to the
+/// usual 2-semitone range.
 fn expression_msgs(now: Option<(f32, f32, f32)>, on: &mut bool) -> ExprMsgs {
     // (the null RPN after it: the instrument stops listening, so a later CC 6 is no range)
     let range = |semis: u8| [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, semis], [0xB0, 38, 0], [0xB0, 101, 127], [0xB0, 100, 127]];
@@ -5668,12 +5665,12 @@ pub fn sync_song_counted(engine: &std::sync::Mutex<Rt>, song: &Song, n: Option<u
     let_go_now();
 }
 
-/// A track's MIDI going out to an external port on channel `ch` (MIDI To a port, or the
-/// External Instrument): its control messages, then its notes, keeping track of the notes left
-/// sounding there so they can be let go.
 /// The most notes a track remembers sending to outside gear at once (room made up front).
 const EXT_ON_MAX: usize = 256;
 
+/// A track's MIDI going out to an external port on channel `ch` (MIDI To a port, or the
+/// External Instrument): its control messages, then its notes, keeping track of the notes left
+/// sounding there so they can be let go.
 fn send_midi_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, port: usize, ch: u8, cc_msgs: &[[u8; 3]], events: &[Ev], ext_on: &mut Vec<(usize, u8, u8)>) {
     for m in cc_msgs {
         let _ = tx.try_send((port, [m[0] | ch, m[1], m[2]]));
@@ -5699,8 +5696,6 @@ fn send_midi_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, port
     }
 }
 
-/// A rack chain or kit return ready to play: its devices (keeping `old` ones that still match),
-/// level, pan, mute and solo, and fresh buffers.
 /// A chain's running form, its devices taken from `pool` - the rack's old devices from all its
 /// chains - by id, so a chain deleted or moved before it doesn't make its devices new (#207).
 fn chain_rt(pool: &mut Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainRt {

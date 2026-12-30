@@ -1265,10 +1265,6 @@ impl App {
     }
 }
 
-/// Settings (its Audio and Link, Tempo & MIDI pages) and the control bar read the sample rate,
-/// the recording latency and the clock ports, and the browser the preview's place, without the
-/// engine's lock: drawn while another
-/// thread holds the lock, a frame doesn't wait for it (#82, #290).
 /// A Settings check box is named by its text for screen readers, and a click on the text ticks
 /// it: the box was drawn without a name, its text beside it on its own (#927).
 #[cfg(test)]
@@ -1304,17 +1300,16 @@ mod settings_check_tests {
     }
 }
 
+/// Settings (its Audio and Link, Tempo & MIDI pages) and the control bar read the sample rate,
+/// the recording latency and the clock ports, and the browser the preview's place, without the
+/// engine's lock: drawn while another
+/// thread holds the lock, a frame doesn't wait for it (#82, #290).
 #[cfg(test)]
 mod lock_free_tests {
     use crate::app::App;
 
-    /// How long one frame of `draw` takes while another thread holds the engine's lock.
-    fn frame_while_locked(app: &mut App, draw: &mut dyn FnMut(&mut App, &mut egui::Ui)) -> std::time::Duration {
-        let ctx = egui::Context::default();
-        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 1000.0));
-        // (one frame first, unlocked: what is made once is made then)
-        ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| draw(app, ui)).textures_delta.clear();
-        let rt = app.engine.rt.clone();
+    /// How long `f` takes while another thread holds the engine's lock (a long block, a sync).
+    fn while_locked(rt: std::sync::Arc<std::sync::Mutex<crate::engine::Rt>>, f: impl FnOnce()) -> std::time::Duration {
         let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
         let holder = std::thread::spawn(move || {
             let _g = rt.lock();
@@ -1323,11 +1318,20 @@ mod lock_free_tests {
         });
         let _ = held.1.recv();
         let t0 = std::time::Instant::now();
-        ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| draw(app, ui)).textures_delta.clear();
+        f();
         let took = t0.elapsed();
         let _ = release.0.send(());
         let _ = holder.join();
         took
+    }
+
+    /// How long one frame of `draw` takes while another thread holds the engine's lock.
+    fn frame_while_locked(app: &mut App, draw: &mut dyn FnMut(&mut App, &mut egui::Ui)) -> std::time::Duration {
+        let ctx = egui::Context::default();
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 1000.0));
+        // (one frame first, unlocked: what is made once is made then)
+        ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| draw(app, ui)).textures_delta.clear();
+        while_locked(app.engine.rt.clone(), || ctx.run_ui(egui::RawInput { screen_rect: Some(area), ..Default::default() }, |ui| draw(app, ui)).textures_delta.clear())
     }
 
     #[test]
@@ -1371,25 +1375,14 @@ mod lock_free_tests {
         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
         h.frame(vec![press], &mut view);
         drop(view);
-        // another thread holds the engine's lock (a long block, a sync)
         let rt = app.engine.rt.clone();
-        let (held, release) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
-        let holder = std::thread::spawn(move || {
-            let _g = rt.lock();
-            let _ = held.0.send(());
-            let _ = release.1.recv_timeout(std::time::Duration::from_millis(1500));
-        });
-        let _ = held.1.recv();
         let mut view = |ui: &mut egui::Ui| {
             let ctx = ui.ctx().clone();
             app.control_bar(ui, &ctx)
         };
-        let t0 = std::time::Instant::now();
-        h.frame(vec![], &mut view);
-        let took = t0.elapsed();
-        drop(view);
-        let _ = release.0.send(());
-        let _ = holder.join();
+        let took = while_locked(rt, || {
+            h.frame(vec![], &mut view);
+        });
         assert!(took < std::time::Duration::from_millis(700), "the held Nudge waited for the engine: {took:?}");
         let nudge = app.engine.readout().nudge();
         assert!((nudge - 1.04).abs() < 1e-9, "the nudge reached the engine: {nudge}");

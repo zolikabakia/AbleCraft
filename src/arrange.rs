@@ -3313,9 +3313,6 @@ mod header_value_tests {
     }
 }
 
-/// Dragging a clip through the real Arrangement view (headless, with pointer events): a clip
-/// moved onto another track and then sideways leaves that track's own automation where it was
-/// (#540); and, on its own track, it carries only the points it sat on (#161).
 /// A short loop in a very long arrangement clip, scrolled far into it: the loop seams are
 /// drawn from the first pass on screen, at most 512, not every one from the clip's start (#67).
 #[cfg(test)]
@@ -3345,6 +3342,9 @@ mod loop_seam_tests {
     }
 }
 
+/// Dragging a clip through the real Arrangement view (headless, with pointer events): a clip
+/// moved onto another track and then sideways leaves that track's own automation where it was
+/// (#540); and, on its own track, it carries only the points it sat on (#161).
 #[cfg(test)]
 mod clip_drag_view_tests {
     use super::*;

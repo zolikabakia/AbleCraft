@@ -2303,8 +2303,6 @@ impl KeyScale {
     }
 }
 
-/// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
-/// always a little after the start marker. A looping clip's region ends at the loop end.
 /// Clip `c` made `len` beats long - in what it plays too: a clip that doesn't loop and has an
 /// End marker stops at the new length (the marker moves there). Every change of how long a
 /// clip is goes through here: setting `length` alone left such a clip stopping at its old End
@@ -2316,6 +2314,8 @@ pub fn set_clip_len(c: &mut Clip, len: f64) {
     }
 }
 
+/// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
+/// always a little after the start marker. A looping clip's region ends at the loop end.
 pub fn clip_end(c: &Clip) -> f64 {
     let le = c.length.max(0.0625);
     if c.looping || c.end_marker <= 0.0 {
@@ -5592,8 +5592,6 @@ pub fn tuning_table(name: &str) -> [f32; 12] {
     TUNINGS.iter().find(|t| t.0 == name).map(|t| t.1).unwrap_or([0.0; 12])
 }
 
-/// The Set's tuning table: one loaded from a file, or a built-in one by name.
-/// The Set's tuning as each MIDI note's distance from equal temperament (cents).
 /// A track's own tuning as a 128-note table (from the Set's key), or None when it plays in the
 /// Set's.
 pub fn track_tuning_table(s: &Song, t: &Track) -> Option<[f32; 128]> {
@@ -5607,6 +5605,7 @@ pub fn track_tuning_table(s: &Song, t: &Track) -> Option<[f32; 128]> {
     Some(std::array::from_fn(|n| twelve[(n as i32 - s.key as i32).rem_euclid(12) as usize]))
 }
 
+/// The Set's tuning as each MIDI note's distance from equal temperament (cents).
 pub fn song_tuning_table(s: &Song) -> [f32; 128] {
     if s.tuning_scale.len() >= 2 {
         return scale_table(&s.tuning_scale, s.key);
@@ -5630,6 +5629,7 @@ pub fn scale_table(scale: &[f32], key: u8) -> [f32; 128] {
     })
 }
 
+/// The Set's tuning table: one loaded from a file, or a built-in one by name.
 pub fn song_tuning(s: &Song) -> [f32; 12] {
     if s.tuning_cents.len() == 12 {
         let mut t = [0.0; 12];

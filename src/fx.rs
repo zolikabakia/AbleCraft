@@ -953,8 +953,6 @@ static EXTINST_PARAMS: [ParamInfo; 5] = [
 /// Delay Compensation with its Hardware Latency.
 pub static EXT_INST_INFO: PluginInfo = PluginInfo { id: "ext_inst", name: "External Instrument", short_name: "Ext. Instr", category: Category::Instrument, params: &EXTINST_PARAMS, is_instrument: true, audiosuite: false };
 
-/// External Audio Effect: sends the track's sound out of a pair of the sound card's outputs to
-/// an outboard effect and brings it back in through its inputs.
 /// Whether a device can sit in a rack's or drum kit's chain: not the External Audio Effect or
 /// External Instrument, which reach the sound card only as a track's own devices - in a chain
 /// they did nothing (#596).
@@ -962,6 +960,8 @@ pub fn chain_ok(kind: &str) -> bool {
     !matches!(kind, "ext_fx" | "ext_inst")
 }
 
+/// External Audio Effect: sends the track's sound out of a pair of the sound card's outputs to
+/// an outboard effect and brings it back in through its inputs.
 pub static EXT_FX_INFO: PluginInfo = PluginInfo { id: "ext_fx", name: "External Audio Effect", short_name: "Ext. Effect", category: Category::Other, params: &EXTFX_PARAMS, is_instrument: false, audiosuite: false };
 
 pub static MIDI_MONITOR_INFO: PluginInfo = PluginInfo { id: "midi_monitor", name: "MIDI Monitor", short_name: "Monitor", category: Category::Other, params: &MMON_PARAMS, is_instrument: false, audiosuite: false };
@@ -2302,11 +2302,13 @@ mod measured_sound_tests {
         let loud = noise(48_000);
         through(p.as_mut(), &loud, &loud);
         p.set_param("freeze", 1.0);
-        let z = vec![0.0; 512 * 300];
+        // (as long as its history and a little more: the slots read next then held the loud second)
+        let z = vec![0.0; 48_000 * 7];
         through(p.as_mut(), &z, &z);
         p.set_param("freeze", 0.0);
+        let z = vec![0.0; 512 * 300];
         let [y, _] = through(p.as_mut(), &z, &z);
-        assert!(rms(&y[4096..]) < 1e-5, "silence came in for 3 s: {}", rms(&y[4096..]));
+        assert!(rms(&y[4096..]) < 1e-5, "silence came in for 7 s: {}", rms(&y[4096..]));
         // a burst at 18 kHz, with full Tilt: 1.4 times the Delay Time later
         let mut x = sine(18_000.0, SR, 4800);
         x.resize(48_000 * 4, 0.0);
@@ -2319,21 +2321,24 @@ mod measured_sound_tests {
     /// block (#1115).
     #[test]
     fn the_synced_random_lfo_never_skips_a_cycle() {
-        let mut f = AutoFilter::new();
-        f.prepare(SR, 64, 2);
-        for (k, v) in [("lfo_shape", 4.0), ("lfo_sync", 1.0), ("lfo_sync_rate", 8.0), ("lfo_amount", 50.0)] {
-            assert!(f.set_param(k, v), "{k}");
-        }
-        let mut seen = vec![];
-        for b in 0..375 * 60 {
-            f.set_transport(&Transport { tempo: 120.0, quarters: b as f64 * 64.0 * 2.0 / SR as f64, playing: true, ..Default::default() });
-            f.process(&mut [vec![0.0; 64], vec![0.0; 64]], 64);
-            if b % 375 == 187 {
-                seen.push(f.rnd);
+        // (tempos and rates whose cycles are whole numbers of blocks)
+        for (tempo, rate, blocks) in [(120.0, 8.0, 375), (100.0, 10.0, 900), (100.0, 5.0, 225), (125.0, 10.0, 720), (125.0, 8.0, 360), (150.0, 8.0, 300), (90.0, 8.0, 500)] {
+            let mut f = AutoFilter::new();
+            f.prepare(SR, 64, 2);
+            for (k, v) in [("lfo_shape", 4.0), ("lfo_sync", 1.0), ("lfo_sync_rate", rate), ("lfo_amount", 50.0)] {
+                assert!(f.set_param(k, v), "{k}");
             }
+            let mut seen = vec![];
+            for b in 0..blocks * 20 {
+                f.set_transport(&Transport { tempo, quarters: b as f64 * 64.0 * tempo / 60.0 / SR as f64, playing: true, ..Default::default() });
+                f.process(&mut [vec![0.0; 64], vec![0.0; 64]], 64);
+                if b % blocks == blocks / 2 {
+                    seen.push(f.rnd);
+                }
+            }
+            assert_eq!(seen.len(), 20);
+            assert!(seen.windows(2).all(|w| w[0] != w[1]), "{tempo} BPM, rate {rate}: a new value every cycle: {seen:?}");
         }
-        assert_eq!(seen.len(), 60);
-        assert!(seen.windows(2).all(|w| w[0] != w[1]), "a new value every beat: {seen:?}");
     }
 
     /// Stutter Repeat after the song's loop came round waits for its next line (#1116).

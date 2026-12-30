@@ -308,15 +308,50 @@ pub fn ui_frames() -> String {
     r
 }
 
-// One device alone for 10 s at 48 kHz: an effect on noise, an instrument playing a held
+/// A sample for the instruments that play one: `secs` of a decaying 220 Hz tone with a little of
+/// its octave, different on each side - on every pad of `notes` for a drum kit. For the profiler
+/// (without one the sample instruments were measured playing nothing - #1181) and the golden
+/// sound test.
+pub(crate) fn give_sample(p: &mut dyn soundcraft_dsp::Plugin, notes: &[u8], sr: f32, secs: f32) {
+    let ch = |k: f32| (0..(sr * secs) as usize).map(|i| {
+        let t = i as f32 / sr;
+        ((std::f32::consts::TAU * 220.0 * t).sin() + k * (std::f32::consts::TAU * 440.0 * t).sin()) * 0.4 * (-t * 4.0).exp()
+    }).collect::<Vec<f32>>();
+    let data: std::sync::Arc<dyn soundcraft_dsp::SampleSource> = std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: sr, channels: vec![ch(0.3), ch(0.5)] });
+    let pads = if p.info().id == "drum_kit" { notes } else { &notes[..1] };
+    for pad in pads {
+        if p.info().id == "drum_kit" {
+            p.set_param("target_pad", *pad as f32);
+        }
+        p.set_sample(Some(data.clone()));
+    }
+}
+
+/// The three notes the profiler plays on an instrument: a chord, or a drum kit's kick, snare and
+/// closed hat (the drum instruments play nothing on a chord's keys).
+fn profile_notes(kind: &str) -> [u8; 3] {
+    if matches!(kind, "drum_kit" | "drum_synth") { [36, 38, 42] } else { [48, 55, 64] }
+}
+
+/// A device ready to be measured, an instrument with a sample to play (longer than the second
+/// between two chords).
+fn profiled(info: &soundcraft_dsp::PluginInfo) -> Option<Box<dyn soundcraft_dsp::Plugin>> {
+    let mut p = crate::fx::create(info.id)?;
+    p.prepare(48_000.0, 512, 2);
+    if info.is_instrument {
+        give_sample(p.as_mut(), &profile_notes(info.id), 48_000.0, 1.5);
+    }
+    Some(p)
+}
+
+/// One device alone for 10 s at 48 kHz: an effect on noise, an instrument playing a held
 /// three-note chord (retriggered every second); nanoseconds per stereo sample frame.
 /// `None` when the device can't be made: left out of the profile, not ranked as free.
 pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> Option<f64> {
     // (measured the way the engine runs: tiny numbers flushed to zero)
     flush_denormals();
-    let mut p = crate::fx::create(info.id)?;
+    let mut p = profiled(info)?;
     let sr = 48_000.0;
-    p.prepare(sr, 512, 2);
     let blocks = (10.0 * sr / 512.0) as usize;
     let input = noise_input();
     let mut io = input.clone();
@@ -325,7 +360,7 @@ pub fn device_ns(info: &soundcraft_dsp::PluginInfo) -> Option<f64> {
     for b in 0..blocks {
         if info.is_instrument {
             if b % per_second == 0 {
-                for k in [48u8, 55, 64] {
+                for k in profile_notes(info.id) {
                     p.note_off(0, k);
                     p.note_on(1, k, 100);
                 }
@@ -358,7 +393,7 @@ pub fn device_profile(only: Option<&str>) -> String {
         .collect();
     list.sort_by(|a, b| b.1.total_cmp(&a.1));
     let frame_ns = 1e9 / 48_000.0;
-    let mut r = String::from("# Device profile\n\nEach device alone, 10 s at 48 kHz, best of three: effects on stereo noise, instruments playing a three-note chord. \"Share of a core\" is how much of one processor core the device takes in real time.\n\n| Device | Kind | ns per sample | Share of a core |\n|---|---|---|---|\n");
+    let mut r = String::from("# Device profile\n\nEach device alone, 10 s at 48 kHz, best of three: effects on stereo noise, instruments playing a three-note chord (the drum kits a kick, a snare and a hat; the sample instruments a test tone). \"Share of a core\" is how much of one processor core the device takes in real time.\n\n| Device | Kind | ns per sample | Share of a core |\n|---|---|---|---|\n");
     for (i, ns) in &list {
         r.push_str(&format!("| {} | {} | {:.1} | {:.2} % |\n", i.name, if i.is_instrument { "instrument" } else { "effect" }, ns, ns / frame_ns * 100.0));
     }
@@ -374,6 +409,28 @@ mod tests {
         let report = super::device_profile(Some("ext_fx,ext_inst,chorus"));
         assert_eq!(report.lines().filter(|l| l.starts_with("| ") && !l.starts_with("| Device")).count(), 1, "the Chorus measured, nothing else: {report}");
         assert!(!report.contains("External"), "no stand-in listed: {report}");
+    }
+
+    /// Every instrument is measured making sound: the ones that play samples had none, and were
+    /// reported as costing almost nothing (#1181).
+    #[test]
+    fn the_profile_measures_instruments_playing() {
+        let mut n = 0;
+        for info in crate::fx::all_devices().into_iter().filter(|i| i.is_instrument && i.id != "rack" && !i.id.starts_with("ext_")) {
+            let mut p = super::profiled(info).unwrap();
+            for k in super::profile_notes(info.id) {
+                p.note_on(1, k, 100);
+            }
+            let mut loud = 0f32;
+            for _ in 0..90 {
+                let mut io = vec![vec![0.0f32; 512]; 2];
+                p.process(&mut io, 512);
+                loud = io.iter().flatten().fold(loud, |m, x| m.max(x.abs()));
+            }
+            assert!(loud > 1e-3, "{} plays: {loud}", info.id);
+            n += 1;
+        }
+        assert!(n > 15, "{n} instruments");
     }
 
     /// A device that can't be made is not measured, rather than reported as free (#455).

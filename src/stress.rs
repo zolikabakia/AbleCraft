@@ -481,8 +481,6 @@ fn swap_scenes(s: &mut Song, a: usize, b: usize) {
     }
 }
 
-/// Mostly reordering: tracks, devices (in a chain and between tracks), scenes and clips; with
-/// effects added and taken out, controls moved, tempo and loop changed. Returns the edit's name.
 /// Keeps the modulator targets of `d` (and of the devices inside it) that are among `keep`.
 fn aim_only_at(d: &mut crate::model::Device, keep: &[u64]) {
     if d.mod_target.is_some_and(|m| !keep.contains(&m.0)) {
@@ -496,6 +494,8 @@ fn aim_only_at(d: &mut crate::model::Device, keep: &[u64]) {
     }
 }
 
+/// Mostly reordering: tracks, devices (in a chain and between tracks), scenes and clips; with
+/// effects added and taken out, controls moved, tempo and loop changed. Returns the edit's name.
 fn torture_edit(s: &mut Song, d: &mut Dice, effects: &[&'static str]) -> &'static str {
     let nt = s.tracks.len();
     match d.below(14) {

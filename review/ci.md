@@ -28,28 +28,34 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** give the release job its own concurrency group with `cancel-in-progress: false`, or cancel only the build jobs.
 
-### - [ ] 1185. The newest commit's release can be dropped when an older run is re-run or Build is started by hand (Low)
+### - [x] 1185. The newest commit's release can be dropped when an older run is re-run or Build is started by hand (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:43 UTC. One release group for each commit, so only a second release of the same commit can take a waiting one's place.
+- **To verify:** `packaging_tests::a_rebuilt_release_gets_its_latest_mark`; docs/TRY-OUTS.md
 
 `.github/workflows/build.yml:199`: All release jobs share the group `release-<ref>`, and GitHub keeps only one waiting job per group, so a later arrival cancels the one already waiting even with `cancel-in-progress: false`. Example: Release A is uploading and the newest commit B's release job is waiting. A re-run of older commit C reaches its release job, so GitHub cancels B's waiting job. B never gets a release, and an older build stays Latest until the next push.
 
 **Fix:** Give each run its own release group, since Latest is already decided by comparing with the branch head, or use a queue setting that keeps every waiting job if GitHub offers one.
 
-### - [ ] 1186. Re-running a release that was interrupted can report success while the release stays hidden (Medium)
+### - [x] 1186. Re-running a release that was interrupted can report success while the release stays hidden (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:43 UTC. A release that exists is published too (`--draft=false`); the job's steps are in `tools/release.sh`, so a test can run them.
+- **To verify:** `packaging_tests::a_release_is_published_and_marked_or_the_job_fails` (Linux and macOS)
 
 `.github/workflows/build.yml:236`: `gh release create` with files first makes a draft, uploads, then publishes. If the job dies in between, the re-run's `gh release view` finds the draft, and `gh release edit "$T" "$LATEST"` never publishes it. Example: The runner is lost, or a person cancels the job, during the upload of the installers. The re-run takes the 'already has a release' branch and uploads the files with --clobber, but the release is still a draft that visitors can't see.
 
 **Fix:** Pass `--draft=false` in that `gh release edit`.
 
-### - [ ] 1190. One failed GitHub API call leaves the newest build not marked Latest, with no message (Medium)
+### - [x] 1190. One failed GitHub API call leaves the newest build not marked Latest, with no message (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:43 UTC. The question is asked up to five times; with no answer the job fails and releases nothing.
+- **To verify:** `packaging_tests::a_release_is_published_and_marked_or_the_job_fails` (Linux and macOS)
 
 `.github/workflows/build.yml:230`: In the Publish release step, `gh api ... 2>/dev/null || true` turns any error into a HEAD_SHA that doesn't match, which is treated as 'an older commit' and gives `--latest=false`. Example: The API returns a 502 or a rate-limit error while main's newest commit is being released. The job is green, but the Releases page keeps offering the previous version as Latest.
 

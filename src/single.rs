@@ -521,9 +521,6 @@ fn acknowledged(conn: Stream) -> bool {
     rx.recv_timeout(HANDOVER_WAIT + std::time::Duration::from_secs(1)).unwrap_or(false)
 }
 
-/// What one launch sends, up to `HANDOVER_MAX` bytes; `None` when its time ran out with nothing
-/// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
-/// "closed", which would take a slow launch's Sets for a bare "come to the front".)
 /// For tests: each hand-over reader's first line and when that reader began - a test closes its
 /// connection only once that reader's own wait is over, not after a fixed time a loaded machine
 /// could overrun (#1035).
@@ -542,6 +539,9 @@ pub fn closing() {
     }
 }
 
+/// What one launch sends, up to `HANDOVER_MAX` bytes; `None` when its time ran out with nothing
+/// sent. (Read blocking: on Windows a pipe read without waiting can't tell "nothing yet" from
+/// "closed", which would take a slow launch's Sets for a bare "come to the front".)
 fn read_handover(conn: Stream) -> Option<(Vec<u8>, bool)> {
     read_handover_unless(conn, &CLOSING)
 }

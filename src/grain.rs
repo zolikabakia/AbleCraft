@@ -1336,8 +1336,6 @@ mod tests {
         Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch.clone(), ch] })
     }
 
-    /// The sustain pedal holds a granular note until it comes up; All Notes Off and Reset All
-    /// Controllers work as on every instrument (#132, #251).
     /// A Stop's all-notes-off drops a note-on queued for the block: it doesn't start after it,
     /// held, with nothing to end it (#514).
     #[test]
@@ -1353,8 +1351,6 @@ mod tests {
         }
     }
 
-    /// A voice taken for a new note while all are busy lets go of the grains of the note it
-    /// played: none of them goes on at the old pitch with the new note's level (#515).
     /// A chord played a note at a time at Density 200 Hz and Grain Size 1000 ms: every note gets
     /// its share of the grains - the first held about 200 of the 256, the second the rest and the
     /// third none, silent (#849).
@@ -1383,6 +1379,8 @@ mod tests {
         assert!(lo >= 60 && hi <= 2 * lo, "each note has its share of grains: {per_voice:?}");
     }
 
+    /// A voice taken for a new note while all are busy lets go of the grains of the note it
+    /// played: none of them goes on at the old pitch with the new note's level (#515).
     #[test]
     fn a_stolen_voice_drops_its_old_grains() {
         let mut g = Granular::player();
@@ -1428,6 +1426,8 @@ mod tests {
         assert!(g.voices.iter().all(|v| !v.on), "no voice left to spawn grains");
     }
 
+    /// The sustain pedal holds a granular note until it comes up; All Notes Off and Reset All
+    /// Controllers work as on every instrument (#132, #251).
     #[test]
     fn granular_takes_the_pedal_and_the_panic_messages() {
         let mut g = Granular::player();
@@ -1706,7 +1706,6 @@ mod tests {
         assert!(still.is_empty(), "modulation that moves nothing: {still:?}");
     }
 
-    /// Hold keeps a chord sounding after the keys are let go, until the next chord.
     /// Played with no sample: a released note's voice ends at once (nothing can play its
     /// release), so a sample arriving later doesn't make every released note fade at once.
     #[test]
@@ -1745,6 +1744,7 @@ mod tests {
         assert!(!g.voices.iter().any(|v| v.on && v.held), "the key let go during the short sample stays let go");
     }
 
+    /// Hold keeps a chord sounding after the keys are let go, until the next chord.
     #[test]
     fn hold_keeps_the_chord_until_the_next() {
         let mut g = Granular::stream();

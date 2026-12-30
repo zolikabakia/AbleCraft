@@ -903,12 +903,12 @@ mod tests {
         assert_eq!(got, vec![stand_in], "served from memory, not read again");
     }
 
-    /// A plug-in a scan never came back from (it hung, or crashed AbleCraft, while loading) is
-    /// left out of the next run's scans, so they end and save the list; the others still load
-    /// (#652).
     /// A process id no copy runs as in these tests: a copy that ended.
     const GONE: u32 = 4_000_001;
 
+    /// A plug-in a scan never came back from (it hung, or crashed AbleCraft, while loading) is
+    /// left out of the next run's scans, so they end and save the list; the others still load
+    /// (#652).
     #[test]
     fn a_plug_in_that_hung_a_scan_is_left_out_next_time() {
         let td = crate::test_dir::TestDir::new("scan-guard");
@@ -1214,8 +1214,6 @@ mod configure_tests {
         assert_eq!(r, Ok(true), "set up once, without hanging");
     }
 
-    /// The first folder change of a session (Settings > Plug-Ins) counts as set up: a later
-    /// `configure` doesn't put the saved, old folders back over it before it is saved (#363).
     /// The folder tests set the hosts' folders, which every test shares: one at a time.
     static FOLDERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -1238,6 +1236,8 @@ mod configure_tests {
         assert_eq!(back, soundcraft_vst3_host::scan::default_search_paths(), "the standard ones when they are on");
     }
 
+    /// The first folder change of a session (Settings > Plug-Ins) counts as set up: a later
+    /// `configure` doesn't put the saved, old folders back over it before it is saved (#363).
     #[test]
     fn a_folder_change_is_not_undone_by_the_saved_folders() {
         let _one = FOLDERS.lock().unwrap_or_else(|p| p.into_inner());

@@ -139,7 +139,6 @@ impl DcBlock {
     }
 }
 
-/// A mono ring buffer read at fractional delays.
 /// Where a delay line of `len` samples, written next at `w`, is read `d` samples back (1 to
 /// `len - 2`): the sample before that point and how far past it the point is (0..1). The whole
 /// samples are counted in integers and only the fraction is f32: as one f32 the position
@@ -156,6 +155,7 @@ pub(crate) fn read_at(w: usize, len: usize, d: f32) -> (usize, f32) {
     }
 }
 
+/// A mono ring buffer read at fractional delays.
 pub(crate) struct Ring {
     buf: Vec<f32>,
     w: usize,
