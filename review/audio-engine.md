@@ -210,10 +210,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Skip CC Control when `silent`, forgetting what it sent so that it sends again when the chain returns, and apply the solo rule in `mpe_control` too.
 
-### - [ ] 1227. Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played (Medium)
+### - [x] 1227. Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:30 UTC. `launched_vel` scales a note by its clip's launch Velocity in both places: the session branch of `render_chunk` and the clip `render_session_clip` puts in the arrangement (its Velocity Range with it).
+- **To verify:** `app_tests::a_frozen_clip_keeps_its_launch_velocity` freezes tracks through `freeze_track` and compares the rendered audio.
 
 `src/engine.rs:7812`: `render_session_clip` puts the clip into the arrangement, but only the session branch of `render_chunk` (line 4422) scales note velocities by `launch_velocity`. Example: A session clip's notes have velocity 120 and its launch Velocity is -60%, so it plays at velocity 48. The person freezes the track: the clip is rendered at velocity 120 and plays back much louder and brighter than before.
 

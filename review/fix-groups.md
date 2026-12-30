@@ -217,11 +217,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1227 (Medium): Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played
-- #1256 (Medium): Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes
-- #1257 (Low): Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file
-- #1259 (Medium): When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error
-- #1294 (Medium): The crossfader's position is not part of the Set
+- #1227 (Medium - fixed, not yet verified): Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played
+- #1256 (Medium - fixed, not yet verified): Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes
+- #1257 (Low - fixed, not yet verified): Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file
+- #1259 (Medium - fixed, not yet verified): When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error
+- #1294 (Medium - fixed, not yet verified): The crossfader's position is not part of the Set
 
 ## 72. Scripts: limits and isolation (2 Medium)
 

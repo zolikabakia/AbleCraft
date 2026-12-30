@@ -456,10 +456,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Limit the step so that the highest and lowest picked notes stay in range, and move all notes by the same amount.
 
-### - [ ] 1294. The crossfader's position is not part of the Set (Medium)
+### - [x] 1294. The crossfader's position is not part of the Set (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:30 UTC. The position is `Song::xfader` (older Sets: the middle; held to 0..1): saved with the Set, an undo step, and replaced with the Set. `App::xfader` is gone.
+- **To verify:** `app_tests::the_crossfader_belongs_to_the_set` clicks the fader in the control bar, undoes, saves, starts a new Set and opens the saved one.
 
 `src/controlbar.rs:1056`: It lives only in `App::xfader`, while each track's A or B side is saved, and `replace_song` doesn't reset it. Example: Move the crossfader fully to A, then open another Set that has tracks on B. Those tracks are silent, and with the crossfader hidden nothing shows why. A Set saved with the fader at one side also sounds different after a restart.
 

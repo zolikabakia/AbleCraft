@@ -34,19 +34,23 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** When the edited clip is an Arrangement clip, multiply its `offset` by the same factor.
 
-### - [ ] 1256. Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes (Medium)
+### - [x] 1256. Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:30 UTC. `heard_envelopes` remembers which lane and part each point was read from and gives every piece the bend of the segment it is cut from (`piece_curve`), never across a loop wrap or from one clip into the next.
+- **To verify:** `editops::tests::consolidated_envelopes_keep_their_bends` (whole, cut, looping, unlinked, the track's lane, a Send envelope of an audio clip).
 
 `src/editops.rs:273`: `heard_envelopes` writes every point with `curve: 0.0`, both for the clips' own envelopes (`put`) and for the track lane it copies in (`put_track`, line 240). It samples values only at existing points, part edges and loop wraps. Freeze and Bounce in Place use it for Send envelopes too. Example: A MIDI clip has a filter envelope from 0 at beat 0 to 1 at beat 4 with curve 1.0, so its value at beat 2 is about 0.03. After Consolidate the new clip's envelope is a straight line and its value at beat 2 is 0.5.
 
 **Fix:** Give each new point the bend of the segment it starts, using `piece_curve` / `rebend` as the time edits and Duplicate Loop do (#665, #981).
 
-### - [ ] 1257. Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file (Low)
+### - [x] 1257. Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:30 UTC. `Track::heard_audio` gives only clips that are switched on; Consolidate, Consolidate Time to New Scene and `render_audio_range` (its name and warp too) all use it.
+- **To verify:** `editops::tests::consolidating_a_deactivated_audio_clip_leaves_it`.
 
 `src/editops.rs:938`: `has_audio` doesn't check `clip.active`, while the MIDI path skips deactivated clips. Consolidate Time to New Scene has the same test at line 603 and adds a scene with a silent clip instead of saying nothing plays there. Example: Deactivate an audio clip (key 0), leave it selected and press Ctrl+J. The render is silence, `put_clip` removes the deactivated clip and puts an active silent 'Consolidated' clip in its place, so the original can no longer be switched back on except through Undo.
 
@@ -63,10 +67,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Remember the beat where playback stopped in `stop` and `stop_pressed`, start from it in `continue_play`, and drop it when the position is set by hand.
 
-### - [ ] 1259. When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error (Medium)
+### - [x] 1259. When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:30 UTC. The errors are collected and `with_errors` puts them in the closing message: in its place when nothing came of the command, after it when only some tracks failed. The same in Consolidate Time to New Scene.
+- **To verify:** `editops::tests::a_consolidate_that_fails_says_why` (one and two tracks, both commands).
 
 `src/editops.rs:958`: `notify` keeps only the last message, so the message sent for the error is replaced before it is drawn. The same happens in Consolidate Time to New Scene ('Nothing plays in that time', line 622), and a partial failure is hidden by the success message in both. Example: The disk is full or the Samples folder is read-only. Consolidating an audio clip makes `render_audio_range` return 'Couldn't write the consolidated audio: ...', then `done == 0` overwrites it with 'No clips there to consolidate' although a clip is selected. With two tracks and one failure the message is just 'Consolidated 1 track'.
 

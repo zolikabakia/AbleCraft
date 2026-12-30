@@ -235,17 +235,14 @@ impl Track {
             let fixed = if target == AutoTarget::Volume { 1.0 } else { target.current_norm(self).unwrap_or(0.5) };
             let track_lane = self.auto_lane(target).filter(|l| target != AutoTarget::Volume && !l.points.is_empty());
             let neutral = |t: f64| track_lane.map_or(fixed, |l| l.value_at(at + t));
-            let mut pts: Vec<AutoPoint> = vec![];
+            // (each point with the part it is of - by where that starts -, the lane it was read from
+            // and the beat it stands for there: the bends are cut from it below)
+            let mut pts = vec![];
             // what the track plays from `p0` to `p1`: its lane's value at each end and its points between
-            let put_track = |pts: &mut Vec<AutoPoint>, p0: f64, p1: f64| {
-                pts.push(AutoPoint { beat: p0, value: neutral(p0), curve: 0.0 });
-                pts.push(AutoPoint { beat: p1 - EPS, value: neutral(p1 - EPS), curve: 0.0 });
-                for p in track_lane.iter().flat_map(|l| l.points.iter()) {
-                    let t = p.beat - at;
-                    if t > p0 && t < p1 - EPS {
-                        pts.push(AutoPoint { beat: t, value: neutral(t), curve: 0.0 });
-                    }
-                }
+            let of_track = |p0: f64, p1: f64| {
+                let own = track_lane.iter().flat_map(|l| l.points.iter()).map(|p| p.beat - at).filter(move |t| *t > p0 && *t < p1 - EPS);
+                let beats: Vec<f64> = [p0, p1 - EPS].into_iter().chain(own).collect();
+                beats.into_iter().map(move |t| (AutoPoint { beat: t, value: neutral(t), curve: 0.0 }, track_lane.map(|l| (p0, l, at + t))))
             };
             // where no clip plays
             let mut parts: Vec<(f64, f64)> = over.iter().map(|c| (c.start - at, c.start + c.len - at)).collect();
@@ -253,7 +250,7 @@ impl Track {
             let mut from = 0.0;
             for (p0, p1) in parts.into_iter().chain([(len, len)]) {
                 if p0 > from + EPS {
-                    put_track(&mut pts, from, p0);
+                    pts.extend(of_track(from, p0));
                 }
                 from = from.max(p1);
             }
@@ -263,14 +260,14 @@ impl Track {
                     continue;
                 }
                 let Some(lane) = c.clip.envelopes.iter().find(|l| l.target == target && !l.points.is_empty()) else {
-                    put_track(&mut pts, p0, p1);
+                    pts.extend(of_track(p0, p1));
                     continue;
                 };
-                let value = |t: f64| {
+                let mut put = |t: f64| {
                     let el = t + at - c.start + c.offset;
-                    lane.value_in_clip(crate::model::clip_pos(&c.clip, el), el)
+                    let local = lane.beat_in_clip(crate::model::clip_pos(&c.clip, el), el);
+                    pts.push((AutoPoint { beat: t, value: lane.value_at(local), curve: 0.0 }, Some((p0, lane, local))));
                 };
-                let mut put = |t: f64| pts.push(AutoPoint { beat: t, value: value(t), curve: 0.0 });
                 put(p0);
                 put(p1 - EPS);
                 if lane.unlinked > 0.0 {
@@ -327,13 +324,28 @@ impl Track {
                     }
                 }
             }
-            pts.sort_by(|x, y| x.beat.total_cmp(&y.beat));
-            pts.dedup_by(|b, a| (a.beat - b.beat).abs() < EPS * 0.01 && a.value == b.value);
+            pts.sort_by(|x, y| x.0.beat.total_cmp(&y.0.beat));
+            pts.dedup_by(|(b, _), (a, _)| (a.beat - b.beat).abs() < EPS * 0.01 && a.value == b.value);
+            // (each piece keeps the bend of the segment it is cut from, not across a wrap or from
+            // one clip into the next: every bend came out straight - #1256)
+            for k in 0..pts.len().saturating_sub(1) {
+                if let (Some((part, lane, from)), Some((next, _, to))) = (pts[k].1, pts[k + 1].1)
+                    && part == next
+                {
+                    pts[k].0.curve = lane.piece_curve(from, to);
+                }
+            }
             if !pts.is_empty() {
-                out.push(AutoLane { target, points: pts, unlinked: 0.0 });
+                out.push(AutoLane { target, points: pts.into_iter().map(|p| p.0).collect(), unlinked: 0.0 });
             }
         }
         out
+    }
+
+    /// The audio clips heard between `at` and `at + len` (a deactivated one plays nothing: a range
+    /// with only those was replaced by a silent recording - #1257).
+    fn heard_audio(&self, at: f64, len: f64) -> impl Iterator<Item = &ArrClip> {
+        self.arrangement.iter().filter(move |c| c.clip.is_audio() && c.clip.active && c.start < at + len - 1e-9 && c.start + c.len > at + 1e-9)
     }
 
     /// The notes the MIDI clips play between `at` and `at + len`, as one new looping clip of
@@ -586,6 +598,17 @@ pub(crate) fn safe_file_name(s: &str) -> String {
     s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect()
 }
 
+/// A command's closing message with what went wrong on the way: the errors after it, or - when
+/// nothing came of it (`none`) because of them - in its place. (Each error had a message of its
+/// own, which the closing one replaced before it was drawn - #1259.)
+fn with_errors(said: &str, none: bool, failed: &[String]) -> String {
+    match failed {
+        [] => said.to_string(),
+        _ if none => failed.join("; "),
+        _ => format!("{said}, but not everything: {}", failed.join("; ")),
+    }
+}
+
 impl App {
     /// Consolidate Time to New Scene: what every track plays in the time selection (or the
     /// loop brace) becomes a clip in a new scene at the end - MIDI tracks' notes, audio tracks'
@@ -595,20 +618,14 @@ impl App {
         let s = self.song.scenes.len();
         // (the clips made first: the scene is added only when there is something to put in it)
         let mut made = vec![];
+        let mut failed = vec![];
         for ti in 0..self.song.tracks.len() {
             let t = &self.song.tracks[ti];
             if t.is_group || t.frozen.is_some() {
                 continue;
             }
-            let audio = t.arrangement.iter().any(|c| c.clip.is_audio() && c.start < at + len && c.start + c.len > at);
-            let clip = if audio {
-                match self.render_audio_range(ti, at, len) {
-                    Ok(c) => Some(c),
-                    Err(e) => {
-                        self.notify(&e);
-                        None
-                    }
-                }
+            let clip = if t.heard_audio(at, len).next().is_some() {
+                self.render_audio_range(ti, at, len).map_err(|e| failed.push(e)).ok()
             } else {
                 t.midi_range_clip(at, len, &self.song.groove_pool, self.song.groove_amount)
             };
@@ -619,7 +636,7 @@ impl App {
         }
         let n = made.len();
         if n == 0 {
-            self.notify("Nothing plays in that time: no scene was added");
+            self.notify(&with_errors("Nothing plays in that time: no scene was added", true, &failed));
             return;
         }
         self.song.scenes.push(Scene::new(format!("{}", s + 1)));
@@ -635,7 +652,7 @@ impl App {
             self.song.tracks[ti].slots[s] = Some(c);
         }
         self.song.fix();
-        self.notify(&format!("Scene {} holds {n} clip{} from the arrangement", s + 1, if n == 1 { "" } else { "s" }));
+        self.notify(&with_errors(&format!("Scene {} holds {n} clip{} from the arrangement", s + 1, if n == 1 { "" } else { "s" }), false, &failed));
         self.changed();
     }
 
@@ -925,6 +942,7 @@ impl App {
             return;
         };
         let mut done = 0;
+        let mut failed = vec![];
         // (the tracks consolidated: the new clip is picked among them only - a same-sized clip on
         // another track was picked, and the next edit hit it - #922)
         let mut joined = Vec::new();
@@ -935,15 +953,14 @@ impl App {
             if t.is_group || t.frozen.is_some() {
                 continue;
             }
-            let has_audio = t.arrangement.iter().any(|c| c.clip.is_audio() && c.start < at + len && c.start + c.len > at);
-            if has_audio {
+            if t.heard_audio(at, len).next().is_some() {
                 match self.render_audio_range(ti, at, len) {
                     Ok(clip) => {
                         self.song.tracks[ti].put_clip(ArrClip::new(at, len, clip));
                         done += 1;
                         joined.push(ti);
                     }
-                    Err(e) => self.notify(&e),
+                    Err(e) => failed.push(e),
                 }
             } else if self.song.tracks[ti].consolidate_midi(at, len, &pool, amount) {
                 done += 1;
@@ -952,10 +969,10 @@ impl App {
         }
         if done > 0 {
             self.sel.set_clip(joined.iter().find_map(|&ti| self.song.tracks[ti].arrangement.iter().position(|c| (c.start - at).abs() < 1e-9 && (c.len - len).abs() < 1e-9).map(|k| ClipSel::Arr(ti, k))));
-            self.notify(&format!("Consolidated {done} track{}", if done == 1 { "" } else { "s" }));
+            self.notify(&with_errors(&format!("Consolidated {done} track{}", if done == 1 { "" } else { "s" }), false, &failed));
             self.changed();
         } else {
-            self.notify("No clips there to consolidate");
+            self.notify(&with_errors("No clips there to consolidate", true, &failed));
         }
     }
 
@@ -1018,18 +1035,18 @@ impl App {
         let path = dir.join(format!("{} {:.0}-{:.0} {}.wav", safe.trim(), at, at + len, stamp)).to_string_lossy().to_string();
         crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the consolidated audio: {e}"))?;
         let audio = load_audio(&path).map_err(|e| format!("Couldn't read the consolidated audio back: {e}"))?;
-        let first = t.arrangement.iter().filter(|c| c.clip.is_audio() && c.start < at + len && c.start + c.len > at).min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal));
+        let first = t.heard_audio(at, len).min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal));
         let (name, color) = first.map(|c| (c.clip.name.clone(), c.clip.color)).unwrap_or((t.name.clone(), t.color));
         let mut c = Clip::midi(&name, color, len);
         c.looping = false;
         // (what the clips did to the devices and sends goes on in the new clip: the render has
         // neither - #1123)
-        let over: Vec<ArrClip> = t.arrangement.iter().filter(|c| c.clip.is_audio() && c.clip.active && c.start < at + len - 1e-9 && c.start + c.len > at + 1e-9).map(|c| heard_part(c, at, at + len)).collect();
+        let over: Vec<ArrClip> = t.heard_audio(at, len).map(|c| heard_part(c, at, at + len)).collect();
         c.envelopes = t.heard_envelopes(&over, at, len, |t| matches!(t, AutoTarget::Send(_) | AutoTarget::Device { .. }));
         c.audio = Some(AudioRef { path, data: Some(audio) });
         // (warped at the tempo it was rendered at when the clips it replaces followed the tempo:
         // made unwarped, it ran ahead or behind once the tempo changed - #153)
-        if t.arrangement.iter().any(|a| a.clip.is_audio() && a.clip.warp && a.start < at + len && a.start + a.len > at) {
+        if t.heard_audio(at, len).any(|a| a.clip.warp) {
             warp_as_played(&mut c, &self.song, at, len, secs);
         }
         Ok(c)
@@ -1139,6 +1156,113 @@ mod tests {
         assert!(peak(&b) > 0.1, "not silent");
         // (half way the volume envelope stands at half: nothing else is in it)
         assert!((peak(&b) / peak(&a) - 0.5).abs() < 0.02, "{} of {}", peak(&b), peak(&a));
+    }
+
+    /// Bent envelopes keep their bends when their clips are consolidated: a whole segment, one the
+    /// range cuts, a looping clip's, an unlinked one's, the track's own lane under a clip without
+    /// one, and an audio clip's Send envelope (#1256).
+    #[test]
+    fn consolidated_envelopes_keep_their_bends() {
+        let bent = |target, span: f64, unlinked| AutoLane { target, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 1.0 }, AutoPoint { beat: span * 0.75, value: 1.0, curve: -0.6 }, AutoPoint { beat: span, value: 0.2, curve: 0.0 }], unlinked };
+        let clip = |len: f64, env: Vec<AutoLane>| {
+            let mut c = Clip::midi("c", [0, 0, 0], len);
+            c.notes = vec![Note { pitch: 60, start: 0.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+            c.envelopes = env;
+            c
+        };
+        let pan = AutoTarget::Pan;
+        // (what: the clips, the track's lane, the range)
+        type Case = (&'static str, Vec<ArrClip>, Option<AutoLane>, f64, f64);
+        let cases: Vec<Case> = vec![
+            ("whole", vec![ArrClip::new(0.0, 4.0, clip(4.0, vec![bent(pan, 4.0, 0.0)]))], None, 0.0, 4.0),
+            ("cut by the range", vec![ArrClip::new(0.0, 8.0, clip(8.0, vec![bent(pan, 8.0, 0.0)]))], None, 2.0, 5.0),
+            ("looping", vec![ArrClip::new(0.0, 12.0, clip(4.0, vec![bent(pan, 4.0, 0.0)]))], None, 0.0, 12.0),
+            ("unlinked", vec![ArrClip::new(0.0, 8.0, clip(4.0, vec![bent(pan, 3.0, 3.0)]))], None, 0.0, 8.0),
+            ("over the track's lane", vec![ArrClip::new(0.0, 4.0, clip(4.0, vec![])), ArrClip::new(4.0, 4.0, clip(4.0, vec![bent(pan, 4.0, 0.0)]))], Some(bent(pan, 4.0, 0.0)), 0.0, 8.0),
+        ];
+        for (what, clips, lane, at, len) in cases {
+            let mut app = crate::app::App::for_tests();
+            app.song = Song::empty();
+            let t = app.song.add_track(TrackKind::Midi, 0);
+            let track = &mut app.song.tracks[t];
+            track.arrangement = clips;
+            track.auto.extend(lane);
+            let heard = |t: &Track, b: f64| {
+                let c = t.arrangement.iter().find(|c| b >= c.start && b < c.start + c.len).expect("a clip");
+                let el = b - c.start + c.offset;
+                c.clip.envelopes.iter().find(|l| l.target == pan).map_or_else(|| t.auto_lane(pan).unwrap().value_at(b), |l| l.value_in_clip(crate::model::clip_pos(&c.clip, el), el))
+            };
+            let beats: Vec<f64> = (0..(len * 16.0) as usize).map(|k| at + k as f64 / 16.0 + 0.01).collect();
+            let before: Vec<f32> = beats.iter().map(|b| heard(&app.song.tracks[t], *b)).collect();
+            app.arr_sel = Some((at, at + len, t, t));
+            app.consolidate();
+            assert_eq!(app.song.tracks[t].arrangement.iter().filter(|c| c.start == at && c.len == len).count(), 1, "{what}: {}", app.status);
+            for (b, was) in beats.iter().zip(before) {
+                let now = heard(&app.song.tracks[t], *b);
+                assert!((now - was).abs() < 0.03, "{what}: {now} at beat {b}, {was} before");
+            }
+        }
+        // an audio clip's Send envelope
+        let dir = crate::test_dir::TestDir::new("consolidate-1256");
+        let (mut app, t) = warped_audio_app(&dir, "tone", vec![0.2; 48_000 * 2], 4.0);
+        app.song.tracks[t].arrangement[0].clip.envelopes = vec![bent(AutoTarget::Send(0), 4.0, 0.0)];
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.consolidate();
+        let l = app.song.tracks[t].arrangement[0].clip.envelopes[0].clone();
+        assert!((l.value_at(1.5) - bent(AutoTarget::Send(0), 4.0, 0.0).value_at(1.5)).abs() < 0.03, "{l:?}: {}", app.status);
+    }
+
+    /// A deactivated audio clip plays nothing: consolidating a range with only that says so and
+    /// leaves it, to a new scene too, and one beside a heard clip doesn't name the new clip or
+    /// decide its warp (#1257).
+    #[test]
+    fn consolidating_a_deactivated_audio_clip_leaves_it() {
+        let dir = crate::test_dir::TestDir::new("consolidate-1257");
+        let (mut app, t) = warped_audio_app(&dir, "tone", vec![0.2; 48_000 * 4], 4.0);
+        app.song.tracks[t].arrangement[0].clip.active = false;
+        app.finish_edit();
+        let (id, scenes) = (app.song.tracks[t].arrangement[0].clip.id, app.song.scenes.len());
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.consolidate();
+        assert_eq!(app.status, "No clips there to consolidate");
+        app.arr_sel = Some((0.0, 4.0, t, t));
+        app.consolidate_time_to_scene();
+        assert!(app.status.starts_with("Nothing plays in that time"), "{}", app.status);
+        assert_eq!((app.song.scenes.len(), app.song.tracks[t].arrangement.len(), app.song.tracks[t].arrangement[0].clip.id), (scenes, 1, id));
+        let mut on = app.song.tracks[t].arrangement[0].clone();
+        (on.start, on.clip.active, on.clip.warp, on.clip.name) = (4.0, true, false, "Heard".into());
+        app.song.tracks[t].arrangement.push(on);
+        app.arr_sel = Some((0.0, 8.0, t, t));
+        app.consolidate();
+        let c = &app.song.tracks[t].arrangement[0].clip;
+        assert!(c.name == "Heard" && !c.warp, "{} (warped: {})", c.name, c.warp);
+    }
+
+    /// Consolidate that can't write the audio says why, alone and beside a track that worked, and
+    /// so does Consolidate Time to New Scene (#1259).
+    #[test]
+    fn a_consolidate_that_fails_says_why() {
+        type Way = (&'static str, fn(&mut App));
+        let ways: [Way; 2] = [("Consolidated 1 track", |a| a.consolidate()), ("holds 1 clip", |a| a.consolidate_time_to_scene())];
+        for (worked, run) in ways {
+            for tracks in [1usize, 2] {
+                let dir = crate::test_dir::TestDir::new("consolidate-1259");
+                let (mut app, t) = warped_audio_app(&dir, "tone", vec![0.2; 48_000 * 2], 4.0);
+                if tracks == 2 {
+                    let b = app.song.add_track(TrackKind::Audio, 1);
+                    app.song.tracks[b].arrangement = app.song.tracks[t].arrangement.clone();
+                }
+                app.finish_edit();
+                app.arr_sel = Some((0.0, 4.0, 0, tracks - 1));
+                // (the last track's file, by the number its name will have)
+                let stamp = app.song.clone().uid() + tracks as u64 - 1;
+                crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = vec![format!(" {stamp}.wav")]);
+                run(&mut app);
+                crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow_mut().clear());
+                assert!(app.status.contains("Couldn't write the consolidated audio"), "{tracks}: {}", app.status);
+                assert_eq!(app.status.contains(worked), tracks == 2, "{tracks}: {}", app.status);
+            }
+        }
     }
 
     /// An App with its Set in `dir`, at 120 BPM, and an audio track holding `samples` (mono,

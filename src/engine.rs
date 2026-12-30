@@ -5368,6 +5368,11 @@ struct Place {
     chase: bool,
 }
 
+/// A note's velocity under its clip's launch Velocity (-100..100 %).
+fn launched_vel(vel: u8, by: i16) -> u8 {
+    if by == 0 { vel } else { (vel as i32 * (100 + by as i32) / 100).clamp(1, 127) as u8 }
+}
+
 /// What track `t` plays over `p`: its session clip, or the arrangement.
 fn play_part(t: &Track, tr: &mut TrackRt, tempo: f64, p: &Place) {
     let &Place { c0, c1, a0, a1, e0, a_lim, bpf, n, chase } = p;
@@ -5387,7 +5392,7 @@ fn play_part(t: &Track, tr: &mut TrackRt, tempo: f64, p: &Place) {
                 emit_notes(clip, ps.origin, from, end, c0, c1, bpf, n, &mut tr.events, &mut tr.held);
                 if clip.launch_velocity != 0 {
                     for e in tr.events[old..].iter_mut().filter(|e| e.on) {
-                        e.vel = (e.vel as i32 * (100 + clip.launch_velocity as i32) / 100).clamp(1, 127) as u8;
+                        e.vel = launched_vel(e.vel, clip.launch_velocity);
                     }
                 }
             }
@@ -8044,7 +8049,13 @@ pub fn session_loop(clip: &Clip) -> (f64, f64) {
 /// clip keeps its tail. Returns the frames and their length in beats.
 pub fn render_session_clip(song: &Song, ti: usize, slot: usize, sr: u32) -> Result<(Vec<f32>, f64), String> {
     let t = song.tracks.get(ti).ok_or("No such track")?;
-    let clip = t.slots.get(slot).and_then(|c| c.clone()).ok_or("No clip in that slot")?;
+    let mut clip = t.slots.get(slot).and_then(|c| c.clone()).ok_or("No clip in that slot")?;
+    // (its notes as its launch Velocity plays them, a note's Velocity Range with them: the
+    // arrangement it is rendered in has no launches - #1227)
+    for n in &mut clip.notes {
+        n.vel = launched_vel(n.vel, clip.launch_velocity);
+        n.vel_dev = (n.vel_dev as i32 * (100 + clip.launch_velocity as i32) / 100).clamp(-127, 127) as i8;
+    }
     let looping = clip.looping;
     let (intro, pass) = session_loop(&clip);
     let len = if looping { intro + pass } else { clip.length.max(0.0625) };

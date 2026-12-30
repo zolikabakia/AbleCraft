@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 73 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 78 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 77 | Nothing to verify yet |
+| Open, not fixed (here) | 72 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -293,7 +293,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1220 | Audio engine | Medium | Audio drops out for up to 63 samples whenever a session clip is replaced or stopped in the middle of a block, which is heard as a click | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1221 | Audio engine | Medium | A drum kit inside an instrument rack plays its pads without their own effects, sends and return chains | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
 | 1222 | Audio engine | Medium | Hardware following AbleCraft's MIDI clock runs one clock tick late, about 21 ms at 120 BPM. After Start or Continue, the first timing clock marks the position itself, but `clock_acc` starts at `passed` (0 on a sixteenth), so the first tick goes out 1/24 beat after the downbeat | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
-| 1227 | Audio engine | Medium | Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played | Open | 2026-12-30 18:58 |  |  |
+| 1227 | Audio engine | Medium | Freezing or bouncing a session MIDI clip ignores its launch Velocity setting, so it comes out louder or softer than it played | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:30 |  |
 | 1223 | Audio engine | Low | The metronome misses or fails to accent the loop's first beat when the loop's length isn't a whole number of clicks or bars | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1224 | Audio engine | Low | A sidechained effect in a drum kit's return chain ducks too early when a pad has an effect with latency | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:26 |  |
 | 1225 | Audio engine | Low | A delay or reverb in a rack chain that was muted or soloed out plays its old tail when the chain comes back | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:04 |  |
@@ -338,7 +338,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Open | 2026-12-30 19:20 |  |  |
 | 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Open | 2026-12-30 19:20 |  |  |
 | 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Open | 2026-12-30 19:20 |  |  |
-| 1294 | Interface | Medium | The crossfader's position is not part of the Set | Open | 2026-12-30 19:20 |  |  |
+| 1294 | Interface | Medium | The crossfader's position is not part of the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:30 |  |
 | 1296 | Interface | Medium | Tags a person adds to a sample disappear or land on other files when samples share a name | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
@@ -424,11 +424,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1254 | Song model and editing | High | A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched | Open | 2026-12-30 19:01 |  |  |
 | 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Open | 2026-12-30 19:09 |  |  |
 | 1255 | Song model and editing | Medium | Changing the Seg | Open | 2026-12-30 19:01 |  |  |
-| 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Open | 2026-12-30 19:01 |  |  |
+| 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
 | 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:26 |  |
-| 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Open | 2026-12-30 19:01 |  |  |
+| 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
 | 1261 | Song model and editing | Medium | Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 19:35 |  |
-| 1257 | Song model and editing | Low | Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file | Open | 2026-12-30 19:01 |  |  |
+| 1257 | Song model and editing | Low | Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:30 |  |
 | 1260 | Song model and editing | Low | Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there | Open | 2026-12-30 19:01 |  |  |
 
 ## Findings in full, by category

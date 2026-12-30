@@ -1049,14 +1049,18 @@ impl App {
             p.text(pos2(xr.right() - 8.0, cy), Align2::RIGHT_CENTER, "B", tiny(), DIM());
             p.rect_filled(slot, crate::theme::rr(2.0), crate::theme::g(40));
             p.line_segment([pos2(slot.center().x, slot.top() - 2.0), pos2(slot.center().x, slot.bottom() + 2.0)], Stroke::new(1.0, crate::theme::g(96)));
-            let hx = slot.left() + self.xfader * (slot.width() - 14.0);
+            let hx = slot.left() + self.song.xfader * (slot.width() - 14.0);
             p.rect_filled(Rect::from_min_size(pos2(hx, slot.top() - 3.0), vec2(14.0, slot.height() + 6.0)), crate::theme::rr(2.0), ACCENT());
+            let was = self.song.xfader;
             if (resp.dragged() || resp.clicked())
                 && let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
-                    self.xfader = ((pos.x - slot.left()) / (slot.width() - 14.0)).clamp(0.0, 1.0);
+                    self.song.xfader = ((pos.x - slot.left()) / (slot.width() - 14.0)).clamp(0.0, 1.0);
                 }
             if resp.double_clicked() {
-                self.xfader = 0.5;
+                self.song.xfader = 0.5;
+            }
+            if self.song.xfader != was {
+                self.changed();
             }
             self.hint(&resp, "Crossfader", "Blends between tracks assigned to A and B. Double-click to centre. Hide it from the mixer menu (the arrow at the far right).");
         }

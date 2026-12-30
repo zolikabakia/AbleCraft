@@ -1748,7 +1748,7 @@ impl App {
                 let _ = std::fs::create_dir_all(&dir);
                 let job = match crate::mcp::export_job(&dir, &self.song, &args) {
                     Ok(mut j) => {
-                        j.opts.xfader = self.xfader;
+                        j.opts.xfader = self.song.xfader;
                         j
                     }
                     Err(e) => {

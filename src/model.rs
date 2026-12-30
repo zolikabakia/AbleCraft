@@ -934,7 +934,12 @@ impl AutoLane {
     /// A clip envelope's value with the clip at `local` beats (its own position) after playing
     /// for `elapsed` beats: linked lanes read `local`, unlinked ones their own loop.
     pub fn value_in_clip(&self, local: f64, elapsed: f64) -> f32 {
-        if self.unlinked > 0.0 { self.value_at(elapsed.max(0.0).rem_euclid(self.unlinked)) } else { self.value_at(local) }
+        self.value_at(self.beat_in_clip(local, elapsed))
+    }
+
+    /// The envelope's own beat there.
+    pub fn beat_in_clip(&self, local: f64, elapsed: f64) -> f64 {
+        if self.unlinked > 0.0 { elapsed.max(0.0).rem_euclid(self.unlinked) } else { local }
     }
 
     /// The envelope's value at `beat`: held before the first and after the last
@@ -1300,6 +1305,9 @@ pub struct Chain {
     pub sel_fade: u8,
 }
 
+fn half() -> f32 {
+    0.5
+}
 fn full_127() -> u8 {
     127
 }
@@ -1935,6 +1943,9 @@ pub fn describe_change(a: &Song, b: &Song) -> String {
     }
     if a.sig_num != b.sig_num || a.sig_den != b.sig_den || js(&a.sig_changes) != js(&b.sig_changes) {
         return "Time Signature".into();
+    }
+    if a.xfader != b.xfader {
+        return "Crossfader".into();
     }
     if a.tracks.len() != b.tracks.len() {
         if b.tracks.len() > a.tracks.len() {
@@ -2798,6 +2809,10 @@ pub struct Song {
     /// The Main track's cue (preview) volume in dB: how loud browser previews play.
     #[serde(default)]
     pub cue_db: f32,
+    /// Where the crossfader stands (0 = A, 1 = B). It was the window's, not the Set's: another
+    /// Set opened with it at one side was partly silent (#1294).
+    #[serde(default = "half")]
+    pub xfader: f32,
     /// The sound card output pairs (0 = 1/2, 1 = 3/4...) the cue (headphones: browser
     /// previews, the metronome and cued tracks) and the main mix play through. When they
     /// differ, the cue has its own pair; when they match, it all plays through Main.
@@ -2897,6 +2912,7 @@ impl Song {
             groove_amount: 1.0,
             cue_mode: false,
             cue_db: 0.0,
+            xfader: 0.5,
             cue_out: 0,
             main_out: 0,
             surround: false,
@@ -3588,6 +3604,7 @@ impl Song {
         held(&mut self.loop_start, 0.0, MAX_BEATS, 0.0, &mut changed);
         held(&mut self.loop_len, 0.0, MAX_BEATS, 16.0, &mut changed);
         held32(&mut self.cue_db, -70.0, 6.0, 0.0, &mut changed);
+        held32(&mut self.xfader, 0.0, 1.0, 0.5, &mut changed);
         for v in self.tuning_cents.iter_mut().chain(&mut self.tuning_scale) {
             held32(v, -MAX_CENTS, MAX_CENTS, 0.0, &mut changed);
         }

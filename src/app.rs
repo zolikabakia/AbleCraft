@@ -380,8 +380,6 @@ pub struct App {
     /// Follow actions enabled for the whole Set (the ▶⋮ button on the Main track).
     pub follow_actions_on: bool,
     pub show_mixer: bool,
-    /// Master crossfader position (0 = A, 1 = B).
-    pub xfader: f32,
     /// Which browser section is open ("Audio Effects", "place:Packs", "folder:<path>"...).
     pub browser_cat: String,
     /// Back/forward history of browser sections, and where we are in it.
@@ -927,7 +925,6 @@ impl App {
             show_second: false,
             follow_actions_on: true,
             show_mixer: true,
-            xfader: 0.5,
             browser_cat: "Audio Effects".into(),
             browser_hist: vec!["Audio Effects".into()],
             browser_hist_i: 0,
@@ -5334,7 +5331,7 @@ impl App {
     /// The whole mix into the file `p`, as the Export window's settings say.
     fn export_to(&mut self, p: &std::path::Path) {
         self.keep_hosted_states();
-        let opts = crate::engine::ExportOpts { xfader: self.xfader, ..self.export_opts };
+        let opts = crate::engine::ExportOpts { xfader: self.song.xfader, ..self.export_opts };
         match crate::engine::export_with(&self.song, &p.to_string_lossy(), &opts) {
             Ok((secs, peak)) => self.notify(&format!("Exported {:.1} s (peak {:.1} dB) to {}", secs, peak, p.display())),
             Err(e) => self.notify(&format!("Export failed: {e}")),
@@ -5354,7 +5351,7 @@ impl App {
         let safe = |s: &str| -> String { crate::editops::safe_file_name(s).trim().to_string() };
         self.keep_hosted_states();
         let mut opts = self.export_opts;
-        opts.xfader = self.xfader;
+        opts.xfader = self.song.xfader;
         opts.stems = false;
         // (normalizing each file on its own would change how they add up)
         opts.normalize = false;
@@ -8043,7 +8040,7 @@ impl App {
         let stale = !self.engine.is_open() || now - self.engine_renders.1 > 0.1;
         let settings = [
             self.metronome as u8 as f64,
-            self.xfader as f64,
+            self.song.xfader as f64,
             self.prefs.click_vol as f64,
             self.prefs.click_sound as f64,
             self.prefs.click_div,
@@ -8055,7 +8052,7 @@ impl App {
         if let Some(mut rt) = if stale || resend { Some(self.engine.lock()) } else if want_probes { self.engine.try_lock() } else { None } {
             if stale || resend {
                 rt.metronome = self.metronome;
-                rt.xfader = self.xfader;
+                rt.xfader = self.song.xfader;
                 rt.click_vol = self.prefs.click_vol;
                 rt.click_sound = self.prefs.click_sound;
                 rt.click_div = self.prefs.click_div;
@@ -11673,6 +11670,83 @@ mod app_tests {
         assert!(app.song.tracks[t].slots[0].as_ref().unwrap().active, "the original plays on");
         assert_eq!(app.song.tracks.len(), tracks_before, "no stem tracks left: {}", app.status);
         assert!(app.status.contains("Drums"), "the missing stem is named: {}", app.status);
+    }
+
+    /// A frozen (or bounced) session clip is as loud as it plays: its launch Velocity is in the
+    /// render (#1227).
+    #[test]
+    fn a_frozen_clip_keeps_its_launch_velocity() {
+        let frozen = |vel: u8, dev: i8, launch: i16| {
+            let td = crate::test_dir::TestDir::new("freeze-1227");
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            app.path = Some(td.join("Set.ablecraft"));
+            let t = app.song.add_track(TrackKind::Midi, 0);
+            let mut synth = app.song.device("subtractive_synth").unwrap();
+            if let Some(i) = synth.info().and_then(|i| i.params.iter().position(|p| p.id.contains("vel"))) {
+                synth.params[i] = synth.info().unwrap().params[i].max;
+            }
+            app.song.tracks[t].devices = vec![synth];
+            let mut c = crate::model::Clip::midi("c", [0, 0, 0], 2.0);
+            c.notes = vec![Note { pitch: 60, start: 0.0, len: 1.0, vel, prob: 1.0, vel_dev: dev, expr: Default::default(), off: false }];
+            c.launch_velocity = launch;
+            app.song.tracks[t].slots[0] = Some(c);
+            app.finish_edit();
+            app.freeze_track(t, true);
+            let c = app.song.tracks[t].slots[0].as_ref().expect("the frozen clip");
+            c.audio.as_ref().and_then(|a| a.data.as_ref()).unwrap_or_else(|| panic!("rendered: {}", app.status)).ch()[0].clone()
+        };
+        let peak = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let (as_played, soft, full) = (frozen(120, 0, -60), frozen(48, 0, 0), frozen(120, 0, 0));
+        assert!(peak(&full) > 1.2 * peak(&soft), "the synth hears velocity: {} and {}", peak(&full), peak(&soft));
+        assert_eq!(as_played, soft, "120 at -60 % is 48");
+        assert_eq!(frozen(100, 20, -50), frozen(50, 10, 0), "its Velocity Range too");
+    }
+
+    /// The crossfader's position is the Set's: dragged it is an edit to undo, saved with the Set,
+    /// and another Set brings its own (#1294).
+    #[test]
+    fn the_crossfader_belongs_to_the_set() {
+        let td = crate::test_dir::TestDir::new("xfader-1294");
+        let mut app = App::for_tests();
+        app.show_xfader = true;
+        app.finish_edit();
+        let mut h = crate::testui::Harness::new(1400.0, 60.0);
+        let mut view = |ui: &mut egui::Ui| app.status_bar(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let r = h.rect_of(egui::Id::new("xfader")).expect("the crossfader");
+        h.click(egui::pos2(r.left() + 1.0, r.center().y), false, &mut view);
+        drop(view);
+        app.finish_edit();
+        assert_eq!((app.song.xfader, app.modified), (0.0, true));
+        let mut middle = app.song.clone();
+        middle.xfader = 0.5;
+        assert_eq!(crate::model::describe_change(&middle, &app.song), "Crossfader");
+        app.read_engine(10.0);
+        assert_eq!(app.engine.lock().xfader, 0.0, "heard");
+        app.undo();
+        assert_eq!(app.song.xfader, 0.5);
+        app.redo();
+        let p = td.join("A.ablecraft");
+        assert!(app.save_to(p.clone()));
+        app.do_action(Pending2::New);
+        assert_eq!(app.song.xfader, 0.5, "a new Set starts in the middle");
+        app.read_engine(20.0);
+        assert_eq!(app.engine.lock().xfader, 0.5);
+        app.open_path_now(&p);
+        assert_eq!(app.song.xfader, 0.0, "{}", app.status);
+        // one saved before had none; one out of range is held
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        let song = if v.get("xfader").is_some() { &mut v } else { &mut v["song"] };
+        let mut s: crate::model::Song = {
+            song.as_object_mut().unwrap().remove("xfader").expect("saved");
+            serde_json::from_value(song.clone()).unwrap()
+        };
+        assert_eq!(s.xfader, 0.5);
+        s.xfader = 40.0;
+        s.sanitize();
+        assert_eq!(s.xfader, 1.0);
     }
 
     /// A Separate Stems that fails at its last stem puts everything back: a later track named

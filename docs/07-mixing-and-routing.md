@@ -9,7 +9,8 @@ Activator** (the numbered button: on / off), **Solo** and **Arm**.
 
 - **Solo** lets only the soloed tracks be heard. In Cue mode (the Main track's Solo / Cue switch) solo
   sends tracks to the cue output instead.
-- The **crossfader** (View > Mixer Controls > Crossfader) blends tracks assigned to A and B.
+- The **crossfader** (View > Mixer Controls > Crossfader) blends tracks assigned to A and B. Its
+  position is saved with the Set.
 - **Track Delay** (View > Mixer Controls > Track Delay) shifts a track earlier or later by
   milliseconds.
 
