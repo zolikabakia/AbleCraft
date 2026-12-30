@@ -325,10 +325,9 @@ impl App {
         if let Some(to) = ui.ctx().data_mut(|d| d.remove_temp::<f32>(Id::new("clippanel_scroll_to"))) {
             scroll = to;
         }
-        if let Some(hp) = ui.input(|i| i.pointer.hover_pos())
-            && r.contains(hp) {
-                scroll = (scroll - ui.input(|i| i.smooth_scroll_delta.y)).max(0.0);
-            }
+        if ui.rect_contains_pointer(r) {
+            scroll = (scroll - ui.input(|i| i.smooth_scroll_delta.y)).max(0.0);
+        }
         let mut y = r.top() + 2.0 - scroll;
         // where the panel's content starts on screen, so an opened section can scroll itself in
         ui.ctx().data_mut(|d| d.insert_temp(Id::new("clippanel_origin"), y));
@@ -762,15 +761,14 @@ impl App {
             label(&p, pos2(lx, y + 7.0), "Quantize");
             label(&p, pos2(rx, y + 7.0), "Velocity");
             y += 15.0;
-            let quants: [(&str, Option<f64>); 9] = [
-                ("Global", None), ("None", Some(0.0)), ("1/32", Some(0.125)), ("1/16", Some(0.25)),
-                ("1/8", Some(0.5)), ("1/4", Some(1.0)), ("1/2", Some(2.0)), ("1 Bar", Some(4.0)), ("2 Bars", Some(8.0)),
-            ];
-            let quant_name = quants.iter().find(|(_, q)| *q == nc.launch_quant).map(|(n, _)| *n).unwrap_or("Global");
-            let qr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_lq"), quant_name, true);
+            // (the control bar's own choices: those a Live Set's clip came with and this list
+            // lacked read as Global - #1300)
+            let quants = std::iter::once(("Global", None)).chain(crate::controlbar::LAUNCH_QUANTS.map(|(n, q, _)| (n, Some(q))));
+            let quant_name = nc.launch_quant.map_or("Global".to_string(), crate::controlbar::quant_name);
+            let qr = chooser(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_lq"), &quant_name, true);
             egui::Popup::menu(&qr).style(crate::menus::themed_popup).show(|ui| {
                 for (name, value) in quants {
-                    if ui.selectable_label(nc.launch_quant == value, name).clicked() {
+                    if ui.selectable_label(value.map(crate::controlbar::quant_name) == nc.launch_quant.map(crate::controlbar::quant_name), name).clicked() {
                         nc.launch_quant = value;
                         *changed = true;
                         ui.close();
@@ -1548,6 +1546,44 @@ mod stretch_tests {
                 assert!((now.offset - now.clip.notes[9].start).abs() < 1e-9, "{what}: starts at beat {}, its first note is at {}", now.offset, now.clip.notes[9].start);
             }
             assert_eq!((now.start, now.len, a[0].offset), (9.0, 7.0, 0.0), "{what}: its place in the Arrangement stays, and the other piece");
+        }
+    }
+}
+
+#[cfg(test)]
+mod launch_quant_tests {
+    use crate::app::App;
+    use crate::model::Clip;
+
+    /// The Quantize list says what a clip's own launch quantization is, whichever it came with,
+    /// and offers the control bar's (#1300).
+    #[test]
+    fn the_quantize_list_names_every_launch_quantization() {
+        let mut app = App::for_tests();
+        let mut h = crate::testui::Harness::new(320.0, 4_000.0);
+        let mut show = |clip: &mut Clip, h: &mut crate::testui::Harness, pick: Option<&str>| {
+            let area = h.area;
+            let mut changed = false;
+            let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, clip, &mut changed);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            if let Some(pick) = pick {
+                let at = h.rect_of(egui::Id::new("cp_lq")).expect("the Quantize list").center();
+                h.click(at, false, &mut view);
+                assert!(h.click_label(pick, &mut view), "{pick}: {:?}", h.labels());
+            }
+        };
+        let imported = (1..=14).filter_map(crate::als::quant_beats).map(Some).chain([None, Some(3.0)]);
+        for (q, name) in imported.zip(["None", "8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2", "1/2T", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "Global", "3 beats"]) {
+            let mut clip = Clip::midi("a", [0, 0, 0], 4.0);
+            clip.launch_quant = q;
+            show(&mut clip, &mut h, None);
+            assert!(h.painted.iter().any(|t| t == name), "{q:?} is {name}: {:?}", h.painted);
+        }
+        let mut clip = Clip::midi("a", [0, 0, 0], 4.0);
+        for (pick, q) in [("8 Bars", Some(32.0)), ("1/4T", Some(2.0 / 3.0)), ("Global", None)] {
+            show(&mut clip, &mut h, Some(pick));
+            assert_eq!(clip.launch_quant, q, "{pick}");
         }
     }
 }

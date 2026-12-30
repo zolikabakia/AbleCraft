@@ -182,7 +182,7 @@ impl App {
         let io_h = if self.show_mixer && mixer_fits && io_fits { IO_H } else { 0.0 };
         let show_mixer = self.show_mixer && mixer_fits;
         self.session_scroll_x -= sideways(ui, area);
-        if ui.input(|i| !i.modifiers.shift && i.pointer.hover_pos().is_some_and(|p| slots_rect.contains(p))) {
+        if ui.rect_contains_pointer(slots_rect) && !ui.input(|i| i.modifiers.shift) {
             self.session_scroll_y -= ui.input(|i| i.smooth_scroll_delta.y);
         }
         // a middle-button drag pans the grid: sideways through the tracks anywhere (`sideways`),

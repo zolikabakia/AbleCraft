@@ -330,14 +330,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
 
 - #1286 (Medium - fixed, not yet verified): The Automation Arm button does nothing
-- #1288 (Medium): Only the first few stored macro variations of a rack can be reached
-- #1289 (Medium): A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there
-- #1290 (Medium): Effects on a drum pad past the first few can't be reached
-- #1291 (Low): The high edge of a narrow key, velocity or chain-select zone can't be dragged
-- #1295 (Low): Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it
-- #1297 (Low): Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set
-- #1300 (Low): The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet
-- #1301 (Low): The Auto Pan's display shows the wrong speed
+- #1288 (Medium - fixed, not yet verified): Only the first few stored macro variations of a rack can be reached
+- #1289 (Medium - fixed, not yet verified): A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there
+- #1290 (Medium - fixed, not yet verified): Effects on a drum pad past the first few can't be reached
+- #1291 (Low - fixed, not yet verified): The high edge of a narrow key, velocity or chain-select zone can't be dragged
+- #1295 (Low - fixed, not yet verified): Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it
+- #1297 (Low - fixed, not yet verified): Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set
+- #1300 (Low - fixed, not yet verified): The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet
+- #1301 (Low - fixed, not yet verified): The Auto Pan's display shows the wrong speed
 
 ## 88. Checks that measure or pass on nothing (1 Medium, 1 Low)
 

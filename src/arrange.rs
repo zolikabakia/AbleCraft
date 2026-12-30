@@ -346,7 +346,7 @@ impl App {
         // (an Alt+wheel's notches and where: the track there changes height once the lanes are laid out)
         let mut alt_height: (f32, f32) = (0.0, 0.0);
         if let Some(p) = ui.input(|i| i.pointer.hover_pos())
-            && area.contains(p) {
+            && ui.rect_contains_pointer(area) {
                 let zd = ui.input(|i| i.zoom_delta());
                 if (zd - 1.0).abs() > 1e-4 && p.x < lanes_right {
                     let at = x2b(p.x);

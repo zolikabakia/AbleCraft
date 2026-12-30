@@ -247,9 +247,16 @@ impl App {
                 let grab_id = Id::new(("rk_zone_grab", d.uid, ci, mode));
                 if zresp.drag_started()
                     && let Some(pp) = zresp.interact_pointer_pos() {
-                        // 0 = low edge, 1 = high edge, 2 = the whole zone (with where it was grabbed)
-                        let what = if (pp.x - zr.left()).abs() < 5.0 { 0.0 } else if (pp.x - zr.right()).abs() < 5.0 { 1.0 } else { 2.0 };
-                        ui.ctx().data_mut(|dd| dd.insert_temp(grab_id, (what, x2v(pp.x) - lo)));
+                        // 0 = low edge, 1 = high edge, 2 = the whole zone (with where it was
+                        // grabbed). By where the button went down: the pointer has moved by the
+                        // time this is a drag. The nearer edge; a zone too narrow to tell them
+                        // apart opens the way it is dragged. (Kept as an f64 it was never found
+                        // again below, and every drag moved the whole zone - #1291)
+                        let at = ui.input(|i| i.pointer.press_origin()).unwrap_or(pp).x;
+                        let (l, r) = ((at - zr.left()).abs(), (at - zr.right()).abs());
+                        let high = if zr.width() < 8.0 { pp.x > at } else { r < l };
+                        let what: f32 = if l.min(r) >= 5.0 { 2.0 } else if high { 1.0 } else { 0.0 };
+                        ui.ctx().data_mut(|dd| dd.insert_temp(grab_id, (what, x2v(at) - lo)));
                     }
                 if let (true, Some(pp)) = (zresp.dragged(), zresp.interact_pointer_pos()) {
                     let (what, off): (f32, f32) = ui.ctx().data(|dd| dd.get_temp(grab_id)).unwrap_or((2.0, 0.0));
@@ -393,16 +400,13 @@ impl App {
             *changed = true;
         }
         self.hint(&rr, "Randomize Macros", "Gives every mapped macro a random setting (macros that move nothing stay as they are).");
-        let mut vx = chains_r.left();
         let mut launch: Option<usize> = None;
         let mut drop_var: Option<usize> = None;
         let mut over_var: Option<usize> = None;
-        for (k, (name, _)) in d.macro_vars.iter().enumerate() {
-            let w = (name.len() as f32 * 5.5 + 10.0).min(90.0);
-            let b = Rect::from_min_size(pos2(vx, vy + 18.0), vec2(w, 15.0));
-            if b.right() > chains_r.right() {
-                break;
-            }
+        let var_r = Rect::from_min_max(pos2(chains_r.left(), vy + 18.0), pos2(chains_r.right(), vy + 33.0));
+        let widths: Vec<f32> = d.macro_vars.iter().map(|(name, _)| (name.len() as f32 * 5.5 + 10.0).min(90.0)).collect();
+        for (k, b) in list_row(ui, Id::new(("rk_var_scroll", d.uid)), var_r, &widths, None) {
+            let name = &d.macro_vars[k].0;
             let r = crate::craftpress::press_sense(ui, Id::new(("rk_var", d.uid, k)), b, "Variation", Sense::click());
             p.rect_filled(b, crate::theme::rr(3.0), if r.hovered() { crate::theme::g(76) } else { crate::theme::g(56) });
             p.with_clip_rect(b).text(b.center(), Align2::CENTER_CENTER, name, tiny(), TEXT());
@@ -420,7 +424,6 @@ impl App {
                 }
             });
             self.hint(&r, name, "Click to bring these macro settings back; right-click to overwrite or delete it.");
-            vx = b.right() + 3.0;
         }
         if let Some(k) = launch {
             let vals = d.macro_vars[k].1;
@@ -520,66 +523,14 @@ impl App {
             p.text(pos2(devs_r.left() + 4.0, devs_r.top() + 34.0), Align2::LEFT_CENTER, "This chain is empty: Add Device puts an instrument or effect in it, or drag one in from the browser.", tiny(), DIM());
             return;
         }
-        // the device tabs
-        let mut x = devs_r.left();
+        // the device tabs (the selected one kept in view)
         let ty = devs_r.top() + 22.0;
         let mut drop_dev: Option<u64> = None;
-        // (tabs that don't fit: arrows at the end of the row scroll them, and the selected one is
-        // kept in view; the last ones were hidden with no way to reach them - #790)
         let widths: Vec<f32> = ch.devices.iter().map(|dv| (dv.display_name().len() as f32 * 6.5 + 26.0).clamp(60.0, 140.0)).collect();
-        let all_fit = widths.iter().map(|w| w + 3.0).sum::<f32>() - 3.0 <= devs_r.width();
-        let tabs_right = if all_fit { devs_r.right() } else { devs_r.right() - 38.0 };
-        let fits_from = |f: usize| {
-            let mut x = devs_r.left();
-            let mut n = 0;
-            for w in &widths[f.min(widths.len())..] {
-                if x + w > tabs_right {
-                    break;
-                }
-                x += w + 3.0;
-                n += 1;
-            }
-            n.max(1)
-        };
-        let tabs_id = Id::new(("rk_tab_scroll", d.uid, ci));
-        let (mut tf, last_sel): (usize, Option<usize>) = ui.ctx().data(|dd| dd.get_temp(tabs_id)).unwrap_or((0, None));
-        if all_fit {
-            tf = 0;
-        } else {
-            let s = d.sel_in_chain.min(widths.len() - 1);
-            if last_sel != Some(s) {
-                if s < tf {
-                    tf = s;
-                }
-                while s >= tf + fits_from(tf) {
-                    tf += 1;
-                }
-            }
-            // (never scrolled further than the last tabs filling the row)
-            while tf > 0 && tf + fits_from(tf - 1) > widths.len() {
-                tf -= 1;
-            }
-            tf = tf.min(widths.len() - 1);
-        }
-        ui.ctx().data_mut(|dd| dd.insert_temp(tabs_id, (tf, Some(d.sel_in_chain))));
-        if !all_fit {
-            let shown = fits_from(tf);
-            let left = Rect::from_min_size(pos2(devs_r.right() - 36.0, ty + 1.0), vec2(17.0, 16.0));
-            let right = Rect::from_min_size(pos2(left.right() + 2.0, left.top()), left.size());
-            if list_arrow(ui, left, Id::new(("rk_tab_left", d.uid)), 2, tf > 0) {
-                list_scroll(ui, tabs_id, -1);
-            }
-            if list_arrow(ui, right, Id::new(("rk_tab_right", d.uid)), 3, tf + shown < widths.len()) {
-                list_scroll(ui, tabs_id, 1);
-            }
-        }
-        for (di, dv) in ch.devices.iter().enumerate().skip(tf) {
+        let tabs_r = Rect::from_min_max(pos2(devs_r.left(), ty), pos2(devs_r.right(), ty + 18.0));
+        for (di, tr) in list_row(ui, Id::new(("rk_tab_scroll", d.uid, ci)), tabs_r, &widths, Some(d.sel_in_chain)) {
+            let dv = &ch.devices[di];
             let name = dv.display_name();
-            let w = widths[di];
-            let tr = Rect::from_min_size(pos2(x, ty), vec2(w, 18.0));
-            if tr.right() > tabs_right && di > tf {
-                break;
-            }
             let sel = d.sel_in_chain == di;
             p.rect_filled(tr, crate::theme::rr(2.0), if sel { crate::theme::g(70) } else { crate::theme::g(44) });
             let dot = pos2(tr.left() + 8.0, tr.center().y);
@@ -605,7 +556,6 @@ impl App {
                     ui.close();
                 }
             });
-            x = tr.right() + 3.0;
         }
         if let Some((ci, di)) = drop_dev.and_then(|u| dev_place(nd, u)) {
             nd.chains[ci].devices.remove(di);
@@ -637,12 +587,27 @@ impl App {
             return;
         };
         let rows = ((grid.height() / 56.0).floor() as usize).max(1);
-        for (k, pi) in info.params.iter().enumerate() {
-            let (c, r) = (k / rows, k % rows);
-            let cell = Rect::from_min_size(pos2(grid.left() + c as f32 * 58.0, grid.top() + r as f32 * 56.0), vec2(56.0, 54.0));
-            if cell.right() > grid.right() {
-                break;
+        // (more controls than fit: the wheel, or the arrows at the grid's end, bring the others -
+        // they couldn't be seen, set or mapped here - #1289)
+        let cols = info.params.len().div_ceil(rows);
+        let fit = |w: f32| (((w + 2.0) / 58.0).floor() as usize).max(1);
+        let more = cols > fit(grid.width());
+        let grid = if more { grid.with_max_x(grid.right() - 20.0) } else { grid };
+        let grid_id = Id::new(("rk_grid_scroll", dv.uid));
+        let shown = fit(grid.width());
+        let first = list_first(ui, grid_id, grid, cols, shown, None);
+        if more {
+            let left = Rect::from_min_size(pos2(grid.right() + 3.0, grid.top()), vec2(17.0, 22.0));
+            if list_arrow(ui, left, grid_id.with("left"), 2, first > 0) {
+                list_scroll(ui, grid_id, -(shown as i64));
             }
+            if list_arrow(ui, left.translate(vec2(0.0, 24.0)), grid_id.with("right"), 3, first + shown < cols) {
+                list_scroll(ui, grid_id, shown as i64);
+            }
+        }
+        for (k, pi) in info.params.iter().enumerate().skip(first * rows).take(shown * rows) {
+            let (c, r) = (k / rows - first, k % rows);
+            let cell = Rect::from_min_size(pos2(grid.left() + c as f32 * 58.0, grid.top() + r as f32 * 56.0), vec2(56.0, 54.0));
             let mapped: Vec<u8> = d.macro_maps.iter().filter(|m| m.chain == ci && m.dev == di && m.param == k).map(|m| m.mac).collect();
             p.with_clip_rect(cell).text(pos2(cell.center().x, cell.top() + 6.0), Align2::CENTER_CENTER, pi.name, tiny(), DIM());
             let v = dv.params.get(k).copied().unwrap_or(pi.default);
@@ -961,7 +926,7 @@ mod overflow_tests {
             if h.rect_of(last_tab).is_some() {
                 break;
             }
-            let right = h.rect_of(egui::Id::new(("rk_tab_right", ru))).expect("the tabs' right arrow");
+            let right = h.rect_of(egui::Id::new(("rk_tab_scroll", ru, 11usize)).with("right")).expect("the tabs' right arrow");
             h.click(right.center(), false, &mut view);
         }
         let tab = h.rect_of(last_tab).expect("the last device's tab is reached");
@@ -970,6 +935,141 @@ mod overflow_tests {
         let rack = &app.song.tracks[t].devices[0];
         assert_eq!(rack.sel_chain, 11, "the last chain picked");
         assert_eq!(rack.sel_in_chain, 11, "the last device picked");
+    }
+
+    /// A rack alone on a track, its view drawn.
+    fn shown(edit: impl FnOnce(&mut App, &mut crate::model::Device)) -> (App, crate::testui::Harness, u64) {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let mut rack = app.song.device("rack").unwrap();
+        edit(&mut app, &mut rack);
+        let ru = rack.uid;
+        app.song.tracks[t].devices = vec![rack];
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.detail = DetailMode::Devices;
+        app.show_detail = true;
+        let mut h = crate::testui::Harness::new(1600.0, 300.0);
+        for _ in 0..2 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        }
+        (app, h, ru)
+    }
+
+    fn rack(app: &App) -> &crate::model::Device {
+        &app.song.track(app.sel.track()).unwrap().devices[0]
+    }
+
+    /// Clicks `arrow` until `id` is drawn; where it is.
+    fn reach(app: &mut App, h: &mut crate::testui::Harness, arrow: egui::Id, id: egui::Id) -> egui::Rect {
+        for _ in 0..40 {
+            if let Some(r) = h.rect_of(id) {
+                return r;
+            }
+            let a = h.rect_of(arrow).expect("an arrow").center();
+            h.click(a, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        }
+        panic!("{id:?} isn't reached");
+    }
+
+    /// Every stored macro variation can be scrolled to and brought back, and the first again
+    /// (#1288).
+    #[test]
+    fn every_stored_variation_can_be_reached() {
+        let (mut app, mut h, ru) = shown(|_, r| {
+            r.macro_vars = (0..12).map(|k| (format!("Variation {}", k + 1), [k as f32 * 10.0; 8])).collect();
+        });
+        let row = egui::Id::new(("rk_var_scroll", ru));
+        let var = |k: usize| egui::Id::new(("rk_var", ru, k));
+        assert!(h.rect_of(var(11)).is_none(), "twelve don't fit");
+        for (k, arrow) in [(11usize, "right"), (0, "left")] {
+            let at = reach(&mut app, &mut h, row.with(arrow), var(k)).center();
+            h.click(at, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+            assert_eq!(rack(&app).get("macro1"), Some(k as f32 * 10.0), "variation {k}");
+        }
+        // (nothing drawn past the chains' part of the rack)
+        let drawn: Vec<f32> = (0..12).filter_map(|k| h.rect_of(var(k))).map(|r| r.right()).collect();
+        let arrow = h.rect_of(row.with("left")).unwrap().left();
+        assert!(drawn.iter().all(|r| *r <= arrow), "{drawn:?} under the arrows at {arrow}");
+    }
+
+    /// Every control of a chain's device can be reached, with the arrows and with the wheel, and
+    /// turned (#1289).
+    #[test]
+    fn every_control_of_a_chains_device_can_be_reached() {
+        let (mut app, mut h, ru) = shown(|app, r| {
+            r.chains = vec![Chain { name: "Grains".into(), devices: vec![app.song.device("grain_studio").unwrap()], ..Default::default() }];
+        });
+        let dv = rack(&app).chains[0].devices[0].clone();
+        let n = dv.info().unwrap().params.len();
+        let grid = egui::Id::new(("rk_grid_scroll", dv.uid));
+        let knob = |k: usize| egui::Id::new(("rk_k", ru, 0usize, 0usize, k));
+        assert!(h.rect_of(knob(n - 1)).is_none(), "{n} controls don't fit");
+        for k in 0..n {
+            reach(&mut app, &mut h, grid.with("right"), knob(k));
+        }
+        let last = h.rect_of(knob(n - 1)).unwrap();
+        assert!(last.right() <= h.rect_of(grid.with("right")).unwrap().left(), "clear of the arrows");
+        // a drag up turns it: the control is the device's own
+        let mut at = last.center();
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        let b = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        h.frame(vec![b(at, true)], &mut view);
+        for _ in 0..8 {
+            at.y -= 5.0;
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        }
+        h.frame(vec![b(at, false)], &mut view);
+        at = last.center();
+        h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+        // the wheel over the grid goes back to the first controls
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+        for _ in 0..n {
+            h.frame(vec![wheel.clone()], &mut view);
+        }
+        h.frame(vec![], &mut view);
+        drop(view);
+        assert!(h.rect_of(knob(0)).is_some(), "the first controls again");
+        assert!(rack(&app).chains[0].devices[0].params[n - 1] > dv.params[n - 1], "the last control was turned");
+    }
+
+    /// A zone one key wide opens to the side it is dragged, a zone at 0 too; a wide one moves the
+    /// edge it is grabbed by, and as a whole by its middle (#1291).
+    #[test]
+    fn a_narrow_zones_edges_can_both_be_dragged() {
+        let drag = |zone: (u8, u8), from: f32, by: f32| {
+            let (mut app, mut h, ru) = shown(|_, r| {
+                r.chains = vec![Chain { name: "One".into(), key_lo: zone.0, key_hi: zone.1, ..Default::default() }];
+            });
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            assert!(h.click_label("Key", &mut view), "{:?}", h.labels());
+            let track = h.rect_of(egui::Id::new(("rk_zone", ru, 0usize, 1u8))).expect("the key zone");
+            let mut at = egui::pos2(track.left() + track.width() * from / 127.0, track.center().y);
+            let b = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![b(at, true)], &mut view);
+            for _ in 0..10 {
+                at.x += track.width() * by / 127.0 / 10.0;
+                h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            }
+            h.frame(vec![b(at, false)], &mut view);
+            drop(view);
+            let c = &rack(&app).chains[0];
+            (c.key_lo, c.key_hi)
+        };
+        let near = |got: (u8, u8), want: (u8, u8)| (got.0 as i32 - want.0 as i32).abs() <= 2 && (got.1 as i32 - want.1 as i32).abs() <= 2;
+        for (zone, from, by, want) in [
+            ((60, 60), 60.0, 30.0, (60, 90)),
+            ((60, 60), 60.0, -30.0, (30, 60)),
+            ((0, 0), 0.5, 40.0, (0, 40)),
+            ((40, 80), 80.0, 20.0, (40, 100)),
+            ((40, 80), 40.0, 20.0, (60, 80)),
+            ((40, 80), 60.0, 20.0, (60, 100)),
+        ] {
+            let got = drag(zone, from, by);
+            assert!(near(got, want), "{zone:?} dragged by {by} from {from}: {got:?}, not {want:?}");
+        }
     }
 }
 

@@ -127,7 +127,7 @@ fn curve(p: &egui::Painter, r: Rect, db: &[f32], range: f32, color: Color32) {
 }
 
 /// Draws the display for `d` in `r`; returns parameter edits from dragging on it.
-pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&crate::engine::Probe>, sr: f32, tempo: f64, live: &mut Vec<(u8, bool)>) -> Vec<(usize, f32)> {
+pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&crate::engine::Probe>, sr: f32, (tempo, bar): (f64, f64), live: &mut Vec<(u8, bool)>) -> Vec<(usize, f32)> {
     let mut edits = vec![];
     let p = ui.painter().with_clip_rect(r);
     p.rect_filled(r, crate::theme::rr(2.0), crate::theme::g(20));
@@ -623,7 +623,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
         }
         "flanger" | "phaser" | "auto_pan" | "ring_mod" => {
             let rate = match d.kind.as_str() {
-                "auto_pan" => pval(d, "rate") / 60.0,
+                "auto_pan" => soundcraft_dsp::plugins::auto_pan::lfo_hz(pval(d, "rate"), (pval(d, "link_tempo") >= 0.5).then_some(tempo), pval(d, "duration") as usize, bar) as f32,
                 "ring_mod" => pval(d, "mod_rate"),
                 _ => pval(d, "rate"),
             }
@@ -760,11 +760,48 @@ mod tuner_name_tests {
         let mut h = crate::testui::Harness::new(400.0, 300.0);
         let area = h.area;
         let mut view = |ui: &mut egui::Ui| {
-            let _ = device_display(ui, area, &d, Some(&probe), sr, 120.0, &mut Vec::new());
+            let _ = device_display(ui, area, &d, Some(&probe), sr, (120.0, 4.0), &mut Vec::new());
         };
         h.frame(vec![], &mut view);
         assert!(h.shows(&crate::widgets::note_name(69)), "{}: {:?}", crate::widgets::note_name(69), h.painted);
         assert!(h.shows("A3"), "{:?}", h.painted);
+    }
+}
+
+/// The Auto Pan's display runs at the device's own speed: by Rate and Duration, and with Link to
+/// Tempo by the song's tempo and time signature (#1301).
+#[cfg(test)]
+mod auto_pan_rate_tests {
+    use crate::app::{App, DetailMode};
+    use crate::model::{TrackKind, TrackRef};
+
+    #[test]
+    fn the_auto_pans_display_says_the_speed_heard() {
+        for (sets, tempo, sig, says) in [
+            (&[][..], 100.0, (4, 4), "0.50 Hz"),
+            (&[("duration", 2.0)][..], 100.0, (4, 4), "2.00 Hz"),
+            (&[("link_tempo", 1.0)][..], 60.0, (4, 4), "0.25 Hz"),
+            (&[("link_tempo", 1.0), ("rate", 200.0)][..], 90.0, (3, 4), "0.50 Hz"),
+        ] {
+            let mut app = App::for_tests();
+            app.song.tempo = tempo;
+            (app.song.sig_num, app.song.sig_den) = sig;
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            let mut d = app.song.device("auto_pan").unwrap();
+            for (id, v) in sets {
+                d.set(id, *v);
+            }
+            app.song.tracks[t].devices = vec![d];
+            app.finish_edit();
+            app.sel.set_track(TrackRef::Track(t));
+            app.detail = DetailMode::Devices;
+            app.show_detail = true;
+            let mut h = crate::testui::Harness::new(1600.0, 300.0);
+            for _ in 0..2 {
+                h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
+            }
+            assert!(h.shows(says), "{sets:?} at {tempo} in {sig:?} is {says}: {:?}", h.painted);
+        }
     }
 }
 
@@ -781,7 +818,7 @@ mod drum_pad_release_tests {
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
         let mut live: Vec<(u8, bool)> = Vec::new();
         let mut view = |ui: &mut egui::Ui| {
-            let _ = device_display(ui, area, &d, None, 48_000.0, 120.0, &mut live);
+            let _ = device_display(ui, area, &d, None, 48_000.0, (120.0, 4.0), &mut live);
         };
         h.frame(vec![], &mut view);
         let pad = h.rect_of(egui::Id::new(("pad", d.uid, 0usize))).expect("the first pad");

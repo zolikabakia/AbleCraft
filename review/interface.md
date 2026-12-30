@@ -430,37 +430,45 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Drop the oldest Print lines to make room for Error, Change and Info lines, or reserve room for them.
 
-### - [ ] 1288. Only the first few stored macro variations of a rack can be reached (Medium)
+### - [x] 1288. Only the first few stored macro variations of a rack can be reached (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. The variations are a row that scrolls with arrows at its end: one helper, `widgets::list_row`, made of the device tabs' own code (#790 gave it only to the tabs), now draws the tabs, the variations and the drum kit's chips
+- **To verify:** `every_stored_variation_can_be_reached` (rackview.rs: the last of twelve scrolled to and clicked, then the first)
 
 `src/rackview.rs:403`: The row stops drawing at the first button past the edge (`break`), with no scrolling or menu, so later variations can't be recalled, overwritten or deleted. Example: Store six macro variations in a rack. The last ones never appear, although they are saved in the Set.
 
 **Fix:** Scroll the row with `list_first` and `list_arrow`, or put the variations in a menu.
 
-### - [ ] 1289. A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there (Medium)
+### - [x] 1289. A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. The control grid scrolls by the wheel and by two arrows at its end, a page at a time; each device keeps its place
+- **To verify:** `every_control_of_a_chains_device_can_be_reached` (rackview.rs: every control of a Grain Studio in a chain, the last one turned)
 
 `src/rackview.rs:643`: The control grid stops at the right edge (`break`) and has no paging or scrolling. Example: Put a device with many controls, such as Grain Studio, in a rack chain and pick it. The controls past the last column that fits are missing, with nothing to show that there are more.
 
 **Fix:** Page or scroll the grid.
 
-### - [ ] 1290. Effects on a drum pad past the first few can't be reached (Medium)
+### - [x] 1290. Effects on a drum pad past the first few can't be reached (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. Both rows of effect chips scroll (`App::fx_chips`, on `widgets::list_row`), the effect being edited is kept in view, and + stays clear of them
+- **To verify:** `every_effect_on_a_pad_or_a_return_can_be_reached` (kitview.rs)
 
 `src/kitview.rs:564`: The Pad Panel's row of effect chips stops at the first one that doesn't fit (`break`), and the kit's return chains do the same at line 441. Example: Add five effects to one pad and close their windows. The last ones have no chip, so they still sound but can't be edited, switched off or removed.
 
 **Fix:** Scroll the row, or list the effects that don't fit in a menu with edit, on/off and remove.
 
-### - [ ] 1291. The high edge of a narrow key, velocity or chain-select zone can't be dragged (Low)
+### - [x] 1291. The high edge of a narrow key, velocity or chain-select zone can't be dragged (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. The edge nearer to where the button went down is taken; a zone too narrow to tell its edges apart opens the way it is dragged. The cause went deeper than the write-up says: what was grabbed was kept as an f64 and read back as an f32, so it was never found and every drag moved the whole zone
+- **To verify:** `a_narrow_zones_edges_can_both_be_dragged` (rackview.rs: narrow, at 0, and a wide zone's edges and middle)
 
 `src/rackview.rs:251`: The grab tests the low edge first within 5 points, so a zone only a few points wide always grabs its low edge, which can't pass the high one. Example: Set a chain's zone to a single key, then try to drag it wider to the right. Nothing moves; a zone at 0-0 can't be dragged at all.
 
@@ -499,10 +507,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep the position in the Song, or at least put it back to the middle when another Set opens.
 
-### - [ ] 1295. Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it (Low)
+### - [x] 1295. Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. What is under the pointer stays under it as the view zooms
+- **To verify:** `ctrl_and_the_wheel_zoom_around_the_pointer` (grainview.rs: at three places, six steps each)
 
 `src/grainview.rs:267`: It sets the middle of the view to the point under the pointer, so that point jumps to the centre and the next wheel step picks a different one. Example: Rest the pointer near the right end of the waveform and turn the wheel with Ctrl held. Each event moves the view further right, so the spot aimed at slides away to the left.
 
@@ -519,10 +529,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Key the tags by `fav_key` or the path, and carry the old entries over.
 
-### - [ ] 1297. Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set (Low)
+### - [x] 1297. Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. `list_first`, the pad grid and the clip panel take the wheel only where nothing lies on top. The same mistake in the Session's scenes and columns (`sideways`, the mixer's too), the timeline and the note editor is fixed with it (the note editor's has no test of its own)
+- **To verify:** `the_wheel_over_a_window_leaves_the_panel_beneath` (widgets.rs: pads, chains, clip panel, scenes, tracks, timeline, each with and without a window on top)
 
 `src/widgets.rs:216`: `list_first` tests only whether the pointer is inside the rectangle, not whether something lies on top; the same is done in `src/kitview.rs:142` (pad grid, which edits `pad_view`) and `src/clippanel.rs:317`. Example: Open a tool window over the drum kit's pads and scroll inside it. The pad grid behind it moves to other pads, and the Set is marked changed.
 
@@ -550,19 +562,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Look notes up in a set of (pitch, rounded start), as Arpeggiate does with its map, and stop at `MAX_GEN_NOTES`.
 
-### - [ ] 1300. The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet (Low)
+### - [x] 1300. The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. The list is the control bar's own (`LAUNCH_QUANTS`) with Global first; another value is shown in beats. The control bar's own field used to say 1 Bar for such a value and does the same now
+- **To verify:** `the_quantize_list_names_every_launch_quantization` (clippanel.rs: every value a Live Set can give, and three picked from the menu)
 
 `src/clippanel.rs:758`: The Quantize list lacks those values and `quant_name` falls back to "Global", but `quant_beats` in `src/als.rs` gives them to clips from Live Sets. Example: Open a Live Set with a clip set to launch on 8 Bars. The panel reads Global, yet the clip waits for the next 8-bar line however the Set's quantization is changed.
 
 **Fix:** Use the control bar's `LAUNCH_QUANTS` plus Global here, and show any other value as a number.
 
-### - [ ] 1301. The Auto Pan's display shows the wrong speed (Low)
+### - [x] 1301. The Auto Pan's display shows the wrong speed (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 22:00 UTC. The display asks the device's own rule (`auto_pan::lfo_hz`, now one function for both) with the tempo and time signature at the playhead
+- **To verify:** `the_auto_pans_display_says_the_speed_heard` (devview.rs: default, another Duration, linked at 60 BPM, linked in 3/4)
 
 `src/devview.rs:626`: It takes Rate / 60 as cycles per second, but the device also divides by Duration (1 Bar by default) and uses the song's tempo when Link to Tempo is on. Example: Add an Auto Pan with its default settings in 4/4. The display says 2.00 Hz and its cursor runs at that speed, while the sound pans at 0.5 Hz. With Link to Tempo on, turning Rate changes the display but not the sound.
 

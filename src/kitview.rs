@@ -78,6 +78,19 @@ fn wrap2(name: &str, max: usize) -> String {
 }
 
 impl App {
+    /// A row of effect chips along `r` (a pad's own, a return chain's) in kit `kit`: which are
+    /// shown, and where (`list_row`; the one being edited kept in view). `after`: where the row
+    /// ends, for the + button.
+    fn fx_chips(&self, ui: &egui::Ui, kit: u64, id: Id, r: Rect, devs: &[Device], after: &mut f32) -> Vec<(usize, Rect)> {
+        let widths: Vec<f32> = devs.iter().map(|dv| (dv.display_name().len() as f32 * 6.0 + 22.0).clamp(46.0, 110.0)).collect();
+        let edited = devs.iter().position(|dv| self.kit_fx_edit == Some((kit, dv.uid)));
+        let shown = list_row(ui, id, r, &widths, edited);
+        if let Some((_, last)) = shown.last() {
+            *after = if shown.len() < devs.len() { r.right() } else { last.right() } + 3.0;
+        }
+        shown
+    }
+
     /// Draws the kit's rack view in `body` (below the device title). Edits go into `nd`.
     pub(crate) fn kit_rack(&mut self, ui: &mut egui::Ui, body: Rect, d: &Device, nd: &mut Device, changed: &mut bool, track_uid: u64) {
         let p = ui.painter().clone();
@@ -145,7 +158,7 @@ impl App {
         // the next. The smoothed scroll spreads a notch over several frames, under the threshold
         // it was held to in each - only a fast spin moved it, by several rows (#929).
         let grid_r = Rect::from_min_size(pos2(gx, body.top()), vec2(4.0 * PAD_W, body.height()));
-        if pointer.is_some_and(|pp| grid_r.contains(pp)) {
+        if ui.rect_contains_pointer(grid_r) {
             let notches: f32 = ui.input(|i| {
                 i.events.iter().map(|e| match e {
                     egui::Event::MouseWheel { unit, delta, .. } => match unit {
@@ -434,13 +447,9 @@ impl App {
                 let mut fx_x = row.left() + 58.0;
                 let devs = d.kit_returns.get(k).map(|c| c.devices.clone()).unwrap_or_default();
                 let mut remove: Option<u64> = None;
-                for (j, dv) in devs.iter().enumerate() {
+                for (j, chip) in self.fx_chips(ui, d.uid, Id::new(("kitret_scroll", d.uid, k)), Rect::from_min_max(pos2(fx_x, row.top()), pos2(row.right() - 24.0, row.top() + 16.0)), &devs, &mut fx_x) {
+                    let dv = &devs[j];
                     let name = dv.display_name();
-                    let w = (name.len() as f32 * 6.0 + 22.0).clamp(46.0, 110.0);
-                    let chip = Rect::from_min_size(pos2(fx_x, row.top()), vec2(w, 16.0));
-                    if chip.right() > row.right() - 24.0 {
-                        break;
-                    }
                     let editing = self.kit_fx_edit == Some((d.uid, dv.uid));
                     p.rect_filled(chip, crate::theme::rr(2.0), if editing { crate::theme::g(76) } else { crate::theme::g(56) });
                     let dot = pos2(chip.left() + 7.0, chip.center().y);
@@ -465,7 +474,6 @@ impl App {
                         }
                     });
                     self.hint(&r, &name, "An effect on the kit's return chain: every pad's send to it plays through it. Click to edit, the dot switches it, right-click removes it.");
-                    fx_x = chip.right() + 3.0;
                 }
                 let ab = Rect::from_min_size(pos2(fx_x, row.top()), vec2(18.0, 16.0));
                 let ar = crate::craftpress::press_sense(ui, Id::new(("kitret_add", d.uid, k)), ab, "Add Return Effect", Sense::CLICK);
@@ -557,13 +565,10 @@ impl App {
             // (where the waveform ends and the knob row starts)
             let wave_bottom = pr.top() + 18.0 + (pr.height() - 18.0) * 0.5;
             if let Some(ci) = ci {
-                for (k, dv) in d.chains[ci].devices.iter().enumerate() {
+                let devs = &d.chains[ci].devices;
+                for (k, cr) in self.fx_chips(ui, d.uid, Id::new(("kitfx_scroll", d.uid, i)), Rect::from_min_max(pos2(fx_x, fx_y), pos2(pr.right() - 26.0, fx_y + 16.0)), devs, &mut fx_x) {
+                    let dv = &devs[k];
                     let name = dv.display_name();
-                    let w = (name.len() as f32 * 6.0 + 22.0).clamp(46.0, 110.0);
-                    let cr = Rect::from_min_size(pos2(fx_x, fx_y), vec2(w, 16.0));
-                    if cr.right() > pr.right() - 26.0 {
-                        break;
-                    }
                     let editing = self.kit_fx_edit == Some((d.uid, dv.uid));
                     p.rect_filled(cr, crate::theme::rr(2.0), if editing { crate::theme::g(76) } else { crate::theme::g(56) });
                     let dot = pos2(cr.left() + 7.0, cr.center().y);
@@ -586,7 +591,6 @@ impl App {
                         }
                     });
                     self.hint(&r, &name, "This pad's own effect. Click to edit it, the dot switches it on or off, right-click to remove it.");
-                    fx_x = cr.right() + 3.0;
                 }
             }
             // the pad's sends to the kit's return chains A and B (drag up or down), one above the
@@ -962,6 +966,57 @@ mod pad_fx_remove_tests {
             }
         }
         assert!(!sends[0].intersects(sends[1]), "the two sends apart");
+    }
+
+    /// Every effect on a pad, and on a kit's return, can be scrolled to and picked, with + clear of
+    /// them; the effect being edited is in view (#1290).
+    #[test]
+    fn every_effect_on_a_pad_or_a_return_can_be_reached() {
+        for ret in [false, true] {
+            let mut app = App::for_tests();
+            let t = app.song.tracks[0].uid;
+            let fx: Vec<Device> = (0..7).map(|_| app.song.device("compressor").unwrap()).collect();
+            let uids: Vec<u64> = fx.iter().map(|d| d.uid).collect();
+            let mut kit = app.song.device("drum_kit").unwrap();
+            let chain = Chain { name: "Pad 1".into(), key_lo: 0, key_hi: 0, devices: fx, ..Default::default() };
+            kit.show_chains = true;
+            if ret {
+                kit.kit_returns = vec![chain, Chain::default()];
+            } else {
+                kit.chains = vec![chain];
+            }
+            kit.sel_pad = 0;
+            let d = kit.clone();
+            let mut nd = kit;
+            let mut h = crate::testui::Harness::new(1400.0, 400.0);
+            let body = h.area;
+            let mut changed = false;
+            let chip = |k: usize| if ret { Id::new(("kitret", d.uid, 0usize, k)) } else { Id::new(("kitfx", d.uid, 0usize, k)) };
+            let (row, plus) = if ret { (Id::new(("kitret_scroll", d.uid, 0usize)), Id::new(("kitret_add", d.uid, 0usize))) } else { (Id::new(("kitfx_scroll", d.uid, 0usize)), Id::new(("kitfx_add", d.uid, 0usize))) };
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(h.rect_of(chip(6)).is_none(), "seven don't fit");
+            for _ in 0..7 {
+                if h.rect_of(chip(6)).is_some() {
+                    break;
+                }
+                let a = h.rect_of(row.with("right")).unwrap_or_else(|| panic!("no arrow, ret {ret}: chips {:?}", (0..7).map(|k| h.rect_of(chip(k))).collect::<Vec<_>>())).center();
+                h.click(a, false, &mut view);
+            }
+            let last = h.rect_of(chip(6)).expect("the last effect is reached");
+            let (plus, arrows) = (h.rect_of(plus).expect("+"), h.rect_of(row.with("left")).unwrap().union(h.rect_of(row.with("right")).unwrap()));
+            assert!(!plus.intersects(last) && !plus.intersects(arrows) && !arrows.intersects(last), "+ {plus:?}, arrows {arrows:?}, chip {last:?}");
+            h.click(last.center(), false, &mut view);
+            drop(view);
+            assert_eq!(app.kit_fx_edit, Some((d.uid, uids[6])), "the last effect is picked");
+            // another one picked elsewhere (its window, a new effect): its chip comes into view
+            app.kit_fx_edit = Some((d.uid, uids[0]));
+            let mut view = |ui: &mut egui::Ui| app.kit_rack(ui, body, &d, &mut nd, &mut changed, t);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(h.rect_of(chip(0)).is_some());
+        }
     }
 }
 

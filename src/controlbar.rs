@@ -24,6 +24,11 @@ pub const LAUNCH_QUANTS: [(&str, f64, &str); 14] = [
     ("1/32", 0.125, ""),
 ];
 
+/// Launch quantization `q` (beats) as the menus call it; one that isn't among them by its beats.
+pub fn quant_name(q: f64) -> String {
+    LAUNCH_QUANTS.iter().find(|(_, v, _)| (v - q).abs() < 1e-6).map_or_else(|| format!("{} beats", (q * 1000.0).round() / 1000.0), |(n, ..)| n.to_string())
+}
+
 #[allow(non_snake_case)]
 fn FIELD_TXT() -> Color32 {
     crate::theme::g(205)
@@ -580,7 +585,7 @@ impl App {
         let qf = at(302.0, 58.0);
         let qresp = crate::craftpress::press(ui, Id::new("cb_quant"), qf, cb_name("cb_quant"), crate::craftpress::Kind::Button, None, false);
         field(&p, qf, qresp.hovered());
-        let cur_q = quants.iter().find(|q| (q.1 - self.song.quant).abs() < 1e-6).map(|q| q.0).unwrap_or("1 Bar");
+        let cur_q = quant_name(self.song.quant);
         p.text(pos2(qf.left() + 6.0, cy), Align2::LEFT_CENTER, cur_q, font.clone(), FIELD_TXT());
         crate::widgets::chevron(&p, pos2(qf.right() - 8.0, cy), GLYPH(), 1.4);
         egui::Popup::menu(&qresp).style(crate::menus::themed_popup).show(|ui| {

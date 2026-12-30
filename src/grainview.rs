@@ -262,9 +262,11 @@ impl App {
             let (wheel, zd, shift) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.shift));
             if (zd - 1.0).abs() > 1e-4 {
                 if let Some(pp) = resp.hover_pos() {
+                    // (what is under the pointer stays there: put in the middle, each step
+                    // aimed at the next spot along and the view ran away - #1295)
                     let at = x2f(pp.x);
                     zoom = (zoom * zd).clamp(1.0, 64.0);
-                    mid_f = at;
+                    mid_f = at + (0.5 - (pp.x - wave.left()) / wave.width()) / zoom;
                 }
             } else if shift && (wheel.y + wheel.x).abs() > 0.1 {
                 mid_f -= (wheel.y + wheel.x) * 0.002 / zoom;
@@ -518,5 +520,37 @@ mod wheel_zoom_tests {
         let after = zoom(&h);
         drop(view);
         assert!(after > before, "zoomed in: {before} -> {after}");
+    }
+
+    /// What lies under the pointer stays under it, step after step (#1295).
+    #[test]
+    fn ctrl_and_the_wheel_zoom_around_the_pointer() {
+        for frac in [0.2f32, 0.5, 0.8] {
+            let mut app = App::for_tests();
+            let mut d = app.song.device("grain_stream").expect("a Grain Stream");
+            d.sample = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.1; 48_000]]))) });
+            let mut h = crate::testui::Harness::new(800.0, 400.0);
+            let wr = Rect::from_min_size(pos2(20.0, 20.0), vec2(600.0, 200.0));
+            let mut view = |ui: &mut egui::Ui| {
+                let p = ui.painter().clone();
+                app.sample_view(ui, &p, wr, &d, &mut d.clone(), &mut false);
+            };
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let wave = h.rect_of(Id::new(("grain_wave", d.uid))).expect("the waveform");
+            let at = pos2(wave.left() + wave.width() * frac, wave.center().y);
+            h.mods = egui::Modifiers::CTRL;
+            h.frame(vec![Event::PointerMoved(at)], &mut view);
+            let mut zoom = 1.0;
+            for _ in 0..6 {
+                h.frame(vec![Event::MouseWheel { unit: MouseWheelUnit::Line, delta: vec2(0.0, 1.0), modifiers: egui::Modifiers::CTRL, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }], &mut view);
+                h.frame(vec![], &mut view);
+                let (z, mid) = h.ctx.data(|m| m.get_temp::<(f32, f32)>(Id::new(("grain_zoom", d.uid)))).unwrap();
+                let under = mid + (frac - 0.5) / z;
+                assert!((under - frac).abs() < 0.002, "zoom {z}: {under} under the pointer, not {frac}");
+                assert!(z > zoom, "it zooms");
+                zoom = z;
+            }
+        }
     }
 }

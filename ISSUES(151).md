@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 124 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 132 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 26 | Nothing to verify yet |
+| Open, not fixed (here) | 18 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -333,9 +333,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1285 | Interface | Medium | Use It on an assistant's proposal replaces the person's unsaved script with no question | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
 | 1286 | Interface | Medium | The Automation Arm button does nothing | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
 | 1287 | Interface | Medium | After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
-| 1288 | Interface | Medium | Only the first few stored macro variations of a rack can be reached | Open | 2026-12-30 19:20 |  |  |
-| 1289 | Interface | Medium | A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there | Open | 2026-12-30 19:20 |  |  |
-| 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Open | 2026-12-30 19:20 |  |  |
+| 1288 | Interface | Medium | Only the first few stored macro variations of a rack can be reached | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
+| 1289 | Interface | Medium | A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
+| 1290 | Interface | Medium | Effects on a drum pad past the first few can't be reached | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
 | 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:38 |  |
 | 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
 | 1294 | Interface | Medium | The crossfader's position is not part of the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:30 |  |
@@ -351,13 +351,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1276 | Interface | Low | Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
 | 1277 | Interface | Low | Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
 | 1281 | Interface | Low | The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
-| 1291 | Interface | Low | The high edge of a narrow key, velocity or chain-select zone can't be dragged | Open | 2026-12-30 19:20 |  |  |
-| 1295 | Interface | Low | Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it | Open | 2026-12-30 19:20 |  |  |
-| 1297 | Interface | Low | Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set | Open | 2026-12-30 19:20 |  |  |
+| 1291 | Interface | Low | The high edge of a narrow key, velocity or chain-select zone can't be dragged | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
+| 1295 | Interface | Low | Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
+| 1297 | Interface | Low | Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
 | 1298 | Interface | Low | Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:24 |  |
 | 1299 | Interface | Low | Add Interval can freeze the window on a clip with very many notes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
-| 1300 | Interface | Low | The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet | Open | 2026-12-30 19:20 |  |  |
-| 1301 | Interface | Low | The Auto Pan's display shows the wrong speed | Open | 2026-12-30 19:20 |  |  |
+| 1300 | Interface | Low | The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
+| 1301 | Interface | Low | The Auto Pan's display shows the wrong speed | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:00 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1246 | Instruments and effects | High | The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
 | 1247 | Instruments and effects | Medium | Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |

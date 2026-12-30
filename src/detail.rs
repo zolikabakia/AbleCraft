@@ -729,7 +729,11 @@ impl App {
                 let dr = Rect::from_min_max(pos2(r.left() + 4.0, title.bottom() + 4.0), pos2(r.left() + 4.0 + disp_w, r.bottom() - 4.0));
                 let sr = self.engine.lock().sr;
                 let mut live = vec![];
-                let edits = crate::devview::device_display(ui, dr, &nd, self.probes.get(&d.uid), sr, self.song.tempo, &mut live);
+                // (the tempo and the bar's length where the song is)
+                let (num, den) = self.song.sig_at(self.rv.beat);
+                let tempo = if self.rv.playing && self.rv.tempo > 0.0 { self.rv.tempo } else { self.song.tempo };
+                let time = (tempo, num as f64 * 4.0 / den.max(1) as f64);
+                let edits = crate::devview::device_display(ui, dr, &nd, self.probes.get(&d.uid), sr, time, &mut live);
                 for (k, v) in edits {
                     if let (Some(slot), Some(pi)) = (nd.params.get_mut(k), info.params.get(k)) {
                         *slot = pi.clamp(v);
@@ -1795,7 +1799,7 @@ impl App {
         // (smoothed deltas, scroll areas, other panels) can re-interpret the
         // same notch and make the zoom jump back.
         if let Some(hp) = ui.input(|i| i.pointer.hover_pos())
-            && r.contains(hp) {
+            && ui.rect_contains_pointer(r) {
                 let mut v_step = 0.0f32;
                 let mut h_step = 0.0f32;
                 let mut pinch = 1.0f32;

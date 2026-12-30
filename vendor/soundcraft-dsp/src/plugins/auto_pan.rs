@@ -84,6 +84,14 @@ fn duration_quarters(duration: usize, bar: f64) -> f64 {
     }
 }
 
+/// LFO frequency in cycles per second for Rate `rate` (BPM), or the song's tempo when `linked` to
+/// one, and Duration choice `duration` in a bar of `bar` quarter notes. AbleCraft's display of the
+/// device shows the same (#1301).
+pub fn lfo_hz(rate: f32, linked: Option<f64>, duration: usize, bar: f64) -> f64 {
+    let tempo = linked.filter(|t| t.is_finite() && *t > 0.0).unwrap_or(f64::from(rate));
+    tempo / 60.0 / duration_quarters(duration, bar)
+}
+
 /// Number of bars in a bar-based Duration choice.
 fn duration_bars(duration: usize) -> Option<i64> {
     match duration {
@@ -214,12 +222,7 @@ impl AutoPan {
 
     /// LFO frequency in cycles per second.
     fn lfo_hz(&self) -> f64 {
-        let tempo = if self.p.on(9) && self.transport.tempo.is_finite() && self.transport.tempo > 0.0 {
-            self.transport.tempo
-        } else {
-            f64::from(self.p.v(5))
-        };
-        tempo / 60.0 / duration_quarters(self.p.choice(10), self.bar_quarters())
+        lfo_hz(self.p.v(5), self.p.on(9).then_some(self.transport.tempo), self.p.choice(10), self.bar_quarters())
     }
 
     fn bar_quarters(&self) -> f64 {

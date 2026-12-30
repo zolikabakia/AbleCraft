@@ -113,8 +113,8 @@ pub fn middle_drag(ui: &Ui, r: Rect) -> Option<Vec2> {
 /// How far a row of columns in `area` is to move left on this frame: the wheel sideways, or up and
 /// down with Shift, over it, and a middle-button drag begun in it.
 pub fn sideways(ui: &Ui, area: Rect) -> f32 {
+    let over = ui.rect_contains_pointer(area);
     let wheel = ui.input(|i| {
-        let over = i.pointer.hover_pos().is_some_and(|p| area.contains(p));
         let d = i.smooth_scroll_delta;
         if !over { 0.0 } else if i.modifiers.shift { d.x + d.y } else { d.x }
     });
@@ -224,7 +224,8 @@ pub fn list_first(ui: &Ui, id: egui::Id, area: Rect, total: usize, shown: usize,
     let (mut first, last_sel): (usize, Option<usize>) = ui.ctx().data(|d| d.get_temp(id)).unwrap_or((0, None));
     let shown = shown.max(1);
     if total > shown {
-        let over = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.contains(p));
+        // (a menu or a window lying over the list takes the wheel itself - #1297)
+        let over = ui.rect_contains_pointer(area);
         let wheel: f32 = if over { ui.input(|i| i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum()) } else { 0.0 };
         if wheel > 0.0 {
             first = first.saturating_sub(1);
@@ -242,6 +243,54 @@ pub fn list_first(ui: &Ui, id: egui::Id, area: Rect, total: usize, shown: usize,
     first = first.min(total.saturating_sub(shown));
     ui.ctx().data_mut(|d| d.insert_temp(id, (first, sel)));
     first
+}
+
+/// A row of items `widths` wide, 3 points apart, along `r`: which are shown, and where. When they
+/// don't all fit, arrows at the row's end scroll it, and `sel` (the picked item) is brought into
+/// view when it changes: items past the edge were left out with no way to reach them (#790,
+/// #1288, #1290). The arrows are `id.with("left")` and `id.with("right")`.
+pub fn list_row(ui: &Ui, id: egui::Id, r: Rect, widths: &[f32], sel: Option<usize>) -> Vec<(usize, Rect)> {
+    let n = widths.len();
+    let all_fit = widths.iter().map(|w| w + 3.0).sum::<f32>() - 3.0 <= r.width();
+    let end = if all_fit { r.right() } else { r.right() - 38.0 };
+    // (the items shown starting with `f`: one at least)
+    let from = |f: usize| {
+        let mut x = r.left();
+        let mut out: Vec<(usize, Rect)> = vec![];
+        for (k, &w) in widths.iter().enumerate().skip(f) {
+            if x + w > end && k > f {
+                break;
+            }
+            out.push((k, Rect::from_min_size(pos2(x, r.top()), vec2(w, r.height()))));
+            x += w + 3.0;
+        }
+        out
+    };
+    let (mut first, last_sel): (usize, Option<usize>) = ui.ctx().data(|d| d.get_temp(id)).unwrap_or((0, None));
+    first = if all_fit { 0 } else { first.min(n - 1) };
+    if let Some(s) = sel.filter(|s| !all_fit && *s < n && last_sel != Some(*s)) {
+        first = first.min(s);
+        while s >= first + from(first).len() {
+            first += 1;
+        }
+    }
+    // (never scrolled further than the last items filling the row)
+    while first > 0 && first - 1 + from(first - 1).len() >= n {
+        first -= 1;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, (first, sel)));
+    let shown = from(first);
+    if !all_fit {
+        let right = Rect::from_min_size(pos2(r.right() - 17.0, r.center().y - 8.0), vec2(17.0, 16.0));
+        let left = right.translate(vec2(-19.0, 0.0));
+        if list_arrow(ui, left, id.with("left"), 2, first > 0) {
+            list_scroll(ui, id, -1);
+        }
+        if list_arrow(ui, right, id.with("right"), 3, first + shown.len() < n) {
+            list_scroll(ui, id, 1);
+        }
+    }
+    shown
 }
 
 /// Moves list `id` (see `list_first`) by `by` items; it is kept in range when next drawn.
@@ -1109,5 +1158,103 @@ mod drag_step_tests {
         };
         assert_eq!(drag(&[5.0, 5.0, 5.0], &mut h), 2, "2.5 steps up: 2");
         assert_eq!(drag(&[3.6], &mut h), 0, "then 0.6 of a step: none");
+    }
+}
+
+/// The wheel over a window or a menu lying on a panel is not the panel's (#1297).
+#[cfg(test)]
+mod wheel_under_a_window_tests {
+    use super::*;
+    use crate::app::{App, DetailMode, View};
+    use crate::model::{Chain, Clip, TrackKind, TrackRef};
+    use egui::{Event, Id};
+
+    type View_ = fn(&mut App, &mut Ui);
+    type State = fn(&App, &egui::Context) -> String;
+
+    fn clip_panel(app: &mut App, ui: &mut Ui) {
+        let mut clip = Clip::midi("a", [0, 0, 0], 4.0);
+        let r = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 300.0));
+        app.clip_panel(ui, r, &mut clip, &mut false);
+    }
+
+    #[test]
+    fn the_wheel_over_a_window_leaves_the_panel_beneath() {
+        // each panel: drawn how, the pointer where, the wheel how, and what must not move
+        let panels: Vec<(&str, View_, Pos2, Vec2, State)> = vec![
+            ("the kit's pads", |a, ui| a.detail_view(ui), pos2(150.0, 150.0), vec2(0.0, 1.0), |a, _| a.song.tracks[0].devices[0].pad_view.to_string()),
+            ("the rack's chains", |a, ui| a.detail_view(ui), Pos2::ZERO, vec2(0.0, -1.0), |a, c| format!("{:?}", c.data(|d| d.get_temp::<(usize, Option<usize>)>(Id::new(("rk_chain_scroll", a.song.tracks[1].devices[0].uid)))))),
+            ("the clip panel", clip_panel, pos2(100.0, 100.0), vec2(0.0, -3.0), |_, c| format!("{:?}", c.data(|d| d.get_temp::<f32>(Id::new("clippanel_scroll"))))),
+            ("the scenes", |a, ui| a.session_view(ui), pos2(120.0, 150.0), vec2(0.0, -3.0), |a, _| a.session_scroll_y.to_string()),
+            ("the session's tracks", |a, ui| a.session_view(ui), pos2(120.0, 150.0), vec2(-3.0, 0.0), |a, _| a.session_scroll_x.to_string()),
+            ("the timeline", |a, ui| a.arrange_view(ui), pos2(400.0, 150.0), vec2(-3.0, 0.0), |a, _| a.arr_scroll.to_string()),
+        ];
+        for (what, draw, at, wheel, state) in panels {
+            let moved = |covered: bool| {
+                let mut app = App::for_tests();
+                app.song = crate::model::Song::empty();
+                for _ in 0..30 {
+                    app.song.add_track(TrackKind::Midi, 0);
+                }
+                app.song.scenes = (0..60).map(|k| crate::model::Scene::new(k.to_string())).collect();
+                app.song.fix();
+                app.song.tracks[0].devices = vec![app.song.device("drum_kit").unwrap()];
+                let mut rack = app.song.device("rack").unwrap();
+                rack.chains = (0..12).map(|k| Chain { name: format!("Chain {k}"), ..Default::default() }).collect();
+                let ru = rack.uid;
+                app.song.tracks[1].devices = vec![rack];
+                app.finish_edit();
+                let racks = what == "the rack's chains";
+                app.sel.set_track(TrackRef::Track(usize::from(racks)));
+                app.view = if what == "the timeline" { View::Arrange } else { View::Session };
+                app.arr_scroll = 20.0;
+                app.show_mixer = false;
+                app.detail = DetailMode::Devices;
+                app.show_detail = true;
+                let mut h = crate::testui::Harness::new(1200.0, if what.starts_with("the s") { 700.0 } else { 300.0 });
+                for _ in 0..3 {
+                    h.frame(vec![], &mut |ui: &mut Ui| draw(&mut app, ui));
+                }
+                let kit = app.song.tracks[0].devices[0].clone();
+                let at = if racks {
+                    h.rect_of(Id::new(("rk_ch", ru, 0usize))).expect("a chain").center()
+                } else if what.contains("pads") {
+                    h.rect_of(Id::new(("kitpad", kit.uid, kit.pad_view as usize))).expect("a pad").center()
+                } else {
+                    at
+                };
+                let mut view = |ui: &mut Ui| {
+                    draw(&mut app, ui);
+                    if covered {
+                        egui::Area::new(Id::new("a window on top")).order(egui::Order::Foreground).fixed_pos(at - vec2(40.0, 40.0)).show(ui.ctx(), |ui| {
+                            ui.allocate_exact_size(vec2(80.0, 80.0), Sense::click());
+                        });
+                    }
+                };
+                h.frame(vec![Event::PointerMoved(at)], &mut view);
+                h.frame(vec![Event::PointerMoved(at)], &mut view);
+                let ctx = h.ctx.clone();
+                let turn = Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: wheel, modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+                h.frame(vec![turn], &mut view);
+                for _ in 0..4 {
+                    h.frame(vec![], &mut view);
+                }
+                state(&app, &ctx)
+            };
+            let still = {
+                // (the same with no wheel: what the state is to begin with)
+                let mut app = App::for_tests();
+                app.arr_scroll = 20.0;
+                match what {
+                    "the kit's pads" => app.song.device("drum_kit").unwrap().pad_view.to_string(),
+                    "the rack's chains" => format!("{:?}", Some((0usize, Some(0usize)))),
+                    "the clip panel" => format!("{:?}", Some(0.0f32)),
+                    "the timeline" => "20".to_string(),
+                    _ => "0".to_string(),
+                }
+            };
+            assert_ne!(moved(false), still, "{what} takes the wheel");
+            assert_eq!(moved(true), still, "{what} under a window");
+        }
     }
 }
