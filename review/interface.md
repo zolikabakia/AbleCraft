@@ -111,19 +111,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1206. The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end (Low)
+### - [x] 1206. The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 16:37 UTC, commit `6a67209f` (Validation of cycle 14)
+- **Fixed:** 2026-12-30 21:24 UTC. The insert mark is kept with the clip it was set in (by the clip's id), and is there only in that clip: a paste elsewhere goes to the clip's start.
+- **To verify:** `detail::editor_use_tests::the_insert_mark_stays_with_its_clip` (set by a click in a long clip, notes pasted into a short one, and back).
 
 `src/app.rs:5488`: By reading only: `pr_insert` is not cleared when another clip is shown, and since #1152 a paste of notes uses it. Example: Click at beat 32 in a long clip, open a 4-beat clip and paste notes: they land at beat 32, past the end of the clip, and are not heard.
 
 **Fix:** Clear it when the shown clip changes, or hold it within the clip.
 
-### - [ ] 1207. An assistant's edit lets go of the locator the person picked (Low)
+### - [x] 1207. An assistant's edit lets go of the locator the person picked (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 16:37 UTC, commit `6a67209f` (Validation of cycle 14)
+- **Fixed:** 2026-12-30 21:24 UTC. Putting the selection back after an assistant's edit is not counted as a pick (`Selection::put_back`).
+- **To verify:** `app::app_tests::an_assistants_edit_keeps_the_picked_locator` (a set_mix call, then Delete).
 
 `src/mcp_live.rs:1491`: By reading only: putting the selection back after an assistant's edit calls `set_track`, which counts as a new pick, so since #1148 the person's picked locator is let go. Example: Pick a locator, let an assistant change a volume, then press Delete: the locator is no longer picked, so Delete goes to the selected track instead.
 
@@ -206,28 +210,34 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Call sync_engine_now() when tempo_outside_history returns true, and test the engine's tempo as well as song.tempo.
 
-### - [ ] 1268. Dropping several audio files from the desktop on an Arrangement track keeps only the last one (Medium)
+### - [x] 1268. Dropping several audio files from the desktop on an Arrangement track keeps only the last one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:24 UTC. Files dropped from the desktop go through the same placing as Import Audio (`add_audio_files`): one after another on a lane, in the following empty slots in the Session. #164 had changed the menu command only.
+- **To verify:** `app::app_tests::dropping_several_files_keeps_them_all` (three files dropped on a lane and on a slot), and `importing_several_files_keeps_them_all`.
 
 `src/app.rs:8159`: Every file gets the same drop target and beat, and each new clip replaces what lies there. #164 fixed this for Import Audio only. Example: Select three WAV files in Explorer and drop them at bar 5 of an audio track: only the third remains where all three landed.
 
 **Fix:** Place the dropped files one after another, as import_audio_files does, for Arrangement lanes and also for Session slots.
 
-### - [ ] 1269. Delete can remove the clips in an old time selection instead of what was picked last (Medium)
+### - [x] 1269. Delete can remove the clips in an old time selection instead of what was picked last (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:24 UTC. The time selection is let go wherever something else is picked: a clip dragged by its title, its edge or its fade, a locator (also by a right-click), and - the same mistake - a track's title and a device.
+- **To verify:** `arrange::menu_delete_tests::delete_takes_what_was_picked_after_the_time_selection` (each of them, then Delete).
 
 `src/arrange.rs:741`: Only a plain click on a clip clears arr_sel. Dragging a clip by its title (760), resizing it (796), dragging its fade (843), or clicking a locator's triangle (1553) picks that thing but keeps the time selection, which delete_selection tries first. Example: Select bars 1-4 over some clips, then click a locator at bar 20 (or drag a clip at bar 20 by its title) and press Delete: the clips in bars 1-4 are deleted and the locator or clip stays.
 
 **Fix:** Clear arr_sel wherever one of these picks something outside the time selection.
 
-### - [ ] 1270. Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch (Medium)
+### - [x] 1270. Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:24 UTC. Delete, Cut, Copy, Duplicate and Import Audio use the picked clip only while the view that shows it is up (`shown_clip`), and say where it is otherwise; the pick itself stays, so it is there after switching back. #816 had looked at a Session clip under Delete and Cut only.
+- **To verify:** `app::app_tests::a_clip_picked_in_the_other_view_is_left_alone` (four commands both ways round, and Import Audio).
 
 `src/app.rs:3573`: Duplicate, Copy (5298) and Import Audio (5195) use a leftover Session slot in the Arrangement. In the Session View, Delete (3397) and Cut (5333) remove a leftover Arrangement clip. #816 guarded only the Session half of Delete and Cut. Example: Pick a clip in the Arrangement, press Tab to the Session View and press Delete: the unseen Arrangement clip is deleted. The other way round, Ctrl+D copies an unseen Session clip and may insert a scene.
 
@@ -288,10 +298,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear take_pass and rec_notes in replace_song.
 
-### - [ ] 1276. Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid (Low)
+### - [x] 1276. Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:24 UTC. The track a copied clip came from is forgotten when another Set comes in, whoever brings it.
+- **To verify:** `app::app_tests::paste_bounced_never_uses_another_sets_track`.
 
 `src/app.rs:5921`: Example: Copy a clip from a synth track, open another Set whose track with the same uid is a drum kit, then choose Paste Bounced Audio: the clip is rendered through the drum kit.
 
@@ -510,10 +522,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use `ui.rect_contains_pointer(...)`, as the kit's chain list does.
 
-### - [ ] 1298. Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled (Low)
+### - [x] 1298. Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 21:24 UTC. Edit > Delete can be chosen while a device is picked.
+- **To verify:** `app::app_tests::the_edit_menus_delete_takes_a_picked_device_anywhere` (on a return and on Main, through the menu).
 
 `src/menus.rs:420`: The entry's condition checks only clips, tracks and a time selection. Example: Click a device on a return track and open the Edit menu. Cut and Copy work, but Delete can't be chosen.
 

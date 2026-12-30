@@ -596,7 +596,8 @@ pub struct App {
     /// the piano roll's listen toggle: notes and keys you touch are heard
     pub pr_preview: bool,
     /// the note editor's insert mark (a beat), set by clicking empty grid
-    pub pr_insert: Option<f64>,
+    /// (with the clip it was set in, by its id: `insert_mark`)
+    pub pr_insert: Option<(u64, f64)>,
     /// the lane under the notes shows (and edits) each note's chance instead of its velocity
     pub pr_lane_chance: bool,
     /// the note editor was the last place clicked, so the arrow keys move its notes
@@ -3435,6 +3436,23 @@ impl App {
         true
     }
 
+    /// The picked clip while the view that shows it is up. A pick outlives a switch between the
+    /// Session View and the Arrangement, and Delete, Cut, Copy, Duplicate and Import Audio took a
+    /// clip that wasn't on screen (#1270; #816 had this for Delete and Cut in the Arrangement
+    /// only).
+    pub fn shown_clip(&self) -> Option<ClipSel> {
+        self.sel.clip().filter(|c| matches!(c, ClipSel::Slot(..)) == (self.view == View::Session))
+    }
+
+    /// Whether the picked clip is in the other view, saying so when it is.
+    fn clip_is_elsewhere(&mut self) -> bool {
+        let there = self.sel.clip().is_some() && self.shown_clip().is_none();
+        if there {
+            self.notify(&format!("The picked clip is in the {}: press Tab to go there, or pick something here.", if self.view == View::Session { "Arrangement" } else { "Session View" }));
+        }
+        there
+    }
+
     pub fn delete_selected(&mut self) {
         // (a locator only when no clip is selected: picking a clip afterwards must win - Del
         // deleted the old locator instead of the clip before)
@@ -3451,8 +3469,6 @@ impl App {
         if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes() {
             return;
         }
-        // (Session clips only while the Session View shows them: a pick made there outlives a
-        // switch to the Arrangement, where Delete emptied a block no longer shown - #816)
         let session = self.view == View::Session;
         // a Shift block of slots: every clip in it, none on a frozen track (as in the Arrangement)
         if session && let Some((ts, a, b)) = self.slot_block() {
@@ -3484,11 +3500,12 @@ impl App {
                 }
                 return;
             }
+        if self.clip_is_elsewhere() {
+            return;
+        }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
-                if session {
-                    self.delete_slot_clip(t, s);
-                }
+                self.delete_slot_clip(t, s);
             }
             Some(ClipSel::Arr(t, i)) => {
                 // every Ctrl+clicked clip with the focused one (#622), highest first on each
@@ -3673,6 +3690,9 @@ impl App {
     }
 
     pub fn duplicate_selected(&mut self) {
+        if self.clip_is_elsewhere() {
+            return;
+        }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
                 // (not on a frozen track: Unfreeze would drop the copy - #669)
@@ -4784,6 +4804,8 @@ impl App {
         self.sel.notes_mut().clear();
         self.sel.set_track(TrackRef::Track(0));
         self.start_marker = 0.0;
+        // (a track id of the Set before: Paste Bounced Audio took the track that has it here - #1276)
+        self.clip_src = None;
         self.validate_selection();
     }
 
@@ -5432,30 +5454,32 @@ impl App {
     /// next empty slots, or one after another on the timeline from the insert marker - not all
     /// into one place, each replacing the one before.
     pub fn import_audio_files(&mut self, files: Vec<PathBuf>) {
-        let mut slot = match self.sel.clip() {
-            Some(ClipSel::Slot(t, s)) => Some((t, s)),
-            _ => None,
+        let target = match (self.shown_clip(), self.sel.track()) {
+            (Some(ClipSel::Slot(t, s)), _) => DropTarget::Slot(t, s),
+            (_, TrackRef::Track(i)) if self.view == View::Arrange => DropTarget::ArrLane(i, self.start_marker),
+            (_, r) => DropTarget::Track(r),
         };
-        let mut at = self.start_marker;
+        self.add_audio_files(files, target);
+    }
+
+    /// Several audio files put at `target`, from Import Audio or dropped from the desktop - which
+    /// put them all in one place, and only the last was left (#1268).
+    fn add_audio_files(&mut self, files: Vec<PathBuf>, mut target: DropTarget) {
         for (k, f) in files.into_iter().enumerate() {
-            let target = match (slot, self.sel.track()) {
-                (Some((t, s)), _) => {
-                    // (the first file goes where asked; the next ones into the following empty slots)
-                    let s = if k == 0 { Some(s) } else { self.song.tracks.get(t).and_then(|tr| (s..tr.slots.len()).find(|&j| tr.slots[j].is_none())) };
-                    let Some(s) = s else {
+            // (the first file goes where asked; the next ones into the following empty slots)
+            if let DropTarget::Slot(t, s) = target
+                && k > 0 {
+                    let Some(s) = self.song.tracks.get(t).and_then(|tr| (s..tr.slots.len()).find(|&j| tr.slots[j].is_none())) else {
                         self.notify("No more empty slots below: the rest of the files were not imported.");
                         return;
                     };
-                    slot = Some((t, s));
-                    DropTarget::Slot(t, s)
+                    target = DropTarget::Slot(t, s);
                 }
-                (None, TrackRef::Track(i)) if self.view == View::Arrange => DropTarget::ArrLane(i, at),
-                (None, r) => DropTarget::Track(r),
-            };
             self.add_item(&BrowserItem::Sample(f), target);
             if let DropTarget::ArrLane(i, a) = target {
                 // the next one starts where this one ends
-                at = self.song.tracks.get(i).map_or(a, |t| t.arrangement.iter().filter(|c| (c.start - a).abs() < 1e-9).map(|c| c.start + c.len).fold(a, f64::max));
+                let at = self.song.tracks.get(i).map_or(a, |t| t.arrangement.iter().filter(|c| (c.start - a).abs() < 1e-9).map(|c| c.start + c.len).fold(a, f64::max));
+                target = DropTarget::ArrLane(i, at);
             }
         }
     }
@@ -5552,14 +5576,16 @@ impl App {
                 }
                 return;
             }
+        if self.clip_is_elsewhere() {
+            return;
+        }
         match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => {
                 if let Some(c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() {
                     self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
                     self.set_clipboard(Clipboard::Clip(c));
                     self.notify("Copied clip");
-                    // (a Session clip is cut only where it is shown - #816)
-                    if cut && self.view == View::Session {
+                    if cut {
                         // (with a block of slots picked, Cut takes the one clip it copied - not
                         // the whole block, which the clipboard doesn't hold)
                         if self.slot_block().is_some() {
@@ -5723,7 +5749,7 @@ impl App {
                 // after the picked notes; with none picked, at the insert mark a click on the
                 // empty grid sets (it was never read: they went to the clip's start - #1152)
                 let at = if self.sel.notes().is_empty() {
-                    self.pr_insert.unwrap_or(0.0)
+                    self.clip_ref(sel).and_then(|c| self.insert_mark(c.id)).unwrap_or(0.0)
                 } else {
                     self.sel.notes().iter().filter_map(|i| self.clip_ref(sel).and_then(|c| c.notes.get(*i)).map(|n| n.start + n.len)).fold(0.0, f64::max)
                 };
@@ -6247,7 +6273,16 @@ impl App {
         // on the track
         self.sel.set_clip(None);
         self.sel_scene = None;
+        self.arr_sel = None;
         self.head_sel_at = Some((tr, self.sel.clip()));
+    }
+
+    /// Picks device `di` of the shown chain (a click on it, or its title dragged): the clip and
+    /// the time selection are let go, so Delete takes the device (#1269).
+    pub fn pick_device(&mut self, di: usize) {
+        self.sel.set_device(Some(di));
+        self.sel.set_clip(None);
+        self.arr_sel = None;
     }
 
     /// The scene picked in the Main column, while nothing else has been picked since.
@@ -8422,17 +8457,18 @@ impl App {
         }
         // files dragged in from the desktop
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        // onto the track under the pointer, else a new track
+        let target = ctx
+            .pointer_hover_pos()
+            .and_then(|pp| self.drop_zones.iter().rev().find(|(r, _)| r.contains(pp)).map(|(_, t)| *t))
+            .unwrap_or(DropTarget::NewTrack);
+        let mut audio = vec![];
         for f in dropped {
             let p = f.path().to_path_buf();
             if !p.as_os_str().is_empty() {
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-                // onto the track under the pointer, else a new track
-                let target = ctx
-                    .pointer_hover_pos()
-                    .and_then(|pp| self.drop_zones.iter().rev().find(|(r, _)| r.contains(pp)).map(|(_, t)| *t))
-                    .unwrap_or(DropTarget::NewTrack);
                 if crate::model::is_audio_ext(ext.as_str()) {
-                    self.add_item(&BrowserItem::Sample(p), target);
+                    audio.push(p);
                 } else if matches!(ext.as_str(), "sfz" | "sf2" | "ackit" | "adg" | "adv") {
                     // a sampled instrument, a kit or a rack preset
                     self.add_item(&BrowserItem::Kit(p), target);
@@ -8446,6 +8482,7 @@ impl App {
                 }
             }
         }
+        self.add_audio_files(audio, target);
     }
 
     fn screenshot_tick(&mut self, ctx: &egui::Context) {
@@ -11292,6 +11329,128 @@ mod app_tests {
         assert_eq!(full(&app), 0, "{}", app.status);
     }
 
+    /// A clip picked in the view that isn't shown is left alone by Delete, Cut, Copy, Duplicate
+    /// and Import Audio, both ways round (#1270). #816 looked at a Session clip under Delete and
+    /// Cut only.
+    #[test]
+    fn a_clip_picked_in_the_other_view_is_left_alone() {
+        let set = || {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            app.song.fix();
+            let c = crate::model::Clip::midi("mine", [0, 0, 0], 4.0);
+            app.song.tracks[t].slots[0] = Some(c.clone());
+            app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(8.0, 4.0, c)];
+            app.song.fix();
+            app.finish_edit();
+            (app, t)
+        };
+        let shape = |app: &App| (app.song.scenes.len(), app.song.tracks.iter().map(|t| (t.slots.iter().flatten().count(), t.arrangement.iter().map(|a| a.start).collect::<Vec<_>>())).collect::<Vec<_>>());
+        type Act = (&'static str, fn(&mut App));
+        let acts: [Act; 4] = [("Delete", App::delete_selection), ("Cut", |a| a.copy(true)), ("Copy", |a| a.copy(false)), ("Duplicate", App::duplicate_selected)];
+        for picked in [ClipSel::Slot(0, 0), ClipSel::Arr(0, 0)] {
+            for (what, act) in acts {
+                let (mut app, _) = set();
+                app.view = if matches!(picked, ClipSel::Slot(..)) { View::Session } else { View::Arrange };
+                app.sel.set_clip(Some(picked));
+                app.toggle_view();
+                let before = shape(&app);
+                let edits = app.changes;
+                act(&mut app);
+                app.finish_edit();
+                assert_eq!((shape(&app), app.changes), (before.clone(), edits), "{what} with {picked:?} picked in the other view");
+                assert!(app.clipboard.is_none(), "{what}: nothing copied");
+                assert!(app.status.contains("picked clip is in the"), "{what} says why: {}", app.status);
+                // (back where it shows, it works)
+                app.toggle_view();
+                act(&mut app);
+                app.finish_edit();
+                assert!(app.clipboard.is_some() || shape(&app) != before, "{what} with {picked:?} where it shows");
+            }
+        }
+        // Import Audio in the Arrangement with a Session slot picked: onto the timeline
+        let (_dir, files) = temp_wavs("other", 1);
+        let (mut app, t) = set();
+        app.view = View::Session;
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Slot(t, 1)));
+        app.toggle_view();
+        app.import_audio_files(files);
+        assert!(app.song.tracks[t].slots[1].is_none(), "not into the slot that isn't shown");
+        assert_eq!(app.song.tracks[t].arrangement.len(), 2);
+    }
+
+    /// A locator the person picked stays picked while an assistant edits the Set: Delete takes
+    /// it, not the track (#1207).
+    #[test]
+    fn an_assistants_edit_keeps_the_picked_locator() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        app.view = crate::app::View::Arrange;
+        app.pick_track_header(crate::model::TrackRef::Track(0), egui::Modifiers::NONE);
+        app.song.locators = vec![crate::model::Locator { beat: 8.0, name: "Verse".into() }];
+        app.finish_edit();
+        app.sel_locator = Some(0);
+        let ctx = egui::Context::default();
+        let frame = |app: &mut App| {
+            let c = ctx.clone();
+            app.keep_selection();
+            app.keep_locator_pick();
+            ctx.run_ui(egui::RawInput::default(), |_| app.handle_keys(&c)).drop_without_applying_deltas();
+        };
+        frame(&mut app);
+        let tracks = app.song.tracks.len();
+        let r = app.mcp_handle(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_mix", "arguments": {"track": 0, "volume_db": -9.0}}}));
+        app.finish_edit();
+        assert_eq!(app.song.tracks[0].volume_db, -9.0, "{r:?}");
+        frame(&mut app);
+        app.delete_selection();
+        assert_eq!((app.song.locators.len(), app.song.tracks.len()), (0, tracks), "the locator went, not the track");
+    }
+
+    /// Paste Bounced Audio after another Set was opened: the clip's own track is gone, though
+    /// this Set has a track with the same id (#1276).
+    #[test]
+    fn paste_bounced_never_uses_another_sets_track() {
+        let mut app = App::for_tests();
+        app.view = View::Session;
+        let t = midi_with_clip(&mut app);
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.copy(false);
+        let other = app.song.clone();
+        app.replace_song(other, None);
+        let before = app.song.tracks.iter().map(|t| t.slots.iter().flatten().count()).sum::<usize>();
+        app.paste_bounced_audio();
+        assert!(app.status.contains("is gone"), "{}", app.status);
+        assert_eq!(app.song.tracks.iter().map(|t| t.slots.iter().flatten().count()).sum::<usize>(), before);
+    }
+
+    /// Edit > Delete takes a picked device on a return track and on Main too: it was greyed out
+    /// there (#1298).
+    #[test]
+    fn the_edit_menus_delete_takes_a_picked_device_anywhere() {
+        for tr in [TrackRef::Return(0), TrackRef::Master] {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.song.add_return();
+            app.song.fix();
+            let d = app.song.device("room_reverb").expect("a device");
+            app.song.track_mut(tr).unwrap().devices = vec![d];
+            app.finish_edit();
+            app.sel.set_track(tr);
+            app.pick_device(0);
+            let mut h = crate::testui::Harness::new(1400.0, 800.0);
+            let mut view = |ui: &mut egui::Ui| app.menu_bar(ui);
+            h.frame(vec![], &mut view);
+            assert!(h.click_label("Edit", &mut view), "the Edit menu");
+            assert!(h.click_label("Delete", &mut view), "its Delete");
+            drop(view);
+            assert!(app.song.track(tr).unwrap().devices.is_empty(), "{tr:?}: the device went");
+        }
+    }
+
     /// Shift+Left from the insert marker, three times, selects three grid steps left of it, and
     /// Shift+Right then takes one back: the selection grew once and then stood still (#977).
     #[test]
@@ -13220,6 +13379,63 @@ mod app_tests {
         assert_eq!(starts.len(), 3, "one after another: {starts:?}");
     }
 
+    /// Several audio files dropped from the desktop on an Arrangement lane, or on a Session slot,
+    /// each get a place of their own: the last one replaced the others (#1268).
+    #[test]
+    fn dropping_several_files_keeps_them_all() {
+        #[derive(Debug)]
+        struct Dropped(std::path::PathBuf);
+        impl egui::DroppedFile for Dropped {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                std::fs::read(&self.0).map_err(|e| e.to_string())
+            }
+        }
+        let (_dir, files) = temp_wavs("drop", 3);
+        for view in [View::Arrange, View::Session] {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            app.song.fix();
+            app.view = view;
+            app.finish_edit();
+            let ctx = egui::Context::default();
+            let frame = |app: &mut App, raw: egui::RawInput| {
+                let c = ctx.clone();
+                let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1400.0, 800.0))), ..raw };
+                ctx.run_ui(raw, |ui| {
+                    app.drop_zones.clear();
+                    if view == View::Arrange { app.arrange_view(ui) } else { app.session_view(ui) }
+                    app.handle_drop(&c);
+                })
+                .drop_without_applying_deltas();
+            };
+            frame(&mut app, egui::RawInput::default());
+            frame(&mut app, egui::RawInput::default());
+            let at = app.drop_zones.iter().rev().find_map(|(r, z)| match z {
+                DropTarget::ArrLane(i, _) if *i == t => Some(egui::pos2(r.left() + 200.0, r.center().y)),
+                DropTarget::Slot(i, 1) if *i == t => Some(r.center()),
+                _ => None,
+            }).expect("a place to drop on");
+            frame(&mut app, egui::RawInput { events: vec![egui::Event::PointerMoved(at)], ..Default::default() });
+            let dropped_files = files.iter().map(|f| Arc::new(Dropped(f.clone())) as _).collect();
+            frame(&mut app, egui::RawInput { events: vec![egui::Event::PointerMoved(at)], dropped_files, ..Default::default() });
+            let names: Vec<String> = if view == View::Arrange {
+                let mut a: Vec<_> = app.song.tracks[t].arrangement.iter().map(|a| (a.start, a.len, a.clip.name.clone())).collect();
+                a.sort_by(|a, b| a.0.total_cmp(&b.0));
+                assert!(a.windows(2).all(|w| (w[0].0 + w[0].1 - w[1].0).abs() < 1e-6), "one after another: {a:?}");
+                assert!(a[0].0 > 0.0, "from where they were dropped");
+                a.into_iter().map(|a| a.2).collect()
+            } else {
+                assert!(app.song.tracks[t].slots[0].is_none());
+                app.song.tracks[t].slots.iter().flatten().map(|c| c.name.clone()).collect()
+            };
+            assert_eq!(names, ["drop0", "drop1", "drop2"]);
+        }
+    }
+
     /// Collect All and Save copies the samples from outside the Set's folder into it and points
     /// the Set at the copies (#173); Load IR's device lookup finds a device on a return (#40).
     #[test]
@@ -14224,7 +14440,7 @@ mod picked_things_tests {
         app.view = View::Session;
         app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
         app.sel.set_notes(vec![]);
-        app.pr_insert = Some(8.0);
+        app.pr_insert = app.song.tracks[0].slots[0].as_ref().map(|c| (c.id, 8.0));
         app.paste();
         let starts = |app: &App| app.song.tracks[0].slots[0].as_ref().unwrap().notes.iter().map(|n| n.start).collect::<Vec<_>>();
         assert_eq!(starts(&app), [0.0, 8.0]);

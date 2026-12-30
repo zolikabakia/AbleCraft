@@ -262,6 +262,14 @@ impl App {
         self.changed();
     }
 
+    /// Picks locator `li`: the clips and the time selection are let go, so Delete takes the
+    /// locator - it took the clips in a time selection made before (#1269).
+    fn pick_locator(&mut self, li: usize) {
+        self.sel_locator = Some(li);
+        self.sel.set_clip(None);
+        self.arr_sel = None;
+    }
+
     /// Clear Envelope and Clear All Envelopes: takes away the lanes of `tr` that `which` names. With
     /// none there it is no edit: it cleared Redo, and marked the Set changed (#1273).
     fn clear_envelopes(&mut self, tr: TrackRef, which: impl Fn(&crate::model::AutoLane) -> bool) {
@@ -750,7 +758,7 @@ impl App {
                 // the one clicked in focus; a plain click picks it alone
                 let ctrl = ui.input(|i| i.modifiers.command);
                 // (a click on a clip ends a time selection: Delete then takes the clip, not the
-                // time once selected)
+                // time once selected; so do dragging it by its title, its edge or its fade - #1269)
                 if resp.clicked() {
                     self.arr_sel = None;
                 }
@@ -771,6 +779,7 @@ impl App {
                         self.sel.notes_mut().clear();
                     }
                 } else if resp.clicked() || (resp.drag_started() && !body_drag && !range_drag) {
+                    self.arr_sel = None;
                     if !self.sel.multi().contains(&(ti, ci)) {
                         self.sel.multi_mut().clear();
                     }
@@ -807,6 +816,7 @@ impl App {
                         }
                     }
                 if eresp.drag_started() {
+                    self.arr_sel = None;
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
                     if self.song.tracks[ti].frozen.is_none() {
                         self.drag = Some(Drag::ArrResize { track: ti, idx: ci, clip: self.song.tracks[ti].arrangement[ci].clip.id });
@@ -854,6 +864,7 @@ impl App {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                         }
                         if hresp.drag_started() {
+                            self.arr_sel = None;
                             self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
                             self.drag = Some(Drag::Fade { track: ti, idx: ci, out, press: Some(hresp.interact_pointer_pos().map_or(hx, |p| p.x)), clip: self.song.tracks[ti].arrangement[ci].clip.id });
                         }
@@ -1566,9 +1577,7 @@ impl App {
             rp.with_clip_rect(label_r.intersect(loc_r)).text(pos2(x + 6.0 + th * 1.5, ty), Align2::LEFT_CENTER, &l.name, tiny(), lcol);
             painter.with_clip_rect(lanes_rect.intersect(timeline)).line_segment([pos2(x, lanes_top), pos2(x, area.bottom())], Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30)));
             if tresp.clicked() || tresp.drag_started() {
-                self.sel_locator = Some(li);
-                // picking a locator leaves the clips unselected, so Del removes the locator
-                self.sel.set_clip(None);
+                self.pick_locator(li);
             }
             if tresp.drag_started() {
                 self.drag = Some(Drag::LocatorMove { idx: li, grab: pointer_beat - l.beat });
@@ -1588,7 +1597,7 @@ impl App {
             }
             self.hint(&tresp, &format!("Locator: {}", l.name), "Marks a place in the song; the Set button adds one at the play position. Double-click to play from here; drag to move it; Ctrl+R renames the selected locator and Delete removes it.");
             if tresp.secondary_clicked() {
-                self.sel_locator = Some(li);
+                self.pick_locator(li);
             }
             egui::Popup::context_menu(&tresp).style(crate::menus::dark_menu).show(|ui| {
                 if crate::menus::ctx_item(ui, "Insert Time Signature Change", "", true) {
@@ -3680,6 +3689,91 @@ mod menu_delete_tests {
         assert!((free - 1.4).abs() < 1e-3, "Snap off: the point is where it was put ({free})");
         let snapped = beat_of_new_point(true);
         assert!((snapped - 1.4).abs() > 0.01 && (snapped / 0.0625 - (snapped / 0.0625).round()).abs() < 1e-9, "Snap on: on a grid line ({snapped})");
+    }
+
+    /// With bars 1-4 selected, Delete takes what was picked after that: a clip dragged by its
+    /// title, one resized by its edge, one whose fade was dragged, a locator, a track, a device -
+    /// it took the clips in bars 1-4 (#1269).
+    #[test]
+    fn delete_takes_what_was_picked_after_the_time_selection() {
+        let press = |pos, button, pressed| egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() };
+        for what in ["title", "edge", "fade", "locator", "locator menu", "track", "device"] {
+            let (mut app, mut h) = arrange();
+            app.song = crate::model::Song::empty();
+            app.song.add_track(TrackKind::Audio, 0);
+            app.song.add_track(TrackKind::Audio, 1);
+            let clip = || {
+                let mut c = Clip::midi("a", [200, 120, 40], 4.0);
+                c.audio = Some(crate::model::AudioRef { path: "gone.wav".into(), data: None });
+                c
+            };
+            app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, clip()), ArrClip::new(24.0, 4.0, clip())];
+            app.song.locators = vec![crate::model::Locator { beat: 20.0, name: "Here".into() }];
+            let eq = app.song.device("room_reverb").expect("a device");
+            app.song.tracks[1].devices = vec![eq];
+            app.song.fix();
+            (app.arr_snap, app.arr_zoom) = (false, 24.0);
+            app.changed();
+            app.finish_edit();
+            let uid = app.song.tracks[0].uid;
+            let mut frame = |app: &mut App, ev: Vec<egui::Event>| {
+                let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+                h.frame(ev, &mut view);
+                app.keep_selection();
+                ["arrclip", "arredge"].map(|n| h.rect_of(Id::new((n, uid, 1usize)))).into_iter().chain([h.rect_of(Id::new(("fade", uid, 1usize, false))), h.rect_of(Id::new(("loc", 0usize))), h.rect_of(Id::new(("arrhead", app.song.tracks[1].uid)))]).collect::<Vec<_>>()
+            };
+            frame(&mut app, vec![]);
+            let at = frame(&mut app, vec![]);
+            app.arr_sel = Some((0.0, 16.0, 0, 0));
+            app.sel.set_clip(None);
+            frame(&mut app, vec![]);
+            let rect = |k: usize| at[k].unwrap_or_else(|| panic!("{what}: not drawn"));
+            let right = egui::PointerButton::Secondary;
+            let left = egui::PointerButton::Primary;
+            let (p, drag, button) = match what {
+                "title" => (rect(0).left_top() + vec2(30.0, 5.0), true, left),
+                "edge" => (rect(1).center(), true, left),
+                "fade" => (rect(2).center(), true, left),
+                "locator" => (rect(3).left_center() + vec2(4.0, 0.0), false, left),
+                "locator menu" => (rect(3).left_center() + vec2(4.0, 0.0), false, right),
+                "track" => (rect(4).left_top() + vec2(60.0, 6.0), false, left),
+                _ => (egui::Pos2::ZERO, false, left),
+            };
+            if what == "device" {
+                app.sel.set_track(TrackRef::Track(1));
+                app.detail = DetailMode::Devices;
+                let mut d = Harness::new(1400.0, 400.0);
+                let title = Id::new(("dtitle", app.song.tracks[1].devices[0].uid));
+                let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+                d.frame(vec![], &mut view);
+                d.frame(vec![], &mut view);
+                let at = d.rect_of(title).expect("the device's title").center();
+                d.click(at, false, &mut view);
+            } else {
+                frame(&mut app, vec![egui::Event::PointerMoved(p)]);
+                frame(&mut app, vec![press(p, button, true)]);
+                if drag {
+                    for k in 1..4 {
+                        frame(&mut app, vec![egui::Event::PointerMoved(p + vec2(k as f32 * 8.0, 0.0))]);
+                    }
+                }
+                frame(&mut app, vec![press(p + if drag { vec2(24.0, 0.0) } else { vec2(0.0, 0.0) }, button, false)]);
+                frame(&mut app, vec![]);
+            }
+            app.finish_edit();
+            app.delete_selection();
+            app.finish_edit();
+            let first = app.song.tracks.first().is_some_and(|t| t.arrangement.iter().any(|a| a.start == 0.0));
+            assert!(first, "{what}: the clip in bars 1-4 stays");
+            let left = (app.song.tracks[0].arrangement.len(), app.song.locators.len(), app.song.tracks.len(), app.song.tracks.get(1).map_or(1, |t| t.devices.len()));
+            let want = match what {
+                "title" | "edge" | "fade" => (1, 1, 2, 1),
+                "track" => (2, 1, 1, 1),
+                "device" => (2, 1, 2, 0),
+                _ => (2, 0, 2, 1),
+            };
+            assert_eq!(left, want, "{what}: it went (clips, locators, tracks, devices)");
+        }
     }
 
     /// Add Point Here puts the point where the lane was right-clicked, not under the menu's row

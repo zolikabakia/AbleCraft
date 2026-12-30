@@ -108,6 +108,12 @@ impl Selection {
         self.picks
     }
 
+    /// What was set since the pick count was `picks` put the selection back where it was: none of
+    /// it was a pick.
+    pub fn put_back(&mut self, picks: u64) {
+        self.picks = picks;
+    }
+
     pub fn set_track(&mut self, t: TrackRef) {
         self.track = t;
         self.picks += 1;

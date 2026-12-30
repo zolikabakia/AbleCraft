@@ -146,13 +146,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Act on exactly what is picked and paste where the mark is.
 
-- #1206 (Low): The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end
-- #1207 (Low): An assistant's edit lets go of the locator the person picked
-- #1268 (Medium): Dropping several audio files from the desktop on an Arrangement track keeps only the last one
-- #1269 (Medium): Delete can remove the clips in an old time selection instead of what was picked last
-- #1270 (Medium): Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch
-- #1276 (Low): Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid
-- #1298 (Low): Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled
+- #1206 (Low - fixed, not yet verified): The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end
+- #1207 (Low - fixed, not yet verified): An assistant's edit lets go of the locator the person picked
+- #1268 (Medium - fixed, not yet verified): Dropping several audio files from the desktop on an Arrangement track keeps only the last one
+- #1269 (Medium - fixed, not yet verified): Delete can remove the clips in an old time selection instead of what was picked last
+- #1270 (Medium - fixed, not yet verified): Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch
+- #1276 (Low - fixed, not yet verified): Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid
+- #1298 (Low - fixed, not yet verified): Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled
 
 ## 89. Release publishing (1 Medium, 2 Low)
 

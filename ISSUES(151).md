@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 107 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 114 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 43 | Nothing to verify yet |
+| Open, not fixed (here) | 36 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -320,9 +320,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
 | 1267 | Interface | Medium | Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
-| 1268 | Interface | Medium | Dropping several audio files from the desktop on an Arrangement track keeps only the last one | Open | 2026-12-30 19:09 |  |  |
-| 1269 | Interface | Medium | Delete can remove the clips in an old time selection instead of what was picked last | Open | 2026-12-30 19:09 |  |  |
-| 1270 | Interface | Medium | Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch | Open | 2026-12-30 19:09 |  |  |
+| 1268 | Interface | Medium | Dropping several audio files from the desktop on an Arrangement track keeps only the last one | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
+| 1269 | Interface | Medium | Delete can remove the clips in an old time selection instead of what was picked last | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
+| 1270 | Interface | Medium | Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
 | 1271 | Interface | Medium | A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:04 |  |
 | 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
@@ -344,17 +344,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1206 | Interface | Low | The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end | Open | 2026-12-30 16:37 |  |  |
-| 1207 | Interface | Low | An assistant's edit lets go of the locator the person picked | Open | 2026-12-30 16:37 |  |  |
+| 1206 | Interface | Low | The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 21:24 |  |
+| 1207 | Interface | Low | An assistant's edit lets go of the locator the person picked | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 21:24 |  |
 | 1273 | Interface | Low | Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1274 | Interface | Low | Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1276 | Interface | Low | Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid | Open | 2026-12-30 19:09 |  |  |
+| 1276 | Interface | Low | Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:24 |  |
 | 1277 | Interface | Low | Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
 | 1281 | Interface | Low | The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1291 | Interface | Low | The high edge of a narrow key, velocity or chain-select zone can't be dragged | Open | 2026-12-30 19:20 |  |  |
 | 1295 | Interface | Low | Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it | Open | 2026-12-30 19:20 |  |  |
 | 1297 | Interface | Low | Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set | Open | 2026-12-30 19:20 |  |  |
-| 1298 | Interface | Low | Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled | Open | 2026-12-30 19:20 |  |  |
+| 1298 | Interface | Low | Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:24 |  |
 | 1299 | Interface | Low | Add Interval can freeze the window on a clip with very many notes | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 21:19 |  |
 | 1300 | Interface | Low | The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet | Open | 2026-12-30 19:20 |  |  |
 | 1301 | Interface | Low | The Auto Pan's display shows the wrong speed | Open | 2026-12-30 19:20 |  |  |

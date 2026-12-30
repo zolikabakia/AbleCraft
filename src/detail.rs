@@ -467,8 +467,7 @@ impl App {
         // (the controls keep to the left of the meter strip)
         let r = Rect::from_min_max(r.min, pos2(r.right() - meter_w, r.bottom()));
         if resp.clicked() {
-            self.sel.set_device(Some(di));
-            self.sel.set_clip(None);
+            self.pick_device(di);
         }
         let title = Rect::from_min_size(r.min, vec2(w, 20.0));
         // the selected device's title bar is lit, like the original
@@ -494,13 +493,12 @@ impl App {
         };
         let tresp = ui.interact(title_hit, Id::new(("dtitle", d.uid)), Sense::CLICK | Sense::DRAG);
         if tresp.clicked() {
-            self.sel.set_device(Some(di));
-            self.sel.set_clip(None);
+            self.pick_device(di);
         }
         // dragging the title moves the device left or right along the chain
         if tresp.drag_started() {
             self.dev_drag = Some((tr, di));
-            self.sel.set_device(Some(di));
+            self.pick_device(di);
         }
         if tresp.hovered() && self.dev_drag.is_none() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -1615,6 +1613,12 @@ impl App {
         changed
     }
 
+    /// The note editor's insert mark, in beats, when it was set in the clip with this id: one left
+    /// in a longer clip put notes past another clip's end (#1206).
+    pub(crate) fn insert_mark(&self, clip: u64) -> Option<f64> {
+        self.pr_insert.filter(|m| m.0 == clip).map(|m| m.1)
+    }
+
     /// Applies a vertical zoom to the note editor (row height only), keeping the
     /// lane under the anchor at the same screen position. Rows stay between 5
     /// and 240 px, the range measured from the person's minimum/maximum zoom
@@ -2117,7 +2121,7 @@ impl App {
             // on the nearest grid line
             self.sel.notes_mut().clear();
             if let Some(pp) = bresp.interact_pointer_pos() {
-                self.pr_insert = Some(((x2b(pp.x) / g).round() * g).max(0.0));
+                self.pr_insert = Some((clip.id, ((x2b(pp.x) / g).round() * g).max(0.0)));
             }
         }
         // pressing on empty grid and dragging draws a selection rectangle; the notes
@@ -2782,9 +2786,9 @@ impl App {
         if self.pr_focus && self.sel.notes().is_empty() && self.drag.is_none() && !ui.ctx().text_edit_focused() {
             let (lf, rt) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight)));
             if lf || rt {
-                let cur = self.pr_insert.unwrap_or(0.0);
+                let cur = self.insert_mark(clip.id).unwrap_or(0.0);
                 let nb = ((cur / g).round() * g + if rt { g } else { -g }).max(0.0);
-                self.pr_insert = Some(nb);
+                self.pr_insert = Some((clip.id, nb));
             }
         }
         // the selection's time range, as a bar above the notes
@@ -2828,7 +2832,7 @@ impl App {
         // the insert mark: a light blue line through the notes and velocities, with a
         // small marker at the top
         if self.sel.notes().is_empty() && self.drag.is_none()
-            && let Some(b) = self.pr_insert {
+            && let Some(b) = self.insert_mark(clip.id) {
                 let x = b2x(b);
                 if x >= grid_r.left() && x <= grid_r.right() {
                     p.line_segment([pos2(x, strip.top()), pos2(x, r.bottom())], Stroke::new(1.0, NOTE_SEL()));
@@ -4222,6 +4226,39 @@ mod editor_use_tests {
         assert_eq!(drag(4.0, vec![[0.0, 0.0], [1.0, 0.5], [3.0, 1.5]], 1, 3.8), [0.0, 3.0 - 1.0 / 64.0, 3.0]);
         // the first one, brought back to beat 0
         assert_eq!(drag(4.0, vec![[1.0, 0.0], [3.0, 1.5]], 0, -0.2), [0.0, 3.0]);
+    }
+
+    /// The insert mark set by a click in a long clip isn't there in the next clip: notes pasted
+    /// into a short one landed far past its end (#1206).
+    #[test]
+    fn the_insert_mark_stays_with_its_clip() {
+        let long = Clip::midi("long", [90, 90, 90], 16.0);
+        let (mut app, mut h, t) = shown(long, 0);
+        app.pr_grid = 1.0;
+        app.pr_focus = true;
+        app.set_clipboard(crate::app::Clipboard::Notes(vec![note(60, 0.0, 1.0)]));
+        let short = Clip::midi("short", [90, 90, 90], 4.0);
+        app.song.tracks[t].arrangement.push(ArrClip::new(16.0, 4.0, short));
+        app.changed();
+        app.finish_edit();
+        frame(&mut app, &mut h, vec![]);
+        let grid = h.rect_of(Id::new("pr_bg")).expect("the grid");
+        let at = egui::pos2(grid.right() - 60.0, grid.center().y);
+        frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+        frame(&mut app, &mut h, vec![button(at, true)]);
+        frame(&mut app, &mut h, vec![button(at, false)]);
+        frame(&mut app, &mut h, vec![]);
+        let starts = |app: &App, k: usize| app.song.tracks[t].arrangement[k].clip.notes.iter().map(|n| n.start).collect::<Vec<_>>();
+        // the other clip, picked and shown: its notes go to its start
+        app.sel.set_clip(Some(ClipSel::Arr(t, 1)));
+        frame(&mut app, &mut h, vec![]);
+        app.paste();
+        assert_eq!(starts(&app, 1), [0.0]);
+        // and back in the first, the mark is where it was put
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        frame(&mut app, &mut h, vec![]);
+        app.paste();
+        assert!(starts(&app, 0)[0] > 8.0, "{:?}", starts(&app, 0));
     }
 
     /// A note heard from the note editor ends when the mouse is let go, whatever is shown by

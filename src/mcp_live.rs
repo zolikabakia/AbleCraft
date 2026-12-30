@@ -722,6 +722,8 @@ pub(crate) struct SelKeys {
     editor_notes: Option<Vec<crate::model::Note>>,
     /// The Arrangement clips picked with the selected one (Ctrl+click).
     multi: Vec<ClipKey>,
+    /// How many picks the person had made (`Selection::picks`).
+    picks: u64,
 }
 
 /// An export_audio rendering on a worker thread, with a copy of the Set.
@@ -1483,7 +1485,7 @@ impl App {
         let editor_notes = self.sel.editor().and_then(|c| self.clip_ref(c)).map(|c| c.notes.clone());
         let multi = self.sel.multi().iter().filter_map(|&(t, k)| self.clip_key(crate::app::ClipSel::Arr(t, k))).collect();
         let device = self.sel.device().and_then(|k| self.song.track(self.sel.track())?.devices.get(k)).map(|d| d.uid);
-        SelKeys { track, device, clip, editor: self.sel.editor().and_then(|c| self.clip_key(c)), editor_notes, multi }
+        SelKeys { track, device, clip, editor: self.sel.editor().and_then(|c| self.clip_key(c)), editor_notes, multi, picks: self.sel.picks() }
     }
 
     /// After an assistant's change: the same track and clip selected (by identity, not
@@ -1529,6 +1531,8 @@ impl App {
         if now != k.editor_notes.as_ref() {
             self.sel.notes_mut().clear();
         }
+        // (put back, not picked: counted as a pick, it took the locator the person had picked - #1207)
+        self.sel.put_back(k.picks);
     }
     fn mcp_log(&mut self, s: String) {
         self.mcp.log.push_back(format!("{}  {s}", clock_now()));
