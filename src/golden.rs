@@ -414,7 +414,12 @@ fn the_demo_set_renders_as_recorded() {
     if std::env::var_os("ABLECRAFT_GOLDEN_REPORT").is_some() {
         println!("demo Set: {d:.2e} of its level from the recording, {db:.2} dB at most in a part");
     }
-    assert!(d <= 1e-3, "the demo Set renders differently: {d:.2e} of its level");
+    // (where: the parts of 4096 frames that differ most, for whoever looks into it)
+    let mut off: Vec<(usize, f32)> = old[1..].iter().zip(&now[1..]).map(|(a, b)| (a - b).abs()).enumerate().filter(|x| x.1 > 1e-4).collect();
+    off.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let parts = (old.len() - 1) / 4;
+    let places: Vec<String> = off.iter().take(8).map(|(k, v)| format!("{}/{parts}: {v:.1e}", (k / 2) % parts)).collect();
+    assert!(d <= 1e-3, "the demo Set renders differently: {d:.2e} of its level (parts {})", places.join(", "));
     assert!(db <= 3.0, "a part of the demo Set changed level by {db:.2} dB");
 }
 

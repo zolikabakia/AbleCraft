@@ -26,10 +26,12 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [ ] 1103. An export or freeze loses the Convolution Reverb's sound while one of its controls is automated (Medium)
+### - [x] 1103. An export or freeze loses the Convolution Reverb's sound while one of its controls is automated (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:17 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Offline, the Convolution Reverb builds a changed response just before the next block needs it and swaps it in as live (`swap_in`): the delay line and the ringing sound stay.
+- **To verify:** `convo::tests::a_control_swept_in_a_render_keeps_the_sound`
 
 `src/convo.rs:207`: Offline, every changed value of Decay, Predelay, Low Cut or High Cut calls `rebuild`, which makes empty lanes and sets `pos` to 0, while live the old sound is carried over. Example: Export a song with a High Cut sweep drawn over 8 bars on a Convolution Reverb. The value changes every 64-sample block, so the 1,024-sample block is never filled and the reverb is silent for the whole sweep, though it was heard live. A single step cuts the ringing tail dead.
 

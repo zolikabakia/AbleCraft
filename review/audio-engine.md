@@ -32,28 +32,34 @@ count a busy lock as an input underrun.
 
 **Fix:** when `open()` changes `rt.sr` while an input stream runs, stop and restart the input, or update the resampler's step.
 
-### - [ ] 1046. Freeze loses a hosted plug-in's unsaved patch, and renders don't use it (High)
+### - [x] 1046. Freeze loses a hosted plug-in's unsaved patch, and renders don't use it (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `keep_hosted_states` takes every running plug-in's patch into the Set, and into the Set Undo goes back to, before each export, stem export, freeze and bounce.
+- **To verify:** `app::app_tests::freeze_keeps_the_plug_ins_patch_as_it_is` (with a stand-in patch); a try-out with a real VST3
 
 `src/app.rs:5397`: `freeze_track` and `export_now` take the Set as it is, but a plug-in's current state only reaches the Set through `take_hosted_states`, which runs on saving. The offline engine then loads the state from the last save. Example: Load a VST3 synth, pick a patch in its own window and press Freeze without saving first. The render plays the plug-in's default patch. The running plug-in is dropped with the track's devices, so Unfreeze brings back the default patch and the chosen one is gone. Export Audio also plays the old patch.
 
 **Fix:** Call `take_hosted_states` before every export, freeze and bounce, and before the original is kept in `frozen`.
 
-### - [ ] 1047. An exported fade-out jumps back to full level for the tail (Medium)
+### - [x] 1047. An exported fade-out jumps back to full level for the tail (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. While an offline render rings out, the mixer goes on reading its lanes where the song ended (`Rt::ring_beat`): tracks, returns and Main. `tests/golden/demo-set.json` recorded again: only the demo's two-second tail changed.
+- **To verify:** `engine::render_track_tests::an_export_follows_the_mixer_to_its_end`
 
 `src/engine.rs:4775`: `render_until` sets `playing = false` at the end of the range. The main bus (here) and `mix_out` (:5028, volume, pan and sends) then drop the automation and use the static fader values. Example: Main's volume lane fades to silence over the last 8 bars, the fader sits at 0 dB, and a track has a long reverb. The song fades out, then the 2 s tail plays the reverb at 0 dB: a clear burst after the fade in the exported file.
 
 **Fix:** While an offline render rings out its tail, keep reading the mixer lanes at the end beat.
 
-### - [ ] 1048. Freezing, bouncing or consolidating a track assigned to crossfader A or B makes it 3 dB quieter (Medium)
+### - [x] 1048. Freezing, bouncing or consolidating a track assigned to crossfader A or B makes it 3 dB quieter (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `render_track` leaves out the crossfader assignment and Split Stereo Pan, which playback applies.
+- **To verify:** `engine::render_track_tests::a_track_render_leaves_the_mixer_out`
 
 `src/engine.rs:7510`: `render_track` resets volume, pan, sends and group but not `xfade`, and an offline `Rt` starts with `xfader: 0.5`, so `mix_out` multiplies by cos(45°). The frozen track keeps its assignment, so the crossfader is applied again on playback. Example: Assign a track to A with the crossfader fully at A and press Freeze. The render is at 0.707 gain, so the frozen track plays 3 dB lower than before.
 
@@ -61,28 +67,34 @@ Also found by the review of part 5 (`src/editops.rs:953`): Consolidated audio ge
 
 **Fix:** Set `o.xfade = 0` in `render_track`. Also reset `split_pan`, which is baked in and applied twice the same way.
 
-### - [ ] 1049. Freezing a track with automated sends bakes the return effects into the audio, and they are heard twice afterwards (Medium)
+### - [x] 1049. Freezing a track with automated sends bakes the return effects into the audio, and they are heard twice afterwards (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `render_track` leaves out Send lanes and clips' Send envelopes and mutes the returns; a frozen track's clips keep their Send envelopes (`Track::heard_envelopes`), so the returns still get them once.
+- **To verify:** `engine::render_track_tests::a_track_render_leaves_the_mixer_out`, `app::app_tests::rendered_clips_play_what_was_heard`
 
 `src/engine.rs:7518`: `render_track` zeroes `o.sends` but only removes the Volume and Pan lanes. Send lanes, and Send envelopes in clips, still feed the returns, which are not muted. Example: A track has a Send A automation lane into a reverb return. Freeze renders dry plus reverb. The frozen track keeps its Send lane, so the already reverberated audio goes through the reverb again.
 
 **Fix:** Remove `AutoTarget::Send` lanes and clip envelopes too, or mute the returns as `stem_song` does.
 
-### - [ ] 1050. Freezing or bouncing a looping Session clip whose loop start isn't 0 gives audio that loops at the wrong place (Medium)
+### - [x] 1050. Freezing or bouncing a looping Session clip whose loop start isn't 0 gives audio that loops at the wrong place (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. A looping session clip renders its real loop (`session_loop`): the loop alone when it starts there, else the first pass and then the loop, with the rendered clip's loop start set to match.
+- **To verify:** `engine::render_track_tests::a_loop_inside_the_clip_renders_as_it_plays`
 
 `src/engine.rs:7549`: `render_session_clip` renders `clip.length` beats and folds the tail at that length, but the loop is `length - loop_start` beats long (see `clip_pos` and `emit_notes`). Example: A clip has length 8, start marker 2 and loop start 2, so it loops 6 beats. The render holds 8 beats: 2..8 and then 2..4. The bounced clip loops all 8, so it drifts against the other clips by 2 beats every pass.
 
 **Fix:** Render one real loop pass (loop start to loop end), or the first pass plus the loop, and return matching loop markers.
 
-### - [ ] 1051. A frozen Session clip with a start marker skips its beginning (Medium)
+### - [x] 1051. A frozen Session clip with a start marker skips its beginning (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Freeze and Bounce make their clip with one function (`rendered_clip`), which puts back everything the render went through already.
+- **To verify:** `app::app_tests::rendered_clips_play_what_was_heard`
 
 `src/app.rs:5423`: `render_session_clip` already starts the audio at the start marker, but Freeze's `to_clip` clones the clip and keeps `start_marker`, `loop_start`, `end_marker`, warp, transpose and envelopes. `bounced_audio` (:5526) resets all of these. Example: A Session clip has its start marker at beat 2. After Freeze, launching it starts 2 beats into a render that already began at beat 2, so beats 2 to 4 are never heard. A clip volume envelope is also applied twice.
 
@@ -187,19 +199,23 @@ Also found by the review of part 5 (`src/editops.rs:953`): Consolidated audio ge
 
 **Fix:** Keep the note's end in beats and turn it into a frame in the block where it falls.
 
-### - [ ] 1063. Exporting a loop range puts synced LFOs in the wrong phase (Low)
+### - [x] 1063. Exporting a loop range puts synced LFOs in the wrong phase (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. An export starts the session clock with the song position, as Play does.
+- **To verify:** `engine::render_track_tests::an_export_follows_the_mixer_to_its_end`
 
 `src/engine.rs:7368`: `export_by` sets `rt.beat = start` but leaves `rt.clock` at 0, and `modulate` uses the clock as the song position for synced LFOs and Shaper MIDI. `play()` sets `clock = beat`. Example: A synced LFO with a 4-beat cycle moves a filter. Export the loop from beat 6 to 14. The file starts at phase 0, while playing from beat 6 starts at half a cycle, so the sweep is inverted.
 
 **Fix:** Set `rt.clock = start` as well.
 
-### - [ ] 1064. An export ignores where the crossfader stands (Medium)
+### - [x] 1064. An export ignores where the crossfader stands (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `ExportOpts::xfader`: the app passes where its crossfader stands to every export, stem and assistant's export.
+- **To verify:** `engine::render_track_tests::an_export_follows_the_mixer_to_its_end`
 
 `src/engine.rs:7359`: The offline engine always uses `xfader: 0.5`, and the position is kept only in the app, so neither `Song` nor `ExportOpts` carries it. Example: The crossfader is fully at A, so tracks on B are silent and tracks on A are at full level. In the export both groups play at -3 dB, and the B tracks are heard.
 

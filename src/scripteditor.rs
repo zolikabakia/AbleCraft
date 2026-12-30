@@ -31,10 +31,26 @@ pub fn saved_scripts() -> Vec<String> {
 
 fn saved_in(dir: &std::path::Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
-        .map(|d| d.filter_map(Result::ok).filter_map(|e| e.path().file_name()?.to_str()?.strip_suffix(".luau").map(str::to_string)).take(200).collect())
+        .map(|d| d.filter_map(Result::ok).filter_map(|e| e.path().file_name()?.to_str()?.strip_suffix(".luau").map(str::to_string)).collect())
         .unwrap_or_default();
     v.sort_by_key(|n| n.to_lowercase());
+    v.truncate(200);
     v
+}
+
+/// The file of the listed script `name` in `dir`: by its real name, whatever characters it has
+/// (a friend's "Fade (2)" was looked for as "Fade 2" - #1175), as long as it is a plain name
+/// that can't lead out of the folder.
+fn listed(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
+    let file = format!("{name}.luau");
+    let plain = !name.contains(['/', '\\', ':', '\0']) && std::path::Path::new(&file).components().count() == 1 && !name.trim().is_empty();
+    let p = dir.join(file);
+    (plain && p.is_file()).then_some(p)
+}
+
+/// Where the script not saved yet is kept between runs.
+pub fn draft_path() -> PathBuf {
+    crate::prefs::app_dir().join("script-draft.luau")
 }
 
 fn read_saved(name: &str) -> Result<String, String> {
@@ -42,22 +58,31 @@ fn read_saved(name: &str) -> Result<String, String> {
 }
 
 fn read_in(dir: &std::path::Path, name: &str) -> Result<String, String> {
-    let n = file_name(name).ok_or("no such script")?;
-    let p = dir.join(format!("{n}.luau"));
-    let len = std::fs::metadata(&p).map_err(|e| format!("could not open {n}: {e}"))?.len();
+    let p = listed(dir, name).ok_or_else(|| format!("there is no saved script {name}"))?;
+    read_text(&p, name)
+}
+
+fn read_text(p: &std::path::Path, name: &str) -> Result<String, String> {
+    let len = std::fs::metadata(p).map_err(|e| format!("could not open {name}: {e}"))?.len();
     if len as usize > crate::script::MAX_CODE {
-        return Err(format!("{n} is {} KB; a script may be at most {} KB", len / 1024, crate::script::MAX_CODE / 1024));
+        return Err(format!("{name} is {} KB; a script may be at most {} KB", len / 1024, crate::script::MAX_CODE / 1024));
     }
-    let bytes = std::fs::read(&p).map_err(|e| format!("could not open {n}: {e}"))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let bytes = std::fs::read(p).map_err(|e| format!("could not open {name}: {e}"))?;
+    Ok(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
 
 fn write_saved(name: &str, text: &str) -> Result<String, String> {
     write_in(&scripts_dir(), name, text)
 }
 
+/// The name a script typed as `name` is saved under in `dir`: a listed one's own, else a plain
+/// one made of it.
+fn save_name(dir: &std::path::Path, name: &str) -> Option<String> {
+    if listed(dir, name.trim()).is_some() { Some(name.trim().to_string()) } else { file_name(name) }
+}
+
 fn write_in(dir: &std::path::Path, name: &str, text: &str) -> Result<String, String> {
-    let n = file_name(name).ok_or("give the script a name (letters, digits, spaces)")?;
+    let n = save_name(dir, name).ok_or("give the script a name (letters, digits, spaces)")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
     crate::files::write_atomic(dir.join(format!("{n}.luau")), text)?;
     Ok(n)
@@ -96,6 +121,27 @@ fn highlight(src: &str, font: &egui::FontId) -> egui::text::LayoutJob {
     job
 }
 
+/// What would throw text away, asked in the window first (#1174).
+#[derive(Clone, PartialEq, Debug)]
+pub enum Ask {
+    /// An example (by number) in place of the unsaved script.
+    Example(usize),
+    /// A saved script in its place, and whether to run it.
+    Open(String, bool),
+    /// The script saved over another saved one of that name.
+    SaveOver(String),
+}
+
+impl Ask {
+    fn question(&self) -> String {
+        match self {
+            Ask::Example(_) => "Your script isn't saved. Replace it with the example?".into(),
+            Ask::Open(n, _) => format!("Your script isn't saved. Replace it with {n}?"),
+            Ask::SaveOver(n) => format!("There is another saved script called {n}. Replace that one?"),
+        }
+    }
+}
+
 /// What the window's controls asked for in a frame (done after it is drawn).
 #[derive(Default)]
 struct Act {
@@ -111,6 +157,8 @@ struct Act {
     use_beside: bool,
     dismiss_beside: bool,
     clear: bool,
+    /// The question's answer: Replace, or keep what is there.
+    answer: Option<bool>,
 }
 
 impl App {
@@ -143,18 +191,51 @@ impl App {
         if !self.prefs.show_script || !self.prefs.script_popped {
             return;
         }
-        let vid = egui::ViewportId::from_hash_of("ablecraft_script");
-        let builder = egui::ViewportBuilder::default().with_title("AbleCraft - Script").with_inner_size([720.0, 640.0]).with_min_inner_size([420.0, 300.0]);
         let mut act = Act::default();
-        ctx.show_viewport_immediate(vid, builder, |ui, _class| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(crate::widgets::PANEL()).inner_margin(egui::Margin::same(8)))
-                .show(ui, |ui| act = self.script_contents(ui, true));
-            if ui.ctx().input(|i| i.viewport().close_requested()) {
-                act.close = true;
-            }
-        });
+        let closed = crate::console::popped_out(ctx, "Script", [720.0, 640.0], [420.0, 300.0], |ui| act = self.script_contents(ui, true));
+        act.close |= closed;
         self.script_act(act);
+    }
+
+    /// The editor holds text that is saved nowhere.
+    fn script_unsaved(&self) -> bool {
+        let t = &self.script.doc.text;
+        !t.trim().is_empty() && *t != self.script.saved_text
+    }
+
+    /// Puts `text` in the editor as saved work: an example, or the saved script `name`.
+    fn script_put(&mut self, text: &str, name: &str, saved: bool) {
+        self.script.doc.replace(text);
+        self.script.saved_text = self.script.doc.text.clone();
+        self.script.saved_name = saved.then(|| name.to_string());
+        self.script.name = name.to_string();
+        self.script.error = None;
+        self.script.note = None;
+    }
+
+    /// The unsaved script kept on disk now and then and as AbleCraft closes, so closing (or a
+    /// crash) loses none of it; nothing unsaved, no draft.
+    pub(crate) fn script_keep_draft(&mut self, path: &std::path::Path) {
+        if self.script.doc.version == self.script.draft_version {
+            return;
+        }
+        self.script.draft_version = self.script.doc.version;
+        if self.script_unsaved() {
+            if let Err(e) = crate::files::write_atomic(path, &self.script.doc.text) {
+                log::warn!("the script draft could not be kept: {e}");
+            }
+        } else if path.exists() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// The draft of the last run, back in the editor.
+    pub(crate) fn script_load_draft(&mut self, path: &std::path::Path) {
+        if let Some(text) = path.is_file().then(|| read_text(path, "the script draft").ok()).flatten() {
+            self.script.doc = crate::script::Doc::new("");
+            self.script.doc.person_edit(text);
+            self.script.draft_version = self.script.doc.version;
+        }
     }
 
     /// The window's controls, editor and output, docked or in its own window.
@@ -175,16 +256,19 @@ impl App {
             if ui.add_enabled(running, egui::Button::new("\u{25A0} Stop")).on_hover_text("Stops the script: nothing it did is kept").clicked() {
                 act.stop = true;
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !popped && ui.button("\u{00D7}").on_hover_text(format!("Hide the Script window ({})", crate::commands::keys("view.script"))).clicked() {
-                    act.close = true;
+            (act.pop, act.close) = crate::console::dock_buttons(ui, popped, "Script window", "at the right", "view.script");
+        });
+        if let Some(ask) = &self.script.ask {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(ask.question()).color(crate::missing::MISSING_COL));
+                if ui.button("Replace").clicked() {
+                    act.answer = Some(true);
                 }
-                let (label, hint) = if popped { ("Dock", "Puts the Script window back at the right of the main window") } else { ("Pop Out", "Opens the Script window in a window of its own") };
-                if ui.button(label).on_hover_text(hint).clicked() {
-                    act.pop = true;
+                if ui.button("Cancel").clicked() {
+                    act.answer = Some(false);
                 }
             });
-        });
+        }
         // saved scripts, and who wrote what (on a row of their own: the docked window is narrow)
         ui.horizontal(|ui| {
             ui.menu_button("Saved", |ui| {
@@ -291,7 +375,7 @@ impl App {
         let mut buf = self.script.doc.text.clone();
         let lines = buf.split('\n').count();
         let gutter_w = (lines.to_string().len().max(2) as f32) * char_w + 16.0;
-        let err = self.script.error.clone();
+        let err = self.script.marked_error().cloned();
         let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| ui.painter().layout_job(highlight(text.as_str(), &font));
         let mut gutter = None;
         egui::ScrollArea::both().id_salt(("script_editor_scroll", popped)).auto_shrink([false, false]).show(ui, |ui| {
@@ -316,6 +400,7 @@ impl App {
             let painter = ui.painter().with_clip_rect(clip.union(grect).intersect(ui.clip_rect()));
             let mut line = 0usize;
             let mut start_row = true;
+            let mut mark = None;
             for row in &galley.rows {
                 if start_row {
                     let r = row.rect().translate(pos.to_vec2());
@@ -324,6 +409,7 @@ impl App {
                     if marked {
                         painter.rect_filled(egui::Rect::from_min_max(egui::pos2(grect.left(), r.top()), egui::pos2(ui.max_rect().right(), r.bottom())), 0.0, crate::widgets::RED.gamma_multiply(0.22));
                         painter.circle_filled(egui::pos2(grect.left() + 5.0, y), 3.5, crate::widgets::RED);
+                        mark = Some(r);
                     }
                     if let Some(a) = self.script.doc.authors.get(line).copied().flatten() {
                         painter.rect_filled(egui::Rect::from_min_max(egui::pos2(grect.right() - 5.0, r.top()), egui::pos2(grect.right() - 2.0, r.bottom())), 0.0, author_col(a));
@@ -333,13 +419,11 @@ impl App {
                 }
                 start_row = row.ends_with_newline;
             }
-            // the error's message where the mark is
-            if let Some(e) = err.as_ref().filter(|e| e.line.is_some())
-                && let Some(row) = galley.rows.iter().filter(|r| r.ends_with_newline).nth(e.line.unwrap_or(1).saturating_sub(2)).or(galley.rows.first()) {
-                    let r = row.rect().translate(pos.to_vec2());
-                    let hit = egui::Rect::from_min_max(egui::pos2(grect.left(), r.top()), egui::pos2(grect.left() + 12.0, r.bottom()));
-                    let _ = ui.interact(hit, egui::Id::new(("script_err", popped)), Sense::hover()).on_hover_text(&e.message);
-                }
+            // the error's message where the mark is (#1172: it was the row above's)
+            if let (Some(e), Some(r)) = (&err, mark) {
+                let hit = egui::Rect::from_min_max(egui::pos2(grect.left(), r.top()), egui::pos2(grect.left() + 12.0, r.bottom()));
+                let _ = ui.interact(hit, script_err_id(popped), Sense::hover()).on_hover_text(&e.message);
+            }
         }
         if buf != self.script.doc.text {
             self.script.doc.person_edit(buf);
@@ -358,35 +442,32 @@ impl App {
         if act.dismiss_beside {
             self.script.doc.proposal = None;
         }
-        if let Some(i) = act.example {
-            let (title, code) = EXAMPLES[i];
-            self.script.doc.replace(code);
-            self.script.name = title.to_string();
-            self.script.error = None;
+        let mut wants = act.example.map(Ask::Example).or(act.open.map(|n| Ask::Open(n, false))).or(act.run_saved.map(|n| Ask::Open(n, true)));
+        if act.save {
+            wants = Some(Ask::SaveOver(self.script.name.clone()));
         }
-        for (name, run) in [(act.open, false), (act.run_saved, true)] {
-            let Some(name) = name else { continue };
-            match read_saved(&name) {
-                Ok(code) => {
-                    self.script.doc.replace(&code);
-                    self.script.name = name;
-                    self.script.error = None;
-                    self.script.note = None;
-                    if run {
-                        let _ = self.script_start(false, Author::Person);
-                    }
-                }
-                Err(e) => self.script.note = Some(e),
+        if let Some(w) = wants {
+            // (what throws text away is asked about first: a script saved nowhere, another saved
+            // one of the same name)
+            let loses = match &w {
+                Ask::Example(_) | Ask::Open(..) => self.script_unsaved(),
+                Ask::SaveOver(n) => save_name(&scripts_dir(), n).is_some_and(|n| Some(&n) != self.script.saved_name.as_ref() && listed(&scripts_dir(), &n).is_some()),
+            };
+            self.script.ask = None;
+            if loses {
+                self.script.ask = Some(w);
+            } else {
+                self.script_do(w);
             }
         }
-        if act.save {
-            self.script.note = Some(match write_saved(&self.script.name, &self.script.doc.text) {
-                Ok(n) => {
-                    self.script.name = n.clone();
-                    format!("Saved as {n} (Saved menu).")
+        match act.answer {
+            Some(true) => {
+                if let Some(w) = self.script.ask.take() {
+                    self.script_do(w);
                 }
-                Err(e) => e,
-            });
+            }
+            Some(false) => self.script.ask = None,
+            None => {}
         }
         if act.run || act.trial {
             self.script.note = None;
@@ -407,26 +488,137 @@ impl App {
             self.prefs_dirty = true;
         }
     }
+
+    fn script_do(&mut self, w: Ask) {
+        match w {
+            Ask::Example(i) => {
+                let (title, code) = EXAMPLES[i];
+                self.script_put(code, title, false);
+            }
+            Ask::Open(name, run) => match read_saved(&name) {
+                Ok(code) => {
+                    self.script_put(&code, &name, true);
+                    if run {
+                        let _ = self.script_start(false, Author::Person);
+                    }
+                }
+                Err(e) => self.script.note = Some(e),
+            },
+            Ask::SaveOver(name) => {
+                self.script.note = Some(match write_saved(&name, &self.script.doc.text) {
+                    Ok(n) => {
+                        self.script.name = n.clone();
+                        self.script.saved_text = self.script.doc.text.clone();
+                        self.script.saved_name = Some(n.clone());
+                        // (the draft kept of it is looked at again)
+                        self.script.draft_version = u64::MAX;
+                        format!("Saved as {n} (Saved menu).")
+                    }
+                    Err(e) => e,
+                });
+            }
+        }
+    }
+}
+
+/// Where the error's message shows under the pointer.
+fn script_err_id(popped: bool) -> egui::Id {
+    egui::Id::new(("script_err", popped))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Song, TrackKind};
+    use crate::scriptview::tests::{app_with_set, output};
 
-    fn app_with_set() -> App {
-        let mut app = App::for_tests();
-        app.mcp.ctx = Some(egui::Context::default());
-        app.song = Song::empty();
-        app.song.add_track(TrackKind::Midi, 0);
-        app.song.fix();
-        app.changed();
-        app.finish_edit();
-        app
+    /// Picking an example or a saved script over unsaved text, and saving over another script,
+    /// ask first; and unsaved text is back after a restart (#1174).
+    #[test]
+    fn unsaved_text_is_not_thrown_away_unasked() {
+        let mut app = app_with_set();
+        app.script.doc.person_edit("-- a long script".into());
+        app.script_act(Act { example: Some(0), ..Default::default() });
+        assert_eq!(app.script.doc.text, "-- a long script", "still there");
+        assert_eq!(app.script.ask, Some(Ask::Example(0)));
+        app.script_act(Act { answer: Some(false), ..Default::default() });
+        assert_eq!((app.script.ask.clone(), app.script.doc.text.as_str()), (None, "-- a long script"));
+        // kept as a draft, and back at the next start
+        let dir = crate::test_dir::TestDir::new("script-draft");
+        let path = dir.join("draft.luau");
+        app.script_keep_draft(&path);
+        let mut next = app_with_set();
+        next.script_load_draft(&path);
+        assert_eq!(next.script.doc.text, "-- a long script");
+        assert!(next.script_unsaved());
+        // a yes replaces it; the example is not unsaved work, so another goes in unasked, and the
+        // draft is gone
+        app.script_act(Act { example: Some(0), ..Default::default() });
+        app.script_act(Act { answer: Some(true), ..Default::default() });
+        assert_eq!(app.script.doc.text, EXAMPLES[0].1);
+        app.script_act(Act { example: Some(1), ..Default::default() });
+        assert_eq!(app.script.doc.text, EXAMPLES[1].1);
+        app.script_keep_draft(&path);
+        assert!(!path.exists());
     }
 
-    fn output(app: &App) -> String {
-        app.script.output.iter().map(|l| format!("{:?}: {}\n", l.kind, l.text)).collect()
+    /// A listed script is opened by its real file name, and saved back under it (#1175).
+    #[test]
+    fn a_listed_script_opens_by_its_real_name() {
+        let dir = crate::test_dir::TestDir::new("scripts-1175");
+        std::fs::write(dir.join("Fade (2).luau"), "print('two')").unwrap();
+        std::fs::write(dir.join("Fade 2.luau"), "print('other')").unwrap();
+        for n in saved_in(&dir) {
+            read_in(&dir, &n).unwrap_or_else(|e| panic!("{n}: {e}"));
+        }
+        assert_eq!(read_in(&dir, "Fade (2)").unwrap(), "print('two')");
+        assert_eq!(write_in(&dir, "Fade (2)", "print('new')").unwrap(), "Fade (2)");
+        assert_eq!(read_in(&dir, "Fade 2").unwrap(), "print('other')", "the other script is untouched");
+        for bad in ["../Fade 2", "..", "", "a/b", "C:x"] {
+            assert!(read_in(&dir, bad).is_err(), "{bad}");
+        }
+    }
+
+    /// The error's message is under the pointer on the marked line (#1172), and the mark goes
+    /// once the text is another one (#1173).
+    #[test]
+    fn the_error_shows_on_its_line_until_the_text_changes() {
+        let mut app = app_with_set();
+        app.script.doc.replace("local a = 1\nlocal b = 2\napp.set_mix{track = 42}\nlocal c = 3\n");
+        app.script_start(false, Author::Person).unwrap();
+        while app.script.run.is_some() {
+            app.script_slice();
+        }
+        assert_eq!(app.script.marked_error().and_then(|e| e.line), Some(3));
+        let mut h = crate::testui::Harness::new(900.0, 700.0);
+        let mut row_h = 0.0;
+        for _ in 0..3 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| {
+                row_h = ui.text_style_height(&egui::TextStyle::Monospace);
+                app.script_editor(ui, false);
+            });
+        }
+        let hit = h.rect_of(script_err_id(false)).expect("the hover area");
+        // (the third row: two whole rows above it in the editor)
+        assert!(hit.top() >= 2.0 * row_h - 0.5 && hit.top() < 3.0 * row_h + 4.0, "on line 3: {hit:?}, rows of {row_h}");
+        app.script.doc.person_edit("-- new\nlocal a = 1\nlocal b = 2\napp.set_mix{track = 42}\nlocal c = 3\n".into());
+        assert!(app.script.marked_error().is_none(), "line 3 is another line now");
+    }
+
+    /// Ctrl+C, Ctrl+X and Ctrl+V reach a text field of any window as clipboard events (#1170).
+    #[test]
+    fn clipboard_keys_reach_the_window_being_drawn() {
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+        let ctx = egui::Context::default();
+        let mut got = vec![];
+        let input = egui::RawInput { events: vec![key(egui::Key::C), key(egui::Key::X), key(egui::Key::V)], ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            crate::app::clipboard_keys(ui.ctx(), || Some("a\r\nb".into()));
+            got = ui.ctx().input(|i| i.events.clone());
+        });
+        out.textures_delta.clear();
+        assert!(got.contains(&egui::Event::Copy) && got.contains(&egui::Event::Cut) && got.contains(&egui::Event::Paste("a\nb".into())), "{got:?}");
+        // (and the popped-out windows ask for it: their shell)
+        assert!(include_str!("console.rs").contains("crate::app::clipboard_keys(ui.ctx(), crate::app::clipboard_text)"));
     }
 
     /// The window: Run runs the editor's script and its output shows; the line numbers are

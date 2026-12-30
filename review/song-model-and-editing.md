@@ -16,19 +16,23 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Have the three tools skip notes with `off` set.
 
-### - [ ] 1122. Consolidate (and Consolidate Time to New Scene) replaces audio with a silent clip while any return track is soloed (Medium)
+### - [x] 1122. Consolidate (and Consolidate Time to New Scene) replaces audio with a silent clip while any return track is soloed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `render_track` clears Solo on the returns and Cue mode in its copy.
+- **To verify:** `engine::render_track_tests::a_track_render_leaves_the_mixer_out`, `editops::tests::consolidated_audio_keeps_its_device_and_send_envelopes`
 
 `src/editops.rs:953`: `render_audio_range` hands the Set to `engine::render_track`, which clears Solo on the tracks but not on the returns, so `Song::solo_heard` reports every track's own output as off. Example: Solo return A, select an audio clip in the Arrangement and press Ctrl+J. `solo_heard` returns heard = [false; n] because `any_ret` is true and no track is soloed, so `mix_out` skips the track's output. The new WAV is silent and `put_clip` puts it in place of the original clip.
 
 **Fix:** Clear `solo` on `s.returns` (and set `cue_mode` off) in the rendered copy, best in `render_track` so Freeze and Bounce are covered too.
 
-### - [ ] 1123. Consolidating audio clips loses their clip envelopes for device controls, and bakes return effects into the sample when they have a Send envelope (Medium)
+### - [x] 1123. Consolidating audio clips loses their clip envelopes for device controls, and bakes return effects into the sample when they have a Send envelope (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Send envelopes are left out of the render (as #1049), and the consolidated clip carries the joined Send and device envelopes (`Track::heard_envelopes`, taken out of `midi_range_clip`).
+- **To verify:** `editops::tests::consolidated_audio_keeps_its_device_and_send_envelopes`
 
 `src/editops.rs:927`: `render_audio_range` clears the devices, so a Device envelope drives nothing in the render, and the new clip gets no envelopes. A Send envelope overrides the zeroed sends in `mix_out`, and the returns still play into the render. Example: An audio clip has an envelope sweeping the track's Auto Filter frequency and one on Send A. After Ctrl+J the filter no longer moves, and the reverb of return A is printed into the consolidated WAV. That dry-plus-wet audio then runs through the track's devices again.
 

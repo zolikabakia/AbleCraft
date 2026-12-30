@@ -643,6 +643,9 @@ pub struct McpPending {
     pub what: String,
     /// The calls the window lists (name, arguments): what Allow lets through.
     pub asked: Vec<(String, Value)>,
+    /// The script the window shows, for a script_run: kept with this question, so a later one
+    /// can't change what this one's Allow runs (#1167).
+    pub script: Option<String>,
 }
 
 /// The app's side of MCP.
@@ -709,7 +712,7 @@ enum ClipKey {
 }
 
 /// The selection before an assistant's call, by identity (`App::selection_keys`).
-struct SelKeys {
+pub(crate) struct SelKeys {
     track: Option<u64>,
     /// The selected device's id (on the selected track, return or Main): a number alone named
     /// another device once an assistant put one in front - #768.
@@ -956,11 +959,12 @@ impl App {
                 // (in full in the window; cut short in the log)
                 let mut what = asked.iter().map(|(n, a)| describe_call_full(n, a)).collect::<Vec<_>>().join("\n");
                 // a script to run: the window shows it whole, and it runs only as shown (src/scriptview.rs)
-                if asked.iter().any(|(n, _)| n == "script_run") {
-                    what.push_str(&self.script_asked());
+                let script = asked.iter().any(|(n, _)| n == "script_run").then(|| self.script.doc.text.clone());
+                if let Some(text) = &script {
+                    what.push_str(&format!("\n\nThe script (in the Script window), which runs as shown here; its edits are one undo step:\n\n{text}"));
                 }
                 self.mcp_log(format!("waiting for you: {}", asked.iter().map(|(n, a)| describe_call(n, a)).collect::<Vec<_>>().join("; ")));
-                self.mcp.pending.push_back(McpPending { msg: req.msg, reply: req.reply, at: req.at, what, asked });
+                self.mcp.pending.push_back(McpPending { msg: req.msg, reply: req.reply, at: req.at, what, asked, script });
             }
             None => self.mcp_answer(req.msg, req.reply, None),
         }
@@ -1464,7 +1468,7 @@ impl App {
 
     /// The selected track and clip, and the clip the note editor shows with its notes, by
     /// identity.
-    fn selection_keys(&self) -> SelKeys {
+    pub(crate) fn selection_keys(&self) -> SelKeys {
         let track = match self.sel.track() {
             crate::model::TrackRef::Track(t) => self.song.tracks.get(t).map(|t| t.uid),
             _ => None,
@@ -1479,7 +1483,7 @@ impl App {
     /// After an assistant's change: the same track and clip selected (by identity, not
     /// position), or none when the clip is gone, was cut or was replaced - never another clip
     /// in its place, where the person's next note edits would land.
-    fn restore_selection(&mut self, k: SelKeys) {
+    pub(crate) fn restore_selection(&mut self, k: SelKeys) {
         if let Some(uid) = k.track {
             match self.song.tracks.iter().position(|t| t.uid == uid) {
                 Some(t) => self.sel.set_track(crate::model::TrackRef::Track(t)),
@@ -1587,7 +1591,9 @@ impl App {
             self.mcp.allow_all_under = (self.prefs.mcp_level.min(3), self.prefs.mcp_confirm);
         }
         self.mcp_log(format!("allowed: {}", short_list(&p.asked)));
+        self.script.asked = p.script;
         self.mcp_answer(p.msg, p.reply, Some(p.asked));
+        self.script.asked = None;
         // "Allow all" covers the changes already waiting too, in the order they came - but the
         // window showed only the first, so the rest count toward the per-minute limit
         if c == 1 {
@@ -1690,6 +1696,17 @@ impl App {
                 self.mcp_log(format!("{}  {text}", describe_call(&name, &args)));
                 return Some(json!({"jsonrpc": "2.0", "id": m.get("id").cloned().unwrap_or(Value::Null), "result": text_result(text, err)}));
             }
+            // (every tool's settings checked against its listing, also the ones answered here
+            // without the server's own check - #1076; a tool AbleCraft doesn't have is the
+            // server's to refuse)
+            let args = match crate::mcp::checked_args(&name, &args) {
+                Ok(a) => a,
+                Err(why) if crate::mcp::tool_level(&name).is_some() => {
+                    self.mcp_log(format!("{}  failed: {why}", describe_call(&name, &args)));
+                    return Some(tool_error(m, &why));
+                }
+                Err(_) => args,
+            };
             if let Some(r) = self.mcp_live_tool(&name, &args) {
                 let id = m.get("id").cloned().unwrap_or(Value::Null);
                 self.mcp_log(match &r {
@@ -1724,7 +1741,10 @@ impl App {
                 }
                 let _ = std::fs::create_dir_all(&dir);
                 let job = match crate::mcp::export_job(&dir, &self.song, &args) {
-                    Ok(j) => j,
+                    Ok(mut j) => {
+                        j.opts.xfader = self.xfader;
+                        j
+                    }
                     Err(e) => {
                         self.mcp_log(format!("{}  failed: {e}", describe_call(&name, &args)));
                         return Some(tool_error(m, &e));

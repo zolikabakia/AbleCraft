@@ -178,6 +178,24 @@ fn arr_point_times(a: &ArrClip, p: f64) -> Vec<f64> {
     out
 }
 
+/// Moves the Set's tempo lane back by `at` beats, so that a render starting at 0 plays at the
+/// tempos from `at` on (Consolidate, a bounced Arrangement clip - #518, #1156).
+pub(crate) fn tempo_from(s: &mut Song, at: f64) {
+    if let Some(l) = s.master.auto.iter_mut().find(|l| l.target == AutoTarget::Tempo && !l.points.is_empty()) {
+        // (the value from `at` on: a step sitting right on it counts - #777)
+        let v0 = l.value_after(at);
+        // (the bent segment the range starts in keeps its bend for the part left: the new
+        // point at the start was straight, so the render ran at a straightened tempo while
+        // the clip's length and its pins were measured on the bent one - #812, as #665)
+        let curve = l.points.iter().find(|p| p.beat > at + 1e-9).map_or(0.0, |next| l.piece_curve(at, next.beat));
+        l.points.retain(|p| p.beat > at + 1e-9);
+        for p in &mut l.points {
+            p.beat -= at;
+        }
+        l.points.insert(0, AutoPoint { beat: 0.0, value: v0, curve });
+    }
+}
+
 impl Track {
     /// Consolidate: the MIDI clips between `at` and `at + len` become one looping clip that
     /// covers exactly that time (named and coloured after the first). False when no MIDI clip
@@ -188,23 +206,12 @@ impl Track {
         true
     }
 
-    /// The notes the MIDI clips play between `at` and `at + len`, as one new looping clip of
-    /// that length (named and coloured after the first); None when no MIDI clip lies there.
-    /// `pool` and `amount`: the Set's Groove Pool and its Amount, for clips whose grooves differ.
-    pub fn midi_range_clip(&self, at: f64, len: f64, pool: &[crate::model::PoolGroove], amount: f32) -> Option<Clip> {
+    /// The envelopes of the clips `over` (their parts heard between `at` and `at + len`) joined into
+    /// one clip's of that length, for the targets `keep` keeps.
+    pub(crate) fn heard_envelopes(&self, over: &[ArrClip], at: f64, len: f64, keep: impl Fn(AutoTarget) -> bool) -> Vec<AutoLane> {
         let end = at + len;
-        // (a deactivated clip plays nothing, so it brings nothing in)
-        let over: Vec<ArrClip> = self.arrangement.iter().filter(|c| !c.clip.is_audio() && c.clip.active && c.start < end - 1e-9 && c.start + c.len > at + 1e-9).map(|c| heard_part(c, at, end)).collect();
-        let first = over.iter().min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal))?;
-        let mut clip = Clip::midi(&first.clip.name, first.clip.color, len);
-        clip.sig = first.clip.sig;
-        // (its groove, when every clip had the same one, and the clips' linked envelopes, each
-        // point where it was heard)
-        let one_groove = over.iter().all(|c| c.clip.groove == first.clip.groove);
-        if one_groove {
-            clip.groove = first.clip.groove;
-        }
-        // the clips' linked envelopes as they are heard: each one's value where each clip's part
+        let mut out = vec![];
+        // as they are heard: each one's value where each clip's part
         // starts and ends, either side of every loop wrap, and its own points in between; over
         // a clip without that envelope, and where no clip plays, what the track plays there -
         // its own lane, else its control (a clip envelope overrides the track's lane, so its
@@ -214,9 +221,9 @@ impl Track {
         // (unlinked envelopes too, on their own loop from when each clip started, as the engine
         // plays them - they were left out - #666)
         let mut targets: Vec<AutoTarget> = vec![];
-        for c in &over {
+        for c in over {
             for lane in c.clip.envelopes.iter().filter(|l| !l.points.is_empty()) {
-                if !targets.contains(&lane.target) {
+                if keep(lane.target) && !targets.contains(&lane.target) {
                     targets.push(lane.target);
                 }
             }
@@ -249,7 +256,7 @@ impl Track {
                 }
                 from = from.max(p1);
             }
-            for c in &over {
+            for c in over {
                 let (p0, p1) = ((c.start.max(at) - at).max(0.0), (c.start + c.len).min(end) - at);
                 if p1 <= p0 + EPS {
                     continue;
@@ -322,9 +329,29 @@ impl Track {
             pts.sort_by(|x, y| x.beat.total_cmp(&y.beat));
             pts.dedup_by(|b, a| (a.beat - b.beat).abs() < EPS * 0.01 && a.value == b.value);
             if !pts.is_empty() {
-                clip.envelopes.push(AutoLane { target, points: pts, unlinked: 0.0 });
+                out.push(AutoLane { target, points: pts, unlinked: 0.0 });
             }
         }
+        out
+    }
+
+    /// The notes the MIDI clips play between `at` and `at + len`, as one new looping clip of
+    /// that length (named and coloured after the first); None when no MIDI clip lies there.
+    /// `pool` and `amount`: the Set's Groove Pool and its Amount, for clips whose grooves differ.
+    pub fn midi_range_clip(&self, at: f64, len: f64, pool: &[crate::model::PoolGroove], amount: f32) -> Option<Clip> {
+        let end = at + len;
+        // (a deactivated clip plays nothing, so it brings nothing in)
+        let over: Vec<ArrClip> = self.arrangement.iter().filter(|c| !c.clip.is_audio() && c.clip.active && c.start < end - 1e-9 && c.start + c.len > at + 1e-9).map(|c| heard_part(c, at, end)).collect();
+        let first = over.iter().min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal))?;
+        let mut clip = Clip::midi(&first.clip.name, first.clip.color, len);
+        clip.sig = first.clip.sig;
+        // (its groove, when every clip had the same one, and the clips' linked envelopes, each
+        // point where it was heard)
+        let one_groove = over.iter().all(|c| c.clip.groove == first.clip.groove);
+        if one_groove {
+            clip.groove = first.clip.groove;
+        }
+        clip.envelopes = self.heard_envelopes(&over, at, len, |_| true);
         for c in &over {
             // (grooves that differ: each clip's notes as its groove plays them - the new clip
             // can carry only one groove, and the others' swing was lost - #667)
@@ -935,19 +962,7 @@ impl App {
         }
         // the tempo lane moved back with the clips, so the render plays at the tempos of
         // at..at+len, not of 0..len (#518)
-        if let Some(l) = s.master.auto.iter_mut().find(|l| l.target == AutoTarget::Tempo && !l.points.is_empty()) {
-            // (the value from `at` on: a step sitting right on it counts - #777)
-            let v0 = l.value_after(at);
-            // (the bent segment the range starts in keeps its bend for the part left: the new
-            // point at the start was straight, so the render ran at a straightened tempo while
-            // the clip's length and its pins were measured on the bent one - #812, as #665)
-            let curve = l.points.iter().find(|p| p.beat > at + 1e-9).map_or(0.0, |next| l.piece_curve(at, next.beat));
-            l.points.retain(|p| p.beat > at + 1e-9);
-            for p in &mut l.points {
-                p.beat -= at;
-            }
-            l.points.insert(0, AutoPoint { beat: 0.0, value: v0, curve });
-        }
+        tempo_from(&mut s, at);
         let secs = crate::model::secs_between(&self.song, at, at + len);
         let sr = (self.engine.lock().sr as u32).max(8000);
         let (mut data, _) = crate::engine::render_track(&s, ti, sr)?;
@@ -965,6 +980,10 @@ impl App {
         let (name, color) = first.map(|c| (c.clip.name.clone(), c.clip.color)).unwrap_or((t.name.clone(), t.color));
         let mut c = Clip::midi(&name, color, len);
         c.looping = false;
+        // (what the clips did to the devices and sends goes on in the new clip: the render has
+        // neither - #1123)
+        let over: Vec<ArrClip> = t.arrangement.iter().filter(|c| c.clip.is_audio() && c.clip.active && c.start < at + len - 1e-9 && c.start + c.len > at + 1e-9).map(|c| heard_part(c, at, at + len)).collect();
+        c.envelopes = t.heard_envelopes(&over, at, len, |t| matches!(t, AutoTarget::Send(_) | AutoTarget::Device { .. }));
         c.audio = Some(AudioRef { path, data: Some(audio) });
         // (warped at the tempo it was rendered at when the clips it replaces followed the tempo:
         // made unwarped, it ran ahead or behind once the tempo changed - #153)
@@ -1063,6 +1082,34 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Consolidated audio keeps what its clips' envelopes did to the track's devices and sends,
+    /// with the returns left out of the file (#1123); a soloed return doesn't silence it (#1122).
+    #[test]
+    fn consolidated_audio_keeps_its_device_and_send_envelopes() {
+        let dir = crate::test_dir::TestDir::new("consolidate-1123");
+        let (mut app, t) = warped_audio_app(&dir, "tone", (0..48_000 * 4).map(|i| (i as f32 * 0.05).sin() * 0.5).collect(), 8.0);
+        let d = app.song.device("auto_filter").or_else(|| app.song.device("stereo_utility")).unwrap();
+        let dev = AutoTarget::Device { dev: d.uid, param: 0 };
+        app.song.tracks[t].devices.push(d);
+        let ramp = |target| AutoLane { target, points: vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 8.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 };
+        let plain = app.render_audio_range(t, 0.0, 8.0).expect("renders");
+        assert!(plain.envelopes.is_empty());
+        app.song.tracks[t].arrangement[0].clip.envelopes = vec![ramp(dev), ramp(AutoTarget::Send(0)), ramp(AutoTarget::Volume)];
+        app.song.returns[0].solo = true;
+        let c = app.render_audio_range(t, 0.0, 8.0).expect("renders");
+        let mut kept: Vec<AutoTarget> = c.envelopes.iter().map(|l| l.target).collect();
+        kept.sort_by_key(|t| format!("{t:?}"));
+        assert_eq!(kept, [dev, AutoTarget::Send(0)], "the volume is in the audio");
+        assert!((c.envelopes.iter().find(|l| l.target == dev).unwrap().value_at(4.0) - 0.5).abs() < 0.01);
+        let audio = |c: &Clip| c.audio.as_ref().unwrap().data.as_ref().unwrap().ch()[0].clone();
+        let (a, b) = (audio(&plain), audio(&c));
+        let at = 48_000 * 2;
+        let peak = |v: &[f32]| v[at..at + 4_800].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak(&b) > 0.1, "not silent");
+        // (half way the volume envelope stands at half: nothing else is in it)
+        assert!((peak(&b) / peak(&a) - 0.5).abs() < 0.02, "{} of {}", peak(&b), peak(&a));
+    }
 
     /// An App with its Set in `dir`, at 120 BPM, and an audio track holding `samples` (mono,
     /// 48 kHz) as a clip `name` warped at 120 BPM, `beats` long, at beat 0. Gives it and the track.

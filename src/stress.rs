@@ -686,6 +686,7 @@ fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64, live: s
             tail_secs: 0.5,
             stems: false,
             kbps: 192,
+            xfader: 0.5,
         };
         // now and then one track alone, as Export's stems do
         if pick.is_multiple_of(5) && !s.tracks.is_empty() {

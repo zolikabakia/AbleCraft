@@ -107,19 +107,19 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render takes the live state in (plug-in patches, crossfader, tempo place) and leaves out whatever playback applies again (crossfader, split pan, sends, solo).
 
-- #1046 (High): Freeze loses a hosted plug-in's unsaved patch, and renders don't use it
-- #1047 (Medium): An exported fade-out jumps back to full level for the tail
-- #1048 (Medium): Freezing, bouncing or consolidating a track assigned to crossfader A or B makes it 3 dB quieter
-- #1049 (Medium): Freezing a track with automated sends bakes the return effects into the audio, and they are heard twice afterwards
-- #1050 (Medium): Freezing or bouncing a looping Session clip whose loop start isn't 0 gives audio that loops at the wrong place
-- #1051 (Medium): A frozen Session clip with a start marker skips its beginning
-- #1063 (Low): Exporting a loop range puts synced LFOs in the wrong phase
-- #1064 (Medium): An export ignores where the crossfader stands
-- #1103 (Medium): An export or freeze loses the Convolution Reverb's sound while one of its controls is automated
-- #1122 (Medium): Consolidate (and Consolidate Time to New Scene) replaces audio with a silent clip while any return track is soloed
-- #1123 (Medium): Consolidating audio clips loses their clip envelopes for device controls, and bakes return effects into the sample when they have a Send envelope
-- #1156 (Medium): Bounce to New Track gives a clip at the wrong speed when the Set's tempo changes over time
-- #1162 (Medium): Paste Bounced Audio of a trimmed or split Arrangement clip pastes the whole source clip
+- #1046 (High - fixed, not yet verified): Freeze loses a hosted plug-in's unsaved patch, and renders don't use it
+- #1047 (Medium - fixed, not yet verified): An exported fade-out jumps back to full level for the tail
+- #1048 (Medium - fixed, not yet verified): Freezing, bouncing or consolidating a track assigned to crossfader A or B makes it 3 dB quieter
+- #1049 (Medium - fixed, not yet verified): Freezing a track with automated sends bakes the return effects into the audio, and they are heard twice afterwards
+- #1050 (Medium - fixed, not yet verified): Freezing or bouncing a looping Session clip whose loop start isn't 0 gives audio that loops at the wrong place
+- #1051 (Medium - fixed, not yet verified): A frozen Session clip with a start marker skips its beginning
+- #1063 (Low - fixed, not yet verified): Exporting a loop range puts synced LFOs in the wrong phase
+- #1064 (Medium - fixed, not yet verified): An export ignores where the crossfader stands
+- #1103 (Medium - fixed, not yet verified): An export or freeze loses the Convolution Reverb's sound while one of its controls is automated
+- #1122 (Medium - fixed, not yet verified): Consolidate (and Consolidate Time to New Scene) replaces audio with a silent clip while any return track is soloed
+- #1123 (Medium - fixed, not yet verified): Consolidating audio clips loses their clip envelopes for device controls, and bakes return effects into the sample when they have a Send envelope
+- #1156 (Medium - fixed, not yet verified): Bounce to New Track gives a clip at the wrong speed when the Set's tempo changes over time
+- #1162 (Medium - fixed, not yet verified): Paste Bounced Audio of a trimmed or split Arrangement clip pastes the whole source clip
 
 ## 70. Audio devices that go away or change (3 Medium)
 
@@ -177,24 +177,24 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A run is bounded in memory, stack and time, touches none of the live state, and applies only to the Set and selection it started from.
 
-- #1073 (High): A script can crash AbleCraft with a native stack overflow, losing unsaved work
-- #1074 (High): A small script can make AbleCraft use up all the computer's memory, despite the 64 MB script limit
-- #1075 (Medium): A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about
-- #1078 (Medium): A script can freeze the window for up to 10 seconds, and Stop can't be clicked
-- #1139 (High): A script that is still running when another Set is opened replaces that new Set with the old one when it ends
-- #1159 (Low): A script's time edit (Insert, Delete or Paste Time) can be undone on frozen tracks when the script is applied
-- #1160 (Medium): A script that ends while the person is holding a drag replaces the Set under that drag
-- #1161 (Medium): In a script, a command run after a tool edit can act on a different clip or track from the one selected
-- #1167 (High): The Allow window can show one script and run another
-- #1168 (Medium): When a script ends, the person's view and selection jump back to where they were when it started
-- #1169 (Medium): What a script did is judged by how many messages it collected, not by whether the Set changed
+- #1073 (High - fixed, not yet verified): A script can crash AbleCraft with a native stack overflow, losing unsaved work
+- #1074 (High - fixed, not yet verified): A small script can make AbleCraft use up all the computer's memory, despite the 64 MB script limit
+- #1075 (Medium - fixed, not yet verified): A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about
+- #1078 (Medium - fixed, not yet verified): A script can freeze the window for up to 10 seconds, and Stop can't be clicked
+- #1139 (High - fixed, not yet verified): A script that is still running when another Set is opened replaces that new Set with the old one when it ends
+- #1159 (Low - fixed, not yet verified): A script's time edit (Insert, Delete or Paste Time) can be undone on frozen tracks when the script is applied
+- #1160 (Medium - fixed, not yet verified): A script that ends while the person is holding a drag replaces the Set under that drag
+- #1161 (Medium - fixed, not yet verified): In a script, a command run after a tool edit can act on a different clip or track from the one selected
+- #1167 (High - fixed, not yet verified): The Allow window can show one script and run another
+- #1168 (Medium - fixed, not yet verified): When a script ends, the person's view and selection jump back to where they were when it started
+- #1169 (Medium - fixed, not yet verified): What a script did is judged by how many messages it collected, not by whether the Set changed
 
 ## 73. Tool arguments (2 Medium)
 
 **Shared fix:** One argument check on every path; unknown names and modes are refused.
 
-- #1076 (Medium): A script call with a misspelt or missing setting is accepted, and `set_clip_notes` then erases the clip's notes
-- #1077 (Medium): An unknown `mode` silently does the more destructive thing
+- #1076 (Medium - fixed, not yet verified): A script call with a misspelt or missing setting is accepted, and `set_clip_notes` then erases the clip's notes
+- #1077 (Medium - fixed, not yet verified): An unknown `mode` silently does the more destructive thing
 
 ## 74. Network Sync and assistant connection (2 Medium, 2 Low)
 
@@ -203,7 +203,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1079 (Medium): Switching Network Sync back on while playing can stop playback
 - #1080 (Medium): On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage
 - #1082 (Low): `wait_for_change` can miss the person pressing Play or Stop
-- #1083 (Low): `set_info` gives a wrong song length for a Set with tempo automation
+- #1083 (Low - fixed, not yet verified): `set_info` gives a wrong song length for a Set with tempo automation
 
 ## 75. Frozen tracks (1 High, 1 Medium, 1 Low)
 
@@ -333,12 +333,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The editor keeps the text safe, shows errors where they are, and works the same popped out.
 
-- #1170 (Medium): Ctrl+C, Ctrl+X and Ctrl+V do nothing in the popped-out Script window
-- #1171 (Medium): Output that contains line breaks breaks the Script window's output list
-- #1172 (Low): The error message pops up on the wrong line
-- #1173 (Low): The red error mark stays at its old line number after the script is changed, so it points at innocent code
-- #1174 (Medium): Unsaved script text is thrown away without a question
-- #1175 (Low): Some scripts listed in the Saved menu can't be opened, or open a different file
+- #1170 (Medium - fixed, not yet verified): Ctrl+C, Ctrl+X and Ctrl+V do nothing in the popped-out Script window
+- #1171 (Medium - fixed, not yet verified): Output that contains line breaks breaks the Script window's output list
+- #1172 (Low - fixed, not yet verified): The error message pops up on the wrong line
+- #1173 (Low - fixed, not yet verified): The red error mark stays at its old line number after the script is changed, so it points at innocent code
+- #1174 (Medium - fixed, not yet verified): Unsaved script text is thrown away without a question
+- #1175 (Low - fixed, not yet verified): Some scripts listed in the Saved menu can't be opened, or open a different file
 
 ## 87. Everything listed can be reached and loaded (3 Medium)
 
@@ -371,8 +371,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1195 (Low): Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040
 - #1196 (Low): with_includes repeats parse's #define reading, its limits and its longest-name-first order
-- #1197 (Low): The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts
-- #1198 (Low): The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two
+- #1197 (Low - fixed, not yet verified): The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts
+- #1198 (Low - fixed, not yet verified): The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two
 - #1199 (Low): The held-Nudge test writes out the 'another thread holds the engine's lock' code that frame_while_locked in the same module already has. dialogs.rs:1363-1371 repeats dialogs.rs:1305-1313 line for line, and both end with the same release and join
 - #1200 (Low): The first two install.sh tests build the same fake download folder and run the script with the same Command set-up. desktop.rs:345-357 repeats desktop.rs:301-316 (folders, install.sh, the two desktop files, the icon, the program and its mode), and both run closures set the same HOME, XDG and stdin options and the same success check
 - #1201 (Low): Eight stranded doc paragraphs in the engine and sound code sit on the wrong item

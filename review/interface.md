@@ -117,10 +117,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1139. A script that is still running when another Set is opened replaces that new Set with the old one when it ends (High)
+### - [x] 1139. A script that is still running when another Set is opened replaces that new Set with the old one when it ends (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `replace_song` stops the running script first, and says so in its output.
+- **To verify:** `scriptview::tests::opening_another_set_stops_the_script`
 
 `src/app.rs:4359`: `replace_song` neither stops the run nor bumps `edit_gen`, and `script_finish` (src/scriptview.rs:404) checks only `edit_gen` and `change_pending()`. Example: Start a script that takes several frames, then use File > Open on B.able. When the script ends, the edited copy of Set A becomes `song` while `path` is B's file, so Ctrl+S writes Set A over B.
 
@@ -272,10 +274,12 @@ Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another S
 
 **Fix:** Let both use the picked device, then the picked tracks, as `delete_selected` does.
 
-### - [ ] 1156. Bounce to New Track gives a clip at the wrong speed when the Set's tempo changes over time (Medium)
+### - [x] 1156. Bounce to New Track gives a clip at the wrong speed when the Set's tempo changes over time (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `bounce_piece` moves the tempo lane back with the piece, with the helper Consolidate used (`editops::tempo_from`).
+- **To verify:** `app::app_tests::rendered_clips_play_what_was_heard`
 
 `src/app.rs:5498`: `bounce_piece` moves the clip to beat 0 before rendering, while `render_track` keeps the tempo lane, so it is rendered at the tempo of the song's start. The result has Warp off, so it does not follow the tempo where it is placed. Example: The tempo lane goes from 120 to 90 BPM at bar 9. Bounce a MIDI clip at bar 9: the audio plays at 120 BPM and ends early against the other tracks.
 
@@ -299,10 +303,12 @@ Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another S
 
 **Fix:** Keep the groove itself with the copied clip and find or add it in the pool on paste.
 
-### - [ ] 1159. A script's time edit (Insert, Delete or Paste Time) can be undone on frozen tracks when the script is applied (Low)
+### - [x] 1159. A script's time edit (Insert, Delete or Paste Time) can be undone on frozen tracks when the script is applied (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. The run keeps its own Set to check frozen clips against (`Ctx::committed`), brought up to date after each command, so a time edit is judged once; the final hand-over doesn't check them again.
+- **To verify:** `scriptview::tests::a_scripts_time_edit_moves_frozen_tracks_too`
 
 `src/app.rs:1790`: `time_edit_settle` is used up by the first `repair_edit` on the script's copy, so the `settle_edits` in `script_finish`, or a later command in the script, compares with `committed` without it. `keep_frozen_clips` then puts the old render back. Example: A frozen track's render tail runs past the end of its original clips. A script inserts time in that tail: the other tracks move, the frozen one jumps back, and a false "frozen" notice shows.
 
@@ -310,28 +316,34 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Keep the flag in the run and set it again before each later settle.
 
-### - [ ] 1160. A script that ends while the person is holding a drag replaces the Set under that drag (Medium)
+### - [x] 1160. A script that ends while the person is holding a drag replaces the Set under that drag (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. A script that ends while the person holds a drag waits, and is applied when they let go (`script_end`).
+- **To verify:** `scriptview::tests::a_result_waits_for_the_persons_drag`
 
 `src/scriptview.rs:404`: `script_start` checks `person_busy()`, but `script_finish` checks only `edit_gen` and `change_pending()`, so a drag that has not changed anything yet is missed, and `App::drag` holds places by number. Example: Press on an Arrangement clip and hold it still while a running script deletes an earlier clip on that track. The script is applied, and moving the mouse then drags a different clip.
 
 **Fix:** Wait to apply until `!person_busy()`, or let go of the drag first.
 
-### - [ ] 1161. In a script, a command run after a tool edit can act on a different clip or track from the one selected (Medium)
+### - [x] 1161. In a script, a command run after a tool edit can act on a different clip or track from the one selected (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Around each tool edit the script's picks are kept and found again by identity, with the same `selection_keys` and `restore_selection` as an assistant's edit; after each command `keep_selection` runs on the copy.
+- **To verify:** `scriptview::tests::a_scripts_pick_stays_the_same_clip`
 
 `src/scriptview.rs:331`: Tool edits go through `run.studio.run`, which does not find `run.ctx.sel` again by identity, while the normal MCP path does so with `selection_keys` and `restore_selection`. Example: A script selects track 0, clip 1, adds a clip at bar 0 of that track, then runs `edit.delete`. Clip number 1 is now the former clip 0, so the wrong clip is deleted.
 
 **Fix:** Wrap this call in the same keep and restore; check with a script that adds a clip before the selected one.
 
-### - [ ] 1162. Paste Bounced Audio of a trimmed or split Arrangement clip pastes the whole source clip (Medium)
+### - [x] 1162. Paste Bounced Audio of a trimmed or split Arrangement clip pastes the whole source clip (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Paste Bounced Audio renders a copied Arrangement clip with `bounce_piece` and pastes it as long as the piece, as Bounce to New Track does (`bounced_place`); #783 had fixed only Bounce to New Track.
+- **To verify:** `app::app_tests::rendered_clips_play_what_was_heard`
 
 `src/app.rs:5680`: `paste_bounced_audio` takes only `clip` out of `Clipboard::Arr` and calls `bounce_clip`, so the piece's offset, length and fades are lost. Example: Split an 8-bar clip at bar 5, copy the right half and choose Paste Bounced Audio. The pasted audio starts from the beginning of the clip instead of bar 5.
 
@@ -373,73 +385,89 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Call `changed()` only when a value differs, as #978 and #982 did.
 
-### - [ ] 1168. When a script ends, the person's view and selection jump back to where they were when it started (Medium)
+### - [x] 1168. When a script ends, the person's view and selection jump back to where they were when it started (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Only what the script itself picked, or the view, grid or marker it changed, reaches the person at its end (`Chose`); else theirs stay as they are now, following their tracks, clips and scene by identity.
+- **To verify:** `scriptview::tests::the_persons_picks_stay_unless_the_script_picked`
 
 `src/scriptview.rs:414`: `script_finish` copies `sel`, `view`, `arr_sel`, `sel_scene` and `sel_locator` from the run's context even when the script never selected anything, and selecting or switching views does not raise `edit_gen`. Example: A script that takes 5 seconds is started from the Session View. Meanwhile the person switches to the Arrangement and selects a clip to work on. When the script ends the window flips back to the Session View with the old clip selected, so a Delete pressed at that moment removes the wrong clip.
 
 **Fix:** Apply only the parts the script itself changed, and otherwise keep the person's current selection, carried over by ids.
 
-### - [ ] 1169. What a script did is judged by how many messages it collected, not by whether the Set changed (Medium)
+### - [x] 1169. What a script did is judged by how many messages it collected, not by whether the Set changed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Whether a script changed something is told by comparing the Set before and after (`print_of`), not by its messages: nothing changed, no undo step and Redo kept; its selection is taken either way.
+- **To verify:** `scriptview::tests::a_script_that_changes_nothing_adds_no_step`, `scriptview::tests::the_persons_picks_stay_unless_the_script_picked`
 
 `src/scriptview.rs:410`: A script that only calls `app.select{...}` adds no message, so its selection is dropped, while `edit.copy` or `edit.select_all` counts as a change and commits an undo step in which nothing changed. Example: Running `app.select{track = 2}` reports "Done: 0 changes" and track 2 is not selected. Running `app.command('edit.select_all')` on a selected MIDI clip reports one change, marks the Set as unsaved, adds an empty undo step and clears everything that could be redone.
 
 **Fix:** Apply the selection whenever the script made one, and commit a step only when the script's Set differs from the one it started with.
 
-### - [ ] 1170. Ctrl+C, Ctrl+X and Ctrl+V do nothing in the popped-out Script window (Medium)
+### - [x] 1170. Ctrl+C, Ctrl+X and Ctrl+V do nothing in the popped-out Script window (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. One helper hands a window's own Ctrl+C, Ctrl+X and Ctrl+V to its text field (`app::clipboard_keys`); the popped-out Script window and Console (their shared shell `console::popped_out`) and the second window call it too.
+- **To verify:** `scripteditor::tests::clipboard_keys_reach_the_window_being_drawn`; a try-out in the popped-out window
 
 `src/scripteditor.rs:149`: AbleCraft runs with `clipboard_shortcuts: false`, and only `handle_keys` turns those keys into clipboard events for text fields, reading the main window's input; the popped-out window has input of its own. The popped-out Console's search field is affected the same way. Example: The person clicks Pop Out, copies a script from a web page, clicks in the editor and presses Ctrl+V. Nothing is pasted. Selecting code there and pressing Ctrl+C or Ctrl+X does nothing either, while the docked editor works.
 
 **Fix:** Do the same key-to-clipboard conversion inside each child window's closure before its text fields are drawn, ideally in one shared helper.
 
-### - [ ] 1171. Output that contains line breaks breaks the Script window's output list (Medium)
+### - [x] 1171. Output that contains line breaks breaks the Script window's output list (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `script_out` keeps one output entry a line, each counted toward the most kept.
+- **To verify:** `scriptview::tests::printed_line_breaks_are_rows`
 
 `src/scripteditor.rs:271`: `show_rows` assumes each entry is one row high, but `print` text, tool answers and error messages are stored as one entry with their newlines and drawn as taller labels. Example: A script prints 50 texts of 10 lines each. The scroll area is sized for 50 rows instead of 500, so entries jump while scrolling and the end of the output, including the "Done" line, lies below the reachable area.
 
 **Fix:** Split text at newlines in `script_out` (counting each line towards `MAX_OUTPUT`), or lay the list out with real heights.
 
-### - [ ] 1172. The error message pops up on the wrong line (Low)
+### - [x] 1172. The error message pops up on the wrong line (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. The message's hover area is the marked row's own rectangle.
+- **To verify:** `scripteditor::tests::the_error_shows_on_its_line_until_the_text_changes`
 
 `src/scripteditor.rs:338`: The hover area uses `.nth(line - 2)` over rows that end in a newline, which is the row above the marked one for every line from 2 on. Example: A script fails on line 5, and line 5 gets the red mark and dot. Hovering over the red dot shows nothing, while hovering over the unmarked start of line 4 shows the error message.
 
 **Fix:** Use the row at `line - 1` in `galley.rows` (nothing wraps here), or remember the marked row's rectangle in the loop above and use that.
 
-### - [ ] 1173. The red error mark stays at its old line number after the script is changed, so it points at innocent code (Low)
+### - [x] 1173. The red error mark stays at its old line number after the script is changed, so it points at innocent code (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. The error remembers which version of the text it is about (`marked_error`): any change of the text, by anyone, takes the mark away.
+- **To verify:** `scripteditor::tests::the_error_shows_on_its_line_until_the_text_changes`
 
 `src/scripteditor.rs:344`: The editing branch clears only `note`, not `script.error`; Use It and an assistant's `script_write` don't clear it either, and opening another script during a run lets the old run's error mark the new text. Example: A script fails on line 3. The person inserts two lines at the top while fixing it. The mark and its message stay on line 3, which is now a different, correct line, until the script is run again.
 
 **Fix:** Clear or move the mark on every text change, and mark a run's error only if the document version is still the one that ran.
 
-### - [ ] 1174. Unsaved script text is thrown away without a question (Medium)
+### - [x] 1174. Unsaved script text is thrown away without a question (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. An example, a saved script or a Save over another script of the same name asks in the window first when text would be lost (`Ask`); the unsaved script is kept on disk every few seconds and at closing (`script-draft.luau`) and is back at the next start.
+- **To verify:** `scripteditor::tests::unsaved_text_is_not_thrown_away_unasked`
 
 `src/scripteditor.rs:363`: Picking an example or a saved script calls `doc.replace` at once, Save silently overwrites another saved script of the same name, and the editor's text is not kept or asked about when AbleCraft closes. Example: The person writes a 100-line script, opens Saved to look at an example and clicks it. The script is replaced immediately with no warning. Likewise, typing the name of an existing script and clicking Save replaces that file.
 
 **Fix:** Track whether the script differs from its saved form, then ask before replacing it, overwriting a different script or quitting, or keep the draft on disk.
 
-### - [ ] 1175. Some scripts listed in the Saved menu can't be opened, or open a different file (Low)
+### - [x] 1175. Some scripts listed in the Saved menu can't be opened, or open a different file (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. A listed script is opened, and saved back, by its real file name, checked to be a plain name (`listed`).
+- **To verify:** `scripteditor::tests::a_listed_script_opens_by_its_real_name`, `scripteditor::tests::saved_scripts_come_back`
 
 `src/scripteditor.rs:45`: `saved_in` lists every `.luau` file by its real name, but `read_in` passes that name through `file_name`, which drops characters such as dots and brackets and cuts it at 64. Example: A friend's `Fade (2).luau` is copied into the Scripts folder and shows as "Fade (2)". Clicking it looks for `Fade 2.luau` and reports that it could not be opened. If a `Fade 2.luau` exists, that other script is opened, or run with the play button.
 

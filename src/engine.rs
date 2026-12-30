@@ -1662,6 +1662,9 @@ pub struct Rt {
     pub count_in_end: Option<f64>,
     /// Master crossfader position 0 = A .. 1 = B, applied to tracks assigned A/B.
     pub xfader: f32,
+    /// While an offline render rings out its tail: the song place it ended at. The mixer keeps
+    /// reading its automation there - a fade-out jumped back to the fader's level (#1047).
+    ring_beat: Option<f64>,
     /// Metronome volume 0..=1.5 (1.0 = default click level).
     pub click_vol: f32,
     /// Offline rendering (a bounce): devices created while this is set render offline
@@ -2996,6 +2999,7 @@ impl Rt {
             ext_out: Vec::new(),
             count_in_end: None,
             xfader: 0.5,
+            ring_beat: None,
             click_vol: 1.0,
             offline,
         };
@@ -4641,7 +4645,7 @@ impl Rt {
             }
             run_devices(tr, t, &ctl, &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
             tr.ctl = ctl;
-            post_stage!(ti, t, tr, auto_beat, clip_env);
+            post_stage!(ti, t, tr, auto_beat.or(self.ring_beat), clip_env);
         }
         if parallel {
             // this wave's tracks' devices at once over the workers (the audio thread takes a
@@ -4686,7 +4690,7 @@ impl Rt {
                 let Some(tr) = self.tracks.get_mut(&t.uid) else { continue };
                 let auto_beat = if playing && tr.playing.is_none() && !tr.arr_off { Some(a0) } else { None };
                 let clip_env = clip_env_at(t, tr.playing, c0, auto_beat).filter(|(c, _, _)| !c.envelopes.is_empty()).map(|(c, b, e)| (c.envelopes.as_slice(), b, e));
-                post_stage!(ti, t, tr, auto_beat, clip_env);
+                post_stage!(ti, t, tr, auto_beat.or(self.ring_beat), clip_env);
             }
         }
         }
@@ -4734,7 +4738,7 @@ impl Rt {
                     p[c][..n].copy_from_slice(&tr.buf[c][..n]);
                 }
             }
-            let r_auto = if playing { Some(a0) } else { None };
+            let r_auto = if playing { Some(a0) } else { self.ring_beat };
             track_delay(tr, delay_samples(&song, t, self.sr) + pdc.ret.get(ri).copied().unwrap_or(0), n);
             // a return sends on to the returns after it (they haven't played yet this block);
             // a send to itself or one before it would feed back, so those buses are held out
@@ -4772,11 +4776,12 @@ impl Rt {
                 self.master_buf[c][..n].copy_from_slice(&tr.buf[c][..n]);
             }
 
-            let mvol = match (playing.then_some(a0), song.master.auto_lane(AutoTarget::Volume)) {
+            let m_auto = if playing { Some(a0) } else { self.ring_beat };
+            let mvol = match (m_auto, song.master.auto_lane(AutoTarget::Volume)) {
                 (Some(b), Some(l)) => AutoTarget::Volume.denorm(&song.master, l.value_at(b)).unwrap_or(song.master.volume_db),
                 _ => song.master.volume_db,
             };
-            let mpan = match (playing.then_some(a0), song.master.auto_lane(AutoTarget::Pan)) {
+            let mpan = match (m_auto, song.master.auto_lane(AutoTarget::Pan)) {
                 (Some(b), Some(l)) => AutoTarget::Pan.denorm(&song.master, l.value_at(b)).unwrap_or(song.master.pan),
                 _ => song.master.pan,
             };
@@ -7338,11 +7343,14 @@ pub struct ExportOpts {
     pub stems: bool,
     /// MP3's bit rate (kbps)
     pub kbps: u32,
+    /// Where the crossfader stands (0 = A .. 1 = B): the app's, not the Set's, so whoever exports
+    /// the open Set says it - every export played both sides at -3 dB (#1064).
+    pub xfader: f32,
 }
 
 impl Default for ExportOpts {
     fn default() -> Self {
-        Self { sr: 44_100, bits: 16, range: ExportRange::Whole, format: ExportFormat::Wav, normalize: false, tail_secs: 2.0, stems: false, kbps: 320 }
+        Self { sr: 44_100, bits: 16, range: ExportRange::Whole, format: ExportFormat::Wav, normalize: false, tail_secs: 2.0, stems: false, kbps: 320, xfader: 0.5 }
     }
 }
 
@@ -7366,6 +7374,10 @@ pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::
     s.loop_on = false;
     rt.sync(&s);
     rt.beat = start;
+    // (the clock with it, as Play sets it: synced LFOs take their place in the song from it -
+    // #1063)
+    rt.clock = start;
+    rt.xfader = o.xfader;
     rt.playing = true;
     // (notes that began before the range and still sound at its start are played too, as Play
     // does with Chase MIDI Notes on)
@@ -7413,8 +7425,10 @@ fn render_until(rt: &mut Rt, end: f64, total: usize, nch: usize, deadline: Optio
         }
         if at_end && rt.playing {
             n = 1024;
-            // let tails ring out without new notes
+            // let tails ring out without new notes (the mixer's automation held where it ended,
+            // a hair before the end: a step on the end itself is the next bar's)
             rt.playing = false;
+            rt.ring_beat = Some((end - 1e-6).max(0.0));
             for tr in rt.tracks.values_mut() {
                 tr.held.clear();
                 for d in &mut tr.devs {
@@ -7511,13 +7525,28 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
             o.volume_db = 0.0;
             o.pan = 0.0;
             o.sends.iter_mut().for_each(|v| *v = 0.0);
+            // (what the mixer does when the rendered audio plays there is left out of it: the
+            // crossfader and Split Stereo Pan were in it twice - #1048 - and so were the returns
+            // a Send lane or clip envelope reached - #1049, #1123)
+            o.xfade = 0;
+            o.split_pan = false;
+            for c in o.arrangement.iter_mut().map(|a| &mut a.clip) {
+                c.envelopes.retain(|l| !matches!(l.target, AutoTarget::Send(_)));
+            }
             o.output.clear();
             // (straight to Main: in a group, its sound went into the group - muted here with
             // every other track - and Consolidate and Freeze made silence - #660)
             o.group = None;
-            o.auto.retain(|l| !matches!(l.target, AutoTarget::Volume | AutoTarget::Pan));
+            o.auto.retain(|l| !matches!(l.target, AutoTarget::Volume | AutoTarget::Pan | AutoTarget::Send(_)));
         }
     }
+    // (a soloed return, or cueing, turned the track's own output off: the render was silence -
+    // #1122)
+    for r in &mut s.returns {
+        r.solo = false;
+        r.mute = true;
+    }
+    s.cue_mode = false;
     s.master.devices.clear();
     s.master.volume_db = 0.0;
     s.master.pan = 0.0;
@@ -7539,15 +7568,27 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
     Ok((data, beats))
 }
 
+/// How a rendered looping session clip is laid out: the part before its loop, and the loop, in
+/// beats. A clip that starts where its loop does is the loop alone; any other plays from its
+/// Start marker to the loop's end once, then the loop.
+pub fn session_loop(clip: &Clip) -> (f64, f64) {
+    let len = clip.length.max(0.0625);
+    let start = clip.start_marker.clamp(0.0, len - 0.0625);
+    let ls = clip.loop_start.clamp(0.0, len - 0.0625);
+    (if (start - ls).abs() < 1e-9 { 0.0 } else { len - start }, len - ls)
+}
+
 /// Renders one session clip (track `ti`, slot `slot`) through the track's devices, alone and at
-/// full level. A looping clip comes out exactly one loop long, its tail (reverb, delay, release)
-/// folded back onto its start so the loop runs on seamlessly; a one-shot clip keeps its tail.
-/// Returns the frames and their length in beats.
+/// full level. A looping clip comes out as `session_loop` lays it out - the audio's loop starts
+/// at the first of its two lengths (#1050: a loop start other than 0 gave the wrong loop) - its
+/// tail (reverb, delay, release) running on into the loop so it repeats seamlessly; a one-shot
+/// clip keeps its tail. Returns the frames and their length in beats.
 pub fn render_session_clip(song: &Song, ti: usize, slot: usize, sr: u32) -> Result<(Vec<f32>, f64), String> {
     let t = song.tracks.get(ti).ok_or("No such track")?;
     let clip = t.slots.get(slot).and_then(|c| c.clone()).ok_or("No clip in that slot")?;
-    let len = clip.length.max(0.0625);
     let looping = clip.looping;
+    let (intro, pass) = session_loop(&clip);
+    let len = if looping { intro + pass } else { clip.length.max(0.0625) };
     let mut s = song.clone();
     {
         let o = &mut s.tracks[ti];
@@ -7563,7 +7604,8 @@ pub fn render_session_clip(song: &Song, ti: usize, slot: usize, sr: u32) -> Resu
     // (as long as the render plays it: at the tempo lane's tempo where there is one - #599)
     let frames = ((crate::model::secs_between(&s, 0.0, len) * sr).round() as usize).max(1);
     let total = data.len() / 2;
-    if total > frames {
+    // (after a first part, the loop as rendered has the pass before ringing into it already)
+    if total > frames && intro == 0.0 {
         let tail: Vec<f32> = data[frames * 2..].to_vec();
         for (k, v) in tail.into_iter().enumerate() {
             let at = k % (frames * 2);
@@ -11012,6 +11054,138 @@ mod render_track_tests {
         let mut lc = crate::model::Clip::midi("x", [0, 0, 0], 4.0);
         lc.looping = true;
         assert!((super::clip_local(&lc, 9.5) - 1.5).abs() < 1e-12);
+    }
+
+    /// The render of a track leaves out what the mixer does again when the audio plays there:
+    /// the crossfader, Split Stereo Pan and the returns, sent to by a lane or a clip envelope -
+    /// and a soloed return doesn't silence it (#1048, #1049, #1122, #1123).
+    #[test]
+    fn a_track_render_leaves_the_mixer_out() {
+        use crate::model::{ArrClip, AutoLane, AutoPoint, AutoTarget, TrackKind};
+        let mut song = crate::model::demo_song();
+        let ti = song.tracks.iter().position(|t| t.kind == TrackKind::Midi && !t.arrangement.is_empty()).unwrap_or_else(|| {
+            let ti = song.tracks.iter().position(|t| t.slots.iter().any(|c| c.as_ref().is_some_and(|c| !c.notes.is_empty()))).unwrap();
+            let c = song.tracks[ti].slots.iter().flatten().find(|c| !c.notes.is_empty()).unwrap().clone();
+            song.tracks[ti].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+            ti
+        });
+        for t in &mut song.tracks {
+            t.sends.iter_mut().for_each(|v| *v = 0.0);
+        }
+        let sr = 22050;
+        let (plain, _) = super::render_track(&song, ti, sr).unwrap();
+        assert!(plain.iter().any(|v| v.abs() > 1e-3));
+        let flat = |target, value| AutoLane { target, points: vec![AutoPoint { beat: 0.0, value, curve: 0.0 }], unlinked: 0.0 };
+        let same = |what: &str, change: &dyn Fn(&mut crate::model::Song)| {
+            let mut s = song.clone();
+            change(&mut s);
+            let (got, _) = super::render_track(&s, ti, sr).unwrap();
+            let diff = plain.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            assert!(got.len() == plain.len() && diff < 1e-5, "{what}: {diff}");
+        };
+        same("crossfader", &|s| s.tracks[ti].xfade = 1);
+        same("split pan", &|s| (s.tracks[ti].split_pan, s.tracks[ti].pan_l, s.tracks[ti].pan_r) = (true, 1.0, -1.0));
+        same("a Send lane", &|s| s.tracks[ti].auto.push(flat(AutoTarget::Send(0), 1.0)));
+        same("a clip's Send envelope", &|s| s.tracks[ti].arrangement.iter_mut().for_each(|a| a.clip.envelopes.push(flat(AutoTarget::Send(0), 1.0))));
+        same("a soloed return", &|s| s.returns[0].solo = true);
+    }
+
+    /// A session clip whose loop doesn't start at its beginning renders its first pass and then
+    /// one real loop pass: played with the loop where `session_loop` says, it is the clip
+    /// (#1050).
+    #[test]
+    fn a_loop_inside_the_clip_renders_as_it_plays() {
+        use crate::model::{Clip, TrackKind};
+        let mut song = crate::model::Song::empty();
+        song.tempo = 120.0;
+        let ti = song.add_track(TrackKind::Audio, 0);
+        // eight beats, each at a level of its own
+        let sr = 48_000usize;
+        let beat = sr / 2;
+        let data = crate::model::AudioData::new(sr as f32, vec![(0..beat * 8).map(|i| 0.1 * (1 + i / beat) as f32).collect()]);
+        let mut c = Clip::midi("steps", [0, 0, 0], 8.0);
+        c.audio = Some(crate::model::AudioRef { path: "steps.wav".into(), data: Some(std::sync::Arc::new(data)) });
+        c.looping = true;
+        (c.start_marker, c.loop_start) = (2.0, 2.0);
+        let levels = |d: &[f32]| (0..d.len() / 2 / beat).map(|b| (d[(b * beat + beat / 2) * 2] * 10.0 / 0.1 / 10.0).round() as i32).collect::<Vec<_>>();
+        let mut render = |c: &Clip| {
+            song.tracks[ti].slots[0] = Some(c.clone());
+            let (d, beats) = super::render_session_clip(&song, ti, 0, sr as u32).unwrap();
+            (levels(&d), beats)
+        };
+        // (levels relative to the first beat's of the plain clip)
+        let mut whole = c.clone();
+        (whole.start_marker, whole.loop_start) = (0.0, 0.0);
+        let (w, beats) = render(&whole);
+        assert_eq!((w.len(), beats), (8, 8.0));
+        let (got, beats) = render(&c);
+        assert_eq!((got.as_slice(), beats), (&w[2..], 6.0), "the loop alone");
+        assert_eq!(super::session_loop(&c), (0.0, 6.0));
+        (c.start_marker, c.loop_start) = (1.0, 5.0);
+        let (got, beats) = render(&c);
+        assert_eq!(super::session_loop(&c), (7.0, 3.0));
+        let want: Vec<i32> = w[1..].iter().chain(&w[5..]).copied().collect();
+        assert_eq!((got, beats), (want, 10.0), "from the start marker, then the loop");
+    }
+
+    /// An export's fade-out on Main stays down through the tail (#1047), its synced modulators
+    /// start where the range does (#1063), and the crossfader stands where it is said to (#1064).
+    #[test]
+    fn an_export_follows_the_mixer_to_its_end() {
+        use super::{ExportOpts, ExportRange};
+        use crate::model::{ArrClip, AutoLane, AutoPoint, AutoTarget, Clip, TrackKind};
+        let dir = crate::test_dir::TestDir::new("export-1047");
+        let sr = 48_000usize;
+        let mut song = crate::model::Song::empty();
+        song.tempo = 120.0;
+        let ti = song.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("tone", [0, 0, 0], 8.0);
+        c.audio = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(sr as f32, vec![(0..sr * 4).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]))) });
+        c.looping = false;
+        song.tracks[ti].arrangement = vec![ArrClip::new(0.0, 8.0, c)];
+        song.tracks[ti].sends[0] = 1.0;
+        song.fix();
+        let run = |s: &crate::model::Song, o: ExportOpts| {
+            let p = dir.join("x.wav").to_string_lossy().to_string();
+            super::export_with(s, &p, &ExportOpts { sr: sr as u32, bits: 32, ..o }).unwrap();
+            crate::model::load_audio(&p).unwrap()
+        };
+        let peak = |a: &crate::model::AudioData, from: usize, to: usize| a.ch()[0][from.min(a.ch()[0].len())..to.min(a.ch()[0].len())].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let plain = run(&song, ExportOpts::default());
+        assert!(peak(&plain, sr * 4 + sr / 10, sr * 5) > 1e-3, "the reverb rings on after the end");
+        let mut faded = song.clone();
+        faded.master.auto.push(AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.92, curve: 0.0 }, AutoPoint { beat: 8.0, value: 0.0, curve: 0.0 }], unlinked: 0.0 });
+        let a = run(&faded, ExportOpts::default());
+        assert!(peak(&a, sr * 4 + sr / 10, sr * 6) < 1e-3, "no burst after the fade: {}", peak(&a, sr * 4, sr * 6));
+        // the crossfader
+        let mut x = song.clone();
+        x.tracks[ti].xfade = 2;
+        let (at_a, at_b) = (run(&x, ExportOpts { xfader: 0.0, ..Default::default() }), run(&x, ExportOpts { xfader: 1.0, ..Default::default() }));
+        assert!(peak(&at_a, 0, sr) < 1e-3 && peak(&at_b, sr / 2, sr) > 0.3, "{} {}", peak(&at_a, 0, sr), peak(&at_b, sr / 2, sr));
+        // a synced LFO moving the track's volume control: the range's export is the whole's part
+        let mut l = song.clone();
+        l.tracks[ti].sends[0] = 0.0;
+        for k in ["mod_lfo", "stereo_utility"] {
+            let d = l.device(k).unwrap();
+            l.tracks[ti].devices.push(d);
+        }
+        let util = l.tracks[ti].devices[1].uid;
+        let gain = l.tracks[ti].devices[1].info().unwrap().params.iter().position(|p| p.id == "gain").expect("a gain") as u8;
+        l.tracks[ti].devices[0].mod_target = Some((util, gain));
+        let sync = l.tracks[ti].devices[0].info().unwrap().params.iter().map(|p| p.id).collect::<Vec<_>>();
+        assert!(sync.contains(&"sync"), "{sync:?}");
+        l.tracks[ti].devices[0].set("sync", 1.0);
+        l.fix();
+        (l.loop_start, l.loop_len) = (3.0, 4.0);
+        let whole = run(&l, ExportOpts::default());
+        let part = run(&l, ExportOpts { range: ExportRange::Loop, ..Default::default() });
+        let from = sr * 3 / 2;
+        let (mut diff, mut most) = (0.0f32, 0.0f32);
+        for i in sr / 10..sr {
+            diff = diff.max((whole.ch()[0][from + i] - part.ch()[0][i]).abs());
+            most = most.max(whole.ch()[0][from + i].abs());
+        }
+        assert!(most > 0.01 && diff < most * 0.05, "the same sweep: off by {diff} of {most}");
     }
 
     #[test]

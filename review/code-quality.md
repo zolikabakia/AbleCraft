@@ -21,19 +21,23 @@ progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(
 
 **Fix:** One helper that adds a #define line to a Vec<(String, String)> in longest-first order, used by both (keep parse's own size check on the replacing).
 
-### - [ ] 1197. The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts (Low)
+### - [x] 1197. The Script window copies the Console's pop-out window shell and its Pop Out/Dock and close buttons. script_window (scripteditor.rs:142-158) matches console_window (console.rs:181-197) except for id, title, sizes and the contents called; the right-hand button block (scripteditor.rs:179-187) matches the one in console_contents apart from its hint texts (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 duplicate and filler check)
+- **Fixed:** 2026-12-30 14:04 UTC. The two windows share their pop-out shell and their Dock / Pop Out / close buttons (`console::popped_out`, `console::dock_buttons`).
+- **To verify:** `scripteditor::tests::the_window_runs_the_script_and_marks_its_error` (the window still draws and runs); reading
 
 `src/scripteditor.rs:142`: Example: A fix to popped-out windows (closing, focus, keys) made in one misses the other; about 20 lines.
 
 **Fix:** One helper that shows a popped-out tool window and returns whether it was closed, and one that draws the two buttons, used by both.
 
-### - [ ] 1198. The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two (Low)
+### - [x] 1198. The Script window's two test modules each define app_with_set and output. scripteditor.rs:417-430 repeats scriptview.rs:578-588 and 607-609; output is identical and app_with_set differs only in having one MIDI track instead of two (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 duplicate and filler check)
+- **Fixed:** 2026-12-30 14:04 UTC. The editor's tests use `scriptview::tests::app_with_set` and `output`.
+- **To verify:** reading; the tests pass
 
 `src/scripteditor.rs:417`: Example: A change to how a test Set is prepared is made in one copy only; about 14 lines.
 

@@ -204,11 +204,14 @@ impl Convolver {
     /// while sound plays, on the builder thread (it can take tens of milliseconds - every block,
     /// under automation), swapped in by `process` when ready.
     fn response_changed(&mut self) {
-        if !self.started || self.offline {
+        if !self.started {
             self.rebuild();
-        } else if self.building.is_none() {
+        } else if !self.offline && self.building.is_none() {
             self.ask_build();
         }
+        // (offline, once sound has gone through: `process` builds it before the next block of the
+        // response needs it, keeping the sound in the line - built here, an automated control
+        // started the reverb afresh every step and a render lost its sound: #1103)
     }
 
     fn ask_build(&mut self) {
@@ -260,7 +263,7 @@ impl Convolver {
             }
             return;
         }
-        let Some((generation, key, mut lanes)) = self.done.try_lock().ok().and_then(|mut g| g.take()) else { return };
+        let Some((generation, key, lanes)) = self.done.try_lock().ok().and_then(|mut g| g.take()) else { return };
         self.building = None;
         if generation != self.generation {
             // (asked for before a file was loaded or the rate changed: thrown away)
@@ -273,6 +276,16 @@ impl Convolver {
             self.built = key;
             return;
         }
+        let old = self.swap_in(lanes, key);
+        self.let_go(old);
+        if self.needs_build() {
+            self.ask_build();
+        }
+    }
+
+    /// The response `lanes`, built from `key`, in use from now on: the sound already in the delay
+    /// line stays (the tail goes on). Gives back the old partitions.
+    fn swap_in(&mut self, mut lanes: Vec<Lane>, key: Key) -> Vec<Lane> {
         for (new, old) in lanes.iter_mut().zip(self.lanes.iter_mut()) {
             if new.fdl.len() == old.fdl.len() {
                 // (the same length: the old line is moved over whole)
@@ -291,12 +304,8 @@ impl Convolver {
             new.acc.copy_from_slice(&old.acc);
             new.out.copy_from_slice(&old.out);
         }
-        let old = std::mem::replace(&mut self.lanes, lanes);
         self.built = key;
-        self.let_go(old);
-        if self.needs_build() {
-            self.ask_build();
-        }
+        std::mem::replace(&mut self.lanes, lanes)
     }
 
     /// One block through both sides at once: the two sides packed into one complex transform
@@ -560,6 +569,13 @@ impl Plugin for Convolver {
             self.pos += 1;
             if self.pos == BLOCK {
                 self.pos = 0;
+                // (a render waits for the response its controls ask for now - #1103)
+                if self.offline && self.needs_build() {
+                    let key = self.key();
+                    let lanes = lanes_of(&response_of(key, self.src.as_ref()), &self.fwd);
+                    self.swap_in(lanes, key);
+                    self.stale = false;
+                }
                 Self::run_pair(&self.fwd, &self.inv, &mut self.lanes, &mut self.scratch, &mut self.yl, &mut self.yr, &mut self.work);
             }
         }
@@ -583,6 +599,34 @@ mod tests {
         // (the wet hit comes 200 ms in - the block it waits is part of the predelay - and lasts
         // the second its decay makes)
         assert!(c.tail_samples() >= 9_600 + 48_000, "{}", c.tail_samples());
+    }
+
+    /// Offline (an export, a freeze), a control swept while sound goes through keeps the reverb
+    /// sounding, as live: it started afresh every step and stayed silent (#1103).
+    #[test]
+    fn a_control_swept_in_a_render_keeps_the_sound() {
+        let mut c = Convolver::new();
+        c.set_offline(true);
+        c.prepare(48_000.0, 64, 2);
+        c.set_param("mix", 100.0);
+        c.set_param("predelay", 0.0);
+        let level = |c: &mut Convolver, sweep: bool| {
+            let mut sum = 0.0f64;
+            for k in 0..750 {
+                if sweep {
+                    c.set_param("highcut", 12_000.0 - k as f32 * 4.0);
+                }
+                let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..64).map(|i| (((k * 64 + i) as f32) * 0.13).sin() * 0.5).collect()).collect();
+                c.process(&mut io, 64);
+                if k > 100 {
+                    sum += io[0].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+                }
+            }
+            sum.sqrt()
+        };
+        let still = level(&mut c, false);
+        let swept = level(&mut c, true);
+        assert!(still > 1.0 && swept > still * 0.5, "still {still}, swept {swept}");
     }
 
     #[test]

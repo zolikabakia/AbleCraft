@@ -150,6 +150,34 @@ pub struct ConsoleState {
     pub follow: bool,
 }
 
+/// A docked window popped out into one of its own (the Console, the Script window), drawn by
+/// `draw`; true when the person closed it.
+pub(crate) fn popped_out(ctx: &egui::Context, name: &str, size: [f32; 2], least: [f32; 2], mut draw: impl FnMut(&mut egui::Ui)) -> bool {
+    let vid = egui::ViewportId::from_hash_of(("ablecraft_popped", name));
+    let builder = egui::ViewportBuilder::default().with_title(format!("AbleCraft - {name}")).with_inner_size(size).with_min_inner_size(least);
+    ctx.show_viewport_immediate(vid, builder, |ui, _class| {
+        // (this window's own Ctrl+C, Ctrl+X and Ctrl+V: the main window's reach only its fields)
+        if ui.ctx().text_edit_focused() {
+            crate::app::clipboard_keys(ui.ctx(), crate::app::clipboard_text);
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(crate::widgets::PANEL()).inner_margin(egui::Margin::same(8)))
+            .show(ui, |ui| draw(ui));
+        ui.ctx().input(|i| i.viewport().close_requested())
+    })
+}
+
+/// The buttons at the right of such a window's toolbar: Pop Out or Dock, and when docked the
+/// × that hides it. `place`: where it docks; `id`: its command. Gives back (pop or dock, hide).
+pub(crate) fn dock_buttons(ui: &mut egui::Ui, popped: bool, name: &str, place: &str, id: &str) -> (bool, bool) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let close = !popped && ui.button("\u{00D7}").on_hover_text(format!("Hide the {name} ({})", crate::commands::keys(id))).clicked();
+        let (label, hint) = if popped { ("Dock", format!("Puts the {name} back in the main window, {place}")) } else { ("Pop Out", format!("Opens the {name} in a window of its own, which can go anywhere")) };
+        (ui.button(label).on_hover_text(hint).clicked(), close)
+    })
+    .inner
+}
+
 impl crate::app::App {
     /// View > Console on or off.
     pub(crate) fn toggle_console(&mut self) {
@@ -182,17 +210,9 @@ impl crate::app::App {
         if !self.prefs.show_console || !self.prefs.console_popped {
             return;
         }
-        let vid = egui::ViewportId::from_hash_of("ablecraft_console");
-        let builder = egui::ViewportBuilder::default().with_title("AbleCraft - Console").with_inner_size([900.0, 360.0]).with_min_inner_size([420.0, 160.0]);
         let mut act = ConsoleAct::default();
-        ctx.show_viewport_immediate(vid, builder, |ui, _class| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(crate::widgets::PANEL()).inner_margin(egui::Margin::same(8)))
-                .show(ui, |ui| act = self.console_contents(ui, true));
-            if ui.ctx().input(|i| i.viewport().close_requested()) {
-                act.close = true;
-            }
-        });
+        let closed = popped_out(ctx, "Console", [900.0, 360.0], [420.0, 160.0], |ui| act = self.console_contents(ui, true));
+        act.close |= closed;
         self.console_act(act);
     }
 
@@ -236,15 +256,7 @@ impl crate::app::App {
                 self.console.copy.clear();
             }
             ui.checkbox(&mut act.files, "Keep log files").on_hover_text(format!("Also writes everything to a log file in {} (the last few runs are kept)", log_dir().display()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !popped && ui.button("\u{00D7}").on_hover_text(format!("Hide the Console ({})", crate::commands::keys("view.console"))).clicked() {
-                    act.close = true;
-                }
-                let (label, hint) = if popped { ("Dock", "Puts the Console back in the main window, above the status bar") } else { ("Pop Out", "Opens the Console in a window of its own, which can go anywhere") };
-                if ui.button(label).on_hover_text(hint).clicked() {
-                    act.pop = true;
-                }
-            });
+            (act.pop, act.close) = dock_buttons(ui, popped, "Console", "above the status bar", "view.console");
         });
         ui.separator();
         let rows = shown(&self.console.copy, self.console.show, &self.console.find);

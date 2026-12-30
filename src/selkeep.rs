@@ -71,6 +71,10 @@ impl Default for Selection {
 }
 
 impl Selection {
+    /// The same things picked in both.
+    pub fn same(&self, o: &Selection) -> bool {
+        (self.track, self.device, self.clip, self.editor, self.slot_anchor) == (o.track, o.device, o.clip, o.editor, o.slot_anchor) && self.multi == o.multi && self.notes == o.notes
+    }
     /// The selected track.
     pub fn track(&self) -> TrackRef {
         self.track

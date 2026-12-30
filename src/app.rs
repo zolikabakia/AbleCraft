@@ -678,6 +678,9 @@ pub struct App {
     /// Paste Time): it may move a frozen track's render as it moves every other track, even where
     /// the kept original has nothing to move - its render tail (#1003).
     pub(crate) time_edit_settle: bool,
+    /// The song is a script's working copy for now (src/scriptview.rs `with_script_ctx`): the
+    /// engine stays with the person's Set.
+    pub(crate) on_script_copy: bool,
     /// Export Portable Set waiting on the person: the plug-ins it would leave live, named in its
     /// question (`missing::plugins_left_live`, #713).
     pub portable_ask: Option<Vec<String>>,
@@ -1071,6 +1074,7 @@ impl App {
             export_opts: crate::engine::ExportOpts { sr: prefs.export_sr, bits: prefs.export_bits, normalize: prefs.export_normalize, format: crate::engine::ExportFormat::from_key(&prefs.export_format).unwrap_or(if prefs.export_mp3 { crate::engine::ExportFormat::Mp3 } else if prefs.export_flac { crate::engine::ExportFormat::Flac } else { crate::engine::ExportFormat::Wav }), kbps: if [128, 192, 224, 256, 320].contains(&prefs.export_kbps) { prefs.export_kbps } else { 320 }, ..Default::default() },
             pending: None,
             time_edit_settle: false,
+            on_script_copy: false,
             portable_ask: None,
             recover,
             allow_close: false,
@@ -1692,6 +1696,10 @@ impl App {
             }
         // (favorites kept the older ways get their keys - #861)
         app.migrate_favorites();
+        // (the script that was in the Script window, not saved, when AbleCraft closed)
+        if app.screenshot.is_none() {
+            app.script_load_draft(&crate::scripteditor::draft_path());
+        }
         app
     }
 
@@ -2283,7 +2291,9 @@ impl App {
     pub fn set_position(&mut self, beat: f64) {
         let b = beat.max(0.0);
         self.start_marker = b;
-        self.engine.lock().locate(b);
+        if !self.on_script_copy {
+            self.engine.lock().locate(b);
+        }
     }
 
     /// Which bottom views show: (Clip View, Device View). With `show_second` both do, the Clip
@@ -4357,6 +4367,9 @@ impl App {
     }
 
     fn replace_song(&mut self, s: Song, path: Option<PathBuf>) {
+        // (a script still running works on a copy of the Set before: its result would replace
+        // this one, under this one's file name - #1139)
+        self.script_stop_because("Stopped: another Set was opened.");
         // (a Set still loading on a worker came too late: this one wins - #799)
         self.set_gen += 1;
         // (menu actions waiting for the frame's end named the old Set's tracks and scenes)
@@ -4621,6 +4634,18 @@ impl App {
         self.set_json_of(&self.song)
     }
 
+    /// Each hosted plug-in's patch as it is now, into the open Set (and the Set the next undo
+    /// step goes back to): before a render - whose own plug-ins start from it - and before the
+    /// running ones go (Freeze, whose Unfreeze brought back the patch of the last save: #1046).
+    pub(crate) fn keep_hosted_states(&mut self) {
+        let mut song = std::mem::replace(&mut self.song, Song::empty());
+        self.take_hosted_states(&mut song);
+        self.song = song;
+        let mut before = std::mem::replace(&mut self.committed, Song::empty());
+        self.take_hosted_states(&mut before);
+        self.committed = before;
+    }
+
     /// Each hosted plug-in's complete state, from its running instance, into `song` (inside
     /// racks and kit returns too). The engine's lock is taken for one plug-in at a time; a Set
     /// without hosted plug-ins doesn't take it at all.
@@ -4639,7 +4664,10 @@ impl App {
             // (a plug-in not running here - not installed on this machine, hosting off - keeps
             // the state it was saved with: else its sound would be lost on the next save)
             hosted(&mut t.devices, &mut |d| {
-                if let Some(s) = self.engine.lock().hosted_state(d.uid) {
+                let state = self.engine.lock().hosted_state(d.uid);
+                #[cfg(test)]
+                let state = state.or_else(|| TEST_HOSTED_STATE.with(|t| t.borrow().get(&d.uid).cloned()));
+                if let Some(s) = state {
                     d.state = Some(s);
                 }
                 // (and what it is, for a computer without it: Sets saved before the name was
@@ -4917,7 +4945,9 @@ impl App {
             app.prefs.export_normalize = app.export_opts.normalize;
             app.prefs.export_flac = flac;
             app.prefs.save();
-            match crate::engine::export_with(&app.song, &p.to_string_lossy(), &app.export_opts) {
+            app.keep_hosted_states();
+            let opts = crate::engine::ExportOpts { xfader: app.xfader, ..app.export_opts };
+            match crate::engine::export_with(&app.song, &p.to_string_lossy(), &opts) {
                 Ok((secs, peak)) => app.notify(&format!("Exported {:.1} s (peak {:.1} dB) to {}", secs, peak, p.display())),
                 Err(e) => app.notify(&format!("Export failed: {e}")),
             }
@@ -4935,7 +4965,9 @@ impl App {
     /// same length so they line up when put together.
     fn export_stems_to(&mut self, dir: PathBuf, ext: &str) {
         let safe = |s: &str| -> String { crate::editops::safe_file_name(s).trim().to_string() };
+        self.keep_hosted_states();
         let mut opts = self.export_opts;
+        opts.xfader = self.xfader;
         opts.stems = false;
         // (normalizing each file on its own would change how they add up)
         opts.normalize = false;
@@ -5395,6 +5427,7 @@ impl App {
     /// audio as one clip instead of its devices. A frozen track keeps its original, so Unfreeze
     /// brings everything back; Flatten (or Bounce in Place) makes the audio permanent.
     pub fn freeze_track(&mut self, ti: usize, keep: bool) {
+        self.keep_hosted_states();
         let Some(t) = self.song.tracks.get(ti).cloned() else { return };
         if t.frozen.is_some() {
             return;
@@ -5418,15 +5451,25 @@ impl App {
             crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the rendered audio: {e}"))?;
             written.borrow_mut().push(path.clone());
             let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the rendered audio back: {e}"))?;
+            let audio = AudioRef { path, data: Some(audio) };
+            // (the sends its clips' envelopes moved go on moving: the returns aren't in the
+            // render - #1049)
+            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, |t| matches!(t, AutoTarget::Send(_)));
             let mut c = match like {
                 // a session clip keeps its name, colour and launch settings; it plays the audio
-                Some(l) => l.clone(),
-                None => Clip { looping: false, ..Clip::midi(&t.name, t.color, beats) },
+                Some(l) => {
+                    let mut c = rendered_clip(l, audio, beats, rendered_loop_start(l));
+                    c.envelopes = sends(&[ArrClip::new(0.0, beats, l.clone())]);
+                    c
+                }
+                None => {
+                    let over: Vec<ArrClip> = t.arrangement.iter().filter(|a| a.clip.active).cloned().collect();
+                    let mut c = rendered_clip(&Clip { looping: false, ..Clip::midi(&t.name, t.color, beats) }, audio, beats, 0.0);
+                    c.envelopes = sends(&over);
+                    c
+                }
             };
-            c.notes.clear();
-            c.length = beats;
-            c.gain_db = 0.0;
-            c.audio = Some(AudioRef { path, data: Some(audio) });
+            c.id = crate::model::new_clip_id();
             Ok(c)
         };
         // the arrangement, as one clip from the song start
@@ -5479,6 +5522,7 @@ impl App {
     /// Renders `clip` through track `ti`'s devices (alone, full level) into a WAV in the bounce
     /// folder and returns it as an audio clip with the clip's name, colour and launch settings.
     pub fn bounce_clip(&mut self, ti: usize, clip: &Clip) -> Result<Clip, String> {
+        self.keep_hosted_states();
         let mut s = self.song.clone();
         let t = s.tracks.get_mut(ti).ok_or("No such track")?;
         if t.slots.is_empty() {
@@ -5493,11 +5537,14 @@ impl App {
     /// Renders arrangement piece `a` of track `ti` as it plays there - from its offset (a split
     /// or trimmed piece), with its fades - and returns it as an audio clip (#783).
     pub fn bounce_piece(&mut self, ti: usize, a: &ArrClip) -> Result<Clip, String> {
+        self.keep_hosted_states();
         let mut s = self.song.clone();
         let t = s.tracks.get_mut(ti).ok_or("No such track")?;
         t.arrangement = vec![ArrClip { start: 0.0, ..a.clone() }];
         // (like a session clip's bounce: the piece alone, without the arrangement's automation)
         t.auto.clear();
+        // (at the tempos it plays at where it is, not those of the song's start - #1156)
+        crate::editops::tempo_from(&mut s, a.start);
         let sr = (self.engine.lock().sr as u32).max(8000);
         let (data, beats) = crate::engine::render_track(&s, ti, sr)?;
         let mut c = self.bounced_audio(ti, &a.clip, &data, beats, sr)?;
@@ -5519,23 +5566,13 @@ impl App {
         crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
         self.renders_made.push(path.clone());
         let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the bounced audio back: {e}"))?;
-        let mut c = clip.clone();
-        c.notes.clear();
-        c.length = beats;
-        c.gain_db = 0.0;
-        c.start_marker = 0.0;
-        c.end_marker = 0.0;
-        c.loop_start = 0.0;
-        // (and what the render played through already: warping, pitch and clip envelopes)
-        c.warp = false;
-        c.warp_markers.clear();
-        c.transpose = 0.0;
-        c.detune = 0.0;
-        c.envelopes.clear();
-        c.audio_groove = None;
-        c.groove = None;
-        c.audio = Some(AudioRef { path, data: Some(audio) });
-        Ok(c)
+        Ok(rendered_clip(clip, AudioRef { path, data: Some(audio) }, beats, rendered_loop_start(clip)))
+    }
+
+    /// The bounce `c` of Arrangement piece `a`, placed where the piece is: as long as it, or - a
+    /// clip that doesn't loop - with its ring-out.
+    fn bounced_place(a: &ArrClip, c: Clip) -> ArrClip {
+        ArrClip::new(a.start, if a.clip.looping { a.len } else { c.length }, c)
     }
 
     /// Puts a groove into the Set's Groove Pool (once: a groove already there by that name is
@@ -5664,8 +5701,7 @@ impl App {
                 self.sel.set_clip(Some(ClipSel::Slot(ni, s)));
             }
             Ok(a) => {
-                let len = if clip.looping { a.len } else { bounced.length };
-                self.song.tracks[ni].arrangement.push(ArrClip::new(a.start, len, bounced));
+                self.song.tracks[ni].arrangement.push(Self::bounced_place(&a, bounced));
                 self.sel.set_clip(Some(ClipSel::Arr(ni, 0)));
             }
         }
@@ -5678,8 +5714,8 @@ impl App {
     /// copied from, is pasted as audio where a paste would go (an audio track's slot or the
     /// arrangement at the insert marker).
     pub fn paste_bounced_audio(&mut self) {
-        let clip = match &self.clipboard {
-            Some(Clipboard::Clip(c)) | Some(Clipboard::Arr(ArrClip { clip: c, .. })) => c.clone(),
+        let copied = match &self.clipboard {
+            Some(c @ (Clipboard::Clip(_) | Clipboard::Arr(_))) => c.clone(),
             _ => {
                 self.notify("Copy a clip first, then paste it as bounced audio");
                 return;
@@ -5689,15 +5725,21 @@ impl App {
             self.notify("The track the clip was copied from is gone");
             return;
         };
-        let bounced = match self.bounce_clip(ti, &clip) {
+        // (an Arrangement clip as the piece it is there - from its offset, with its length and
+        // fades - as Bounce to New Track does: the whole clip it was cut from came out - #1162)
+        let made = match &copied {
+            Clipboard::Arr(a) => self.bounce_piece(ti, a).map(|c| Clipboard::Arr(Self::bounced_place(a, c))),
+            Clipboard::Clip(c) => self.bounce_clip(ti, c).map(Clipboard::Clip),
+            _ => return,
+        };
+        let bounced = match made {
             Ok(c) => c,
             Err(e) => {
                 self.notify(&e);
                 return;
             }
         };
-        let keep = self.clipboard.take();
-        self.clipboard = Some(Clipboard::Clip(bounced));
+        let keep = self.clipboard.replace(bounced);
         self.paste();
         self.clipboard = keep;
     }
@@ -7233,25 +7275,7 @@ impl App {
         // (the window passes Ctrl+C, Ctrl+X and Ctrl+V on as keys - see main.rs): in a text field
         // they are the field's own copy, cut and paste, handed to it as clipboard events
         if typing {
-            let mut add = vec![];
-            for e in &events {
-                if let egui::Event::Key { key, pressed: true, modifiers, .. } = e
-                    && modifiers.command_only() {
-                        match key {
-                            Key::C => add.push(egui::Event::Copy),
-                            Key::X => add.push(egui::Event::Cut),
-                            Key::V => {
-                                if let Some(text) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()).filter(|t| !t.is_empty()) {
-                                    add.push(egui::Event::Paste(text.replace("\r\n", "\n")));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-            }
-            if !add.is_empty() {
-                ctx.input_mut(|i| i.events.extend(add));
-            }
+            clipboard_keys(ctx, clipboard_text);
         }
         if !typing {
             for e in &events {
@@ -8059,6 +8083,9 @@ impl App {
         let vid = egui::ViewportId::from_hash_of("ablecraft_second_window");
         let builder = egui::ViewportBuilder::default().with_title("AbleCraft - Mixer").with_inner_size([1200.0, 460.0]).with_min_inner_size([400.0, 300.0]);
         ctx.show_viewport_immediate(vid, builder, |ui, _class| {
+            if ui.ctx().text_edit_focused() {
+                clipboard_keys(ui.ctx(), clipboard_text);
+            }
             // (drop targets measured in the other window mustn't catch drops in this one)
             let keep = self.drop_zones.len();
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(crate::widgets::WIN())).show(ui, |ui| {
@@ -8071,6 +8098,69 @@ impl App {
             self.drop_zones.truncate(keep);
         });
     }
+}
+
+/// The text on the system's clipboard, if there is any.
+pub(crate) fn clipboard_text() -> Option<String> {
+    arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()).filter(|t| !t.is_empty())
+}
+
+/// Ctrl+C, Ctrl+X and Ctrl+V in the window being drawn, handed to its text field as the
+/// clipboard events it knows: the windows pass them on as keys (src/main.rs,
+/// `clipboard_shortcuts`). For each window that has text fields, the popped-out ones too, whose
+/// input is their own (#1170). `paste`: the clipboard's text.
+pub(crate) fn clipboard_keys(ctx: &egui::Context, paste: impl Fn() -> Option<String>) {
+    let mut add = vec![];
+    for e in &ctx.input(|i| i.events.clone()) {
+        if let egui::Event::Key { key, pressed: true, modifiers, .. } = e
+            && modifiers.command_only() {
+                match key {
+                    Key::C => add.push(egui::Event::Copy),
+                    Key::X => add.push(egui::Event::Cut),
+                    Key::V => add.extend(paste().map(|t| egui::Event::Paste(t.replace("\r\n", "\n")))),
+                    _ => {}
+                }
+            }
+    }
+    if !add.is_empty() {
+        ctx.input_mut(|i| i.events.extend(add));
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: what the running plug-in of a device id would give as its
+    /// patch (no test loads a real plug-in).
+    pub(crate) static TEST_HOSTED_STATE: std::cell::RefCell<HashMap<u64, Vec<u8>>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// A rendered clip - frozen or bounced - shaped like `like`: its name, colour and launch
+/// settings, playing the render `audio` (`beats` long, looping from `loop_start`) from its start.
+/// What the render played through already - the Start marker, warping, pitch, gain, groove and
+/// clip envelopes - is not done again (#783; Freeze kept them, and skipped the clip's beginning:
+/// #1051).
+fn rendered_clip(like: &Clip, audio: AudioRef, beats: f64, loop_start: f64) -> Clip {
+    let mut c = like.clone();
+    c.notes.clear();
+    c.length = beats;
+    c.gain_db = 0.0;
+    c.start_marker = 0.0;
+    c.end_marker = 0.0;
+    c.loop_start = loop_start;
+    c.warp = false;
+    c.warp_markers.clear();
+    c.transpose = 0.0;
+    c.detune = 0.0;
+    c.envelopes.clear();
+    c.audio_groove = None;
+    c.groove = None;
+    c.audio = Some(audio);
+    c
+}
+
+/// The loop start of a session clip's render (`session_loop`), 0 for one that doesn't loop.
+fn rendered_loop_start(c: &Clip) -> f64 {
+    if c.looping { crate::engine::session_loop(c).0 } else { 0.0 }
 }
 
 impl eframe::App for App {
@@ -8103,6 +8193,10 @@ impl eframe::App for App {
             self.mcp_logic(ctx);
             // the script running in the Script window: its next slice (src/scriptview.rs)
             self.script_logic(ctx);
+            if self.ui_now - self.script.draft_at >= 5.0 {
+                self.script.draft_at = self.ui_now;
+                self.script_keep_draft(&crate::scripteditor::draft_path());
+            }
             if self.dirty {
                 self.settle_edits();
             }
@@ -8604,6 +8698,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if self.screenshot.is_none() {
             self.prefs.save();
+            self.script_keep_draft(&crate::scripteditor::draft_path());
         }
         // renders made this run that nothing uses any more (#475)
         self.sweep_renders();
@@ -8634,6 +8729,11 @@ impl App {
         App::new(&cc, Some(shot), None, false)
     }
 
+    /// Another Set opened, as File > Open puts it in place.
+    pub(crate) fn open_for_tests(&mut self, s: Song) {
+        self.replace_song(s, None);
+    }
+
     /// Hands the edits made so far on and keeps them as one undo step, as a frame's end does.
     pub(crate) fn finish_edit(&mut self) {
         if self.dirty {
@@ -8660,6 +8760,89 @@ fn feedback_outs(ins: &[String], ports: &[String], kept: &mut Vec<String>) -> (V
 #[cfg(test)]
 mod app_tests {
     use super::*;
+
+    /// Freeze keeps the patch a hosted plug-in has now: it is what the render plays, what Unfreeze
+    /// brings back and what Undo goes back to - not the one of the last save (#1046).
+    #[test]
+    fn freeze_keeps_the_plug_ins_patch_as_it_is() {
+        let dir = crate::test_dir::TestDir::new("freeze-1046");
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let t = midi_with_clip(&mut app);
+        let mut d = app.song.device("stereo_utility").unwrap();
+        d.kind = "clap:test.no-such-plug-in-1046".into();
+        let uid = d.uid;
+        app.song.tracks[t].devices.push(d);
+        app.changed();
+        app.finish_edit();
+        TEST_HOSTED_STATE.with(|s| s.borrow_mut().insert(uid, vec![1, 2, 3]));
+        let patch = |t: &Track| t.devices.iter().find(|d| d.uid == uid).and_then(|d| d.state.clone());
+        assert_eq!(patch(&app.song.tracks[t]), None, "never saved");
+        app.freeze_track(t, true);
+        let kept = app.song.tracks[t].frozen.as_deref().unwrap_or_else(|| panic!("frozen: {}", app.status));
+        assert_eq!(patch(kept), Some(vec![1, 2, 3]));
+        app.finish_edit();
+        app.undo();
+        assert_eq!(patch(&app.song.tracks[t]), Some(vec![1, 2, 3]), "Undo of the freeze too");
+        TEST_HOSTED_STATE.with(|s| s.borrow_mut().clear());
+    }
+
+    /// A frozen session clip plays its render from the render's start, with nothing the render
+    /// went through done again (#1051), and its Send envelope goes on (#1049); a piece bounced
+    /// under a tempo lane plays at the tempo of its place (#1156); Paste Bounced Audio takes the
+    /// copied piece, not the clip it was cut from (#1162).
+    #[test]
+    fn rendered_clips_play_what_was_heard() {
+        let dir = crate::test_dir::TestDir::new("freeze-1051");
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song = Song::empty();
+        app.song.tempo = 120.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        let sr = app.engine.lock().sr as usize;
+        let mut c = Clip::midi("steps", [0, 0, 0], 8.0);
+        // (a step a beat, at 120 BPM)
+        c.audio = Some(AudioRef { path: "steps.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(sr as f32, vec![(0..sr * 4).map(|i| 0.1 * (1 + i / (sr / 2)) as f32).collect()]))) });
+        c.looping = true;
+        (c.start_marker, c.loop_start, c.end_marker, c.gain_db) = (2.0, 2.0, 6.0, 0.0);
+        let flat = |target, value| AutoLane { target, points: vec![AutoPoint { beat: 0.0, value, curve: 0.0 }], unlinked: 0.0 };
+        c.envelopes = vec![flat(AutoTarget::Volume, 0.5), flat(AutoTarget::Send(0), 0.7)];
+        app.song.tracks[t].slots[0] = Some(c.clone());
+        app.song.fix();
+        app.changed();
+        app.finish_edit();
+        app.freeze_track(t, true);
+        let f = app.song.tracks[t].slots[0].clone().unwrap_or_else(|| panic!("{}", app.status));
+        assert_eq!((f.start_marker, f.loop_start, f.end_marker, f.length, f.warp), (0.0, 0.0, 0.0, 6.0, false));
+        assert_eq!(f.envelopes.iter().map(|l| l.target).collect::<Vec<_>>(), [AutoTarget::Send(0)]);
+        app.undo();
+        // the arrangement: the tempo halves at beat 16, where the piece is
+        let mut one = c.clone();
+        (one.looping, one.start_marker, one.loop_start, one.end_marker) = (false, 0.0, 0.0, 0.0);
+        one.envelopes.clear();
+        let n = crate::model::tempo_to_norm;
+        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 16.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 16.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        one.warp = true;
+        one.warp_bpm = 120.0;
+        let piece = ArrClip { start: 16.0, len: 2.0, offset: 4.0, ..ArrClip::new(16.0, 2.0, one) };
+        let b = app.bounce_piece(t, &piece).unwrap();
+        let level = |c: &Clip, secs: f64| c.audio.as_ref().unwrap().data.as_ref().unwrap().ch()[0][(secs * sr as f64) as usize].abs();
+        // (at 60 BPM each beat lasts a second: 1.5 s in is the piece's second beat, the clip's sixth)
+        assert!(level(&b, 1.5) > level(&b, 0.5) * 1.1 && level(&b, 1.9) > 0.01, "{} {} {}", level(&b, 0.5), level(&b, 1.5), level(&b, 1.9));
+        assert!(level(&b, 2.3) < 0.01, "and it ends with its second beat");
+        app.view = View::Arrange;
+        app.song.tracks[t].arrangement = vec![piece.clone()];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.copy(false);
+        app.set_position(32.0);
+        app.paste_bounced_audio();
+        let p = app.song.tracks[t].arrangement.iter().find(|a| (a.start - 32.0).abs() < 1e-6).unwrap_or_else(|| panic!("{}", app.status)).clone();
+        assert!((level(&p.clip, 0.5) - level(&b, 0.5)).abs() < 1e-3, "the piece's first beat, not the clip's");
+        assert!(matches!(app.clipboard, Some(Clipboard::Arr(ref a)) if a.offset == 4.0), "the copied clip stays on the clipboard");
+    }
 
     /// A tall note editor scrolled far down never shows space under its lowest note: the top
     /// pitch goes no lower than the rows that fit (it showed an empty black band under C-2).

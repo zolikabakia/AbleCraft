@@ -19,28 +19,34 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 1073. A script can crash AbleCraft with a native stack overflow, losing unsaved work (High)
+### - [x] 1073. A script can crash AbleCraft with a native stack overflow, losing unsaved work (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `Engine::resume` answers a call whose settings can't go to AbleCraft in a loop (`resume_once`), not by calling itself: each counts toward the most calls, and one slice end holds for the whole loop.
+- **To verify:** `script::tests::refused_calls_dont_use_up_the_stack` (on a 1 MB stack)
 
 `src/script.rs:261`: When a call's arguments can't be converted, `resume` calls itself instead of looping. That refused call isn't counted in `calls`, and every nested `resume` sets a fresh `slice_end`, so neither the call limit nor the slice ends the recursion. Example: The script `while true do pcall(app.set_mix, {track = print}) end` runs. Each pass has its value refused and nests one more Rust frame. Thousands of passes run in far less than the 10 s budget, the main thread's stack overflows and the process aborts. Until then the window is frozen, because no slice ever ends.
 
 **Fix:** Turn the refusal into a loop inside `resume`, count refused calls toward `limits.calls`, and keep one slice end for the whole loop.
 
-### - [ ] 1074. A small script can make AbleCraft use up all the computer's memory, despite the 64 MB script limit (High)
+### - [x] 1074. A small script can make AbleCraft use up all the computer's memory, despite the 64 MB script limit (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. A call's settings may hold at most 4 MB of text, keys included, counted before each string is copied out of Luau (`Size::text`). A track or clip name given by an assistant or a script is at most 256 characters on every tool (`given_name`), so many calls can't fill memory with names either.
+- **To verify:** `script::tests::a_calls_text_is_limited`, `mcp::tests::misspelt_settings_are_refused` (the name)
 
 `src/script.rs:409`: `from_lua` copies a Luau string into a new Rust `String` every time the string is referenced, and only the number of nodes is limited (2,000,000), not the bytes. The Rust side is outside Luau's memory limit and its interrupt. Example: `local s = string.rep('x', 1e6); local t = {}; for i = 1, 100000 do t[i] = s end; app.set_mix{track = 0, x = t}` holds about 2 MB in Luau, but `from_lua` tries to allocate about 100 GB. The allocation fails, the process aborts and the unsaved Set is lost.
 
 **Fix:** Keep a running byte total for strings and keys in `from_lua`, and refuse the arguments past a few MB.
 
-### - [ ] 1075. A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about (Medium)
+### - [x] 1075. A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. A script's commands work on a copy of everything they read or write besides the Set (`scriptview::Ctx`): also the captured notes, the Arrangement's grid and Snap, the insert marker, the clip's source, the header picks, the detail view, the notice; `set_position` leaves the engine alone meanwhile (`on_script_copy`).
+- **To verify:** `scriptview::tests::a_trial_run_leaves_the_persons_state_alone`
 
 `src/mcp_live.rs:111`: `call_level` returns 0 for it, but `with_script_ctx` (src/scriptview.rs) swaps only some of the App's fields before running Edit-level commands. `create.capture_midi` empties `capture_buf`, `options.quantization_on` flips `arr_snap`, and the quantization steps change `arr_adapt` / `arr_fixed`; none of these is put back. Example: The person plays a phrase, meaning to use Capture MIDI. A script containing `app.command('create.capture_midi')` is trial-run, or run for real and then fails. The output says nothing was changed, but the captured notes are gone and Capture MIDI finds nothing. In the Arrangement, `app.command('options.quantization_on')` in a trial run turns off the person's Snap.
 
@@ -50,28 +56,34 @@ Also found by the review of part 6b (`src/scriptview.rs:360`): A Trial Run, a fa
 
 **Fix:** Save and restore those fields too (also `clip_src`), or refuse these commands in scripts.
 
-### - [ ] 1076. A script call with a misspelt or missing setting is accepted, and `set_clip_notes` then erases the clip's notes (Medium)
+### - [x] 1076. A script call with a misspelt or missing setting is accepted, and `set_clip_notes` then erases the clip's notes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. One check of the settings against the tool's listing (`mcp::checked_args`, craft-libs' `check_arguments`) for scripts, the live tools and exports, which didn't pass through the server's own; an empty Luau table counts as an empty list. `parse_notes` refuses a `notes` that isn't a list, and a note with an unknown setting.
+- **To verify:** `mcp::tests::misspelt_settings_are_refused`
 
 `src/mcp.rs:189`: Over MCP the server checks arguments against the tool's schema first, but scripts call `Studio::run` directly (src/scriptview.rs `script_call`), and `parse_notes` treats missing or non-array `notes` as an empty list. The live tools (`select`, `launch`, `script_run`...) skip the same check over MCP, because `mcp_live_tool` answers before the server sees the call. Example: `app.set_clip_notes{track = 0, clip = 0, note = {...}}` (a typo for `notes`) clears every note in the clip and reports "Wrote 0 notes". `app.set_mix{track = 0, volume = -6}` changes nothing but is listed as a change. Over MCP, `select {"track": "1"}` answers "Selected" without selecting track 1.
 
 **Fix:** Run `check_arguments` with the tool list on both paths (accepting an empty Luau table as an empty array), and make `parse_notes` refuse a `notes` that isn't an array.
 
-### - [ ] 1077. An unknown `mode` silently does the more destructive thing (Medium)
+### - [x] 1077. An unknown `mode` silently does the more destructive thing (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `mode`, `kind` and `which` list their words as an `enum` in the tool schemas (`choice`), so any other word is refused with the choices, over MCP and in scripts.
+- **To verify:** `mcp::tests::misspelt_settings_are_refused`
 
 `src/mcp.rs:700`: `set_clip_notes` replaces all notes for any mode other than "add". `script_run` runs for real for any mode other than "trial" (`is_trial` in src/scriptview.rs). `add_track` makes a MIDI track for any `kind` other than exactly "audio". Example: An assistant sends `set_clip_notes` with `mode: "append"` and two notes: the clip's existing notes are wiped and only the two remain. An assistant sends `script_run` with `mode: "dry_run"`, expecting a preview: the script edits the open Set.
 
 **Fix:** Refuse unknown values with an error naming the valid ones, and list them as an `enum` in the tool schemas.
 
-### - [ ] 1078. A script can freeze the window for up to 10 seconds, and Stop can't be clicked (Medium)
+### - [x] 1078. A script can freeze the window for up to 10 seconds, and Stop can't be clicked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. The interrupt remembers when it first asked a slice to pause: asked again 250 ms later the script is somewhere Luau can't pause (a sort comparison, a gsub function, a metamethod) and is ended with an error saying so.
+- **To verify:** `script::tests::a_loop_that_cant_pause_gives_the_window_back`
 
 `src/script.rs:201`: The interrupt asks for `VmState::Yield` when the slice is used up, but mlua ignores a yield where the coroutine isn't yieldable: inside a `table.sort` comparison, a `string.gsub` callback or a metamethod. The script then runs on until the time limit. Example: `table.sort({2, 1}, function(a, b) while true do end end)` is run. The interrupt asks to yield every 12 ms and is ignored, so AbleCraft's window doesn't redraw or take clicks until the 10 s limit ends the script.
 
@@ -104,19 +116,23 @@ Also found by the review of part 6b (`src/scriptview.rs:360`): A Trial Run, a fa
 
 **Fix:** Absorb landed targets every frame even with no waits, and drop a `Playing` target once the engine's state no longer matches it.
 
-### - [ ] 1083. `set_info` gives a wrong song length for a Set with tempo automation (Low)
+### - [x] 1083. `set_info` gives a wrong song length for a Set with tempo automation (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. `length_seconds` is measured through the Song Tempo lane (`secs_between`), as the export check already was (#650).
+- **To verify:** `mcp::tests::set_infos_length_follows_the_tempo_lane`
 
 `src/mcp.rs:316`: `length_seconds` is worked out from the Set's single tempo, while playback and export follow the Song Tempo lane. The export check was already corrected for this (#650), but this line wasn't. Example: A Set at 120 BPM has a tempo lane slowing it to 60 BPM. `set_info` and a script's `app.info()` report about half the real length, so an assistant asked for a 3-minute song builds one nearly 6 minutes long.
 
 **Fix:** Use `crate::model::secs_between(s, 0.0, s.arrangement_end())`.
 
-### - [ ] 1167. The Allow window can show one script and run another (High)
+### - [x] 1167. The Allow window can show one script and run another (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:04 UTC. Each waiting question keeps the script text it shows (`McpPending::script`), and Allow runs the script only while it is that text; before, one slot was shared by all questions.
+- **To verify:** `scriptview::tests::each_allow_runs_only_the_script_it_showed`
 
 `src/scriptview.rs:519`: `script_asked` keeps the approved text in a single `script.asked` slot, and every new `script_run` request overwrites it while an earlier request is still at the front of the queue. Example: With "Ask me" on, an assistant sends `script_run` and the window shows harmless script A. It then sends `script_write` with script B (never asked) and a second `script_run`, which sets `asked` to B. The window still shows A because it draws `pending.front()`. The person clicks Allow, `asked == doc.text == B`, and B runs without having been shown.
 

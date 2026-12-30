@@ -30,6 +30,12 @@ pub const MAX_LINE: usize = 1_000;
 /// How deep and how big a value going between a script and AbleCraft may be.
 const MAX_DEPTH: usize = 32;
 const MAX_NODES: usize = 2_000_000;
+/// The most text one call may hand over, in bytes: a string used many times is one string in
+/// Luau, but a copy each time out here, past Luau's memory limit (#1074).
+const MAX_TEXT: usize = 4 << 20;
+/// How long a script may go on past its slice where it can't pause (inside a `table.sort`
+/// comparison, a `string.gsub` function or a metamethod): the window waits meanwhile (#1078).
+const MAX_OVERRUN: Duration = Duration::from_millis(250);
 
 /// What a run may use.
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +80,8 @@ pub enum Step {
 enum Halt {
     Time,
     Asked,
+    /// It ran on where it can't pause, holding the window.
+    Stuck,
 }
 
 /// What the script's interrupt and `print` share with the engine.
@@ -82,6 +90,8 @@ struct Shared {
     deadline: Cell<Instant>,
     stop: Cell<bool>,
     halted: Cell<Option<Halt>>,
+    /// When this slice first asked the script to pause: asked again long after, it can't.
+    pause_asked: Cell<Option<Instant>>,
     prints: RefCell<Vec<String>>,
     /// Lines `print` was asked for past `MAX_OUTPUT`.
     dropped: Cell<usize>,
@@ -132,6 +142,9 @@ pub struct Engine {
     limits: Limits,
     /// It asked for an action and waits for the answer.
     awaiting: bool,
+    /// Why the last call was refused here (its settings can't go to AbleCraft), when the answer
+    /// waits for the next slice.
+    refused: Option<String>,
     finished: bool,
 }
 
@@ -155,6 +168,7 @@ impl Engine {
             deadline: Cell::new(now + limits.time),
             stop: Cell::new(false),
             halted: Cell::new(None),
+            pause_asked: Cell::new(None),
             prints: RefCell::new(Vec::new()),
             dropped: Cell::new(0),
             time_limit: limits.time,
@@ -199,32 +213,62 @@ impl Engine {
                 return Err(mlua::Error::runtime("out of time"));
             }
             if now >= sh.slice_end.get() {
+                match sh.pause_asked.get() {
+                    // (asked before, and still running: a place Luau can't pause in)
+                    Some(at) if now.duration_since(at) >= MAX_OVERRUN => {
+                        sh.halted.set(Some(Halt::Stuck));
+                        return Err(mlua::Error::runtime("can't pause here"));
+                    }
+                    Some(_) => {}
+                    None => sh.pause_asked.set(Some(now)),
+                }
                 return Ok(VmState::Yield);
             }
             Ok(VmState::Continue)
         });
         let f = lua.load(code).set_name("=script").into_function().map_err(|e| error_of(&e))?;
         let thread = lua.create_thread(f).map_err(fail)?;
-        Ok(Engine { lua, thread, shared, used: Duration::ZERO, calls: 0, limits, awaiting: false, finished: false })
+        Ok(Engine { lua, thread, shared, used: Duration::ZERO, calls: 0, limits, awaiting: false, refused: None, finished: false })
     }
 
     /// Runs the script until it asks for an action, its slice (at most `slice`) is used up, it
     /// ends or it fails. `answer`: the answer to the action it asked for last (`Ok`: what the
     /// action gave back; `Err`: why it was refused, raised in the script as an error).
     pub fn resume(&mut self, answer: Option<Result<Value, String>>, slice: Duration) -> Step {
+        let until = Instant::now() + slice;
+        let mut answer = answer.or_else(|| self.refused.take().map(Err));
+        // (a call whose settings can't go to AbleCraft is answered here, in this loop: the script
+        // may make the next one at once. Each counts as a call, and one slice end holds for them
+        // all - calling itself, a script that caught the errors ran out of stack: #1073)
+        loop {
+            match self.resume_once(answer.take(), until) {
+                Ok(step) => return step,
+                Err(why) if Instant::now() >= until => {
+                    self.refused = Some(why);
+                    return Step::Paused;
+                }
+                Err(why) => answer = Some(Err(why)),
+            }
+        }
+    }
+
+    /// One resume of the script's coroutine, its slice ending at `until`; `Err`: it made a call
+    /// that is refused, and why (the answer to resume it with).
+    fn resume_once(&mut self, answer: Option<Result<Value, String>>, until: Instant) -> Result<Step, String> {
         if self.finished {
-            return Step::Done;
+            return Ok(Step::Done);
         }
         if self.shared.stop.get() {
-            return self.failed(Halt::Asked);
+            return Ok(self.failed(Halt::Asked));
         }
         let left = self.limits.time.saturating_sub(self.used);
         if left.is_zero() {
-            return self.failed(Halt::Time);
+            return Ok(self.failed(Halt::Time));
         }
         let now = Instant::now();
         self.shared.deadline.set(now + left);
-        self.shared.slice_end.set(now + slice.min(left));
+        self.shared.slice_end.set(until.min(now + left));
+        self.shared.pause_asked.set(None);
         let args = match (self.awaiting, answer) {
             (true, Some(Ok(v))) => match to_lua(&self.lua, &v, 0) {
                 Ok(v) => MultiValue::from_vec(vec![LuaValue::Boolean(true), v]),
@@ -239,42 +283,39 @@ impl Engine {
         self.used += now.elapsed();
         // (an interrupt's stop or time-out caught by the script's own pcall still ends it)
         if let Some(h) = self.shared.halted.get() {
-            return self.failed(h);
+            return Ok(self.failed(h));
         }
-        match r {
+        let vals = match r {
+            Ok(vals) => vals,
             Err(e) => {
                 self.finished = true;
-                Step::Failed(error_of(&e))
+                return Ok(Step::Failed(error_of(&e)));
             }
-            Ok(vals) => match self.thread.status() {
-                ThreadStatus::Resumable if vals.len() == 3 && matches!(vals.front(), Some(LuaValue::String(s)) if s.as_bytes() == CALL.as_bytes()) => {
-                    let mut it = vals.into_iter().skip(1);
-                    let name = match it.next() {
-                        Some(LuaValue::String(s)) => s.to_string_lossy(),
-                        _ => String::new(),
-                    };
-                    let args = match it.next().map(|v| from_lua(v, 0, &mut 0)) {
-                        None | Some(Ok(Value::Null)) => Value::Object(Default::default()),
-                        Some(Ok(v)) => v,
-                        Some(Err(why)) => {
-                            self.awaiting = true;
-                            return self.resume(Some(Err(format!("app.{name}: {why}"))), slice);
-                        }
-                    };
-                    self.calls += 1;
-                    if self.calls > self.limits.calls {
-                        self.finished = true;
-                        return Step::Failed(ScriptError { message: format!("the script called AbleCraft more than {} times; the most is {}", self.limits.calls, self.limits.calls), line: None });
-                    }
-                    self.awaiting = true;
-                    Step::Call { name, args }
-                }
-                ThreadStatus::Resumable => Step::Paused,
-                _ => {
-                    self.finished = true;
-                    Step::Done
-                }
-            },
+        };
+        match self.thread.status() {
+            ThreadStatus::Resumable if vals.len() == 3 && matches!(vals.front(), Some(LuaValue::String(s)) if s.as_bytes() == CALL.as_bytes()) => {}
+            ThreadStatus::Resumable => return Ok(Step::Paused),
+            _ => {
+                self.finished = true;
+                return Ok(Step::Done);
+            }
+        }
+        self.calls += 1;
+        if self.calls > self.limits.calls {
+            self.finished = true;
+            return Ok(Step::Failed(ScriptError { message: format!("the script called AbleCraft more than {} times; the most is {}", self.limits.calls, self.limits.calls), line: None }));
+        }
+        self.awaiting = true;
+        let mut size = Size::default();
+        let mut it = vals.into_iter().skip(1);
+        let name = match it.next() {
+            Some(LuaValue::String(s)) => size.text(&s).unwrap_or_default(),
+            _ => String::new(),
+        };
+        match it.next().map(|v| from_lua(v, 0, &mut size)) {
+            None | Some(Ok(Value::Null)) => Ok(Step::Call { name, args: Value::Object(Default::default()) }),
+            Some(Ok(args)) => Ok(Step::Call { name, args }),
+            Some(Err(why)) => Err(format!("app.{}: {why}", clip_line(&name))),
         }
     }
 
@@ -307,6 +348,7 @@ impl Engine {
         Step::Failed(ScriptError {
             message: match h {
                 Halt::Asked => "Stopped.".into(),
+                Halt::Stuck => "The script was stopped: it ran on inside a sort comparison, a gsub function or a metatable function, where it can't pause to let the window work. Do long work outside them.".into(),
                 Halt::Time => format!("The script ran out of time (it may run {} s): an endless loop?", self.shared.time_limit.as_secs_f64()),
             },
             line: None,
@@ -392,11 +434,29 @@ fn to_lua(lua: &Lua, v: &Value, depth: usize) -> mlua::Result<LuaValue> {
     })
 }
 
+/// How much of a call's settings has been read: its values, and the bytes of its text.
+#[derive(Default)]
+struct Size {
+    nodes: usize,
+    text: usize,
+}
+
+impl Size {
+    /// A Luau string copied out, while the call's text is within `MAX_TEXT`.
+    fn text(&mut self, s: &mlua::String) -> Result<String, String> {
+        self.text = self.text.saturating_add(s.as_bytes().len());
+        if self.text > MAX_TEXT {
+            return Err(format!("the settings hold more than {} MB of text", MAX_TEXT >> 20));
+        }
+        Ok(s.to_string_lossy())
+    }
+}
+
 /// A Luau value as JSON: a table with keys 1..n is an array, any other an object; numbers must
 /// be finite; functions and other things a script holds can't go.
-fn from_lua(v: LuaValue, depth: usize, nodes: &mut usize) -> Result<Value, String> {
-    *nodes += 1;
-    if depth > MAX_DEPTH || *nodes > MAX_NODES {
+fn from_lua(v: LuaValue, depth: usize, size: &mut Size) -> Result<Value, String> {
+    size.nodes += 1;
+    if depth > MAX_DEPTH || size.nodes > MAX_NODES {
         return Err("the settings are too big or too deeply nested".into());
     }
     let num = |f: f64| serde_json::Number::from_f64(f).map(Value::Number).ok_or_else(|| "a number is not finite (NaN or infinite)".to_string());
@@ -406,7 +466,7 @@ fn from_lua(v: LuaValue, depth: usize, nodes: &mut usize) -> Result<Value, Strin
         LuaValue::Integer(i) => Value::from(i),
         LuaValue::Number(f) if f.fract() == 0.0 && f.abs() < 9.0e15 => Value::from(f as i64),
         LuaValue::Number(f) => num(f)?,
-        LuaValue::String(s) => Value::String(s.to_string_lossy()),
+        LuaValue::String(s) => Value::String(size.text(&s)?),
         LuaValue::Table(t) => {
             let n = t.raw_len();
             let mut pairs: Vec<(LuaValue, LuaValue)> = Vec::new();
@@ -429,19 +489,19 @@ fn from_lua(v: LuaValue, depth: usize, nodes: &mut usize) -> Result<Value, Strin
                         LuaValue::Number(f) => f as usize,
                         _ => continue,
                     };
-                    out[i - 1] = from_lua(x, depth + 1, nodes)?;
+                    out[i - 1] = from_lua(x, depth + 1, size)?;
                 }
                 Value::Array(out)
             } else {
                 let mut o = serde_json::Map::new();
                 for (k, x) in pairs {
                     let key = match k {
-                        LuaValue::String(s) => s.to_string_lossy(),
+                        LuaValue::String(s) => size.text(&s)?,
                         LuaValue::Integer(i) => i.to_string(),
                         LuaValue::Number(f) => f.to_string(),
                         _ => return Err("a table key must be a name or a number".into()),
                     };
-                    o.insert(key, from_lua(x, depth + 1, nodes)?);
+                    o.insert(key, from_lua(x, depth + 1, size)?);
                 }
                 Value::Object(o)
             }
@@ -814,6 +874,58 @@ mod tests {
         let (_, end, e) = run_with("print(math.floor(2.5), string.upper('a'), #table.concat({'x','y'}), utf8.char(65))", Limits::default(), |_, _| Ok(Value::Null));
         assert!(matches!(end, Step::Done), "{end:?}");
         assert_eq!(e.take_prints().0, ["2\tA\t2\tA"]);
+    }
+
+    /// Calls whose settings can't go to AbleCraft, caught and made again and again, don't use up
+    /// the stack: each is answered in turn, counts as a call, and the slice still ends (#1073).
+    #[test]
+    fn refused_calls_dont_use_up_the_stack() {
+        // (on a small stack, where nesting would show early)
+        let run = || {
+            let mut e = Engine::new("while true do pcall(app.set_mix, {track = print}) end", &["set_mix"], Limits { calls: 200_000, ..Default::default() }).unwrap();
+            let mut paused = 0;
+            loop {
+                let t0 = Instant::now();
+                match e.resume(None, Duration::from_millis(5)) {
+                    Step::Paused => paused += 1,
+                    Step::Failed(err) => return (paused, err.message),
+                    other => panic!("{other:?}"),
+                }
+                assert!(t0.elapsed() < Duration::from_secs(2), "the slice ends");
+            }
+        };
+        let (paused, why) = std::thread::Builder::new().stack_size(1 << 20).spawn(run).unwrap().join().unwrap();
+        assert!(paused > 0, "it ran in slices");
+        assert!(why.contains("more than 200000 times") || why.contains("out of time"), "{why}");
+    }
+
+    /// One long string put in the settings many times is refused before it is copied out each
+    /// time: it costs Luau nothing, but took the computer's memory out here (#1074).
+    #[test]
+    fn a_calls_text_is_limited() {
+        let code = "local s = string.rep('x', 1e6)\nlocal t = {}\nfor i = 1, 60 do t[i] = s end\napp.set_mix{track = 0, x = t}";
+        let (calls, end, _) = run_with(code, Limits::default(), |_, _| Ok(Value::Null));
+        assert!(calls.is_empty(), "the call never reached AbleCraft");
+        assert!(matches!(&end, Step::Failed(err) if err.message.contains("MB of text") && err.line == Some(4)), "{end:?}");
+        // (keys count too)
+        let (_, end, _) = run_with("local t = {}\nfor i = 1, 9 do t[string.rep('k', 600000) .. i] = 1 end\napp.set_mix(t)", Limits::default(), |_, _| Ok(Value::Null));
+        assert!(matches!(&end, Step::Failed(err) if err.message.contains("MB of text")), "{end:?}");
+    }
+
+    /// A loop where Luau can't pause (a sort comparison) is ended soon after its slice, not at
+    /// the time limit: the window waits meanwhile (#1078).
+    #[test]
+    fn a_loop_that_cant_pause_gives_the_window_back() {
+        for code in ["table.sort({2, 1}, function(a, b) while true do end end)", "string.gsub('x', 'x', function() while true do end end)", "local t = setmetatable({}, {__index = function() while true do end end})\nprint(t.x)"] {
+            let mut e = Engine::new(code, &[], Limits::default()).unwrap();
+            let t0 = Instant::now();
+            let end = e.resume(None, Duration::from_millis(10));
+            assert!(t0.elapsed() < Duration::from_secs(3), "{code}: {:?}", t0.elapsed());
+            assert!(matches!(&end, Step::Failed(err) if err.message.contains("can't pause")), "{code}: {end:?}");
+        }
+        // (a sort that is only a little long is fine)
+        let (_, end, _) = run_with("local t = {}\nfor i = 1, 5000 do t[i] = (i * 7919) % 50021 end\ntable.sort(t, function(a, b) return a < b end)\nprint(t[1])", Limits::default(), |_, _| Ok(Value::Null));
+        assert!(matches!(end, Step::Done), "{end:?}");
     }
 
     /// Too many calls end the run; a value that can't go to AbleCraft is an error in the script.

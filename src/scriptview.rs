@@ -104,30 +104,91 @@ pub struct ScriptState {
     /// Output lines past the most kept.
     pub(crate) output_dropped: usize,
     pub run: Option<Box<ScriptRun>>,
-    /// The last run's error (its line is marked in the editor).
+    /// The last run's error, and the version of the text it is about: its line is marked in the
+    /// editor only while the text is still that one (`marked_error`).
     pub error: Option<ScriptError>,
+    error_version: u64,
     /// The last run's outcome, in a sentence.
     pub result: Option<String>,
     /// The saved script's name (the Save field).
     pub name: String,
-    /// The text the person was shown in the Allow window for an assistant's run: it runs only
-    /// as shown.
+    /// The text the Allow window showed for the run being answered now (`McpPending::script`):
+    /// it runs only as shown.
     pub asked: Option<String>,
     /// A run is being started or answered inside an MCP call (that call counts its edits).
     in_mcp: bool,
     /// A note under the toolbar (saved, could not open...).
     pub(crate) note: Option<String>,
+    /// The script as it was last saved, opened or put in as an example, and the saved script it
+    /// is: another text is unsaved work, not thrown away unasked (#1174).
+    pub(crate) saved_text: String,
+    pub(crate) saved_name: Option<String>,
+    /// What waits for the person's yes, asked in the window: it would throw text away.
+    pub(crate) ask: Option<crate::scripteditor::Ask>,
+    /// The text version last kept as a draft, and when that was last looked at.
+    pub(crate) draft_version: u64,
+    pub(crate) draft_at: f64,
 }
 
-/// The selection and view a script's commands act on, on its copy of the Set.
+impl ScriptState {
+    /// The last run's error, while the script is still the one that ran: after a change its line
+    /// number names another line (#1173).
+    pub fn marked_error(&self) -> Option<&ScriptError> {
+        self.error.as_ref().filter(|_| self.error_version == self.doc.version)
+    }
+}
+
+/// What a script's commands act on, on its copy of the Set: everything of the App's they read or
+/// write besides the Set itself, so nothing of the person's moves while it runs, in a trial run
+/// or when it fails (#1075: the captured notes, the grid and the insert marker did).
+#[derive(Clone)]
 struct Ctx {
     sel: crate::selkeep::Selection,
     view: crate::app::View,
+    detail: crate::app::DetailMode,
     clipboard: Option<crate::app::Clipboard>,
+    clip_src: Option<u64>,
     arr_sel: Option<(f64, f64, usize, usize)>,
     sel_scene: Option<(usize, crate::model::TrackRef)>,
     sel_locator: Option<usize>,
+    head_sel_at: Option<(crate::model::TrackRef, Option<crate::app::ClipSel>)>,
+    sel_more: Vec<u64>,
+    start_marker: f64,
+    /// The Arrangement's grid: Snap, the adaptive step, the fixed one.
+    grid: (bool, u8, Option<f64>),
+    capture_buf: Vec<(f64, u8, bool, u8, f64)>,
     route_snapshot: Option<Vec<(u64, String)>>,
+    /// The Set after the script's last command, for the check that a frozen track's clips stay
+    /// (`App::keep_frozen_clips`), and the edits made, for the selection's (src/selkeep.rs).
+    committed: crate::model::Song,
+    edit_gen: u64,
+}
+
+/// What the script itself chose or used: only that reaches the person when it ends (#1168).
+#[derive(Default)]
+struct Chose {
+    picks: bool,
+    view: bool,
+    grid: bool,
+    marker: bool,
+    captured: bool,
+}
+
+/// The Set in a number, to tell whether a script changed anything in it.
+fn print_of(s: &crate::model::Song) -> u64 {
+    struct Into(std::collections::hash_map::DefaultHasher);
+    impl std::io::Write for Into {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            std::hash::Hasher::write(&mut self.0, b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut h = Into(Default::default());
+    let _ = serde_json::to_writer(&mut h, s);
+    std::hash::Hasher::finish(&h.0)
 }
 
 /// A run going on.
@@ -142,6 +203,13 @@ pub struct ScriptRun {
     later: Vec<(String, Value)>,
     /// What each edit said it did.
     changes: Vec<String>,
+    chose: Chose,
+    /// How many captured MIDI events there were at the start (a script's Capture MIDI uses them).
+    captured: usize,
+    /// The script's text version, for its error's mark.
+    version: u64,
+    /// It ended, and waits for the person to let go of a drag before its result is applied.
+    ended: bool,
     /// The Set's edit count when it started: a change of the person's since means its result
     /// isn't applied.
     start_gen: u64,
@@ -152,6 +220,9 @@ pub struct ScriptRun {
 impl ScriptRun {
     /// What the window says while it runs.
     pub fn status(&self) -> String {
+        if self.ended {
+            return "Done: applied when you let go of the mouse button".into();
+        }
         format!("{}: {:.1} s", if self.trial { "Trial run going" } else { "Running" }, self.engine.used().as_secs_f64())
     }
 }
@@ -159,11 +230,14 @@ impl ScriptRun {
 impl App {
     /// Adds a line to the output (the most kept: `script::MAX_OUTPUT`).
     pub(crate) fn script_out(&mut self, kind: OutKind, text: impl Into<String>) {
-        if self.script.output.len() >= crate::script::MAX_OUTPUT {
-            self.script.output_dropped += 1;
-            return;
+        // (a line each: the list draws every entry one row high - #1171)
+        for line in text.into().split('\n') {
+            if self.script.output.len() >= crate::script::MAX_OUTPUT {
+                self.script.output_dropped += 1;
+            } else {
+                self.script.output.push(OutLine { kind, text: line.trim_end_matches('\r').to_string() });
+            }
         }
-        self.script.output.push(OutLine { kind, text: text.into() });
     }
 
     /// Starts the script in the editor: `trial` lists what it would change and changes nothing.
@@ -193,31 +267,64 @@ impl App {
                 self.script_out(OutKind::Error, said.clone());
                 self.script.result = Some(format!("Not run: {said}"));
                 self.script.error = Some(e);
+                self.script.error_version = self.script.doc.version;
                 return Err(said);
             }
         };
         let mut studio = crate::mcp::Studio::live(PathBuf::new());
         studio.song = self.song.clone();
+        // (picks made since the last frame are kept by identity first, as each frame does)
+        self.keep_selection();
+        let frozen = self.song.tracks.iter().any(|t| t.frozen.is_some());
         let ctx = Ctx {
             sel: self.sel.clone(),
             view: self.view,
+            detail: self.detail,
             clipboard: self.clipboard.clone(),
+            clip_src: self.clip_src,
             arr_sel: self.arr_sel,
             sel_scene: self.sel_scene,
             sel_locator: self.sel_locator,
+            head_sel_at: self.head_sel_at,
+            sel_more: self.sel_more.clone(),
+            start_marker: self.start_marker,
+            grid: (self.arr_snap, self.arr_adapt, self.arr_fixed),
+            capture_buf: self.capture_buf.clone(),
             route_snapshot: Some(crate::model::route_tags(&self.song)),
+            committed: if frozen { self.song.clone() } else { crate::model::Song::empty() },
+            edit_gen: self.edit_gen,
         };
         let who = if by == Author::Assistant { " (run by an AI assistant)" } else { "" };
         self.script_out(OutKind::Info, if trial { format!("Trial run{who}: nothing will change.") } else { format!("Running{who}...") });
-        self.script.run = Some(Box::new(ScriptRun { engine, trial, by, studio, ctx, later: vec![], changes: vec![], start_gen: self.edit_gen, answer: None, started: Instant::now() }));
+        self.script.run = Some(Box::new(ScriptRun {
+            engine,
+            trial,
+            by,
+            studio,
+            ctx,
+            later: vec![],
+            changes: vec![],
+            chose: Chose::default(),
+            captured: self.capture_buf.len(),
+            version: self.script.doc.version,
+            ended: false,
+            start_gen: self.edit_gen,
+            answer: None,
+            started: Instant::now(),
+        }));
         Ok(())
     }
 
     /// Stop: the run ends now and changes nothing.
     pub fn script_stop(&mut self) {
+        self.script_stop_because("Stopped.");
+    }
+
+    /// Stop, with why in the output.
+    pub(crate) fn script_stop_because(&mut self, why: &str) {
         if let Some(run) = self.script.run.take() {
             run.engine.stop();
-            self.script_finish(run, Err(ScriptError { message: "Stopped.".into(), line: None }));
+            self.script_finish(run, Err(ScriptError { message: why.into(), line: None }));
         }
     }
 
@@ -232,6 +339,9 @@ impl App {
     /// Runs the script for at most a slice: its calls are answered as they come.
     pub(crate) fn script_slice(&mut self) {
         let Some(mut run) = self.script.run.take() else { return };
+        if run.ended {
+            return self.script_end(run);
+        }
         let t0 = Instant::now();
         loop {
             let left = SLICE.saturating_sub(t0.elapsed()).max(Duration::from_millis(1));
@@ -249,11 +359,23 @@ impl App {
                     }
                 }
                 Step::Paused => break,
-                Step::Done => return self.script_finish(run, Ok(())),
+                Step::Done => return self.script_end(run),
                 Step::Failed(e) => return self.script_finish(run, Err(e)),
             }
         }
         self.script.run = Some(run);
+    }
+
+    /// The script came to its end: its result is applied, once the person holds no drag (the
+    /// clip or track under the mouse is held by its number, which the script may have moved -
+    /// #1160).
+    fn script_end(&mut self, mut run: Box<ScriptRun>) {
+        if !run.trial && self.person_busy() {
+            run.ended = true;
+            self.script.run = Some(run);
+            return;
+        }
+        self.script_finish(run, Ok(()));
     }
 
     fn script_prints(&mut self, run: &ScriptRun) {
@@ -273,13 +395,15 @@ impl App {
                 _ => format!("there is no app.{name} (the actions are app.{})", SCRIPT_TOOLS.join(", app.")),
             });
         }
+        // (a misspelt or missing setting is an error on the script's line, as over MCP - #1076)
+        let args = &crate::mcp::checked_args(name, args)?;
         match name {
             // what the script reads is its copy, with its own edits in it
             "set_info" => Ok(run.studio.info()),
             "list_sounds" => run.studio.run(name, args).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())),
             // (playing now, and the actions: the app's own)
             "live_state" | "list_commands" => self.mcp_live_tool(name, args).unwrap_or_else(|| Err(format!("app.{name} isn't available"))),
-            "select" => self.with_script_ctx(run, |app| app.mcp_live_tool("select", args).unwrap_or_else(|| Err("select isn't available".into()))),
+            "select" => self.with_script_ctx(run, |app| app.mcp_live_tool("select", args).unwrap_or_else(|| Err("select isn't available".into()))).0,
             "transport" => {
                 // (checked as the tool checks it; done when the script has ended)
                 let mut probe = crate::mcp::Studio::live(PathBuf::new());
@@ -305,7 +429,7 @@ impl App {
                     Some(_) if matches!(id.as_str(), "edit.undo" | "edit.redo") => Err("a script's edits are one undo step: undo the whole run with Ctrl+Z after it".into()),
                     // an edit: on the script's copy, with its selection
                     Some(2) => {
-                        let r = self.with_script_ctx(run, |app| {
+                        let (r, edited) = self.with_script_ctx(run, |app| {
                             let dialogs = app.any_dialog_open();
                             let r = app.mcp_live_tool("run_command", args).unwrap_or_else(|| Err("run_command isn't available".into()));
                             if !dialogs && app.any_dialog_open() {
@@ -314,7 +438,8 @@ impl App {
                             }
                             r
                         });
-                        if r.is_ok() {
+                        // (a command that only picked or copied something isn't a change - #1169)
+                        if r.is_ok() && edited {
                             run.changes.push(format!("Ran {label} ({id})."));
                         }
                         r
@@ -328,49 +453,96 @@ impl App {
             }
             // the edits: the MCP tools' own code, on the copy
             _ => {
+                // (what the script picked stays the same clip and track across the edit, by
+                // identity, as an assistant's edit keeps the person's - #1161)
+                let picked = self.with_script_ctx(run, |app| app.selection_keys()).0;
+                run.studio.changed = false;
                 let r = run.studio.run(name, args);
                 // (no undo inside a run: the whole run is one step)
                 run.studio.undo.clear();
-                if let Ok(t) = &r {
-                    run.changes.push(t.clone());
-                }
+                if let Ok(t) = &r
+                    && run.studio.changed {
+                        run.changes.push(t.clone());
+                        let chose = std::mem::take(&mut run.chose);
+                        self.with_script_ctx(run, |app| {
+                            app.edit_gen += 1;
+                            app.restore_selection(picked);
+                            app.validate_selection();
+                        });
+                        run.chose = chose;
+                    }
                 r.map(Value::String)
             }
         }
     }
 
-    /// Runs `f` with the script's copy of the Set, selection and view in the App's place, so a
-    /// command acts on them as it would on the person's; the repairs every edit gets are made,
-    /// and everything of the person's is put back. The engine is never handed the copy.
-    fn with_script_ctx<R>(&mut self, run: &mut ScriptRun, f: impl FnOnce(&mut App) -> R) -> R {
+    /// Runs `f` with the script's copy of the Set and everything commands work with (`Ctx`) in
+    /// the App's place, so a command acts on them as it would on the person's; the repairs every
+    /// edit gets are made, and everything of the person's is put back. The engine is never handed
+    /// the copy, nor moved. Gives back what `f` did and whether it edited the Set.
+    fn with_script_ctx<R>(&mut self, run: &mut ScriptRun, f: impl FnOnce(&mut App) -> R) -> (R, bool) {
         fn swap(app: &mut App, run: &mut ScriptRun) {
-            std::mem::swap(&mut app.song, &mut run.studio.song);
-            std::mem::swap(&mut app.sel, &mut run.ctx.sel);
-            std::mem::swap(&mut app.view, &mut run.ctx.view);
-            std::mem::swap(&mut app.clipboard, &mut run.ctx.clipboard);
-            std::mem::swap(&mut app.arr_sel, &mut run.ctx.arr_sel);
-            std::mem::swap(&mut app.sel_scene, &mut run.ctx.sel_scene);
-            std::mem::swap(&mut app.sel_locator, &mut run.ctx.sel_locator);
-            std::mem::swap(&mut app.route_snapshot, &mut run.ctx.route_snapshot);
+            use std::mem::swap;
+            let c = &mut run.ctx;
+            swap(&mut app.song, &mut run.studio.song);
+            swap(&mut app.sel, &mut c.sel);
+            swap(&mut app.view, &mut c.view);
+            swap(&mut app.detail, &mut c.detail);
+            swap(&mut app.clipboard, &mut c.clipboard);
+            swap(&mut app.clip_src, &mut c.clip_src);
+            swap(&mut app.arr_sel, &mut c.arr_sel);
+            swap(&mut app.sel_scene, &mut c.sel_scene);
+            swap(&mut app.sel_locator, &mut c.sel_locator);
+            swap(&mut app.head_sel_at, &mut c.head_sel_at);
+            swap(&mut app.sel_more, &mut c.sel_more);
+            swap(&mut app.start_marker, &mut c.start_marker);
+            swap(&mut app.arr_snap, &mut c.grid.0);
+            swap(&mut app.arr_adapt, &mut c.grid.1);
+            swap(&mut app.arr_fixed, &mut c.grid.2);
+            swap(&mut app.capture_buf, &mut c.capture_buf);
+            swap(&mut app.route_snapshot, &mut c.route_snapshot);
+            swap(&mut app.committed, &mut c.committed);
+            swap(&mut app.edit_gen, &mut c.edit_gen);
         }
-        let kept = (self.dirty, self.changes, self.layout_dirty, self.outside_edit, self.edit_gen, self.modified, self.status.clone());
+        let kept = (self.dirty, self.changes, self.layout_dirty, self.outside_edit, self.modified, self.time_edit_settle, self.status.clone(), self.toast.take());
         let syncs = self.engine.syncs();
         swap(self, run);
         self.dirty = false;
+        self.time_edit_settle = false;
+        self.on_script_copy = true;
+        self.keep_selection();
+        let was = (self.sel.clone(), self.arr_sel, self.sel_scene, self.sel_locator, self.head_sel_at, self.sel_more.clone());
+        let was_view = self.view;
+        let was_grid = (self.arr_snap, self.arr_adapt, self.arr_fixed);
+        let was_at = (self.start_marker, self.capture_buf.len());
         let r = f(self);
-        if self.dirty {
+        let edited = self.dirty;
+        if edited {
             // (the full check: whatever a script does comes from outside)
             self.outside_edit = true;
             self.repair_edit();
+            self.edit_gen += 1;
+            // (a time edit moves a frozen track's render, which is right once: the next command
+            // is checked against the Set as it is now - #1159)
+            if self.song.tracks.iter().any(|t| t.frozen.is_some()) {
+                self.committed = self.song.clone();
+            }
         }
+        let c = &mut run.chose;
+        c.picks |= !was.0.same(&self.sel) || (was.1, was.2, was.3, was.4) != (self.arr_sel, self.sel_scene, self.sel_locator, self.head_sel_at) || was.5 != self.sel_more;
+        c.view |= was_view != self.view;
+        c.grid |= was_grid != (self.arr_snap, self.arr_adapt, self.arr_fixed);
+        c.marker |= was_at.0 != self.start_marker;
+        c.captured |= was_at.1 != self.capture_buf.len();
+        self.on_script_copy = false;
         swap(self, run);
-        (self.dirty, self.changes, self.layout_dirty, self.outside_edit, self.edit_gen, self.modified, self.status) = kept;
+        (self.dirty, self.changes, self.layout_dirty, self.outside_edit, self.modified, self.time_edit_settle, self.status, self.toast) = kept;
         // (no command a script runs hands the Set on; should one, the engine has the person's
         // Set back at once)
         if self.engine.syncs() != syncs {
             self.engine.sync_song(&self.song);
         }
-        r
+        (r, edited)
     }
 
     /// The run ended (`end`): applied as one undo step, listed (a trial), or thrown away (an
@@ -378,7 +550,6 @@ impl App {
     fn script_finish(&mut self, mut run: Box<ScriptRun>, end: Result<(), ScriptError>) {
         self.script_prints(&run);
         let secs = run.started.elapsed().as_secs_f64();
-        let n = run.changes.len();
         let plural = |n: usize| if n == 1 { "" } else { "s" };
         if let Err(e) = end {
             let said = error_text(&e);
@@ -386,8 +557,15 @@ impl App {
             self.script_out(OutKind::Info, "Nothing was changed: the Set is as it was before the script.");
             self.script.result = Some(if e.message == "Stopped." { "Stopped: nothing was changed.".to_string() } else { format!("Failed: {said} Nothing was changed.") });
             self.script.error = Some(e);
+            self.script.error_version = run.version;
             return;
         }
+        // (what it did is told by the Set, not by how many edits answered: one that set what was
+        // set already, or changes that cancel out, are no change and no undo step - #1169)
+        if !run.changes.is_empty() && print_of(&self.song) == print_of(&run.studio.song) {
+            run.changes.clear();
+        }
+        let n = run.changes.len();
         if run.trial {
             self.script_out(OutKind::Info, if n == 0 { "It would change nothing in the Set.".to_string() } else { format!("It would make {n} change{}:", plural(n)) });
             for c in std::mem::take(&mut run.changes) {
@@ -401,7 +579,8 @@ impl App {
             return;
         }
         // the person edited the Set while it ran: theirs stays, the script's isn't applied
-        if self.edit_gen != run.start_gen || self.change_pending() {
+        let edited_since = self.edit_gen != run.start_gen || self.change_pending();
+        if n > 0 && edited_since {
             let why = "The Set changed while the script ran, so its changes were not applied (they would have landed over that change). Run it again.";
             self.script_out(OutKind::Error, why);
             self.script.result = Some(why.into());
@@ -409,21 +588,21 @@ impl App {
         }
         if n > 0 {
             let gen0 = self.edit_gen;
+            // (the person's own picks, as they are now, stay on what they picked, by identity)
+            self.keep_selection();
+            let scene = self.sel_scene.and_then(|(s, t)| Some((self.song.scenes.get(s)?.id, t)));
             self.song = std::mem::replace(&mut run.studio.song, crate::model::Song::empty());
-            self.sel = run.ctx.sel.clone();
-            self.view = run.ctx.view;
-            self.arr_sel = run.ctx.arr_sel;
-            self.sel_scene = run.ctx.sel_scene;
-            self.sel_locator = run.ctx.sel_locator;
-            // (the person's clipboard stays theirs; the routes are followed from the Set before
-            // the script to the one after it)
+            // (the routes are followed from the Set before the script to the one after it; a
+            // frozen track's clips were checked after each of its commands)
             self.outside_edit = true;
+            self.time_edit_settle = true;
             self.changed();
             self.settle_edits();
             self.commit_now();
             let title = if self.script.name.trim().is_empty() { "Script".to_string() } else { format!("Script: {}", self.script.name.trim()) };
             self.name_last_step(title);
-            self.validate_selection();
+            self.keep_selection();
+            self.sel_scene = scene.and_then(|(id, t)| Some((self.song.scenes.iter().position(|s| s.id == id)?, t)));
             // (an assistant's run that ended after its MCP call: its step is the assistant's, so
             // an assistant waiting for the person isn't woken by it)
             if run.by == Author::Assistant && !self.script.in_mcp {
@@ -433,6 +612,34 @@ impl App {
                 self.script_out(OutKind::Change, c);
             }
         }
+        // what the script itself picked, moved or used reaches the person; the rest stays as
+        // they have it now (the clipboard always does)
+        if run.chose.picks && !edited_since {
+            self.sel = run.ctx.sel.clone();
+            self.arr_sel = run.ctx.arr_sel;
+            self.sel_scene = run.ctx.sel_scene;
+            self.sel_locator = run.ctx.sel_locator;
+            self.head_sel_at = run.ctx.head_sel_at;
+            self.sel_more = std::mem::take(&mut run.ctx.sel_more);
+        }
+        if run.chose.view {
+            self.view = run.ctx.view;
+        }
+        if run.chose.grid {
+            (self.arr_snap, self.arr_adapt, self.arr_fixed) = run.ctx.grid;
+        }
+        if run.chose.captured {
+            let used = run.captured.min(self.capture_buf.len());
+            self.capture_buf.drain(..used);
+        }
+        if run.chose.marker {
+            self.start_marker = run.ctx.start_marker;
+            let mut rt = self.engine.lock();
+            if !rt.playing {
+                rt.locate(run.ctx.start_marker);
+            }
+        }
+        self.validate_selection();
         for (name, args) in std::mem::take(&mut run.later) {
             let r = match name.as_str() {
                 "transport" => {
@@ -512,13 +719,6 @@ impl App {
         }
     }
 
-    /// The Allow window's view of a script an assistant wants to run: the whole text, which is
-    /// what it will run.
-    pub(crate) fn script_asked(&mut self) -> String {
-        let text = self.script.doc.text.clone();
-        self.script.asked = Some(text.clone());
-        format!("\n\nThe script (in the Script window), which runs as shown here; its edits are one undo step:\n\n{text}")
-    }
 
     fn script_output_value(&self) -> Value {
         let s = &self.script;
@@ -539,7 +739,6 @@ impl App {
         self.renaming = None;
         self.renaming_gen = None;
     }
-
 }
 
 /// An error for the output: "Line 12: what".
@@ -565,7 +764,7 @@ fn later_words(name: &str, args: &Value) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::{ArrClip, AudioRef, Clip, Song, TrackKind};
 
@@ -575,7 +774,7 @@ mod tests {
     }
 
     /// An app with a small Set of two MIDI tracks, its first state kept as a step.
-    fn app_with_set() -> App {
+    pub(crate) fn app_with_set() -> App {
         let mut app = App::for_tests();
         app.mcp.ctx = Some(egui::Context::default());
         app.song = Song::empty();
@@ -604,7 +803,7 @@ mod tests {
         panic!("the script never ended");
     }
 
-    fn output(app: &App) -> String {
+    pub(crate) fn output(app: &App) -> String {
         app.script.output.iter().map(|l| format!("{:?}: {}\n", l.kind, l.text)).collect()
     }
 
@@ -749,6 +948,199 @@ mod tests {
         assert!(app.script.run.is_none());
         assert_eq!(shot(&app.song), before);
         assert!(output(&app).contains("Stopped."), "{}", output(&app));
+    }
+
+    /// Long enough to take several slices.
+    const BUSY: &str = "local n = 0\nfor i = 1, 2e7 do n += 1 end\n";
+
+    /// A script still running when another Set is opened is stopped: its result, a copy of the
+    /// Set before, never lands in the new one (#1139).
+    #[test]
+    fn opening_another_set_stops_the_script() {
+        let mut app = app_with_set();
+        app.script.doc.replace(&format!("{BUSY}app.set_tempo_key{{tempo = 99}}\n"));
+        app.script_start(false, Author::Person).unwrap();
+        app.script_slice();
+        assert!(app.script.run.is_some());
+        let mut other = Song::empty();
+        other.tempo = 133.0;
+        app.open_for_tests(other);
+        finish(&mut app);
+        assert_eq!((app.song.tempo, app.song.tracks.len()), (133.0, 0), "the new Set stays");
+        assert!(output(&app).contains("another Set was opened"), "{}", output(&app));
+    }
+
+    /// Nothing of the person's outside the Set moves in a trial run, or a run that fails: the
+    /// captured notes, the grid, the insert marker and the transport, the clipboard (#1075).
+    #[test]
+    fn a_trial_run_leaves_the_persons_state_alone() {
+        let mut app = app_with_set();
+        app.view = crate::app::View::Arrange;
+        app.song.tracks[0].arrangement.push(ArrClip::new(8.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+        app.changed();
+        app.finish_edit();
+        app.capture_buf = vec![(0.0, 60, true, 100, 0.0), (1.0, 60, false, 0, 1.0)];
+        app.set_position(3.0);
+        let code = "app.command('create.capture_midi')\napp.command('options.quantization_on')\napp.command('options.smaller_quantization')\napp.select{track = 0, clip = 0}\napp.command('edit.copy')\napp.command('edit.paste')\n";
+        let state = |a: &App| (a.capture_buf.clone(), a.arr_snap, a.arr_adapt, a.arr_fixed, a.start_marker, a.engine.lock().beat, a.clipboard.is_none(), a.clip_src, a.sel.clip().is_none());
+        let before = state(&app);
+        run(&mut app, code, true);
+        assert!(app.script.error.is_none(), "{}", output(&app));
+        assert!(output(&app).contains("Capture MIDI"), "{}", output(&app));
+        assert_eq!(state(&app), before, "a trial run");
+        run(&mut app, &format!("{code}error('no')\n"), false);
+        assert_eq!(state(&app), before, "a run that failed");
+        // run for real, what it used and moved is used and moved
+        run(&mut app, code, false);
+        assert!(app.script.error.is_none(), "{}", output(&app));
+        assert!(app.capture_buf.is_empty() && !app.arr_snap && app.start_marker != 3.0);
+    }
+
+    /// A script that ends while the person holds a drag waits for them to let go: the clip under
+    /// the mouse is held by its number (#1160).
+    #[test]
+    fn a_result_waits_for_the_persons_drag() {
+        let mut app = app_with_set();
+        app.script.doc.replace(&format!("{BUSY}app.set_tempo_key{{tempo = 99}}\n"));
+        app.script_start(false, Author::Person).unwrap();
+        app.pointer_down = true;
+        app.drag = Some(crate::arrange::Drag::LoopStart);
+        assert!(app.person_busy());
+        for _ in 0..2_000 {
+            app.script_slice();
+            if app.script.run.as_ref().is_some_and(|r| r.ended) {
+                break;
+            }
+        }
+        assert!(app.script.run.is_some(), "it waits");
+        assert_ne!(app.song.tempo, 99.0);
+        app.pointer_down = false;
+        app.drag = None;
+        app.script_slice();
+        assert!(app.script.run.is_none());
+        assert_eq!(app.song.tempo, 99.0, "{}", output(&app));
+    }
+
+    /// What a script selected stays the same clip when its next edit puts another before it
+    /// (#1161).
+    #[test]
+    fn a_scripts_pick_stays_the_same_clip() {
+        let mut app = app_with_set();
+        let clip = |n: &str| Clip::midi(n, [0, 0, 0], 4.0);
+        app.song.tracks[0].arrangement = vec![ArrClip::new(16.0, 4.0, clip("first")), ArrClip::new(32.0, 4.0, clip("second"))];
+        app.changed();
+        app.finish_edit();
+        run(&mut app, "app.select{track = 0, clip = 1, view = 'arrangement'}\napp.add_clip{track = 0, name = 'new', bar = 0, bars = 1}\napp.command('edit.delete')\n", false);
+        assert!(app.script.error.is_none(), "{}", output(&app));
+        let left: Vec<&str> = app.song.tracks[0].arrangement.iter().map(|a| a.clip.name.as_str()).collect();
+        assert_eq!(left, ["new", "first"], "the clip picked is the one deleted");
+    }
+
+    /// The view and picks the person made while a script ran stay theirs, on the same track by
+    /// identity, unless the script picked something itself; then the script's are taken, also
+    /// when it changed nothing in the Set (#1168, #1169).
+    #[test]
+    fn the_persons_picks_stay_unless_the_script_picked() {
+        let mut app = app_with_set();
+        app.script.doc.replace(&format!("app.add_track{{name = 'x'}}\n{BUSY}"));
+        app.sel.set_track(crate::model::TrackRef::Track(0));
+        app.script_start(false, Author::Person).unwrap();
+        app.script_slice();
+        app.view = crate::app::View::Arrange;
+        app.sel.set_track(crate::model::TrackRef::Track(1));
+        finish(&mut app);
+        assert_eq!(app.song.tracks.len(), 3, "{}", output(&app));
+        assert!(app.view == crate::app::View::Arrange && app.sel.track() == crate::model::TrackRef::Track(1), "the person's");
+        // a script that only picks: no step, no change, and its pick is there
+        let steps = app.undo_steps().0;
+        app.modified = false;
+        run(&mut app, "app.select{track = 2, view = 'session'}\n", false);
+        assert!(app.sel.track() == crate::model::TrackRef::Track(2) && app.view == crate::app::View::Session);
+        assert!(app.undo_steps().0 == steps && !app.modified);
+        assert!(output(&app).contains("0 changes"), "{}", output(&app));
+    }
+
+    /// Whether a script changed something is told by the Set: Select All, a copy, or an edit
+    /// that sets what was set already is no change - no undo step, Redo kept (#1169).
+    #[test]
+    fn a_script_that_changes_nothing_adds_no_step() {
+        let mut app = app_with_set();
+        app.song.tempo = 140.0;
+        app.changed();
+        app.finish_edit();
+        app.undo();
+        let steps = app.undo_steps();
+        assert_eq!(steps.1, 1);
+        run(&mut app, "app.select{track = 0}\napp.command('edit.select_all')\napp.set_mix{track = 0, volume_db = 0, pan = 0}\napp.set_tempo_key{tempo = 120}\n", false);
+        assert!(app.script.error.as_ref().is_none_or(|e| e.message.contains("nothing to do")), "{}", output(&app));
+        run(&mut app, "app.set_mix{track = 0, volume_db = 0, pan = 0}\napp.set_tempo_key{tempo = 90}\napp.set_tempo_key{tempo = 120}\n", false);
+        assert!(output(&app).contains("0 changes"), "{}", output(&app));
+        assert_eq!(app.undo_steps(), steps, "Undo and Redo as they were");
+    }
+
+    /// Time a script inserts or deletes moves a frozen track's render with the rest, also when
+    /// only its tail is moved, through the script's later commands and when it is applied
+    /// (#1159).
+    #[test]
+    fn a_scripts_time_edit_moves_frozen_tracks_too() {
+        let mut app = app_with_set();
+        let mut render = Clip::midi("render", [0, 0, 0], 16.0);
+        render.audio = Some(AudioRef { path: "render.wav".into(), data: None });
+        app.song.tracks[0].frozen = Some(Box::new(app.song.tracks[0].clone()));
+        app.song.tracks[0].kind = TrackKind::Audio;
+        // (the render's tail: past the end of the kept original, which has no clips there)
+        app.song.tracks[0].arrangement = vec![ArrClip::new(32.0, 4.0, render)];
+        app.song.tracks[1].arrangement = vec![ArrClip::new(32.0, 4.0, Clip::midi("m", [0, 0, 0], 4.0))];
+        app.song.loop_start = 16.0;
+        app.song.loop_len = 4.0;
+        app.view = crate::app::View::Arrange;
+        app.changed();
+        app.finish_edit();
+        run(&mut app, "app.command('edit.delete_time')\napp.command('create.audio_track')\napp.set_tempo_key{tempo = 99}\n", false);
+        assert!(app.script.error.is_none(), "{}", output(&app));
+        let at = |name: &str| app.song.tracks.iter().flat_map(|t| &t.arrangement).find(|a| a.clip.name == name).map(|a| a.start);
+        assert_eq!((at("render"), at("m")), (Some(28.0), Some(28.0)), "both moved: {}", output(&app));
+    }
+
+    /// Printed text with line breaks is a row each in the output list (#1171).
+    #[test]
+    fn printed_line_breaks_are_rows() {
+        let mut app = app_with_set();
+        run(&mut app, "print('a\\nb\\nc')", false);
+        assert!(app.script.output.iter().all(|l| !l.text.contains('\n')));
+        assert!(app.script.output.iter().filter(|l| l.kind == OutKind::Print).count() == 3);
+        run(&mut app, "for i = 1, 3000 do print('x\\ny') end", false);
+        assert_eq!(app.script.output.len(), crate::script::MAX_OUTPUT, "the most kept counts rows");
+    }
+
+    /// Two runs asked for, the script rewritten in between: each Allow runs only the script its
+    /// own question showed (#1167).
+    #[test]
+    fn each_allow_runs_only_the_script_it_showed() {
+        use crate::mcp_live::McpRequest;
+        let mut app = app_with_set();
+        app.prefs.mcp_level = 2;
+        app.prefs.mcp_confirm = true;
+        let tracks = app.song.tracks.len();
+        let ask = |app: &mut App| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.mcp_take(McpRequest { msg: json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "script_run", "arguments": {}}}), reply: tx, at: Instant::now() });
+            rx
+        };
+        app.script_mcp("script_write", &json!({"code": "print('harmless')"})).unwrap();
+        let first = ask(&mut app);
+        let v = app.script.doc.version;
+        app.script_mcp("script_write", &json!({"code": "app.add_track{name = 'B'}", "version": v})).unwrap();
+        let second = ask(&mut app);
+        assert!(app.mcp.pending.front().unwrap().what.contains("harmless"));
+        app.mcp_decide(2);
+        let answer = first.try_recv().unwrap().unwrap().to_string();
+        assert!(answer.contains("changed after the person was asked"), "{answer}");
+        assert_eq!(app.song.tracks.len(), tracks, "B never ran on the first Allow");
+        assert!(app.mcp.pending.front().unwrap().what.contains("name = 'B'"));
+        app.mcp_decide(2);
+        let answer = second.try_recv().unwrap().unwrap().to_string();
+        assert!(answer.contains("Done: 1 change"), "{answer}");
     }
 
     /// The person edits the Set while a script runs: their edit stays, and the script's result

@@ -68,6 +68,41 @@ pub fn serve(dir: PathBuf) -> std::io::Result<()> {
     server.serve(stdin.lock(), std::io::stdout())
 }
 
+/// Every tool's listing, the running app's included.
+static DEFS: std::sync::LazyLock<Vec<Value>> = std::sync::LazyLock::new(|| Studio::live(PathBuf::new()).list());
+
+/// `args` checked against `name`'s listing - unknown, missing or wrongly typed settings are
+/// refused, never ignored - for the calls that don't pass through the server's own check: a
+/// script's and the live tools' (#1076). An empty Luau table reads as an object: it is taken as
+/// the empty list where a list belongs.
+pub fn checked_args(name: &str, args: &Value) -> Result<Value, String> {
+    let mut a = if args.is_null() { json!({}) } else { args.clone() };
+    if let (Some(o), Some(def)) = (a.as_object_mut(), DEFS.iter().find(|d| d["name"] == name)) {
+        for (k, v) in o.iter_mut() {
+            if def["inputSchema"]["properties"][k.as_str()]["type"] == "array" && v.as_object().is_some_and(|o| o.is_empty()) {
+                *v = json!([]);
+            }
+        }
+    }
+    craft_mcp_server::check_arguments(&DEFS, name, &a)?;
+    Ok(a)
+}
+
+/// A name an assistant or a script gives a track or clip, if any: at most 256 characters.
+fn given_name(a: &Value) -> Result<Option<String>, String> {
+    let n = a.get("name").and_then(Value::as_str);
+    if n.is_some_and(|n| n.chars().count() > 256) {
+        return Err("a name may be at most 256 characters".into());
+    }
+    Ok(n.map(str::to_string))
+}
+
+/// One of a few words, listed in the tool's schema: any other is refused with the choices, not
+/// taken as the default (#1077).
+fn choice(desc: &str, of: &[&str]) -> Value {
+    json!({"type": "string", "description": desc, "enum": of})
+}
+
 fn int(desc: &str) -> Value {
     json!({"type": "integer", "description": desc})
 }
@@ -186,12 +221,19 @@ const MAX_CALL_EFFECTS: usize = 32;
 const MAX_TRACK_DEVICES: usize = 64;
 
 fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
-    let Some(list) = a.get("notes").and_then(Value::as_array) else { return Ok(vec![]) };
+    let list = match a.get("notes") {
+        None | Some(Value::Null) => return Ok(vec![]),
+        // (a `notes` that isn't a list was read as none, and the clip's notes were erased - #1076)
+        Some(v) => v.as_array().ok_or("notes is a list, such as [{pitch, start, length, velocity}]")?,
+    };
     if list.len() > MAX_CALL_NOTES {
         return Err(format!("{} notes in one call: at most {MAX_CALL_NOTES}", list.len()));
     }
     list.iter()
         .map(|n| {
+            if let Some(k) = n.as_object().and_then(|o| o.keys().find(|k| !matches!(k.as_str(), "pitch" | "start" | "length" | "velocity"))) {
+                return Err(format!("a note has no {k:?}: it takes pitch, start, length and velocity"));
+            }
             let g = |k: &str| n.get(k).and_then(Value::as_f64);
             let pitch = g("pitch").ok_or("each note needs a pitch (MIDI number, 60 = middle C)")?;
             let start = g("start").unwrap_or(0.0);
@@ -313,7 +355,8 @@ impl Studio {
             "key": KEYS[(s.key as usize) % 12],
             "scale": if s.scale == 1 { "minor" } else { "major" },
             "length_bars": bars,
-            "length_seconds": s.arrangement_end() * 60.0 / s.tempo,
+            // (as it plays, through the Song Tempo lane - #1083)
+            "length_seconds": crate::model::secs_between(s, 0.0, s.arrangement_end()),
             "scenes": s.scenes.iter().map(|sc| sc.name.clone()).collect::<Vec<_>>(),
             "tracks": tracks,
             "main_devices": s.master.devices.iter().map(|d| d.display_name()).collect::<Vec<_>>(),
@@ -380,7 +423,7 @@ impl Studio {
                 if effects.len() > MAX_CALL_EFFECTS {
                     return Err(format!("{} effects: at most {MAX_CALL_EFFECTS} on a new track", effects.len()));
                 }
-                let tname = text("name");
+                let tname = given_name(a)?;
                 self.edit(|s| {
                     let i = s.add_track(kind, s.tracks.len());
                     if let Some(n) = tname {
@@ -454,7 +497,7 @@ impl Studio {
                     return Err(format!("bar {b} is too far: the Arrangement goes up to bar {MAX_BAR}"));
                 }
                 let length_bars = finite("length_bars")?;
-                let cname = text("name").unwrap_or_else(|| "Clip".into());
+                let cname = given_name(a)?.unwrap_or_else(|| "Clip".into());
                 let notes = parse_notes(a)?;
                 let scene = a.get("scene").and_then(Value::as_u64);
                 self.edit(|s| {
@@ -508,10 +551,7 @@ impl Studio {
                     v => Ok(v),
                 };
                 let (gain, fin, fout, pan) = (finite("gain_db")?, finite("fade_in")?, finite("fade_out")?, finite("pan")?);
-                let cname = text("name");
-                if cname.as_ref().is_some_and(|n| n.chars().count() > 256) {
-                    return Err("a clip name may be at most 256 characters".into());
-                }
+                let cname = given_name(a)?;
                 if gain.is_none() && fin.is_none() && fout.is_none() && pan.is_none() && cname.is_none() {
                     return Err("give what to change: name, gain_db, fade_in, fade_out or pan".into());
                 }
@@ -808,10 +848,10 @@ impl Tools for Studio {
             tool("set_info", "Set info", "The Set: tempo, key, length, scenes, and every track with its devices and clips.", object(json!({}), &[]), Effect::ReadOnly),
             tool("list_sounds", "List sounds", "Every instrument, effect and drum kit preset by name, and the device kinds.", object(json!({}), &[]), Effect::ReadOnly),
             tool("new_set", "New Set", "Replace the Set with an empty one.", object(json!({"tempo": num("BPM")}), &[]), Effect::Replaces),
-            tool("load_demo", "Load demo", "Replace the Set with a demo: \"3-minute\" (default) or \"small\".", object(json!({"which": string("3-minute or small")}), &[]), Effect::Replaces),
+            tool("load_demo", "Load demo", "Replace the Set with a demo: \"3-minute\" (default) or \"small\".", object(json!({"which": choice("3-minute (default) or small", &["3-minute", "small"])}), &[]), Effect::Replaces),
             tool("open_set", "Open Set", "Replace the Set with a saved one (.ablecraft or a Live Set .als) from the MCP folder.", object(json!({"path": string("the file's name inside the MCP folder (a subfolder may be given: mixes/song.ablecraft)")}), &["path"]), Effect::Replaces),
             tool("set_tempo_key", "Tempo and key", "Set the tempo, key (C, C#, ... B) and scale (major or minor).", object(json!({"tempo": num("BPM"), "key": string("C, C#, D ... B"), "scale": string("major or minor")}), &[]), Effect::Edits),
-            tool("add_track", "Add track", "Add a track with an instrument (a preset name such as \"Sub Bass\", or a drum kit) and effects.", object(json!({"name": string("its name"), "kind": string("midi (default) or audio"), "sound": string("an instrument or drum kit preset"), "effects": {"type": "array", "items": {"type": "string"}, "description": "effect presets or device kinds"}}), &[]), Effect::Edits),
+            tool("add_track", "Add track", "Add a track with an instrument (a preset name such as \"Sub Bass\", or a drum kit) and effects.", object(json!({"name": string("its name"), "kind": choice("midi (default) or audio", &["midi", "audio"]), "sound": string("an instrument or drum kit preset"), "effects": {"type": "array", "items": {"type": "string"}, "description": "effect presets or device kinds"}}), &[]), Effect::Edits),
             tool("add_device", "Add device", "Add an instrument or effect (preset name or device kind) at the end of a track's chain.", object(json!({"track": int("track number"), "device": string("preset name or device kind")}), &["track", "device"]), Effect::Edits),
             tool("set_device_control", "Set a control", "Set one control of a track's device (an error lists the control ids).", object(json!({"track": int("track number"), "device": int("device number on the track, from 0"), "control": string("control id"), "value": num("the value, in the control's own units")}), &["track", "device", "control", "value"]), Effect::Edits),
             tool("add_clip", "Add clip", "Write a MIDI clip with notes into a Session scene, or place it in the Arrangement at a bar (it loops to fill length_bars).", object(json!({"track": int("track number"), "name": string("clip name"), "bars": num("the clip's own length in bars (default 4)"), "notes": {"type": "array", "items": note}, "scene": int("a Session scene"), "bar": num("an Arrangement bar, from 0"), "length_bars": num("how long it plays in the Arrangement")}), &["track"]), Effect::Edits),
@@ -822,7 +862,7 @@ impl Tools for Studio {
         ];
         let clip_note = json!({"type": "object", "properties": {"pitch": int("MIDI note, 60 = middle C"), "start": num("beats from the clip's start"), "length": num("beats"), "velocity": int("1-127")}, "required": ["pitch"]});
         v.push(tool("set_clip", "Change a clip", "Change an existing clip: its name, an audio clip's gain (dB, -48..24), a steady pan (-1 left..1 right, as a flat Pan clip envelope), and an Arrangement audio clip's fades (fade_in and fade_out in beats, held within the clip and never overlapping). A Session clip by scene, an Arrangement clip by its number on the track (set_info lists them, with their fades).", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "name": string("its new name"), "gain_db": num("an audio clip's gain, -48..24 dB"), "pan": num("-1 (left) .. 1 (right)"), "fade_in": num("beats"), "fade_out": num("beats")}), &["track"]), Effect::Edits));
-        v.push(tool("set_clip_notes", "Write a clip's notes", "Replace (or add to, with mode \"add\") the notes of an existing MIDI clip: a Session clip by scene, or an Arrangement clip by its number on the track (set_info lists them in order). bars changes the clip's length.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "notes": {"type": "array", "items": clip_note}, "mode": string("replace (default) or add"), "bars": num("the clip's new length in bars")}), &["track", "notes"]), Effect::Edits));
+        v.push(tool("set_clip_notes", "Write a clip's notes", "Replace (or add to, with mode \"add\") the notes of an existing MIDI clip: a Session clip by scene, or an Arrangement clip by its number on the track (set_info lists them in order). bars changes the clip's length.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "notes": {"type": "array", "items": clip_note}, "mode": choice("replace (default) or add", &["replace", "add"]), "bars": num("the clip's new length in bars")}), &["track", "notes"]), Effect::Edits));
         if self.live {
             v.push(tool("live_state", "What is playing now", "The live state of the open Set: playing or not, the position (bar and beat), tempo, loop, recording, the selected track and clip, which Session clip each track plays or has queued, each track's level, and whether the Set has unsaved changes.", object(json!({}), &[]), Effect::ReadOnly));
             v.push(tool("wait_for_change", "Wait for the person", "Waits (up to `seconds`, 1-30, default 10) until the person edits the Set, starts or stops playback, or launches clips, then says what changed and the live state - to follow along in real time.", object(json!({"seconds": num("how long to wait at most, 1-30")}), &[]), Effect::ReadOnly));
@@ -834,8 +874,8 @@ impl Tools for Studio {
             v.push(tool("transport", "Play, stop, move", "Play or stop the Set, and move the playhead to an Arrangement bar (from 0).", object(json!({"action": string("play or stop"), "bar": num("an Arrangement bar, from 0")}), &[]), Effect::Edits));
             // the Script window (src/scriptview.rs): one script the person and assistants share
             v.push(tool("script_read", "Read the script", "The script in AbleCraft's Script window, which you and the person write together: its text, its version (give it to script_write), who wrote each line (person or assistant), whether it is running, and the version you put beside the person's, if any.", object(json!({}), &[]), Effect::ReadOnly));
-            v.push(tool("script_write", "Write the script", crate::scriptview::WRITE_HELP, object(json!({"code": string("the whole script (Luau)"), "version": int("the version script_read gave you"), "mode": string("replace (default), or beside: shown next to the person's text for them to use")}), &["code"]), Effect::Edits));
-            v.push(tool("script_run", "Run the script", "Run the script in the Script window, as its Run button does: its edits become one undo step, and an error or Stop puts everything back. mode \"trial\" lists what it would change and changes nothing. A script that takes longer than a moment goes on running: read script_output.", object(json!({"mode": string("run (default) or trial")}), &[]), Effect::Edits));
+            v.push(tool("script_write", "Write the script", crate::scriptview::WRITE_HELP, object(json!({"code": string("the whole script (Luau)"), "version": int("the version script_read gave you"), "mode": choice("replace (default), or beside: shown next to the person's text for them to use", &["replace", "beside"])}), &["code"]), Effect::Edits));
+            v.push(tool("script_run", "Run the script", "Run the script in the Script window, as its Run button does: its edits become one undo step, and an error or Stop puts everything back. mode \"trial\" lists what it would change and changes nothing. A script that takes longer than a moment goes on running: read script_output.", object(json!({"mode": choice("run (default) or trial", &["run", "trial"])}), &[]), Effect::Edits));
             v.push(tool("script_output", "Read the script's output", "The Script window's output: what the last run printed and changed, its error and the line it was on, and whether it is still running.", object(json!({}), &[]), Effect::ReadOnly));
         }
         v.extend([
@@ -1060,6 +1100,52 @@ mod tests {
         st.run("add_device", &json!({"track": t, "device": "midi_arp"})).unwrap();
         let kinds: Vec<&str> = st.song.tracks[t].devices.iter().map(|d| d.kind.as_str()).collect();
         assert_eq!(kinds, vec!["midi_arp", "duo_synth", "room_reverb"]);
+    }
+
+    /// set_info's length in seconds follows the Song Tempo lane, as playback does: half the
+    /// tempo, twice the length (#1083).
+    #[test]
+    fn set_infos_length_follows_the_tempo_lane() {
+        use crate::model::{AutoLane, AutoPoint, AutoTarget, tempo_to_norm};
+        let dir = crate::test_dir::TestDir::new("mcp-1083");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        st.run("add_clip", &json!({"track": 0, "bar": 0, "bars": 30})).unwrap();
+        assert!((st.info()["length_seconds"].as_f64().unwrap() - 60.0).abs() < 0.01);
+        st.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: tempo_to_norm(60.0), curve: 0.0 }], unlinked: 0.0 });
+        let secs = st.info()["length_seconds"].as_f64().unwrap();
+        assert!((secs - 120.0).abs() < 0.5, "{secs}");
+    }
+
+    /// A misspelt, missing or unknown setting is refused with the ones there are, a mode or kind
+    /// AbleCraft doesn't have too, and nothing is taken as "none" (#1076, #1077).
+    #[test]
+    fn misspelt_settings_are_refused() {
+        for (name, args, said) in [
+            ("set_clip_notes", json!({"track": 0, "clip": 0, "note": []}), "notes"),
+            ("set_clip_notes", json!({"track": 0, "clip": 0, "notes": [], "mode": "append"}), "add"),
+            ("set_mix", json!({"track": 0, "volume": -6}), "volume_db"),
+            ("select", json!({"track": "1"}), "integer"),
+            ("script_run", json!({"mode": "dry_run"}), "trial"),
+            ("add_track", json!({"kind": "Audio track"}), "audio"),
+            ("script_write", json!({"code": "x", "mode": "besides"}), "beside"),
+        ] {
+            let e = checked_args(name, &args).expect_err(name);
+            assert!(e.contains(said), "{name}: {e}");
+        }
+        assert_eq!(checked_args("set_clip_notes", &json!({"track": 0, "clip": 0, "notes": {}})), Ok(json!({"track": 0, "clip": 0, "notes": []})), "an empty Luau table is an empty list");
+        assert_eq!(checked_args("live_state", &Value::Null), Ok(json!({})));
+        let dir = crate::test_dir::TestDir::new("mcp-1076");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({})).unwrap();
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        st.run("add_clip", &json!({"track": 0, "bar": 0, "bars": 1, "notes": [{"pitch": 60}]})).unwrap();
+        for notes in [json!("60"), json!({"pitch": 61}), json!([{"pitch": 61, "vel": 80}])] {
+            assert!(st.run("set_clip_notes", &json!({"track": 0, "clip": 0, "notes": notes})).is_err(), "{notes}");
+        }
+        assert_eq!(st.song.tracks[0].arrangement[0].clip.notes.len(), 1, "the clip's note stays");
+        assert!(st.run("add_track", &json!({"name": "n".repeat(300)})).is_err());
     }
 
     /// A frozen track takes no new clip or notes from an assistant, as the Arrangement refuses
