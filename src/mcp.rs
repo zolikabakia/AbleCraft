@@ -913,7 +913,6 @@ mod tests {
     /// rendered into gigabytes of memory (#650).
     #[test]
     fn an_export_is_measured_through_the_tempo_lane() {
-        use crate::model::{AutoLane, AutoPoint, AutoTarget};
         let dir = crate::test_dir::TestDir::new("mcp-650");
         let mut s = Song::empty();
         s.tempo = 999.0;
@@ -921,8 +920,7 @@ mod tests {
         s.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 3_996.0, crate::model::Clip::midi("long", [0, 0, 0], 3_996.0)));
         let args = json!({"file": "mix.wav"});
         assert!(export_job(&dir, &s, &args).is_ok(), "4 minutes at 999 BPM");
-        let n = crate::model::tempo_to_norm;
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(999.0), curve: 0.0 }, AutoPoint { beat: 4.0, value: n(20.0), curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(crate::model::tempo_lane(&[(0.0, 999.0, 0.0), (4.0, 20.0, 0.0)]));
         let r = export_job(&dir, &s, &args);
         let e = r.err().expect("slowed to 20 BPM it is far too long");
         assert!(e.contains("minutes long"), "{e}");
@@ -1112,14 +1110,13 @@ mod tests {
     /// tempo, twice the length (#1083).
     #[test]
     fn set_infos_length_follows_the_tempo_lane() {
-        use crate::model::{AutoLane, AutoPoint, AutoTarget, tempo_to_norm};
         let dir = crate::test_dir::TestDir::new("mcp-1083");
         let mut st = Studio::new(dir.to_path_buf());
         st.run("new_set", &json!({"tempo": 120})).unwrap();
         st.run("add_track", &json!({"name": "Keys"})).unwrap();
         st.run("add_clip", &json!({"track": 0, "bar": 0, "bars": 30})).unwrap();
         assert!((st.info()["length_seconds"].as_f64().unwrap() - 60.0).abs() < 0.01);
-        st.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: tempo_to_norm(60.0), curve: 0.0 }], unlinked: 0.0 });
+        st.song.master.auto.push(crate::model::tempo_lane(&[(0.0, 60.0, 0.0)]));
         let secs = st.info()["length_seconds"].as_f64().unwrap();
         assert!((secs - 120.0).abs() < 0.5, "{secs}");
     }

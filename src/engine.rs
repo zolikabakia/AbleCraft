@@ -4648,24 +4648,8 @@ impl Rt {
                 if !d.on || !crate::fx::is_midi_fx(&d.kind) {
                     continue;
                 }
-                if d.kind == "midi_cc" {
-                    cc_control_msgs(&*d.plugin, &mut d.mfx, &mut |m| cc_msgs.push(m));
-                    continue;
-                }
-                if d.kind == "midi_mpe" {
-                    // (works on the expression messages, below)
-                    continue;
-                }
-                if d.kind == "midi_monitor" {
-                    monitor_notes(d, &tr.events);
-                    continue;
-                }
-                if midi_fx_timed(&d.kind) {
-                    // these keep working between notes (an arpeggio, echoes, held lengths)
-                    midi_fx_timed_apply(&d.kind, &*d.plugin, &mut d.mfx, song.tempo, self.sr, frame0, n, &mut tr.events);
-                } else if !tr.events.is_empty() {
-                    midi_fx_apply(&d.kind, &*d.plugin, &song, frame0, &mut tr.events, &mut d.mfx);
-                }
+                // (MPE Control works on the expression messages, below)
+                run_midi_fx(d, &mut tr.events, &mut |m| cc_msgs.push(m), &song, self.sr, frame0, n);
             }
             // MIDI To an external port: the notes go out to the synth on the track's channel;
             // notes left sounding there when nothing plays any more are let go
@@ -5510,6 +5494,22 @@ fn mpe_control(d: &DevRt, ctl: &mut [Ctl]) {
         for x in d.chains.iter().filter(|c| !c.silent(any_solo)).flat_map(|c| &c.devs) {
             mpe_control(x, ctl);
         }
+    }
+}
+
+/// What MIDI effect `d` does to the block's notes, on a track or in a rack's chain; CC Control's
+/// messages go to `cc`. MPE Control does nothing here: it works on the messages (`mpe_control`).
+/// (Written out for each of the three places it happens, CC Control and the Monitor did nothing
+/// in racks - #1066, #1311.)
+fn run_midi_fx(d: &mut DevRt, evs: &mut Vec<Ev>, cc: &mut dyn FnMut([u8; 3]), song: &Song, sr: f32, frame0: u64, n: usize) {
+    match d.kind.as_str() {
+        "midi_cc" => cc_control_msgs(&*d.plugin, &mut d.mfx, cc),
+        "midi_mpe" => {}
+        "midi_monitor" => monitor_notes(d, evs),
+        // (these keep working between notes: an arpeggio, echoes, held lengths)
+        kind if midi_fx_timed(kind) => midi_fx_timed_apply(kind, &*d.plugin, &mut d.mfx, song.tempo, sr, frame0, n, evs),
+        kind if !evs.is_empty() => midi_fx_apply(kind, &*d.plugin, song, frame0, evs, &mut d.mfx),
+        _ => {}
     }
 }
 
@@ -6773,14 +6773,8 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, cc: &mut dyn FnMut([u8; 
             // (nothing from a silent chain: it says it all again when the chain comes back - #1226)
             if dv.kind == "midi_cc" && silent {
                 dv.mfx.cc_sent.clear();
-            } else if dv.kind == "midi_cc" {
-                cc_control_msgs(&*dv.plugin, &mut dv.mfx, cc);
-            } else if dv.kind == "midi_monitor" {
-                monitor_notes(dv, &evs);
-            } else if midi_fx_timed(&dv.kind) {
-                midi_fx_timed_apply(&dv.kind, &*dv.plugin, &mut dv.mfx, song.tempo, sr, frame0, n, &mut evs);
-            } else if !evs.is_empty() {
-                midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs, &mut dv.mfx);
+            } else {
+                run_midi_fx(dv, &mut evs, cc, song, sr, frame0, n);
             }
         }
         if silent {
@@ -6928,17 +6922,8 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             }
             if crate::fx::is_midi_fx(&dv.kind) {
                 transport_to(dv, transport);
-                if dv.kind == "midi_cc" {
-                    cc_control_msgs(&*dv.plugin, &mut dv.mfx, &mut |m| cctl.insert(0, (0, m)));
-                } else if dv.kind == "midi_mpe" {
-                    mpe_control(dv, &mut cctl);
-                } else if dv.kind == "midi_monitor" {
-                    monitor_notes(dv, &evs);
-                } else if midi_fx_timed(&dv.kind) {
-                    midi_fx_timed_apply(&dv.kind, &*dv.plugin, &mut dv.mfx, song.tempo, sr, frame0, n, &mut evs);
-                } else if !evs.is_empty() {
-                    midi_fx_apply(&dv.kind, &*dv.plugin, song, frame0, &mut evs, &mut dv.mfx);
-                }
+                run_midi_fx(dv, &mut evs, &mut |m| cctl.insert(0, (0, m)), song, sr, frame0, n);
+                mpe_control(dv, &mut cctl);
                 continue;
             }
             // (one that failed before: an instrument is silent, an effect passed by)
@@ -9068,12 +9053,7 @@ mod routing_engine_tests {
         s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
         // (the lane's slowest: a quarter of the loop's tempo, so the overshoot the cut leaves is
         // more than two frames' worth at the new tempo about half the time)
-        let (fast, slow) = (crate::model::tempo_to_norm(233.0), crate::model::tempo_to_norm(60.0));
-        s.master.auto.push(crate::model::AutoLane {
-            target: crate::model::AutoTarget::Tempo,
-            points: vec![crate::model::AutoPoint { beat: 0.0, value: fast, curve: 0.0 }, crate::model::AutoPoint { beat: 4.0, value: fast, curve: 0.0 }, crate::model::AutoPoint { beat: 4.0, value: slow, curve: 0.0 }, crate::model::AutoPoint { beat: 64.0, value: slow, curve: 0.0 }],
-            unlinked: 0.0,
-        });
+        s.master.auto.push(crate::model::tempo_lane(&[(0.0, 233.0, 0.0), (4.0, 233.0, 0.0), (4.0, 60.0, 0.0), (64.0, 60.0, 0.0)]));
         s.loop_on = true;
         s.loop_start = 0.0;
         s.loop_len = 4.0;
@@ -9297,8 +9277,7 @@ mod routing_engine_tests {
         let mut s = Song::empty();
         s.add_track(TrackKind::Midi, 0);
         s.tempo = 120.0;
-        let n = |b: f64| crate::model::tempo_to_norm(b);
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 66.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 66.0, value: n(90.0), curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(crate::model::tempo_lane(&[(0.0, 120.0, 0.0), (66.0, 120.0, 0.0), (66.0, 90.0, 0.0)]));
         s.fix();
         let mut rt = Rt::new(&s, 48_000.0);
         rt.threads_here = 1;
@@ -11345,8 +11324,7 @@ mod cycle14_tests {
     fn a_note_ends_on_its_beat_when_the_tempo_changes() {
         let mut s = set(1);
         s.tracks[0].arrangement = vec![ArrClip::new(0.0, 8.0, clip("pad", &[(60, 0.0, 4.0)], 8.0))];
-        let n = crate::model::tempo_to_norm;
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 1.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 1.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(crate::model::tempo_lane(&[(0.0, 120.0, 0.0), (1.0, 120.0, 0.0), (1.0, 60.0, 0.0)]));
         s.fix();
         let uid = s.tracks[0].uid;
         let mut rt = Rt::new_offline(&s, 48_000.0);
@@ -13294,7 +13272,7 @@ mod tempo_automation_tests {
         }
         let mut s = Song::default_set_with(1);
         // 120 BPM rising to 240 over eight beats
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(120.0), curve: 0.0 }, AutoPoint { beat: 8.0, value: crate::model::tempo_to_norm(240.0), curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(crate::model::tempo_lane(&[(0.0, 120.0, 0.0), (8.0, 240.0, 0.0)]));
         let mut rt = Rt::new_offline(&s, 48_000.0);
         rt.back_to_arrangement();
         rt.beat = 0.0;
@@ -13937,7 +13915,7 @@ mod tempo_lane_render_tests {
         c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         s.tracks[t].arrangement.push(ArrClip::new(0.0, 8.0, c));
         // the lane holds 60 BPM throughout: 8 beats take 8 s, not the 4 s 120 BPM would
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: crate::model::tempo_to_norm(60.0), curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(crate::model::tempo_lane(&[(0.0, 60.0, 0.0)]));
         s
     }
 

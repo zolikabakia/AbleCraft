@@ -8616,7 +8616,7 @@ pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, Str
     let text = crate::files::read_text_limited(p, limit).map_err(|e| format!("Could not open {e}"))?;
     let mut s = serde_json::from_str::<Song>(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?.opened();
     // (an expression lane can hold 8 points; a file saying more is held to that)
-    for c in s.tracks.iter_mut().flat_map(|t| t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)))) {
+    for c in s.tracks.iter_mut().flat_map(crate::model::Track::clips_mut) {
         for n in &mut c.notes {
             n.expr.tidy();
         }
@@ -9391,8 +9391,7 @@ mod app_tests {
         let t = app.song.add_track(TrackKind::Audio, 0);
         app.song.fix();
         let uid = app.song.tracks[t].uid;
-        let p = |beat, bpm| AutoPoint { beat, value: crate::model::tempo_to_norm(bpm), curve: 0.0 };
-        app.song.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![p(0.0, 60.0)], unlinked: 0.0 }];
+        app.song.master.auto = vec![crate::model::tempo_lane(&[(0.0, 60.0, 0.0)])];
         (app.song.loop_start, app.song.loop_len, app.punch_out) = (4.0, 4.0, true);
         // ten seconds: beats 0 to 10
         app.place_audio_takes(HashMap::from([(uid, (0.0, vec![0.2f32; 2 * 80_000]))]), 8_000.0, 0.0);
@@ -9401,7 +9400,7 @@ mod app_tests {
         assert_eq!(a.clip.audio.as_ref().unwrap().data.as_ref().unwrap().frames(), 64_000);
         assert!((a.clip.warp_bpm - 60.0).abs() < 1e-6 && a.clip.warp_markers.is_empty());
         // a tempo that changes on the way
-        app.song.master.auto[0].points = vec![p(0.0, 60.0), p(4.0, 60.0), p(4.0, 120.0)];
+        app.song.master.auto[0] = crate::model::tempo_lane(&[(0.0, 60.0, 0.0), (4.0, 60.0, 0.0), (4.0, 120.0, 0.0)]);
         app.place_slot_take(uid, 0, (0.0, vec![0.2f32; 2 * 48_000]), 8_000.0, 0.0);
         let c = app.song.tracks[t].slots.iter().flatten().next().expect("a clip");
         assert!((c.length - 8.0).abs() < 1e-3, "{}", c.length);
@@ -9595,8 +9594,7 @@ mod app_tests {
         let mut one = c.clone();
         (one.looping, one.start_marker, one.loop_start, one.end_marker) = (false, 0.0, 0.0, 0.0);
         one.envelopes.clear();
-        let n = crate::model::tempo_to_norm;
-        app.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 16.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 16.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        app.song.master.auto.push(crate::model::tempo_lane(&[(0.0, 120.0, 0.0), (16.0, 120.0, 0.0), (16.0, 60.0, 0.0)]));
         one.warp = true;
         one.warp_bpm = 120.0;
         let piece = ArrClip { start: 16.0, len: 2.0, offset: 4.0, ..ArrClip::new(16.0, 2.0, one) };
@@ -14459,15 +14457,13 @@ mod picked_things_tests {
     #[test]
     fn a_sample_in_the_empty_band_goes_on_the_timeline() {
         let mut app = app(1);
-        let dir = std::env::temp_dir().join(format!("ablecraft-band-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("band-1149");
         let wav = dir.join("hit.wav");
         crate::engine::write_render(&vec![0.1; 48_000 * 2], &wav.to_string_lossy(), 48_000).unwrap();
         app.add_item(&BrowserItem::Sample(wav.clone()), DropTarget::NewTrackAt(16.0));
         let t = app.song.tracks.last().unwrap();
         assert_eq!(t.arrangement.iter().map(|a| a.start).collect::<Vec<_>>(), [16.0], "on the new track's lane at bar 5");
         assert!(t.slots.iter().all(Option::is_none), "and in no slot");
-        let _ = std::fs::remove_file(&wav);
     }
 
     /// Pasted notes go after the picked ones, or at the insert mark with none picked (#1152).
@@ -14619,27 +14615,11 @@ mod picked_things_tests {
 
     /// Clicks the row named `row` of track 1's right-click menu.
     fn click_track_menu(app: &mut App, row: &str) {
-        let ctx = egui::Context::default();
-        let find = |app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>| {
-            let mut at = None;
-            let mut out = ctx.run_ui(egui::RawInput { events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 1200.0))), ..Default::default() }, |ui| {
-                app.track_menu(ui, TrackRef::Track(1), false);
-            });
-            for s in &out.shapes {
-                if let egui::Shape::Text(t) = &s.shape
-                    && t.galley.text() == row {
-                        at = Some(t.pos + vec2(4.0, 4.0));
-                    }
-            }
-            out.textures_delta.clear();
-            at
-        };
-        find(app, &ctx, vec![]);
-        let at = find(app, &ctx, vec![]).expect(row);
-        let b = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        find(app, &ctx, vec![egui::Event::PointerMoved(at)]);
-        find(app, &ctx, vec![b(true)]);
-        find(app, &ctx, vec![b(false)]);
+        let mut h = crate::testui::Harness::new(400.0, 1200.0);
+        let mut view = |ui: &mut egui::Ui| app.track_menu(ui, TrackRef::Track(1), false);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.click_label(row, &mut view), "{row}: {:?}", h.labels());
         for f in std::mem::take(&mut app.later) {
             f(app);
         }

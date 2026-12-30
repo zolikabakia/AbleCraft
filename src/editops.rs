@@ -1281,11 +1281,6 @@ mod tests {
         (app, t)
     }
 
-    /// The Main track's tempo lane through `points` (beat, BPM, curve).
-    fn tempo_lane(points: &[(f64, f64, f32)]) -> AutoLane {
-        AutoLane { target: AutoTarget::Tempo, points: points.iter().map(|&(beat, bpm, curve)| AutoPoint { beat, value: crate::model::tempo_to_norm(bpm), curve }).collect(), unlinked: 0.0 }
-    }
-
     /// Two seconds of 48 kHz audio with three hits a little off beats 1, 2 and 3 at 120 BPM
     /// (40 and 30 ms late, 20 ms early).
     fn three_late_hits() -> Vec<f32> {
@@ -1582,8 +1577,7 @@ mod tests {
     #[test]
     fn warp_pins_measure_on_from_pin_to_pin() {
         let mut s = Song::empty();
-        let n = |b: f64| crate::model::tempo_to_norm(b);
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: n(120.0), curve: 0.0 }, AutoPoint { beat: 512.0, value: n(60.0), curve: 0.0 }], unlinked: 0.0 });
+        s.master.auto.push(tempo_lane(&[(0.0, 120.0, 0.0), (512.0, 60.0, 0.0)]));
         let len = 512.0;
         let secs = secs_between(&s, 0.0, len);
         crate::model::TEMPO_LOOKUPS.with(|c| c.set(0));
@@ -1652,7 +1646,6 @@ mod tests {
         assert!(!plain.warp, "unwarped audio stays unwarped");
     }
 
-    /// Audio Quantize keeps hand-placed warp markers and pins the hits between them (#266).
     /// Slices play as the clip they stand in for: an unwarped clip under a 60 BPM tempo lane is
     /// cut where it plays (a second a beat - #1133), at its Gain, and every pad is tuned by its
     /// Transpose and Detune (#1129). Audio Quantize warps it at that tempo too, not at the Set's.
@@ -1740,6 +1733,7 @@ mod tests {
         assert_eq!(end(&t.midi_range_clip(0.0, 4.0, &[], 1.0).unwrap().notes[0]), (4.0, 12.0), "a whole note as it was");
     }
 
+    /// Audio Quantize keeps hand-placed warp markers and pins the hits between them (#266).
     #[test]
     fn audio_quantize_keeps_hand_placed_markers() {
         let (sr, l) = (48000.0, three_late_hits());

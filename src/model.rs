@@ -873,6 +873,12 @@ pub fn norm_to_tempo(v: f32) -> f64 {
     (lo * (hi / lo).powf(v.clamp(0.0, 1.0) as f64) * 1000.0).round() / 1000.0
 }
 
+/// The Main track's tempo lane through `points` (beat, BPM, curve), for tests.
+#[cfg(test)]
+pub fn tempo_lane(points: &[(f64, f64, f32)]) -> AutoLane {
+    AutoLane { target: AutoTarget::Tempo, points: points.iter().map(|&(beat, bpm, curve)| AutoPoint { beat, value: tempo_to_norm(bpm), curve }).collect(), unlinked: 0.0 }
+}
+
 /// The tempo lane's range now; a Set saved before `Song::tempo_lane` says 0 (60 to 240 BPM).
 const TEMPO_LANE: u8 = 1;
 
@@ -3016,18 +3022,12 @@ impl Song {
     /// lanes that point at them (`remap_lanes`). For a copy of a track, chain or device: the
     /// copy is its own, not a second name for the original's devices.
     pub fn renew_device_ids(&mut self, ds: &mut [Device]) -> Vec<(u64, u64)> {
-        fn walk(s: &mut Song, ds: &mut [Device], map: &mut Vec<(u64, u64)>) {
-            for d in ds {
-                let new = s.uid();
-                map.push((d.uid, new));
-                d.uid = new;
-                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                    walk(s, &mut c.devices, map);
-                }
-            }
-        }
         let mut map = vec![];
-        walk(self, ds, &mut map);
+        each_device(ds, &mut |d| {
+            let new = self.uid();
+            map.push((d.uid, new));
+            d.uid = new;
+        });
         retarget_mods(ds, &map);
         map
     }
@@ -3102,24 +3102,21 @@ impl Song {
         let n = block.len();
         let at = at.min(self.tracks.len());
         // (a sidechain keyed from a track inside the block keys from its copy, at any rack depth)
-        fn keys(ds: &mut [Device], to: &dyn Fn(u64) -> Option<u64>) {
-            for d in ds {
+        let keys = |ds: &mut [Device]| {
+            each_device(ds, &mut |d| {
                 if let Some(n) = d.sidechain.and_then(to) {
                     d.sidechain = Some(n);
                 }
-                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                    keys(&mut c.devices, to);
-                }
-            }
-        }
+            });
+        };
         for (k, mut t) in block.into_iter().enumerate() {
             let from = t.uid;
             t.uid = to(t.uid).unwrap_or(t.uid);
             t.group = if k == 0 { root_group } else { t.group.and_then(to).or(root_group) };
-            keys(&mut t.devices, &to);
+            keys(&mut t.devices);
             // (what a frozen track keeps for Unfreeze too - #1126)
             if let Some(fz) = t.frozen.as_deref_mut() {
-                keys(&mut fz.devices, &to);
+                keys(&mut fz.devices);
             }
             self.renew_copy_ids(&mut t, from);
             t.fresh_clip_ids();
@@ -3408,8 +3405,7 @@ impl Song {
             }
         }
         for t in self.tracks.iter_mut() {
-            let clips = t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)));
-            for c in clips {
+            for c in t.clips_mut() {
                 if !seen.insert(c.id) {
                     c.id = new_clip_id();
                     seen.insert(c.id);
@@ -3432,14 +3428,11 @@ impl Song {
         // devices saved before a control was added get its default (the panel reads every
         // control; a short list crashed it); and the largest id in use
         fn devices(ds: &mut [Device], top: &mut u64) {
-            for d in ds {
+            each_device(ds, &mut |d| {
                 *top = (*top).max(d.uid);
                 migrate_kit_pads(d);
                 d.fill_params();
-                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                    devices(&mut c.devices, top);
-                }
-            }
+            });
         }
         // automation lanes and clip envelopes: finite points, in order (dragging a point between
         // neighbours out of order would panic, and a NaN beat breaks every lookup)
@@ -3532,7 +3525,7 @@ impl Song {
                 held(&mut a.fade_in_from, 0.0, 1.0, 0.0, changed);
                 held(&mut a.fade_out_to, 0.0, 1.0, 0.0, changed);
             }
-            for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
+            for c in t.clips_mut() {
                 tidy_lanes(&mut c.envelopes, changed);
                 // (warp markers finite, within reach, and in order: a stretch between two huge
                 // ones divides infinity by infinity)
@@ -3577,55 +3570,51 @@ impl Song {
                 }
             }
             // every device, inside racks at any depth: settings and sample zones within range
-            fn devices(ds: &mut [Device], changed: &mut bool) {
-                for d in ds {
-                    // (a setting that isn't a number, or past its range, gets its default or its
-                    // nearest end: `clamp` alone keeps NaN)
-                    if let Some(info) = d.info() {
-                        for (v, pi) in d.params.iter_mut().zip(info.params.iter()) {
-                            let w = if v.is_finite() { pi.clamp(*v) } else { pi.default };
-                            if w != *v {
-                                *v = w;
-                                *changed = true;
-                            }
+            each_device(&mut t.devices, &mut |d| {
+                // (a setting that isn't a number, or past its range, gets its default or its
+                // nearest end: `clamp` alone keeps NaN)
+                if let Some(info) = d.info() {
+                    for (v, pi) in d.params.iter_mut().zip(info.params.iter()) {
+                        let w = if v.is_finite() { pi.clamp(*v) } else { pi.default };
+                        if w != *v {
+                            *v = w;
+                            *changed = true;
                         }
-                    }
-                    for z in d.zones.iter_mut() {
-                        // (as wide as the importers make them: a SoundFont zone keeps the rest of
-                        // an out-of-range root key in its tune, and zones go down to -120 dB)
-                        for (v, lo, hi) in [(&mut z.gain_db, -144.0, 24.0), (&mut z.tune, -12_700.0, 12_700.0), (&mut z.pan, -1.0, 1.0), (&mut z.track, -1200.0, 1200.0)] {
-                            let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
-                            if w != *v {
-                                *v = w;
-                                *changed = true;
-                            }
-                        }
-                        // (frame places no sample reaches: one past 2^40 overflowed on its way to
-                        // the audio thread, and the wrong part played - #770)
-                        for f in [&mut z.start, &mut z.end, &mut z.loop_start] {
-                            if *f > MAX_ZONE_FRAME {
-                                *f = MAX_ZONE_FRAME;
-                                *changed = true;
-                            }
-                        }
-                    }
-                    // (the pads' and chains' own levels - #1124)
-                    for m in &mut d.pad_mix {
-                        held32(&mut m.vol, -70.0, 12.0, 0.0, changed);
-                        held32(&mut m.pan, -1.0, 1.0, 0.0, changed);
-                        held32(&mut m.tune, -48.0, 48.0, 0.0, changed);
-                        for v in &mut m.sends {
-                            held32(v, 0.0, 1.0, 0.0, changed);
-                        }
-                    }
-                    for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                        held32(&mut c.vol_db, -70.0, 6.0, 0.0, changed);
-                        held32(&mut c.pan, -1.0, 1.0, 0.0, changed);
-                        devices(&mut c.devices, changed);
                     }
                 }
-            }
-            devices(&mut t.devices, changed);
+                for z in d.zones.iter_mut() {
+                    // (as wide as the importers make them: a SoundFont zone keeps the rest of
+                    // an out-of-range root key in its tune, and zones go down to -120 dB)
+                    for (v, lo, hi) in [(&mut z.gain_db, -144.0, 24.0), (&mut z.tune, -12_700.0, 12_700.0), (&mut z.pan, -1.0, 1.0), (&mut z.track, -1200.0, 1200.0)] {
+                        let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+                        if w != *v {
+                            *v = w;
+                            *changed = true;
+                        }
+                    }
+                    // (frame places no sample reaches: one past 2^40 overflowed on its way to
+                    // the audio thread, and the wrong part played - #770)
+                    for f in [&mut z.start, &mut z.end, &mut z.loop_start] {
+                        if *f > MAX_ZONE_FRAME {
+                            *f = MAX_ZONE_FRAME;
+                            *changed = true;
+                        }
+                    }
+                }
+                // (the pads' and chains' own levels - #1124)
+                for m in &mut d.pad_mix {
+                    held32(&mut m.vol, -70.0, 12.0, 0.0, changed);
+                    held32(&mut m.pan, -1.0, 1.0, 0.0, changed);
+                    held32(&mut m.tune, -48.0, 48.0, 0.0, changed);
+                    for v in &mut m.sends {
+                        held32(v, 0.0, 1.0, 0.0, changed);
+                    }
+                }
+                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                    held32(&mut c.vol_db, -70.0, 6.0, 0.0, changed);
+                    held32(&mut c.pan, -1.0, 1.0, 0.0, changed);
+                }
+            });
             if let Some(fz) = t.frozen.as_deref_mut() {
                 tidy_track(fz, changed);
             }
@@ -3874,7 +3863,7 @@ impl Song {
     /// the same inside a frozen track's kept original (for Unfreeze).
     pub fn audio_refs_mut(&mut self, f: &mut dyn FnMut(&mut AudioRef)) {
         fn devices(ds: &mut [Device], f: &mut dyn FnMut(&mut AudioRef)) {
-            for d in ds {
+            each_device(ds, &mut |d| {
                 if let Some(a) = &mut d.sample {
                     f(a);
                 }
@@ -3884,14 +3873,10 @@ impl Song {
                 for z in d.zones.iter_mut() {
                     f(&mut z.sample);
                 }
-                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                    devices(&mut c.devices, f);
-                }
-            }
+            });
         }
         fn track(t: &mut Track, f: &mut dyn FnMut(&mut AudioRef)) {
-            let clips = t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|c| &mut c.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|c| &mut c.clip)));
-            for c in clips {
+            for c in t.clips_mut() {
                 if let Some(a) = &mut c.audio {
                     f(a);
                 }
@@ -4087,14 +4072,17 @@ pub fn ranges_with(ranges: &[(f64, f64)], a: f64, b: f64) -> Vec<(f64, f64)> {
 }
 
 impl Track {
-    /// Runs `f` on every clip the track holds: its slots, its lane, its take lanes, and what a
-    /// frozen track keeps for Unfreeze.
+    /// The track's clips: its slots', its lane's and its take lanes' (not what a frozen track
+    /// keeps for Unfreeze: `each_clip_mut`).
+    pub fn clips_mut(&mut self) -> impl Iterator<Item = &mut Clip> {
+        let lanes = self.arrangement.iter_mut().chain(self.takes.iter_mut().flat_map(|l| l.clips.iter_mut()));
+        self.slots.iter_mut().flatten().chain(lanes.map(|a| &mut a.clip))
+    }
+
+    /// Runs `f` on every clip the track holds, and on those a frozen track keeps for Unfreeze.
     pub fn each_clip_mut(&mut self, f: &mut dyn FnMut(&mut Clip)) {
-        for c in self.slots.iter_mut().flatten() {
+        for c in self.clips_mut() {
             f(c);
-        }
-        for a in self.arrangement.iter_mut().chain(self.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
-            f(&mut a.clip);
         }
         if let Some(z) = self.frozen.as_deref_mut() {
             z.each_clip_mut(f);
@@ -4104,8 +4092,7 @@ impl Track {
     /// Gives every clip on the track a new id (`Clip::id`): for a copy of a track, whose
     /// clips are new clips.
     pub fn fresh_clip_ids(&mut self) {
-        let clips = self.slots.iter_mut().flatten().chain(self.arrangement.iter_mut().map(|a| &mut a.clip)).chain(self.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip)));
-        for c in clips {
+        for c in self.clips_mut() {
             c.id = new_clip_id();
         }
     }
@@ -4172,28 +4159,32 @@ fn clips_in(clips: &[ArrClip], a: f64, b: f64) -> Vec<ArrClip> {
         .collect()
 }
 
+/// Runs `f` on every device in `ds` and inside them (`Device::each_deep`).
+fn each_device(ds: &mut [Device], f: &mut dyn FnMut(&mut Device)) {
+    for d in ds {
+        d.each_deep(f);
+    }
+}
+
 /// Modulators in `ds` (inside racks and kit returns too) pointed by `map`'s (old, new) ids: at
 /// renewed devices, or a copied track's own mixer.
 fn retarget_mods(ds: &mut [Device], map: &[(u64, u64)]) {
     let to = |u: u64| map.iter().find(|m| m.0 == u).map_or(u, |m| m.1);
-    for d in ds {
+    each_device(ds, &mut |d| {
         if let Some(t) = d.mod_target.as_mut() {
             t.0 = to(t.0);
         }
         for t in d.mod_more.iter_mut() {
             t.0 = to(t.0);
         }
-        for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-            retarget_mods(&mut c.devices, map);
-        }
-    }
+    });
 }
 
 /// A copied track's lanes - its automation, and every clip's envelopes (slots, timeline, take
 /// lanes) - pointed at its renewed device ids (`Song::renew_device_ids`).
 pub fn remap_track(t: &mut Track, map: &[(u64, u64)]) {
     remap_lanes(&mut t.auto, map);
-    for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
+    for c in t.clips_mut() {
         remap_lanes(&mut c.envelopes, map);
     }
 }
@@ -4207,7 +4198,7 @@ pub fn has_hosted(song: &Song) -> bool {
 /// timeline, take lanes), and the same in a frozen track's kept original.
 pub fn every_lane_list(t: &mut Track, f: &mut dyn FnMut(&mut Vec<AutoLane>)) {
     f(&mut t.auto);
-    for c in t.slots.iter_mut().flatten().chain(t.arrangement.iter_mut().map(|a| &mut a.clip)).chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut().map(|a| &mut a.clip))) {
+    for c in t.clips_mut() {
         f(&mut c.envelopes);
     }
     if let Some(fz) = t.frozen.as_deref_mut() {
@@ -4230,18 +4221,12 @@ pub fn device_uids_deep(d: &Device) -> Vec<u64> {
 /// modulator on the track keeps them as a target (an id used again later would be moved by it).
 pub fn forget_devices(t: &mut Track, gone: &[u64]) {
     every_lane_list(t, &mut |lanes| lanes.retain(|l| !matches!(l.target, AutoTarget::Device { dev, .. } if gone.contains(&dev))));
-    fn targets(ds: &mut [Device], gone: &[u64]) {
-        for d in ds {
-            if d.mod_target.is_some_and(|m| gone.contains(&m.0)) {
-                d.mod_target = None;
-            }
-            d.mod_more.retain(|m| !gone.contains(&m.0));
-            for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                targets(&mut c.devices, gone);
-            }
+    each_device(&mut t.devices, &mut |d| {
+        if d.mod_target.is_some_and(|m| gone.contains(&m.0)) {
+            d.mod_target = None;
         }
-    }
-    targets(&mut t.devices, gone);
+        d.mod_more.retain(|m| !gone.contains(&m.0));
+    });
 }
 
 /// Points automation lanes at renewed device ids (`Song::renew_device_ids`).
@@ -4916,8 +4901,7 @@ mod time_tests {
         let mut s = Song::empty();
         s.tempo = 90.0;
         assert!((beat_after(&s, 3.0, 2.0) - 6.0).abs() < 1e-9);
-        let p = |beat, bpm| AutoPoint { beat, value: tempo_to_norm(bpm), curve: 0.3 };
-        s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![p(0.0, 120.0), p(8.0, 60.0), p(16.0, 200.0)], unlinked: 0.0 });
+        s.master.auto.push(tempo_lane(&[(0.0, 120.0, 0.3), (8.0, 60.0, 0.3), (16.0, 200.0, 0.3)]));
         for (a, b) in [(0.0, 5.0), (3.3, 12.71), (10.0, 40.0)] {
             assert!((beat_after(&s, a, secs_between(&s, a, b)) - b).abs() < 1e-3, "{a} to {b}");
         }

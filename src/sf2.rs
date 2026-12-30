@@ -180,7 +180,7 @@ mod tests {
         std::fs::write(&not, vec![0u8; 4_096]).unwrap();
         assert!(read_font(&not, SF2_LIMIT).unwrap_err().contains("not a SoundFont"));
         let (d, _) = load_into(&mut Song::empty(), &p, &bytes, &dir.join("out")).unwrap();
-        let get = |id: &str| d.params[d.info().unwrap().params.iter().position(|p| p.id == id).unwrap()];
+        let get = |id: &str| d.get(id).unwrap();
         assert!(get("sustain") < 0.1, "{}", get("sustain"));
         assert!((get("decay") - 10_000.0 / 11.5).abs() < 20.0, "{}", get("decay"));
     }

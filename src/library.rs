@@ -1895,7 +1895,7 @@ mod tests {
         assert!(z.len() == 2 && z[0].sample.data.is_some() && z[1].sample.data.is_none());
         assert_eq!(missing, ["b.wav"]);
         assert!(d.uid != rack.uid && d.chains[0].devices[0].uid != rack.chains[0].devices[0].uid, "ids of its own");
-        assert_eq!(d.params[d.info().unwrap().params.iter().position(|p| p.id == "macro1").unwrap()], 64.0);
+        assert_eq!(d.get("macro1"), Some(64.0));
         // one saved before
         let old = dir.join("old.acpreset");
         std::fs::write(&old, r#"{"format":"ablecraft-preset","version":1,"name":"Wide","kind":"stereo_utility","params":[["width",200.0]]}"#).unwrap();

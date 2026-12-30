@@ -166,16 +166,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
-- #1209 (Low): A doc line about Audio Quantize sits on another test
-- #1311 (Low): The choice of what a MIDI effect does to the block's notes is written out three times
-- #1312 (Low): The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand
-- #1313 (Low): The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain
+- #1209 (Low - fixed, not yet verified): A doc line about Audio Quantize sits on another test
+- #1311 (Low - fixed, not yet verified): The choice of what a MIDI effect does to the block's notes is written out three times
+- #1312 (Low - fixed, not yet verified): The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand
+- #1313 (Low - fixed, not yet verified): The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain
 - #1314 (Low - fixed, not yet verified): Six tests cut one routine out of the Windows setup script with the same split expression
-- #1315 (Low): click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three
-- #1316 (Low): The new clip editor tests write the move, press and release frames of a click by hand three times
-- #1317 (Low): Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper
-- #1318 (Low): Three new tests look a device's control up by hand instead of calling Device::get
-- #1319 (Low): The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905
+- #1315 (Low - fixed, not yet verified): click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three
+- #1316 (Low - fixed, not yet verified): The new clip editor tests write the move, press and release frames of a click by hand three times
+- #1317 (Low - fixed, not yet verified): Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper
+- #1318 (Low - fixed, not yet verified): Three new tests look a device's control up by hand instead of calling Device::get
+- #1319 (Low - fixed, not yet verified): The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905
 
 ## 68. Notes and controllers in the engine (6 Medium, 2 Low)
 

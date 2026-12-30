@@ -781,8 +781,7 @@ mod tests {
         let get = |text: &str| {
             std::fs::write(dir.join("i.sfz"), text).unwrap();
             let (d, _) = load(&mut Song::empty(), &dir.join("i.sfz")).unwrap();
-            let p = |id: &str| d.params[d.info().unwrap().params.iter().position(|p| p.id == id).unwrap()];
-            [p("attack"), p("decay"), p("sustain"), p("release")]
+            ["attack", "decay", "sustain", "release"].map(|id| d.get(id).unwrap())
         };
         assert_eq!(get("<region> sample=a.wav"), [1.0, 20_000.0, 100.0, 300.0]);
         let e = get("<region> sample=a.wav hikey=40 ampeg_sustain=100\n<region> sample=a.wav lokey=41 ampeg_attack=2 ampeg_decay=9 ampeg_sustain=0 ampeg_release=0.5");

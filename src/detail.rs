@@ -3966,14 +3966,20 @@ mod editor_use_tests {
     }
 
     fn frame(app: &mut App, h: &mut Harness, events: Vec<egui::Event>) {
-        h.frame(events, &mut |ui: &mut egui::Ui| {
-            app.release_stuck_notes(ui.ctx());
-            app.detail_view(ui)
-        });
+        h.frame(events, &mut |ui: &mut egui::Ui| draw(app, ui));
+    }
+
+    fn draw(app: &mut App, ui: &mut egui::Ui) {
+        app.release_stuck_notes(ui.ctx());
+        app.detail_view(ui)
     }
 
     fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
         egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    fn click(app: &mut App, h: &mut Harness, at: egui::Pos2) {
+        h.click(at, false, &mut |ui: &mut egui::Ui| draw(app, ui));
     }
 
     fn clip_of(app: &App, t: usize) -> &Clip {
@@ -3993,9 +3999,7 @@ mod editor_use_tests {
             let (mut app, mut h, t) = shown(c, 0);
             let at = h.rect_of(Id::new(("warpmk", 1usize))).expect("the marker").center();
             for _ in 0..2 {
-                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
-                frame(&mut app, &mut h, vec![button(at, true)]);
-                frame(&mut app, &mut h, vec![button(at, false)]);
+                click(&mut app, &mut h, at);
             }
             let left: Vec<f64> = clip_of(&app, t).warp_markers.iter().map(|m| m[0]).collect();
             assert_eq!(left, [0.0, 3.5], "the marker at {beat}");
@@ -4006,9 +4010,7 @@ mod editor_use_tests {
             let bg = h.rect_of(Id::new("warp_bg")).expect("the waveform");
             let at = egui::pos2(bg.left() + bg.width() * 0.25, bg.center().y);
             for _ in 0..2 {
-                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
-                frame(&mut app, &mut h, vec![button(at, true)]);
-                frame(&mut app, &mut h, vec![button(at, false)]);
+                click(&mut app, &mut h, at);
             }
             assert_eq!(clip_of(&app, t).warp_markers.len(), 3);
         }
@@ -4144,12 +4146,6 @@ mod editor_use_tests {
         app.pr_scroll = 2.0;
         frame(&mut app, &mut h, vec![]);
         let grid = h.rect_of(Id::new("pr_bg")).expect("the grid");
-        let click = |app: &mut App, h: &mut Harness, at: egui::Pos2| {
-            frame(app, h, vec![egui::Event::PointerMoved(at)]);
-            frame(app, h, vec![button(at, true)]);
-            frame(app, h, vec![button(at, false)]);
-            frame(app, h, vec![]);
-        };
         for dx in [5.0, 20.0, 40.0] {
             click(&mut app, &mut h, egui::pos2(grid.left() - dx, grid.center().y));
             assert_eq!(app.sel.clip(), Some(ClipSel::Arr(t, 0)), "{dx} left of the grid");

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 138 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 147 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 12 | Nothing to verify yet |
+| Open, not fixed (here) | 3 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -411,16 +411,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1242 | Files | Low | Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1244 | Files | Low | Extract Groove counts notes that are switched off | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
 | 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 21:40 |  |
-| 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Open | 2026-12-30 16:37 |  |  |
-| 1311 | Code quality | Low | The choice of what a MIDI effect does to the block's notes is written out three times | Open | 2026-12-30 19:28 |  |  |
-| 1312 | Code quality | Low | The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand | Open | 2026-12-30 19:28 |  |  |
-| 1313 | Code quality | Low | The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain | Open | 2026-12-30 19:28 |  |  |
+| 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 22:20 |  |
+| 1311 | Code quality | Low | The choice of what a MIDI effect does to the block's notes is written out three times | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
+| 1312 | Code quality | Low | The new Device::each_deep repeats the walk through rack chains and kit returns that five nested functions in the same file still write by hand | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
+| 1313 | Code quality | Low | The new Track::each_clip_mut writes out once more the list of a track's clips that seven other places spell out as one long iterator chain | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
 | 1314 | Code quality | Low | Six tests cut one routine out of the Windows setup script with the same split expression | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:14 |  |
-| 1315 | Code quality | Low | click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three | Open | 2026-12-30 19:28 |  |  |
-| 1316 | Code quality | Low | The new clip editor tests write the move, press and release frames of a click by hand three times | Open | 2026-12-30 19:28 |  |  |
-| 1317 | Code quality | Low | Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper | Open | 2026-12-30 19:28 |  |  |
-| 1318 | Code quality | Low | Three new tests look a device's control up by hand instead of calling Device::get | Open | 2026-12-30 19:28 |  |  |
-| 1319 | Code quality | Low | The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905 | Open | 2026-12-30 19:28 |  |  |
+| 1315 | Code quality | Low | click_track_menu builds its own headless window, text search and mouse click although testui::Harness already does all three | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
+| 1316 | Code quality | Low | The new clip editor tests write the move, press and release frames of a click by hand three times | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
+| 1317 | Code quality | Low | Tests spell out a whole tempo lane point by point although editops' tests already have a tempo_lane helper | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
+| 1318 | Code quality | Low | Three new tests look a device's control up by hand instead of calling Device::get | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
+| 1319 | Code quality | Low | The new empty-band sample test makes its temp folder by hand instead of with TestDir. a_sample_in_the_empty_band_goes_on_the_timeline (app.rs:13746-13756) joins temp_dir with the process id, creates the folder and removes only the file at the end; the other tests were moved to test_dir::TestDir in #873 and #905 | Fixed, not yet verified | 2026-12-30 19:28 | 2026-12-30 22:20 |  |
 | 1254 | Song model and editing | High | A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:35 |  |
 | 1252 | Song model and editing | Medium | The Quantize note tool squashes short notes to almost nothing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 21:19 |  |
 | 1255 | Song model and editing | Medium | Changing the Seg | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 20:38 |  |
