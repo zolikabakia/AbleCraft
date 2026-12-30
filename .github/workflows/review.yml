@@ -46,7 +46,7 @@ jobs:
           # (every crate AbleCraft uses lies in vendor/, which the action takes for the project's own
           # and leaves out: the cache was empty, and every job built everything - #1306)
           cache-workspace-crates: true
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
         with:
           tool: cargo-audit
       - name: Clippy
