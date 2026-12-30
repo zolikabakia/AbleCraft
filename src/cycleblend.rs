@@ -855,7 +855,7 @@ mod tests {
         assert!(!is_sample(&wb, &a) && !is_sample(&wa, &b), "not the other");
         drop(b);
         assert!(!is_sample(&wb, &a), "a let-go sample is no one");
-        let src = include_str!("cycleblend.rs");
+        let src = crate::test_dir::repo_text("src/cycleblend.rs").expect("this file");
         let body = src.split("pub fn analysis_ready").nth(1).and_then(|r| r.split("\n}\n").next()).expect("analysis_ready");
         assert!(!body.contains(".upgrade()"), "analysis_ready upgrades no entry: {body}");
     }

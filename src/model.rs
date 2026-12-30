@@ -1589,6 +1589,30 @@ impl Device {
         let i = info.params.iter().position(|p| p.id == id)?;
         Some(self.params.get(i).copied().unwrap_or(info.params[i].default))
     }
+    /// Runs `f` on the device and on every one inside it (rack chains and kit returns, at any
+    /// depth).
+    pub fn each_deep(&mut self, f: &mut dyn FnMut(&mut Device)) {
+        f(self);
+        for c in self.chains.iter_mut().chain(self.kit_returns.iter_mut()) {
+            for d in &mut c.devices {
+                d.each_deep(f);
+            }
+        }
+    }
+
+    /// Takes away what ties the device, and every one inside it, to the Set it is in: the tracks
+    /// they listen to, and the controls outside it their modulators move (their ids are other
+    /// things in another Set - #1090). A modulator goes on moving the devices inside it.
+    pub fn leave_set(&mut self) {
+        let own = device_uids_deep(self);
+        self.each_deep(&mut |d| {
+            d.sidechain = None;
+            let mut inside = d.mod_targets().into_iter().filter(|t| own.contains(&t.0));
+            d.mod_target = inside.next();
+            d.mod_more = inside.collect();
+        });
+    }
+
     /// Every control a modulator moves.
     pub fn mod_targets(&self) -> Vec<(u64, u8)> {
         self.mod_target.into_iter().chain(self.mod_more.iter().copied()).collect()

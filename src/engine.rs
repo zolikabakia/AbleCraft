@@ -6918,6 +6918,10 @@ pub struct Engine {
     problems: Arc<Mutex<Vec<String>>>,
     output_lost: Arc<std::sync::atomic::AtomicBool>,
     input_lost: Arc<std::sync::atomic::AtomicBool>,
+    /// For the tests: what opening the input answers in place of the computer's own, and how
+    /// often it was asked.
+    #[cfg(test)]
+    pub(crate) stand_in_input: Option<(Result<(), String>, usize)>,
 }
 
 /// Names of the input devices (microphones, line ins) the system offers.
@@ -6965,6 +6969,8 @@ impl Engine {
             problems: Arc::new(Mutex::new(Vec::new())),
             output_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             input_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            #[cfg(test)]
+            stand_in_input: None,
         }
     }
 
@@ -7002,6 +7008,11 @@ impl Engine {
     /// Opens the system's default input (microphone, line in) and feeds it to the engine. A
     /// second or so of slack is kept at most, so monitoring stays close to live.
     pub fn start_input(&mut self) -> Result<(), String> {
+        #[cfg(test)]
+        if let Some((answer, asked)) = &mut self.stand_in_input {
+            *asked += 1;
+            return answer.clone();
+        }
         if self.input_stream.is_some() {
             return Ok(());
         }
@@ -11160,6 +11171,40 @@ mod cycle14_tests {
         assert!(evs.is_empty(), "one that let nothing in is not the chain's");
     }
 
+    /// In a chain before an instrument, CC Control's messages reach the instrument
+    /// and MIDI Monitor sees the notes (#1066).
+    #[test]
+    fn a_racks_instrument_hears_the_control_devices_before_it() {
+        type Heard = Arc<std::sync::Mutex<Vec<[u8; 3]>>>;
+        struct Hears(Heard);
+        impl Plugin for Hears {
+            stub_basics!(&crate::inst::DUO_INFO);
+            fn reset(&mut self) {}
+            fn process(&mut self, _io: &mut [Vec<f32>], _frames: usize) {}
+            fn midi(&mut self, _offset: usize, msg: [u8; 3]) {
+                self.0.lock().unwrap().push(msg);
+            }
+        }
+        let mut s = set(1);
+        let mut rack = s.device("rack").unwrap();
+        let mut cc = s.device("midi_cc").unwrap();
+        cc.set("modwheel", 100.0);
+        let devices = vec![cc, s.device("midi_monitor").unwrap(), s.device("duo_synth").unwrap()];
+        rack.chains = vec![Chain { name: "c".into(), devices, ..Default::default() }];
+        s.tracks[0].devices = vec![rack];
+        s.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, clip("n", &[(60, 0.0, 1.0)], 4.0))];
+        s.fix();
+        let uid = s.tracks[0].uid;
+        let mut rt = Rt::new_offline(&s, 48_000.0);
+        let heard = Heard::default();
+        rt.tracks.get_mut(&uid).unwrap().devs[0].chains[0].devs[2].plugin = Box::new(Hears(heard.clone()));
+        rt.play();
+        rt.render(4_800);
+        let heard = heard.lock().unwrap().clone();
+        assert!(heard.contains(&[0xB0, 1, 100]), "the mod wheel: {heard:?}");
+        assert_eq!(rt.tracks[&uid].devs[0].chains[0].devs[1].mfx.log, [(60, 100, true)], "the monitor saw the note");
+    }
+
     /// A new instrument on the track hears everything CC Control holds (#1070).
     #[test]
     fn a_new_instrument_gets_cc_controls_settings() {
@@ -11719,7 +11764,7 @@ mod render_track_tests {
             assert!(got.len() == plain.len() && diff < 1e-5, "{what}: {diff}");
         };
         same("crossfader", &|s| s.tracks[ti].xfade = 1);
-        same("split pan", &|s| (s.tracks[ti].split_pan, s.tracks[ti].pan_l, s.tracks[ti].pan_r) = (true, 1.0, -1.0));
+        same("split pan", &|s| (s.tracks[ti].split_pan, s.tracks[ti].pan_l, s.tracks[ti].pan_r) = (true, -1.0, -1.0));
         same("a Send lane", &|s| s.tracks[ti].auto.push(flat(AutoTarget::Send(0), 1.0)));
         same("a clip's Send envelope", &|s| s.tracks[ti].arrangement.iter_mut().for_each(|a| a.clip.envelopes.push(flat(AutoTarget::Send(0), 1.0))));
         same("a soloed return", &|s| s.returns[0].solo = true);
@@ -11810,6 +11855,9 @@ mod render_track_tests {
         let sync = l.tracks[ti].devices[0].info().unwrap().params.iter().map(|p| p.id).collect::<Vec<_>>();
         assert!(sync.contains(&"sync"), "{sync:?}");
         l.tracks[ti].devices[0].set("sync", 1.0);
+        // (a turn every 4 beats: the range starts off its cycle)
+        l.tracks[ti].devices[0].set("sync_rate", 11.0);
+        assert_eq!(crate::fx::SYNC_BEATS[11], 4.0);
         l.fix();
         (l.loop_start, l.loop_len) = (3.0, 4.0);
         let whole = run(&l, ExportOpts::default());

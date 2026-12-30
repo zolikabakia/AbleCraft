@@ -2007,6 +2007,46 @@ impl App {
 mod tests {
     use super::*;
 
+    /// A live tool's settings are checked over MCP too: `select` with its track as text said
+    /// "Selected" and selected nothing (#1076).
+    #[test]
+    fn a_live_tool_refuses_a_misspelt_setting() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        app.sel.set_track(crate::model::TrackRef::Track(0));
+        let mut select = |args: Value| {
+            let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "select", "arguments": args}}));
+            (r.map(|v| v.to_string()).unwrap_or_default(), app.sel.track())
+        };
+        let (said, track) = select(json!({"track": "1"}));
+        assert!(said.contains("\"isError\":true") && said.contains("integer"), "{said}");
+        assert!(track == crate::model::TrackRef::Track(0));
+        let (said, track) = select(json!({"track": 1}));
+        assert!(!said.contains("\"isError\":true") && track == crate::model::TrackRef::Track(1), "{said}");
+    }
+
+    /// Run from its AppImage, the setup to paste into an assistant names the AppImage, not the
+    /// mount that goes when AbleCraft closes (#1080). (This test program run again, with the
+    /// variable an AppImage sets.)
+    #[test]
+    fn the_assistants_setup_names_the_appimage() {
+        const INSIDE: &str = "ABLECRAFT_TEST_IN_APPIMAGE";
+        const APPIMAGE: &str = "/home/me/AbleCraft.AppImage";
+        if std::env::var_os(INSIDE).is_some() {
+            let setup: Value = serde_json::from_str(&App::for_tests().mcp_client_config()).unwrap();
+            assert_eq!(setup["mcpServers"]["ablecraft"]["command"], APPIMAGE);
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "mcp_live::tests::the_assistants_setup_names_the_appimage"])
+            .envs([(INSIDE, "1"), ("APPIMAGE", APPIMAGE)])
+            .env_remove("APPDIR")
+            .output()
+            .expect("the tests run again");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    }
+
     /// The Allow window says what Ctrl+Z can and can't do for each kind of change.
     #[test]
     fn the_allow_window_tells_what_can_be_undone() {

@@ -123,7 +123,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A run is bounded in memory, stack and time, touches none of the live state, and applies only to the Set and selection it started from.
 
-- #1075 (Medium - fixed in part): A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about
+- #1075 (Medium - fixed, not yet verified): A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about
 
 ## 73. Tool arguments (1 Medium)
 
@@ -154,7 +154,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Save the whole device or refuse; report what was left out.
 
-- #1090 (High - fixed in part): Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound
+- #1090 (High - fixed, not yet verified): Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound
 
 ## 80. Audio to notes, grooves and tempo lanes (1 Low)
 
@@ -174,7 +174,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A check that has nothing to compare or play fails or says so.
 
-- #1205 (High): A new test fails on every Windows checkout with CRLF line endings, so the Windows CI job is red and no release is made
+- #1205 (High - fixed, not yet verified): A new test fails on every Windows checkout with CRLF line endings, so the Windows CI job is red and no release is made
 
 ## 89. Release publishing (1 Low)
 

@@ -4,6 +4,8 @@
 //! free libraries people can download and add as folders.
 
 use crate::model::{AudioRef, load_audio};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -486,6 +488,10 @@ pub struct PresetFile {
     /// it (since version 2: before, only its controls and one sample were kept - #1090).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<crate::model::Device>,
+    /// The patches of the plug-ins in `device`, by device id, in base64: as the numbers a Set
+    /// holds they took ten times their size, and a big one's file couldn't be read again (#1090).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    states: Vec<(u64, String)>,
 }
 
 pub const PRESET_EXT: &str = "acpreset";
@@ -529,13 +535,15 @@ fn save_device_preset_in(dir: &Path, d: &crate::model::Device) -> Result<PathBuf
     let info = d.info().ok_or("This device has no settings to save.")?;
     let (path, name) = free_path(dir, &d.display_name(), "Preset", PRESET_EXT)?;
     let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
-    // (what it had to do with its own Set stays there: the track it listened to, the devices a
-    // modulator moved)
     let mut whole = d.clone();
-    (whole.sidechain, whole.mod_target) = (None, None);
-    whole.mod_more.clear();
-    let file = PresetFile { format: "ablecraft-preset".into(), version: 2, name, kind: d.kind.clone(), params, sample: d.sample.as_ref().map(|s| s.path.clone()), device: Some(whole) };
+    whole.leave_set();
+    let mut states = vec![];
+    whole.each_deep(&mut |d| states.extend(d.state.take().map(|s| (d.uid, BASE64.encode(s)))));
+    let file = PresetFile { format: "ablecraft-preset".into(), version: 2, name, kind: d.kind.clone(), params, sample: d.sample.as_ref().map(|s| s.path.clone()), device: Some(whole), states };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    if text.len() as u64 > PRESET_LIMIT {
+        return Err(format!("This device is too big for a preset ({} MB, at most {})", text.len() >> 20, PRESET_LIMIT >> 20));
+    }
     crate::files::write_atomic(&path, text)?;
     Ok(path)
 }
@@ -553,7 +561,7 @@ pub fn save_default_preset(d: &crate::model::Device) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
-    let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name: String::new(), kind: d.kind.clone(), params, sample: None, device: None };
+    let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name: String::new(), kind: d.kind.clone(), params, sample: None, device: None, states: vec![] };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     crate::files::write_atomic(&path, text)
 }
@@ -617,6 +625,14 @@ pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
 pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
     let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     let mut f: PresetFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
+    let states: Vec<(u64, Vec<u8>)> = std::mem::take(&mut f.states).into_iter().map(|(uid, s)| BASE64.decode(s).map(|s| (uid, s))).collect::<Result<_, _>>().map_err(|e| format!("{}: a plug-in's patch in it is damaged ({e})", path.display()))?;
+    if let Some(d) = &mut f.device {
+        d.each_deep(&mut |d| {
+            if let Some((_, s)) = states.iter().find(|(uid, _)| *uid == d.uid) {
+                d.state = Some(s.clone());
+            }
+        });
+    }
     // (a network path for its sample, outside the preset's own folder, is never touched)
     let dir = path.parent().unwrap_or(Path::new("."));
     if f.sample.as_deref().is_some_and(|s| !may_open(Path::new(s), &[dir])) {
@@ -1841,6 +1857,68 @@ mod tests {
         std::fs::write(&old, r#"{"format":"ablecraft-preset","version":1,"name":"Wide","kind":"stereo_utility","params":[["width",200.0]]}"#).unwrap();
         let (d, missing) = device_of_preset(&mut s, load_device_preset(&old).unwrap(), &old).unwrap();
         assert!(d.preset == "Wide" && missing.is_empty() && d.params.contains(&200.0));
+    }
+
+    /// A device saved out of a rack's chain or a kit's return leaves its Set behind at every
+    /// depth: no sidechain, and no control of another device moved by its id there; a modulator
+    /// goes on moving a device saved with it (#1090).
+    #[test]
+    fn a_preset_names_nothing_of_its_set() {
+        use crate::model::{Chain, Song};
+        let dir = crate::test_dir::TestDir::new("preset-1090");
+        let mut s = Song::empty();
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(7_000);
+        let gain = s.device("stereo_utility").unwrap();
+        let mut lfo = s.device("mod_lfo").unwrap();
+        lfo.mod_target = Some((7_000, 0));
+        lfo.mod_more = vec![(gain.uid, 1), (8_000, 0)];
+        let mut kit = s.device("drum_kit").unwrap();
+        kit.kit_returns = vec![Chain { devices: vec![comp.clone()], ..Default::default() }];
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { devices: vec![comp, lfo, gain], ..Default::default() }, Chain { devices: vec![kit], ..Default::default() }];
+        let p = save_device_preset_in(&dir, &rack).unwrap();
+        let (mut d, _) = device_of_preset(&mut s, load_device_preset(&p).unwrap(), &p).unwrap();
+        let moved = d.chains[0].devices[2].uid;
+        assert_eq!((d.chains[0].devices[1].mod_target, d.chains[0].devices[1].mod_more.len()), (Some((moved, 1)), 0));
+        let mut seen = 0;
+        d.each_deep(&mut |d| {
+            seen += 1;
+            assert_eq!(d.sidechain, None, "{}", d.kind);
+        });
+        assert_eq!(seen, 6);
+    }
+
+    /// A plug-in's big patch, in a rack too, comes back from its preset, in a file not much bigger
+    /// than the patch; one no preset can hold is refused as it is saved, not as it is loaded; and
+    /// a preset with its patch as numbers still loads (#1090).
+    #[test]
+    fn a_preset_holds_a_plug_ins_big_patch() {
+        use crate::model::{Chain, Song};
+        let dir = crate::test_dir::TestDir::new("preset-1090");
+        let mut s = Song::empty();
+        let mut plug = s.device("stereo_utility").unwrap();
+        plug.kind = "clap:test.no-such-plug-in-1090".into();
+        let patch: Vec<u8> = (0..8u32 << 20).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        plug.state = Some(patch.clone());
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { devices: vec![plug], ..Default::default() }];
+        let back = |s: &mut Song, p: &Path| device_of_preset(s, load_device_preset(p).unwrap(), p).unwrap().0.chains[0].devices[0].state.clone();
+        let p = save_device_preset_in(&dir, &rack).unwrap();
+        let size = std::fs::metadata(&p).unwrap().len();
+        assert!(size < 12 << 20, "{size} bytes");
+        assert!(back(&mut s, &p) == Some(patch), "the patch, byte for byte");
+        // as the numbers it was first written as
+        rack.chains[0].devices[0].state = Some(vec![1, 2, 255]);
+        let old = dir.join("numbers.acpreset");
+        std::fs::write(&old, serde_json::json!({"format": "ablecraft-preset", "version": 2, "name": "Old", "kind": "rack", "params": [], "device": rack}).to_string()).unwrap();
+        assert_eq!(back(&mut s, &old), Some(vec![1, 2, 255]));
+        // more than a preset can hold
+        rack.chains[0].devices[0].state = Some(vec![7; 50 << 20]);
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        let e = save_device_preset_in(&dir, &rack).unwrap_err();
+        assert!(e.contains("too big"), "{e}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), files, "no file left");
     }
 
     /// A kit whose sample isn't there keeps the pad with its path, and says which (#1091).

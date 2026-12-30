@@ -210,7 +210,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 - **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), unproven:** Right by reading; the named marks are really held after `mark_running` and CI built the setup. The test still passes when `main` no longer calls `mark_running` (src/main.rs:354), as it calls it itself, and no uninstall was run: needs the 1188 try-out in docs/TRY-OUTS.md, and a check that `main` calls it.
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
-- **Fixed:** 2026-12-30 15:01 UTC. The program holds a named mark while it runs, and the uninstaller asks for it to be closed while the mark is there.
+- **Fixed:** 2026-12-30 15:01 UTC. The program holds a named mark while it runs, and the uninstaller asks for it to be closed while the mark is there. 2026-12-30 16:56 UTC: The test also checks that `main` itself holds the names, as the first thing it does.
 - **To verify:** `packaging_tests::the_uninstaller_asks_for_a_running_ablecraft_to_be_closed` (docs/TRY-OUTS.md for the installed copy)
 
 `tools/ablecraft-setup.iss:56`: `CloseApplications` works only for the setup, not the uninstaller. The script has no `AppMutex` and no running check, and the app creates no named mutex. Example: A person uninstalls with AbleCraft open and says Yes to removing the settings. Windows can't delete the running ablecraft.exe, so it stays in the install folder. The settings are deleted under the open program, and `on_exit` (src/app.rs:8604) can write them back when it closes.

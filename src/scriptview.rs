@@ -147,6 +147,8 @@ struct Ctx {
     view: crate::app::View,
     detail: crate::app::DetailMode,
     clipboard: Option<crate::app::Clipboard>,
+    /// The Groove Pool the clipboard's clips name their grooves in.
+    clip_pool: Vec<crate::model::PoolGroove>,
     clip_src: Option<u64>,
     arr_sel: Option<(f64, f64, usize, usize)>,
     sel_scene: Option<(usize, crate::model::TrackRef)>,
@@ -281,6 +283,7 @@ impl App {
             view: self.view,
             detail: self.detail,
             clipboard: self.clipboard.clone(),
+            clip_pool: self.clip_pool.clone(),
             clip_src: self.clip_src,
             arr_sel: self.arr_sel,
             sel_scene: self.sel_scene,
@@ -489,6 +492,7 @@ impl App {
             swap(&mut app.view, &mut c.view);
             swap(&mut app.detail, &mut c.detail);
             swap(&mut app.clipboard, &mut c.clipboard);
+            swap(&mut app.clip_pool, &mut c.clip_pool);
             swap(&mut app.clip_src, &mut c.clip_src);
             swap(&mut app.arr_sel, &mut c.arr_sel);
             swap(&mut app.sel_scene, &mut c.sel_scene);
@@ -971,7 +975,8 @@ pub(crate) mod tests {
     }
 
     /// Nothing of the person's outside the Set moves in a trial run, or a run that fails: the
-    /// captured notes, the grid, the insert marker and the transport, the clipboard (#1075).
+    /// captured notes, the grid, the insert marker and the transport, the clipboard with the
+    /// grooves of what is on it (#1075).
     #[test]
     fn a_trial_run_leaves_the_persons_state_alone() {
         let mut app = app_with_set();
@@ -981,8 +986,10 @@ pub(crate) mod tests {
         app.finish_edit();
         app.capture_buf = vec![(0.0, 60, true, 100, 0.0), (1.0, 60, false, 0, 1.0)];
         app.set_position(3.0);
+        // (a clip copied in another Set, with the groove it was made with)
+        app.clip_pool = vec![crate::model::PoolGroove::new(crate::model::swing_groove("Theirs", 0.25, 66.0))];
         let code = "app.command('create.capture_midi')\napp.command('options.quantization_on')\napp.command('options.smaller_quantization')\napp.select{track = 0, clip = 0}\napp.command('edit.copy')\napp.command('edit.paste')\n";
-        let state = |a: &App| (a.capture_buf.clone(), a.arr_snap, a.arr_adapt, a.arr_fixed, a.start_marker, a.engine.lock().beat, a.clipboard.is_none(), a.clip_src, a.sel.clip().is_none());
+        let state = |a: &App| (a.capture_buf.clone(), a.arr_snap, a.arr_adapt, a.arr_fixed, a.start_marker, a.engine.lock().beat, a.clipboard.is_none(), a.clip_pool.iter().map(|g| g.groove.name.clone()).collect::<Vec<_>>(), a.clip_src, a.sel.clip().is_none());
         let before = state(&app);
         run(&mut app, code, true);
         assert!(app.script.error.is_none(), "{}", output(&app));
@@ -994,6 +1001,24 @@ pub(crate) mod tests {
         run(&mut app, code, false);
         assert!(app.script.error.is_none(), "{}", output(&app));
         assert!(app.capture_buf.is_empty() && !app.arr_snap && app.start_marker != 3.0);
+        assert!(app.clipboard.is_none() && app.clip_pool[0].groove.name == "Theirs", "the clipboard is always the person's");
+    }
+
+    /// A misspelt setting is an error on the script's line, and nothing is changed: the clip's
+    /// notes were erased (#1076).
+    #[test]
+    fn a_misspelt_setting_stops_the_script() {
+        let mut app = app_with_set();
+        let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+        c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        app.changed();
+        app.finish_edit();
+        let before = shot(&app.song);
+        run(&mut app, "print('first')\napp.set_clip_notes{track = 0, clip = 0, note = {{pitch = 62}}}\n", false);
+        let e = app.script.error.as_ref().expect("an error");
+        assert!(e.line == Some(2) && e.message.contains("notes"), "{e:?}");
+        assert_eq!(shot(&app.song), before, "the clip keeps its note");
     }
 
     /// A script that ends while the person holds a drag waits for them to let go: the clip under

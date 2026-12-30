@@ -47,6 +47,14 @@ impl Drop for TestDir {
     }
 }
 
+/// A text file of this repository (`file` from its top folder) with Unix line endings, for the
+/// tests that look for text in it: git may check it out with Windows ones (#1205). None when it
+/// isn't there (a packed copy leaves some out).
+pub fn repo_text(file: &str) -> Option<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    std::fs::read_to_string(path).ok().map(|t| t.replace("\r\n", "\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::TestDir;

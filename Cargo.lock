@@ -23,6 +23,7 @@ name = "ablecraft"
 version = "1.0.0"
 dependencies = [
  "arboard",
+ "base64",
  "chrono",
  "cpal",
  "craft-atomic",

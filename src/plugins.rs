@@ -655,9 +655,14 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
     if first_scan_running() || allow_hosting().is_err() {
         return None;
     }
-    let i = if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) }?;
-    // (under the id asked for: a Set made on another system names a VST3 class the other way
-    // round, and the table was never found again under that name - #1084)
+    read_info(id, |id| if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) })
+}
+
+/// Plug-in `id`'s table from its host (`read`), kept under the id asked for: a Set made on
+/// another system names a VST3 class the other way round, and under the host's own id the table
+/// was never found again (#1084).
+fn read_info(id: &str, read: impl FnOnce(&str) -> Option<&'static PluginInfo>) -> Option<&'static PluginInfo> {
+    let i = read(id)?;
     remember_info(id, i);
     Some(i)
 }
@@ -683,7 +688,7 @@ mod info_seen_tests {
     #[test]
     fn a_table_is_kept_under_the_id_asked_for() {
         let i = crate::fx::info("stereo_utility").unwrap();
-        super::remember_info("vst3:other-byte-order-1084", i);
+        assert!(super::read_info("vst3:other-byte-order-1084", |_| Some(i)).is_some());
         assert!(super::info_seen("vst3:other-byte-order-1084").is_some_and(|x| std::ptr::eq(x, i)));
         assert!(super::info_seen(i.id).is_none());
     }
@@ -703,13 +708,15 @@ pub(crate) type MakeStandIn = fn() -> Box<dyn Plugin>;
 
 /// A stand-in hosted plug-in for the tests: plays as Utility, and has a state of its own (what
 /// a real plug-in keeps beyond its controls - a patch): each instance starts with a patch named
-/// by its number, so a new instance can be told from one given an old one's patch.
+/// by its number, so a new instance can be told from one given an old one's patch. The patch
+/// `SILENT` plays nothing, so a render tells which patch it was played with.
 #[cfg(test)]
 pub(crate) mod stand_in {
     use soundcraft_dsp::{Plugin, PluginInfo};
 
     /// The stand-in's id (a CLAP id, so it counts as hosted).
     pub const ID: &str = "clap:test.stand-in-with-a-patch";
+    pub const SILENT: &[u8] = b"silent";
 
     struct StandIn(Box<dyn Plugin>, Vec<u8>);
     impl Plugin for StandIn {
@@ -729,7 +736,10 @@ pub(crate) mod stand_in {
             self.0.param(id)
         }
         fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
-            self.0.process(io, frames)
+            self.0.process(io, frames);
+            if self.1 == SILENT {
+                io.iter_mut().for_each(|c| c.fill(0.0));
+            }
         }
         fn save_state(&mut self) -> Option<Vec<u8>> {
             Some(self.1.clone())

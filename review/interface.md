@@ -104,7 +104,7 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 - **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), partial:** Right by reading, but the test calls `remember_info` itself with an id: with `info` passing the id of the host again (src/plugins.rs:661), the bug itself, the whole suite passes. To fix: put the read-and-remember step in a function that takes the reader, and test it with a table that has another id.
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
-- **Fixed:** 2026-12-30 14:30 UTC. The remembered table is kept under the id that was asked for as well as the one the host gave. #912's fix compared the ids exactly, so a Set's id in the other byte order never matched.
+- **Fixed:** 2026-12-30 14:30 UTC. The remembered table is kept under the id that was asked for as well as the one the host gave. #912's fix compared the ids exactly, so a Set's id in the other byte order never matched. 2026-12-30 16:56 UTC: Reading a table and remembering it are one function (`plugins::read_info`), which the test calls with a table of another id.
 - **To verify:** `plugins::info_seen_tests::a_table_is_kept_under_the_id_asked_for`
 
 `src/plugins.rs:668`: `info_seen` compares ids exactly, but the host returns the plug-in's local id when the Set names the class in the other byte order. The remembered table is therefore never found under the Set's id. Example: A Set saved on macOS with a VST3 plug-in is opened on Windows and plays. The person clicks Rescan Plug-Ins: while it runs, `info(id)` misses the cache and returns `None`, so the device shows as missing and its knobs don't respond until the scan ends.
@@ -128,8 +128,8 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 - **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), partial:** All four rows work on every picked track (Cut, Copy and Duplicate clicked in a temporary test), and Delete and `menu_tracks` are proven by the named tests, but with Cut, Copy and Duplicate taking one track again (src/session.rs `track_menu`) the whole suite passes. To fix: run the click test over all four rows.
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
-- **Fixed:** 2026-12-30 15:18 UTC. The track menu's Cut, Copy, Duplicate and Delete work on every picked track when the one clicked is among them.
-- **To verify:** `app::picked_things_tests::the_track_menu_takes_every_picked_track`, `app::picked_things_tests::the_track_menus_delete_takes_every_picked_track`
+- **Fixed:** 2026-12-30 15:18 UTC. The track menu's Cut, Copy, Duplicate and Delete work on every picked track when the one clicked is among them. 2026-12-30 16:56 UTC: The click test runs over all four rows.
+- **To verify:** `app::picked_things_tests::the_track_menu_takes_every_picked_track`, `app::picked_things_tests::the_track_menus_rows_take_every_picked_track`
 
 `src/session.rs:1745`: `track_menu` passes the single `tr` to each, while the Del key and Group Tracks in the same menu use every picked track. Example: Ctrl+click three track headers, right-click one and choose Delete, which shows the shortcut Del. One track goes and two stay; pressing Del removes all three.
 

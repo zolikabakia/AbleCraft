@@ -664,6 +664,7 @@ mod icon_tests {
 #[cfg(test)]
 mod packaging_tests {
     use super::*;
+    use crate::test_dir::repo_text;
 
     /// The repo packer copies only what `build-files.txt` lists; a checkout of that must build.
     /// Every file and folder the build reads has to be on the list (the person's GitHub copy
@@ -672,7 +673,7 @@ mod packaging_tests {
     fn the_packing_list_holds_everything_the_build_reads() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         // (a packed copy may leave the list itself out: nothing to check then)
-        let Ok(list) = std::fs::read_to_string(root.join("build-files.txt")) else { return };
+        let Some(list) = repo_text("build-files.txt") else { return };
         let listed: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('!')).map(|l| l.trim_end_matches('/')).collect();
         let covered = |path: &str| listed.iter().any(|l| path == *l || path.starts_with(&format!("{l}/")));
         for needed in ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "build.rs", "src", "vendor/crates", "vendor/soundcraft-dsp", "vendor/soundcraft-clap-host", "vendor/soundcraft-vst3-host", "BUILDING.md", "build-linux.sh"] {
@@ -724,7 +725,7 @@ mod packaging_tests {
     #[test]
     fn uninstall_keeps_the_audio_sets_may_use() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let iss = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")).expect("the setup script");
+        let iss = repo_text("tools/ablecraft-setup.iss").expect("the setup script");
         let mut src = String::new();
         for f in std::fs::read_dir(root.join("src")).unwrap().flatten() {
             if f.path().extension().is_some_and(|x| x == "rs") {
@@ -750,11 +751,14 @@ mod packaging_tests {
     /// closed before anything is taken away (#1188).
     #[test]
     fn the_uninstaller_asks_for_a_running_ablecraft_to_be_closed() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let iss = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")).expect("the setup script");
+        let iss = repo_text("tools/ablecraft-setup.iss").expect("the setup script");
         assert!(iss.contains(&format!("RunningMutexes = '{}';", RUNNING_MUTEXES.join(","))), "the names the program holds");
         let ask = iss.split("function InitializeUninstall").nth(1).and_then(|s| s.split("\nend;").next()).expect("the uninstaller's start");
         assert!(ask.contains("CheckForMutexes(RunningMutexes)") && ask.contains("MB_OKCANCEL"), "{ask}");
+        // (the first thing the program does; its line's own start is looked for, which no test has)
+        let main = repo_text("src/main.rs").expect("this file");
+        let main = main.split("\nfn main() -> eframe::Result<()> {\n").nth(1).expect("the program's start");
+        assert!(main.trim_start().starts_with("mark_running();"), "main holds the names: {}", main.lines().next().unwrap_or(""));
         #[cfg(windows)]
         {
             #[link(name = "kernel32")]
@@ -774,8 +778,7 @@ mod packaging_tests {
     /// uninstaller away once the new one is in, never the folder it just installed into (#1187).
     #[test]
     fn the_setup_takes_the_old_copy_from_another_folder_away() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let iss = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")).expect("the setup script");
+        let iss = repo_text("tools/ablecraft-setup.iss").expect("the setup script");
         let start = iss.split("function InitializeSetup").nth(1).and_then(|s| s.split("\nend;").next()).expect("the setup's start");
         assert!(start.find("'InstallDir', OldDir").expect("the old folder is read") < start.find("Exit;").unwrap(), "in a silent update too: {start}");
         let step = iss.split("procedure CurStepChanged").nth(1).and_then(|s| s.split("\nend;").next()).expect("the step after installing");
@@ -791,7 +794,7 @@ mod packaging_tests {
     #[test]
     fn the_program_holds_every_licence() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let text = |f: &str| std::fs::read_to_string(root.join(f)).unwrap().replace("\r\n", "\n");
+        let text = |f: &str| repo_text(f).unwrap_or_else(|| panic!("{f} is missing"));
         for f in ["LICENSE", "ATTRIBUTION.md", "assets/fonts/OFL-Inter.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/luau0-src/LICENSE", "vendor/crates/mlua/LICENSE", "vendor/craft-libs/LICENSE-MIT"] {
             assert!(LICENCES.contains(text(f).trim()), "{f} isn't in it");
         }
@@ -883,8 +886,7 @@ mod packaging_tests {
     /// deletion's group never matches a push's (each kind has its own prefix - #565).
     #[test]
     fn review_runs_of_different_refs_never_cancel_each_other() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/review.yml")) else { return };
+        let Some(yml) = repo_text(".github/workflows/review.yml") else { return };
         let group = yml.lines().find(|l| l.trim_start().starts_with("group: review-")).expect("the review group");
         assert!(group.contains("format('delete-{0}-{1}', github.event.ref_type, github.event.ref)"), "a deletion's group names the ref type, behind its own prefix: {group}");
         assert!(group.contains("format('run-{0}', github.ref_name)"), "a push's group has a prefix of its own: {group}");
@@ -894,8 +896,7 @@ mod packaging_tests {
     /// {userappdata} is the administrator's folder, not the user's (#760).
     #[test]
     fn an_all_users_uninstall_leaves_each_users_settings() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(iss) = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")) else { return };
+        let Some(iss) = repo_text("tools/ablecraft-setup.iss") else { return };
         let step = iss.split("procedure CurUninstallStepChanged").nth(1).and_then(|s| s.split("\nend;").next()).expect("the uninstall step");
         let admin = step.find("IsAdminInstallMode()").expect("the all-users case is told apart");
         let remove = step.find("RemoveSettings(").expect("the settings can still be removed");
@@ -908,8 +909,7 @@ mod packaging_tests {
     /// setup spoke of updating the all-users copy, then installed a second (#931).
     #[test]
     fn the_setup_reads_its_own_modes_install() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(iss) = std::fs::read_to_string(root.join("tools/ablecraft-setup.iss")) else { return };
+        let Some(iss) = repo_text("tools/ablecraft-setup.iss") else { return };
         let f = iss.split("function InstalledVersion").nth(1).and_then(|s| s.split("\nend;").next()).expect("InstalledVersion");
         let root = iss.split("function ModeRoot").nth(1).and_then(|s| s.split("\nend;").next()).expect("ModeRoot");
         assert!(f.contains("ModeRoot()") && root.contains("IsAdminInstallMode()"), "the mode decides: {f}{root}");
@@ -944,8 +944,7 @@ mod packaging_tests {
     /// crashed AbleCraft (#733). The package script checks the signed app as well.
     #[test]
     fn the_macos_app_may_run_plug_ins_that_compile_code() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(sh) = std::fs::read_to_string(root.join("tools/package-macos.sh")) else { return };
+        let Some(sh) = repo_text("tools/package-macos.sh") else { return };
         let plist = sh.split("entitlements.plist\" <<EOF").nth(1).and_then(|p| p.split("</plist>").next()).expect("the entitlements");
         for key in ["device.audio-input", "cs.disable-library-validation", "cs.allow-jit", "cs.allow-unsigned-executable-memory"] {
             assert!(plist.contains(&format!("<key>com.apple.security.{key}</key><true/>")), "the entitlements lack {key}");
@@ -957,8 +956,7 @@ mod packaging_tests {
     /// asks for it (REQUIRE_MANUAL), and the AppImage script fails without it then (#734).
     #[test]
     fn a_release_needs_its_manual() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let (Ok(yml), Ok(sh)) = (std::fs::read_to_string(root.join(".github/workflows/build.yml")), std::fs::read_to_string(root.join("tools/package-appimage.sh"))) else { return };
+        let (Some(yml), Some(sh)) = (repo_text(".github/workflows/build.yml"), repo_text("tools/package-appimage.sh")) else { return };
         let linux = yml.split("\n  linux:").nth(1).and_then(|j| j.split("\n  windows:").next()).expect("the Linux job");
         assert!(linux.contains("REQUIRE_MANUAL: \"1\""), "the Linux build asks for the manual");
         let manual = sh.split("--docs").nth(1).expect("the manual step");
@@ -970,8 +968,7 @@ mod packaging_tests {
     /// "continuous" runtime itself, unchecked (#939); CI's log shows the tool fetched none.
     #[test]
     fn the_appimage_runtime_is_pinned_and_checked() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let (Ok(sh), Ok(yml)) = (std::fs::read_to_string(root.join("tools/package-appimage.sh")), std::fs::read_to_string(root.join(".github/workflows/build.yml"))) else { return };
+        let (Some(sh), Some(yml)) = (repo_text("tools/package-appimage.sh"), repo_text(".github/workflows/build.yml")) else { return };
         let pack = sh.lines().find(|l| l.contains("\"$TOOL\" --appimage-extract-and-run")).expect("the packing line");
         assert!(pack.contains("--runtime-file \"$RUNTIME\""), "the runtime is handed to the tool: {pack}");
         assert!(sh.contains("fetch_checked \"the AppImage runtime") && sh.contains("RUNTIME_SHA=") && !sh.contains("releases/download/continuous"), "fetched pinned and checked");
@@ -983,8 +980,7 @@ mod packaging_tests {
     /// (the shared git folder), so a new commit there updates the version shown (#731).
     #[test]
     fn the_version_follows_commits_in_a_worktree() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(b) = std::fs::read_to_string(root.join("build.rs")) else { return };
+        let Some(b) = repo_text("build.rs") else { return };
         assert!(b.contains("\"--git-common-dir\""), "the shared git folder is asked for");
         assert!(b.contains("common.join(\"refs/heads\")") && b.contains("common.join(\"packed-refs\")"), "the branch refs are watched there");
         assert!(b.contains("Path::new(&git_dir).join(\"HEAD\")"), "HEAD in the worktree's own folder");
@@ -994,8 +990,7 @@ mod packaging_tests {
     /// build: each build job's group takes the run's own id then (#693).
     #[test]
     fn a_re_run_never_cancels_a_newer_build() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/build.yml")) else { return };
+        let Some(yml) = repo_text(".github/workflows/build.yml") else { return };
         let groups: Vec<&str> = yml.lines().filter(|l| l.trim_start().starts_with("group: build-")).collect();
         assert!(groups.len() >= 4, "the build jobs' groups: {groups:?}");
         for g in groups {
@@ -1033,12 +1028,11 @@ mod packaging_tests {
     /// newest): only `gh release create` got it (#930).
     #[test]
     fn a_rebuilt_release_gets_its_latest_mark() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let Ok(yml) = std::fs::read_to_string(root.join(".github/workflows/build.yml")) else { return };
+        let Some(yml) = repo_text(".github/workflows/build.yml") else { return };
         let job = yml.split("\n  release:").nth(1).expect("the release job");
         assert!(job.contains("run: sh tools/release.sh") && job.contains("            tools/release.sh\n"), "the job runs the script, and checks it out");
         assert!(job.contains("group: release-${{ github.sha }}"), "a commit's release waits only for its own: in one group for the branch, an older run started again dropped the newest one's (#1185)");
-        let Ok(publish) = std::fs::read_to_string(root.join("tools/release.sh")) else { return };
+        let Some(publish) = repo_text("tools/release.sh") else { return };
         let again = publish.split("gh release upload").nth(1).and_then(|r| r.split("else").next()).expect("the branch for a release that exists");
         assert!(again.contains("gh release edit \"$T\" \"$LATEST\""), "its Latest mark is set: {again}");
         let new = publish.split("gh release create").nth(1).expect("the branch for a new release");

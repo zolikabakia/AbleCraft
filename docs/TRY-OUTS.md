@@ -34,6 +34,7 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 727 | On a Mac and on Linux, load a plug-in whose own window draws with OpenGL (Surge XT, Vital), open its window and close it again, a few times. | AbleCraft's window keeps drawing; it never goes black. |
 | 183 | Save a Set with a VST3 plug-in, open it in the window, make the window fail (for example a failing graphics driver), or check the exit after a window error. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
 | 1046 | Load a VST3 synth, pick a patch in its own window, and without saving press Freeze, then Unfreeze; then Export Audio. | Both renders play the chosen patch, and Unfreeze brings it back. |
+| 1085 | Turn the computer MIDI keyboard on, open a synth plug-in's own window, and press Ctrl+S and Ctrl+A in it; then play a few letter keys. | The shortcuts play no note; the letter keys alone still do. |
 
 ## On a Mac (Apple silicon or Intel)
 

@@ -4811,20 +4811,13 @@ impl App {
     /// racks and kit returns too). The engine's lock is taken for one plug-in at a time; a Set
     /// without hosted plug-ins doesn't take it at all.
     pub(crate) fn take_hosted_states(&self, song: &mut Song) {
-        fn hosted(ds: &mut [crate::model::Device], take: &mut dyn FnMut(&mut crate::model::Device)) {
-            for d in ds {
-                if crate::plugins::is_hosted(&d.kind) {
-                    take(d);
-                }
-                for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                    hosted(&mut c.devices, take);
-                }
-            }
-        }
-        for t in song.all_tracks_mut() {
+        for d in song.all_tracks_mut().flat_map(|t| t.devices.iter_mut()) {
             // (a plug-in not running here - not installed on this machine, hosting off - keeps
             // the state it was saved with: else its sound would be lost on the next save)
-            hosted(&mut t.devices, &mut |d| {
+            d.each_deep(&mut |d| {
+                if !crate::plugins::is_hosted(&d.kind) {
+                    return;
+                }
                 let state = self.engine.lock().hosted_state(d.uid);
                 #[cfg(test)]
                 let state = state.or_else(|| TEST_HOSTED_STATE.with(|t| t.borrow().get(&d.uid).cloned()));
@@ -5106,13 +5099,18 @@ impl App {
             app.prefs.export_normalize = app.export_opts.normalize;
             app.prefs.export_flac = flac;
             app.prefs.save();
-            app.keep_hosted_states();
-            let opts = crate::engine::ExportOpts { xfader: app.xfader, ..app.export_opts };
-            match crate::engine::export_with(&app.song, &p.to_string_lossy(), &opts) {
-                Ok((secs, peak)) => app.notify(&format!("Exported {:.1} s (peak {:.1} dB) to {}", secs, peak, p.display())),
-                Err(e) => app.notify(&format!("Export failed: {e}")),
-            }
+            app.export_to(&p);
         });
+    }
+
+    /// The whole mix into the file `p`, as the Export window's settings say.
+    fn export_to(&mut self, p: &std::path::Path) {
+        self.keep_hosted_states();
+        let opts = crate::engine::ExportOpts { xfader: self.xfader, ..self.export_opts };
+        match crate::engine::export_with(&self.song, &p.to_string_lossy(), &opts) {
+            Ok((secs, peak)) => self.notify(&format!("Exported {:.1} s (peak {:.1} dB) to {}", secs, peak, p.display())),
+            Err(e) => self.notify(&format!("Export failed: {e}")),
+        }
     }
 
     /// Export with "Main mix and each track": asks for the folder (see `export_stems_to`).
@@ -9109,7 +9107,15 @@ mod app_tests {
         app.song.tracks[t].arm = true;
         app.song.fix();
         assert!(!app.song.tracks[t].arm, "nor from a file");
-        assert!(include_str!("app.rs").contains("Act::Arm(_) if !tr.can_arm() => return self.cant_arm(t)"), "the surface's button asks too");
+        // (a Mackie Control's Rec button on the track's strip)
+        app.surface_bank = t;
+        app.status.clear();
+        app.surface_act(crate::surface::Act::Arm(0));
+        assert!(!app.song.tracks[t].arm && app.status.contains("frozen"), "{}", app.status);
+        app.unfreeze_track(t);
+        app.surface_act(crate::surface::Act::Arm(0));
+        assert!(app.song.tracks[t].arm, "the same button arms it once unfrozen");
+        app.freeze_track(t, true);
         // Save as Default Track takes what the track is under the freeze (#1165)
         let d = crate::session::default_track_of(&app.song.tracks[t]);
         assert!(d.kind == TrackKind::Midi && d.arrangement.is_empty() && d.frozen.is_none());
@@ -9149,6 +9155,86 @@ mod app_tests {
         app.undo();
         assert_eq!(patch(&app.song.tracks[t]), Some(vec![1, 2, 3]), "Undo of the freeze too");
         TEST_HOSTED_STATE.with(|s| s.borrow_mut().clear());
+    }
+
+    /// Export, its stems and a bounce play the patch a hosted plug-in has now, not the one of the
+    /// last save (#1046).
+    #[test]
+    fn exports_and_bounces_play_the_plug_ins_patch_as_it_is() {
+        use crate::plugins::stand_in;
+        stand_in::register();
+        let dir = crate::test_dir::TestDir::new("export-1046");
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song = Song::empty();
+        let t = midi_with_clip(&mut app);
+        let c = app.song.tracks[t].slots[0].clone().unwrap();
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c.clone())];
+        app.song.tracks[t].name = "Keys".into();
+        let synth = app.song.device("duo_synth").unwrap();
+        let mut d = app.song.device("stereo_utility").unwrap();
+        d.kind = stand_in::ID.into();
+        let uid = d.uid;
+        app.song.tracks[t].devices = vec![synth, d];
+        app.song.fix();
+        app.finish_edit();
+        let peak = |c: &AudioRef| c.data.as_ref().expect("a sound").ch().iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        let read = |p: PathBuf| AudioRef { data: Some(crate::model::load_audio(&p.to_string_lossy()).unwrap()), path: String::new() };
+        // each way of rendering, from the Set as last saved: how loud it came out
+        let run = |app: &mut App| -> Vec<f32> {
+            let stems = dir.join("stems");
+            std::fs::create_dir_all(&stems).unwrap();
+            let ways: [&dyn Fn(&mut App) -> AudioRef; 4] = [
+                &|a| {
+                    a.export_to(&dir.join("mix.wav"));
+                    read(dir.join("mix.wav"))
+                },
+                &|a| {
+                    a.export_stems_to(stems.clone(), "wav");
+                    read(stems.join("01 Keys.wav"))
+                },
+                &|a| a.bounce_clip(t, &c).unwrap().audio.unwrap(),
+                &|a| a.bounce_piece(t, &ArrClip::new(0.0, 4.0, c.clone())).unwrap().audio.unwrap(),
+            ];
+            ways.iter()
+                .map(|way| {
+                    app.song.tracks[t].devices[1].state = Some(b"saved".to_vec());
+                    peak(&way(app))
+                })
+                .collect()
+        };
+        let heard = run(&mut app);
+        assert!(heard.iter().all(|p| *p > 0.01), "the saved patch plays: {heard:?}");
+        TEST_HOSTED_STATE.with(|s| s.borrow_mut().insert(uid, stand_in::SILENT.to_vec()));
+        let now = run(&mut app);
+        TEST_HOSTED_STATE.with(|s| s.borrow_mut().clear());
+        assert_eq!(now, [0.0; 4], "the mix, a stem, a bounced clip and a bounced piece with the patch as it is");
+    }
+
+    /// An input that can't be opened - unplugged, say - is tried again every 3 seconds, said
+    /// once, until it opens (#1052).
+    #[test]
+    fn a_lost_input_is_tried_again() {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        app.song.tracks[t].arm = true;
+        app.engine.stand_in_input = Some((Err("no device".into()), 0));
+        let tick = |app: &mut App, now: f64| {
+            app.ui_now = now;
+            app.audio_input_tick();
+            app.engine.stand_in_input.as_ref().unwrap().1
+        };
+        assert_eq!(tick(&mut app, 100.0), 1);
+        assert!(app.status.contains("no device"), "{}", app.status);
+        app.status.clear();
+        assert_eq!((tick(&mut app, 100.1), tick(&mut app, 102.9)), (1, 1), "not every frame");
+        assert_eq!((tick(&mut app, 103.1), tick(&mut app, 104.0), tick(&mut app, 106.2)), (2, 2, 3));
+        assert!(app.status.is_empty(), "said once: {}", app.status);
+        // plugged in again
+        app.engine.stand_in_input = Some((Ok(()), 0));
+        assert_eq!(tick(&mut app, 109.3), 1);
+        assert!(app.status.contains("Listening to") && !app.input_failed, "{}", app.status);
     }
 
     /// A frozen session clip plays its render from the render's start, with nothing the render
@@ -13792,12 +13878,31 @@ mod picked_things_tests {
         assert!(matches!(&app.clipboard, Some(Clipboard::Tracks(b)) if b.len() == n));
     }
 
-    /// The menus' own row: right-click a picked track, Delete, and all the picked ones go.
+    /// The menu's own rows: right-click a picked track, click Cut, Copy, Duplicate or Delete, and
+    /// all the picked ones are taken (#1164).
     #[test]
-    fn the_track_menus_delete_takes_every_picked_track() {
-        let mut app = app(3);
-        pick(&mut app, TrackRef::Track(0), false);
-        pick(&mut app, TrackRef::Track(1), true);
+    fn the_track_menus_rows_take_every_picked_track() {
+        for (row, left, copied) in [
+            ("Cut", vec!["T2"], 2),
+            ("Copy", vec!["T0", "T1", "T2"], 2),
+            ("Duplicate", vec!["T0", "T0 Copy", "T1", "T1 Copy", "T2"], 0),
+            ("Delete", vec!["T2"], 0),
+        ] {
+            let mut app = app(3);
+            pick(&mut app, TrackRef::Track(0), false);
+            pick(&mut app, TrackRef::Track(1), true);
+            click_track_menu(&mut app, row);
+            assert_eq!(names(&app), left, "{row}");
+            assert_eq!(match &app.clipboard {
+                Some(Clipboard::Tracks(b)) => b.len(),
+                None => 0,
+                Some(_) => 1,
+            }, copied, "{row}");
+        }
+    }
+
+    /// Clicks the row named `row` of track 1's right-click menu.
+    fn click_track_menu(app: &mut App, row: &str) {
         let ctx = egui::Context::default();
         let find = |app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>| {
             let mut at = None;
@@ -13806,23 +13911,22 @@ mod picked_things_tests {
             });
             for s in &out.shapes {
                 if let egui::Shape::Text(t) = &s.shape
-                    && t.galley.text() == "Delete" {
+                    && t.galley.text() == row {
                         at = Some(t.pos + vec2(4.0, 4.0));
                     }
             }
             out.textures_delta.clear();
             at
         };
-        find(&mut app, &ctx, vec![]);
-        let at = find(&mut app, &ctx, vec![]).expect("a Delete row");
+        find(app, &ctx, vec![]);
+        let at = find(app, &ctx, vec![]).expect(row);
         let b = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        find(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
-        find(&mut app, &ctx, vec![b(true)]);
-        find(&mut app, &ctx, vec![b(false)]);
+        find(app, &ctx, vec![egui::Event::PointerMoved(at)]);
+        find(app, &ctx, vec![b(true)]);
+        find(app, &ctx, vec![b(false)]);
         for f in std::mem::take(&mut app.later) {
-            f(&mut app);
+            f(app);
         }
-        assert_eq!(names(&app), ["T2"]);
     }
 
     /// A pasted clip keeps the groove it was copied with, in another Set or after its pool
