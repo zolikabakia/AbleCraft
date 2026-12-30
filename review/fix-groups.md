@@ -124,14 +124,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Save the whole device or refuse; report what was left out.
 
-- #1210 (Low): A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids
-- #1234 (Medium): A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word
-- #1237 (Medium): An SFZ zone whose sample isn't found is dropped for good
-- #1238 (Medium): An older device preset (version 1) whose sample can't be opened loses the sample's path
-- #1242 (Low): Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them
-- #1243 (Medium): On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from
-- #1283 (High): Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them
-- #1296 (Medium): Tags a person adds to a sample disappear or land on other files when samples share a name
+- #1210 (Low - fixed, not yet verified): A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids
+- #1234 (Medium - fixed, not yet verified): A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word
+- #1237 (Medium - fixed, not yet verified): An SFZ zone whose sample isn't found is dropped for good
+- #1238 (Medium - fixed, not yet verified): An older device preset (version 1) whose sample can't be opened loses the sample's path
+- #1242 (Low - fixed, not yet verified): Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them
+- #1243 (Medium - fixed, not yet verified): On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from
+- #1283 (High - fixed, not yet verified): Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them
+- #1296 (Medium - fixed, not yet verified): Tags a person adds to a sample disappear or land on other files when samples share a name
 
 ## 80. Audio to notes, grooves and tempo lanes (1 Medium, 3 Low)
 

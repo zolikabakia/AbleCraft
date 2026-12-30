@@ -191,7 +191,7 @@ pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
 /// with its own home (`ABLECRAFT_HOME`: tests, try-outs, portable use) and when
 /// `ABLECRAFT_NO_DESKTOP_FILES` is set.
 pub fn register_in_background() {
-    if !cfg!(target_os = "linux") || std::env::var_os("ABLECRAFT_HOME").is_some() || std::env::var_os("ABLECRAFT_NO_DESKTOP_FILES").is_some() {
+    if !cfg!(target_os = "linux") || crate::prefs::env_dir(std::env::var_os("ABLECRAFT_HOME")).is_some() || std::env::var_os("ABLECRAFT_NO_DESKTOP_FILES").is_some() {
         return;
     }
     std::thread::spawn(|| {

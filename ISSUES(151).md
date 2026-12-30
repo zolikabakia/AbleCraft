@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 96 | Nothing to verify yet |
+| Open, not fixed (here) | 88 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -314,7 +314,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1264 | Interface | High | Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1265 | Interface | High | Quitting or opening another Set during an audio recording can lose the take without a question | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
-| 1283 | Interface | High | Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them | Open | 2026-12-30 19:20 |  |  |
+| 1283 | Interface | High | Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
 | 1284 | Interface | High | Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 19:35 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
@@ -339,7 +339,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1292 | Interface | Medium | Extract Chain turns a silenced chain back on | Open | 2026-12-30 19:20 |  |  |
 | 1293 | Interface | Medium | Dragging the Pitch box in the clip panel flattens a chord at the end of the note range | Open | 2026-12-30 19:20 |  |  |
 | 1294 | Interface | Medium | The crossfader's position is not part of the Set | Open | 2026-12-30 19:20 |  |  |
-| 1296 | Interface | Medium | Tags a person adds to a sample disappear or land on other files when samples share a name | Open | 2026-12-30 19:20 |  |  |
+| 1296 | Interface | Medium | Tags a person adds to a sample disappear or land on other files when samples share a name | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 20:13 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -397,18 +397,18 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Open | 2026-12-30 19:20 |  |  |
-| 1234 | Files | Medium | A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word | Open | 2026-12-30 18:58 |  |  |
+| 1234 | Files | Medium | A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1235 | Files | Medium | An unwarped audio clip that is transposed or detuned in a Live Set opens with the wrong start and length | Open | 2026-12-30 18:58 |  |  |
 | 1236 | Files | Medium | SFZ regions meant only for legato playing sound on every note, on top of the normal ones | Open | 2026-12-30 18:58 |  |  |
-| 1237 | Files | Medium | An SFZ zone whose sample isn't found is dropped for good | Open | 2026-12-30 18:58 |  |  |
-| 1238 | Files | Medium | An older device preset (version 1) whose sample can't be opened loses the sample's path | Open | 2026-12-30 18:58 |  |  |
+| 1237 | Files | Medium | An SFZ zone whose sample isn't found is dropped for good | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
+| 1238 | Files | Medium | An older device preset (version 1) whose sample can't be opened loses the sample's path | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1240 | Files | Medium | SFZ instruments that shift their keys with `note_offset` or `octave_offset` in `<control>` load on the wrong keys | Open | 2026-12-30 18:58 |  |  |
 | 1241 | Files | Medium | SFZ regions with `pitch_keycenter=sample` or `pitch_keytrack=0` play at the wrong pitch | Open | 2026-12-30 18:58 |  |  |
-| 1243 | Files | Medium | On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from | Open | 2026-12-30 18:58 |  |  |
+| 1243 | Files | Medium | On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1208 | Files | Low | Extract Groove misses a hit exactly at the start of the clip | Open | 2026-12-30 16:37 |  |  |
-| 1210 | Files | Low | A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids | Open | 2026-12-30 17:36 |  |  |
+| 1210 | Files | Low | A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids | Fixed, not yet verified | 2026-12-30 17:36 | 2026-12-30 20:13 |  |
 | 1239 | Files | Low | SFZ files that write `loopmode` instead of `loop_mode` don't loop as asked | Open | 2026-12-30 18:58 |  |  |
-| 1242 | Files | Low | Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them | Open | 2026-12-30 18:58 |  |  |
+| 1242 | Files | Low | Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them | Fixed, not yet verified | 2026-12-30 18:58 | 2026-12-30 20:13 |  |
 | 1244 | Files | Low | Extract Groove counts notes that are switched off | Open | 2026-12-30 18:58 |  |  |
 | 1245 | Files | Low | Convert Drums to MIDI can put a drum note at the start of a clip where nothing is hit | Open | 2026-12-30 18:58 |  |  |
 | 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Open | 2026-12-30 16:37 |  |  |

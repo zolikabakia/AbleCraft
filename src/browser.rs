@@ -6,7 +6,7 @@ use crate::model::*;
 use crate::widgets::*;
 use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, pos2, vec2};
 use soundcraft_dsp::Category;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const LIBRARY: [&str; 14] = [
     "All", "Sounds", "Drums", "Instruments", "Audio Effects", "MIDI Effects", "Modulators", "Script Devices", "Plug-Ins", "Clips", "Samples", "Grooves", "Tunings", "Templates",
@@ -222,15 +222,22 @@ fn kids_by_main(tags: &[String], subs: &[String], sep: &str) -> Vec<Vec<String>>
     tags.iter().map(|t| by.get(t.as_str()).cloned().unwrap_or_default()).collect()
 }
 
-/// The names row `r`'s own tags can be kept under: the name shown and, for a sample, its other
-/// form - with the extension, or without it. Add... keeps a tag under the name shown, which Show
-/// File Extensions changes (#625, #686).
-fn tag_keys(r: &Row, show_ext: bool) -> Vec<String> {
-    let mut keys = vec![r.name.clone()];
+/// The keys row `r`'s own tags can be kept under: what it is (`fav_key`), which Add... uses, then
+/// the names older ones are kept under - the name shown and, for a sample, its file's name, each
+/// with the extension and without it (#625, #686). By name a tag was lost, or showed on another
+/// file, once two samples had the same one (#1296).
+fn tag_keys(r: &Row) -> Vec<String> {
+    let mut keys = vec![fav_key(r), r.name.clone()];
     if let Some(BrowserItem::Sample(p)) = &r.item {
-        let other = if show_ext { r.name.rsplit_once('.').map(|(s, _)| s.to_string()) } else { p.extension().map(|e| format!("{}.{}", r.name, e.to_string_lossy())) };
-        keys.extend(other.filter(|o| *o != r.name));
+        let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        for name in [r.name.clone(), file] {
+            let stem = name.strip_suffix(&ext).unwrap_or(&name).to_string();
+            keys.extend([format!("{stem}{ext}"), stem]);
+        }
     }
+    let mut seen = HashSet::new();
+    keys.retain(|k| seen.insert(k.clone()));
     keys
 }
 
@@ -757,10 +764,23 @@ impl App {
     /// only when there are any). One that names no row stays as it is (#861).
     pub(crate) fn migrate_favorites(&mut self) {
         let old = |k: &String| !FAV_KEYS.iter().any(|p| k.starts_with(p));
-        if !self.prefs.favorites.iter().any(old) {
+        if !self.prefs.favorites.iter().chain(self.prefs.user_tags.keys()).any(old) {
             return;
         }
         let rows: Vec<Row> = fav_sources().chain(["Samples"]).flat_map(|loc| self.rows_for(loc).0).collect();
+        // the person's tags, kept by name before: on every row that showed them. One of a file not
+        // listed now stays, and is found by its name when it is
+        for name in self.prefs.user_tags.keys().filter(|k| old(k)).cloned().collect::<Vec<_>>() {
+            let on: BTreeSet<String> = rows.iter().filter(|r| r.item.is_some() && tag_keys(r)[1..].contains(&name)).map(fav_key).collect();
+            if on.is_empty() {
+                continue;
+            }
+            let tags = self.prefs.user_tags.remove(&name).unwrap_or_default();
+            for key in on {
+                let mine = self.prefs.user_tags.entry(key).or_default();
+                mine.extend(tags.iter().filter(|t| !mine.contains(t)).cloned().collect::<Vec<_>>());
+            }
+        }
         let mut favs = std::mem::take(&mut self.prefs.favorites);
         for k in favs.iter_mut().filter(|k| old(k)) {
             if let Some(r) = rows.iter().find(|r| r.name == *k || legacy_key(r) == *k) {
@@ -1135,10 +1155,10 @@ impl App {
     /// A row's own tags (the person's, as their own filter group) and the name it shows (without
     /// the extension when Show File Extensions is off). Once per row.
     fn own_tags_and_name(&self, r: &mut Row) {
-        // (under the file's full name or its name without the extension: Add... keeps them under
-        // the name shown, which Show File Extensions changes - #625)
         let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| r.name.rsplit_once('.').map(|(s, _)| s.to_string())).flatten();
-        for key in std::iter::once(&r.name).chain(stem.as_ref()) {
+        // (no keys made for every row while there are no tags)
+        let keys = if self.prefs.user_tags.is_empty() { vec![] } else { tag_keys(r) };
+        for key in &keys {
             if let Some(ts) = self.prefs.user_tags.get(key) {
                 for t in ts {
                     if !r.tags.iter().any(|(g, x)| *g == "My Tags" && x == t) {
@@ -1382,7 +1402,7 @@ impl App {
         // the selected item's tags show in a "Tags:" row above the preview strip (like the original)
         let sel_row = rows.iter().find(|r| self.is_browser_sel(r)).or_else(|| self.browser_sel.as_ref().and_then(|s| rows.iter().find(|r| &r.name == s)));
         // (the names its own tags can be kept under: the one shown and the other form - #686)
-        let sel_keys: Vec<String> = sel_row.map(|r| tag_keys(r, self.prefs.show_ext)).unwrap_or_default();
+        let sel_keys: Vec<String> = sel_row.map(tag_keys).unwrap_or_default();
         let sel_tags: Option<Vec<String>> = sel_row.map(|r| {
             let mut v: Vec<String> = vec![];
             for (sec, t) in &r.tags {
@@ -1394,7 +1414,7 @@ impl App {
         });
         let tags_h = if sel_tags.is_some() { 26.0 } else { 0.0 };
         let content = Rect::from_min_max(pos2(side.right() + 2.0, body.top()), pos2(body.right(), body.bottom() - 26.0 - tags_h));
-        if let (Some(tags), Some(sel_name)) = (&sel_tags, self.browser_sel.clone()) {
+        if let (Some(tags), Some(sel_key)) = (&sel_tags, sel_keys.first().cloned()) {
             let tr = Rect::from_min_max(pos2(content.left(), content.bottom()), pos2(content.right(), content.bottom() + tags_h));
             let tp = p.with_clip_rect(tr);
             tp.line_segment([tr.left_top(), tr.right_top()], Stroke::new(1.0, DIVIDER()));
@@ -1442,7 +1462,7 @@ impl App {
                 if enter || resp.lost_focus() || crate::craftui::escape_pressed(ui.ctx()) {
                     let tag = buf.trim().to_string();
                     if enter && !tag.is_empty() {
-                        let v = self.prefs.user_tags.entry(sel_name).or_default();
+                        let v = self.prefs.user_tags.entry(sel_key).or_default();
                         if !v.contains(&tag) {
                             v.push(tag);
                         }
@@ -2965,6 +2985,56 @@ mod tag_and_key_tests {
         let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
         assert!(names.contains(&"Snare 1.5".to_string()), "the whole name: {names:?}");
         assert!(!names.contains(&"Snare 1".to_string()), "not cut twice: {names:?}");
+    }
+
+    /// A tag is the item's own: added in All, it stays with its file when a second one of the same
+    /// name comes, and never shows on the other (#1296). Tags kept by name before come over.
+    #[test]
+    fn a_tag_stays_with_its_file() {
+        let td = crate::test_dir::TestDir::new("tags-1296");
+        let file = |sub: &str| {
+            let p = td.path().join(sub).join("Kick.wav");
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"RIFF").unwrap();
+            p
+        };
+        let (a, b) = (file("808"), file("909"));
+        let mut app = App::for_tests();
+        app.prefs.user_tags.clear();
+        app.sample_dir = Some(td.path().to_path_buf());
+        app.sample_files = vec![a.clone()];
+        app.browser_cat = "All".into();
+        app.browser_sel = Some("Kick.wav".into());
+        // Add..., the tag typed, Enter
+        let mut h = crate::testui::Harness::new(900.0, 700.0);
+        {
+            let mut view = |ui: &mut egui::Ui| app.browser(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            assert!(h.click_label("Add Tag", &mut view), "{:?}", h.labels());
+            h.frame(vec![], &mut view);
+            h.frame(vec![egui::Event::Text("Punchy".into())], &mut view);
+            let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            h.frame(vec![enter(true)], &mut view);
+            h.frame(vec![enter(false)], &mut view);
+        }
+        let tagged = |app: &App, loc: &str| -> Vec<std::path::PathBuf> {
+            app.rows_for(loc).0.iter().filter(|r| r.tags.iter().any(|t| t.0 == "My Tags" && t.1 == "Punchy")).filter_map(|r| r.item.as_ref().and_then(item_file)).map(|p| p.to_path_buf()).collect()
+        };
+        assert_eq!(tagged(&app, "All"), std::slice::from_ref(&a), "{:?}", app.prefs.user_tags);
+        app.sample_files.push(b.clone());
+        for ext in [true, false] {
+            app.prefs.show_ext = ext;
+            for loc in ["All", "Samples"] {
+                assert_eq!(tagged(&app, loc), std::slice::from_ref(&a), "{loc}, extensions shown: {ext}");
+            }
+        }
+        // kept by name before: on each file it showed on, from the next start on by what it is
+        app.prefs.user_tags = [("Kick".to_string(), vec!["Punchy".to_string()]), ("No Such Thing".to_string(), vec!["Kept".to_string()])].into();
+        app.migrate_favorites();
+        assert_eq!(tagged(&app, "All").len(), 2);
+        let keys: Vec<&String> = app.prefs.user_tags.keys().collect();
+        assert!(keys.len() == 3 && keys.iter().filter(|k| k.starts_with("file:")).count() == 2 && keys.contains(&&"No Such Thing".to_string()), "{keys:?}");
     }
 
     /// A tag added with extensions shown stays yours with them hidden: its chip has the Remove

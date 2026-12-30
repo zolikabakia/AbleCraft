@@ -921,11 +921,13 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                     }
                     read_device(inner, &mut holder, song, cx, notes, depth + 1);
                 }
-                // (pad effects are audio effects; anything else stays out)
-                holder.devices.retain(|x| !x.is_instrument() && !crate::fx::is_midi_fx(&x.kind));
-                if !holder.devices.is_empty() {
-                    let name = child(b, "Name").and_then(|n| val(n, "EffectiveName")).unwrap_or("Pad").to_string();
-                    d.chains.push(Chain { name, devices: holder.devices, key_lo: note as u8, key_hi: note as u8, ..Default::default() });
+                // (a pad plays one sample through audio effects: what else is on it is said)
+                let name = child(b, "Name").and_then(|n| val(n, "EffectiveName")).unwrap_or("Pad").to_string();
+                let mut dropped = vec![];
+                let devices = pad_effects(holder.devices, &mut dropped);
+                notes.skipped_devices.extend(dropped.into_iter().map(|x| format!("{x} (on the drum pad {name})")));
+                if !devices.is_empty() {
+                    d.chains.push(Chain { name, devices, key_lo: note as u8, key_hi: note as u8, ..Default::default() });
                 }
             }
         }
@@ -952,6 +954,37 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         _ => {}
     }
     t.devices.push(d);
+}
+
+/// What a drum pad keeps of its devices: the audio effects, and of a rack around its sampler the
+/// ones beside the sampler. A synth, a MIDI effect or a rack's other chains can't be on a pad: named
+/// in `dropped`, as they went without a word (#1234).
+fn pad_effects(devices: Vec<Device>, dropped: &mut Vec<String>) -> Vec<Device> {
+    // (the sample itself is the pad's: `rack_pads`)
+    let sampler = |d: &Device| d.kind == "sampler";
+    fn plays(d: &Device, sampler: &dyn Fn(&Device) -> bool) -> bool {
+        sampler(d) || d.chains.iter().any(|c| c.devices.iter().any(|d| plays(d, sampler)))
+    }
+    let mut out = vec![];
+    for mut d in devices {
+        if d.is_rack() && d.is_instrument() {
+            let mine = d.chains.iter().position(|c| c.devices.iter().any(|d| plays(d, &sampler)));
+            for (k, c) in std::mem::take(&mut d.chains).into_iter().enumerate() {
+                if Some(k) == mine {
+                    out.extend(pad_effects(c.devices, dropped));
+                } else {
+                    dropped.extend(c.devices.iter().map(Device::display_name));
+                }
+            }
+        } else if d.is_instrument() || crate::fx::is_midi_fx(&d.kind) {
+            if !sampler(&d) {
+                dropped.push(d.display_name());
+            }
+        } else {
+            out.push(d);
+        }
+    }
+    out
 }
 
 /// The device's settings the reader knows how to carry: Dry/Wet on every device that has a
@@ -2101,6 +2134,29 @@ pub(crate) mod tests {
         let c = &kit.chains[0];
         assert_eq!((c.key_lo, c.key_hi, c.name.as_str()), (38, 38, "Snare"));
         assert_eq!(c.devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>(), ["room_reverb", "saturator"]);
+    }
+
+    /// What a drum pad can't keep is said, and of a rack around its sampler the effects stay (#1234).
+    #[test]
+    fn what_a_drum_pad_drops_is_named() {
+        let branch = |name: &str, note: u8, devs: &str| format!(r#"<DrumBranch><Name><EffectiveName Value="{name}"/></Name><DeviceChain><MidiToAudioDeviceChain><Devices>{devs}</Devices></MidiToAudioDeviceChain></DeviceChain><BranchInfo><ReceivingNote Value="{note}"/></BranchInfo></DrumBranch>"#);
+        let chain = |devs: &str| format!("<InstrumentBranch><DeviceChain><MidiToAudioDeviceChain><Devices>{devs}</Devices></MidiToAudioDeviceChain></DeviceChain></InstrumentBranch>");
+        let racked = format!("<InstrumentGroupDevice><Branches>{}{}</Branches></InstrumentGroupDevice><Reverb/>", chain("<Operator/>"), chain("<OriginalSimpler/><Eq8/><Saturator/>"));
+        let set = format!(
+            r#"<Ableton><LiveSet><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="Drums"/><UserName Value=""/></Name><DeviceChain><DeviceChain><Devices><DrumGroupDevice><Branches>{}{}{}</Branches></DrumGroupDevice></Devices></DeviceChain></DeviceChain></MidiTrack></Tracks></LiveSet></Ableton>"#,
+            branch("Zap", 92, "<MidiPitcher/><Operator/><Saturator/>"),
+            branch("Snare", 90, &racked),
+            branch("Hat", 86, "<OriginalSimpler/><Reverb/>")
+        );
+        let (s, notes) = parse_als_with(&set, Path::new("."), &[], false).unwrap();
+        let kit = &s.tracks[0].devices[0];
+        let kinds = |k: usize| kit.chains[k].devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>();
+        assert_eq!(kit.chains.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Zap", "Snare", "Hat"]);
+        assert_eq!((kinds(0), kinds(2)), (vec!["saturator"], vec!["room_reverb"]));
+        assert_eq!(kinds(1), [DEVICE_MAP.iter().find(|m| m.0 == "Eq8").unwrap().1, "saturator", "room_reverb"], "the effects beside the sampler, then those after the rack");
+        let synth = crate::model::Device::new(1, "fm_synth").unwrap().display_name();
+        let pitch = crate::model::Device::new(1, DEVICE_MAP.iter().find(|m| m.0 == "MidiPitcher").unwrap().1).unwrap().display_name();
+        assert_eq!(notes.skipped_devices, [format!("{synth} (on the drum pad Snare)"), format!("{synth} (on the drum pad Zap)"), format!("{pitch} (on the drum pad Zap)")]);
     }
 
     #[test]

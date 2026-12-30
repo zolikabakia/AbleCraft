@@ -96,7 +96,7 @@ fn socket_name() -> std::io::Result<Name<'static>> {
         // AbleCraft home (ABLECRAFT_HOME, as the check scripts use) has a pipe of its own - a
         // check must never hand its Set to the person's own AbleCraft
         let user = std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
-        let home = std::env::var_os("ABLECRAFT_HOME").map(|h| {
+        let home = crate::prefs::env_dir(std::env::var_os("ABLECRAFT_HOME")).map(|h| {
             use std::hash::{Hash, Hasher};
             let mut s = std::collections::hash_map::DefaultHasher::new();
             h.hash(&mut s);

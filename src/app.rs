@@ -3778,8 +3778,16 @@ impl App {
                 if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv"))
                     && let Ok((Some(d), notes)) = crate::als::load_preset_device(path, &mut self.song)
                         && d.kind != "drum_kit" {
+                            let mut said = vec![];
                             if !notes.skipped_devices.is_empty() {
-                                self.notify(&format!("{}: no AbleCraft version of {}", path.display(), notes.skipped_devices.join(", ")));
+                                said.push(format!("no AbleCraft version of {}", notes.skipped_devices.join(", ")));
+                            }
+                            // (the samples it couldn't open too: it was silent, and nothing said why - #1242)
+                            if let Some(first) = notes.missing_samples.first() {
+                                said.push(format!("{} of its samples couldn't be opened ({first}{}): Locate Missing Samples can find them", notes.missing_samples.len(), if notes.missing_samples.len() > 1 { "..." } else { "" }));
+                            }
+                            if !said.is_empty() {
+                                self.notify(&format!("{}: {}", path.display(), said.join("; ")));
                             }
                             return Some(d);
                         }
@@ -14250,6 +14258,25 @@ mod picked_things_tests {
         app.capture_buf = vec![(None, 60, false, 0, now)];
         app.capture_midi();
         assert_eq!(app.capture_buf.len(), 1);
+    }
+
+    /// A rack preset of the original's dropped in names the samples it couldn't open, beside the
+    /// devices it couldn't bring (#1242).
+    #[test]
+    fn a_dropped_rack_preset_names_its_missing_samples() {
+        let dir = crate::test_dir::TestDir::new("adg-1242");
+        let rack = |devs: &str| format!("<Ableton><GroupDevicePreset><Device><InstrumentGroupDevice><Branches><InstrumentBranch><DeviceChain><MidiToAudioDeviceChain><Devices>{devs}</Devices></MidiToAudioDeviceChain></DeviceChain></InstrumentBranch></Branches></InstrumentGroupDevice></Device></GroupDevicePreset></Ableton>");
+        let simpler = r#"<OriginalSimpler><Player><MultiSampleMap><SampleParts><MultiSamplePart><SampleRef><FileRef><Path Value="Q:/away/Gone Pluck.wav"/></FileRef></SampleRef></MultiSamplePart></SampleParts></MultiSampleMap></Player></OriginalSimpler>"#;
+        for (devs, says, not) in [(simpler.to_string(), vec!["Gone Pluck.wav", "Locate Missing Samples"], "no AbleCraft version"), (format!("{simpler}<SomethingUnknown/>"), vec!["Gone Pluck.wav", "SomethingUnknown"], "\u{1}")] {
+            let p = dir.join("Pluck.adg");
+            std::fs::write(&p, rack(&devs)).unwrap();
+            let mut app = app(1);
+            app.sel.set_track(TrackRef::Track(0));
+            app.add_item(&BrowserItem::Kit(p), DropTarget::Chain);
+            assert!(app.song.tracks[0].devices.iter().any(|d| d.is_rack()), "it comes in: {}", app.status);
+            let notice = app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+            assert!(says.iter().all(|s| notice.contains(s)) && !notice.contains(not), "{notice}");
+        }
     }
 
     /// A note played on the computer keyboard ends when its key comes up, whatever goes on by then:

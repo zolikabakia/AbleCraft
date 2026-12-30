@@ -143,7 +143,7 @@ impl App {
             eui.horizontal(|ui| {
                 let mut key = |ui: &mut egui::Ui, label: &str, v: &mut u8| {
                     ui.label(egui::RichText::new(label).size(10.0).color(DIM()));
-                    let r = ui.add(egui::DragValue::new(v).range(0..=127).speed(0.2).custom_formatter(|x, _| note_name(x as u8)));
+                    let r = ui.add(egui::DragValue::new(v).range(0..=127).clamp_existing_to_range(false).speed(0.2).custom_formatter(|x, _| note_name(x as u8)));
                     *changed |= r.changed();
                 };
                 key(ui, "Keys", &mut z.key_lo);
@@ -151,7 +151,7 @@ impl App {
                 key(ui, "Root", &mut z.root);
                 let mut num = |ui: &mut egui::Ui, label: &str, v: &mut u8| {
                     ui.label(egui::RichText::new(label).size(10.0).color(DIM()));
-                    *changed |= ui.add(egui::DragValue::new(v).range(1..=127).speed(0.3)).changed();
+                    *changed |= ui.add(egui::DragValue::new(v).range(1..=127).clamp_existing_to_range(false).speed(0.3)).changed();
                 };
                 num(ui, "Vel", &mut z.vel_lo);
                 num(ui, "to", &mut z.vel_hi);
@@ -165,7 +165,7 @@ impl App {
                 f(ui, "Gain", &mut z.gain_db, -36.0, 12.0, " dB");
                 let mut pan = z.pan * 50.0;
                 ui.label(egui::RichText::new("Pan").size(10.0).color(DIM()));
-                if ui.add(egui::DragValue::new(&mut pan).range(-50.0..=50.0).speed(0.5)).changed() {
+                if ui.add(egui::DragValue::new(&mut pan).range(-50.0..=50.0).clamp_existing_to_range(false).speed(0.5)).changed() {
                     z.pan = pan / 50.0;
                     *changed = true;
                 }
@@ -177,21 +177,24 @@ impl App {
         if let Some(z) = nd.zones.get_mut(sel) {
             let (sr, dur) = z.sample.data.as_ref().map_or((48_000.0, 0.0), |d| (d.sr.max(1.0) as f64, d.seconds()));
             eui.horizontal(|ui| {
-                // the part it plays, in seconds
+                // the part it plays, in seconds (a sample not found has no length to pick a part of:
+                // the part is shown, and kept for when it is - as a value drawn clamped to nothing it
+                // was wiped - #1283)
+                let here = z.sample.data.is_some();
                 ui.label(egui::RichText::new("Start").size(10.0).color(DIM()));
                 let mut st = z.start as f64 / sr;
                 // (Start stays before End and End after Start: crossed, the zone played one
                 // frame - #527)
                 let end_s = if z.end == 0 { dur } else { z.end as f64 / sr };
                 let st_max = (end_s - 1.0 / sr).max(0.0);
-                if ui.add(egui::DragValue::new(&mut st).range(0.0..=st_max).speed(0.002).max_decimals(3).suffix(" s")).changed() {
+                if ui.add_enabled(here, egui::DragValue::new(&mut st).range(0.0..=st_max).clamp_existing_to_range(false).speed(0.002).max_decimals(3).suffix(" s")).changed() {
                     z.start = (st * sr) as usize;
                     *changed = true;
                 }
                 ui.label(egui::RichText::new("End").size(10.0).color(DIM()));
                 let mut en = if z.end == 0 { dur } else { z.end as f64 / sr };
                 let en_min = ((z.start + 1) as f64 / sr).min(dur);
-                if ui.add(egui::DragValue::new(&mut en).range(en_min..=dur).speed(0.002).max_decimals(3).suffix(" s")).changed() {
+                if ui.add_enabled(here, egui::DragValue::new(&mut en).range(en_min..=dur).clamp_existing_to_range(false).speed(0.002).max_decimals(3).suffix(" s")).changed() {
                     // (0 means "to the sample's end": an End dragged to 0 s is kept a frame past
                     // the Start instead of playing the whole sample - #526)
                     z.end = if en >= dur - 1e-6 { 0 } else { ((en * sr) as usize).max(z.start + 1) };
@@ -208,7 +211,7 @@ impl App {
                 }
                 if z.warp {
                     ui.label(egui::RichText::new("Beats").size(10.0).color(DIM()));
-                    *changed |= ui.add(egui::DragValue::new(&mut z.beats).range(0.25..=256.0).speed(0.05).max_decimals(2)).changed();
+                    *changed |= ui.add(egui::DragValue::new(&mut z.beats).range(0.25..=256.0).clamp_existing_to_range(false).speed(0.05).max_decimals(2)).changed();
                 }
                 ui.separator();
                 for (label, beats) in SLICE_BY {
@@ -517,6 +520,47 @@ mod slice_count_tests {
         drop(view);
         assert_eq!(nd.zones.len(), 4, "sliced in four");
         assert!(line.as_deref().is_some_and(|l| l.starts_with("Zone 1 of 4")), "the line counts them: {line:?}");
+    }
+}
+
+/// A zone's settings are only shown, not edited, until the person changes one: one whose sample
+/// isn't found keeps its Start and End, and values an import left outside a control's range stay
+/// (#1283).
+#[cfg(test)]
+mod shown_zone_tests {
+    use super::*;
+    use crate::app::DetailMode;
+
+    #[test]
+    fn showing_a_zone_changes_nothing() {
+        for (found, end) in [(false, 57_600), (false, 0), (true, 57_600)] {
+            let mut app = App::for_tests();
+            let mut d = app.song.device("multi_sampler").unwrap();
+            let data = std::sync::Arc::new(AudioData::new(48_000.0, vec![vec![0.1f32; 96_000]]));
+            let mut z = Zone::whole(AudioRef { path: "gone.wav".into(), data: found.then_some(data) }, 60);
+            (z.start, z.end, z.loop_start) = (24_000, end, 100);
+            (z.vel_lo, z.warp, z.beats) = (0, true, 0.1);
+            d.zones = vec![z];
+            app.song.tracks[0].devices = vec![d];
+            app.changed();
+            app.finish_edit();
+            let before = serde_json::to_string(&app.song.tracks[0].devices[0]).unwrap();
+            assert!(before.contains("24000"), "{before}");
+            app.sel.set_track(TrackRef::Track(0));
+            app.sel.set_device(Some(0));
+            (app.detail, app.show_detail) = (DetailMode::Devices, true);
+            let steps = app.undo_steps();
+            let mut h = crate::testui::Harness::new(1400.0, 500.0);
+            for _ in 0..4 {
+                h.frame(vec![], &mut |ui| app.detail_view(ui));
+                app.finish_edit();
+            }
+            assert!(h.painted.iter().any(|l| l == "0.500"), "the Start is shown: {:?}", h.painted);
+            assert!(end == 0 || h.painted.iter().any(|l| l.starts_with("1.2")), "the End is shown: {:?}", h.painted);
+            let now = &app.song.tracks[0].devices[0];
+            assert_eq!(serde_json::to_string(now).unwrap(), before, "sample found: {found}, end {end}");
+            assert_eq!(app.undo_steps(), steps, "no undo step");
+        }
     }
 }
 

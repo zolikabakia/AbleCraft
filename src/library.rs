@@ -632,6 +632,9 @@ pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
                 d.state = Some(s.clone());
             }
         });
+        // (on loading too: a preset saved before saving left them out still names tracks and
+        // devices of its old Set - #1210)
+        d.leave_set();
     }
     // (a network path for its sample, outside the preset's own folder, is never touched)
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -675,7 +678,11 @@ pub fn device_of_preset(song: &mut crate::model::Song, f: PresetFile, path: &Pat
             if let Some(s) = &f.sample {
                 match load_audio(s) {
                     Ok(data) => d.sample = Some(AudioRef { path: s.clone(), data: Some(data) }),
-                    Err(_) => missing.push(s.clone()),
+                    // (its path is kept, as everywhere: Locate Missing Samples finds it - #1238)
+                    Err(_) => {
+                        d.sample = Some(AudioRef { path: s.clone(), data: None });
+                        missing.push(s.clone());
+                    }
                 }
             }
             d
@@ -1857,6 +1864,58 @@ mod tests {
         std::fs::write(&old, r#"{"format":"ablecraft-preset","version":1,"name":"Wide","kind":"stereo_utility","params":[["width",200.0]]}"#).unwrap();
         let (d, missing) = device_of_preset(&mut s, load_device_preset(&old).unwrap(), &old).unwrap();
         assert!(d.preset == "Wide" && missing.is_empty() && d.params.contains(&200.0));
+    }
+
+    /// A preset saved while a rack's chains still kept what tied them to their Set loads without
+    /// it: no sidechain, no control of another device moved (#1210).
+    #[test]
+    fn an_older_preset_leaves_its_old_set_behind() {
+        use crate::model::{Chain, Song};
+        let dir = crate::test_dir::TestDir::new("preset-1210");
+        let mut s = Song::empty();
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(7000);
+        let mut lfo = s.device("mod_lfo").unwrap();
+        lfo.mod_target = Some((8000, 1));
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![Chain { devices: vec![comp, lfo], ..Default::default() }];
+        // (written as that build did: `leave_set` not asked)
+        let file = PresetFile { format: "ablecraft-preset".into(), version: 2, name: "Duck".into(), kind: "rack".into(), params: vec![], sample: None, device: Some(rack), states: vec![] };
+        let p = dir.join("Duck.acpreset");
+        std::fs::write(&p, serde_json::to_string(&file).unwrap()).unwrap();
+        // into a Set with tracks and devices of those very ids
+        let mut app = crate::app::App::for_tests();
+        app.song = Song::empty();
+        let t = app.song.add_track(crate::model::TrackKind::Audio, 0);
+        app.song.tracks[t].uid = 7000;
+        app.sel.set_track(crate::model::TrackRef::Track(t));
+        app.add_item(&crate::app::BrowserItem::DevicePreset(p), crate::app::DropTarget::Chain);
+        let d = app.song.tracks[t].devices.last().unwrap_or_else(|| panic!("loaded: {}", app.status));
+        let c = &d.chains[0].devices;
+        assert_eq!((c[0].sidechain, c[1].mod_target), (None, None));
+    }
+
+    /// An older preset (version 1) whose sample can't be opened keeps the sample's path, so
+    /// Locate Missing Samples finds it (#1238).
+    #[test]
+    fn an_older_presets_missing_sample_can_be_found_again() {
+        let dir = crate::test_dir::TestDir::new("preset-1238");
+        let p = dir.join("Old.acpreset");
+        let gone = dir.join("away").join("Pluck.wav");
+        std::fs::write(&p, format!(r#"{{"format":"ablecraft-preset","version":1,"name":"Pluck","kind":"sampler","params":[],"sample":{}}}"#, serde_json::to_string(&gone).unwrap())).unwrap();
+        let mut app = crate::app::App::for_tests();
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        app.sel.set_track(crate::model::TrackRef::Track(t));
+        app.add_item(&crate::app::BrowserItem::DevicePreset(p), crate::app::DropTarget::Chain);
+        let now = |app: &crate::app::App| app.song.tracks[t].devices.last().and_then(|d| d.sample.clone()).expect("its sample is kept");
+        assert!(now(&app).data.is_none() && now(&app).path.ends_with("Pluck.wav"));
+        // the drive is back, under another folder
+        let back = dir.join("back");
+        std::fs::create_dir_all(&back).unwrap();
+        crate::engine::write_render(&vec![0.2f32; 2_000], &back.join("Pluck.wav").to_string_lossy(), 48_000).unwrap();
+        app.relink_from(back);
+        assert!(now(&app).data.is_some(), "found: {}", app.status);
     }
 
     /// A device saved out of a rack's chain or a kit's return leaves its Set behind at every

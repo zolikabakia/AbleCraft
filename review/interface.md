@@ -347,10 +347,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Snap relative to the start of the bar that holds the beat, using song.bar_info, and use the same function in auto_lane_ui (2272).
 
-### - [ ] 1283. Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them (High)
+### - [x] 1283. Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. Start and End, and every other field of a zone, are drawn as they are: a value outside a control's range (or a part of a sample that isn't found) is shown and kept until it is changed by hand; with the sample missing Start and End can't be dragged.
+- **To verify:** `zoneview::shown_zone_tests::showing_a_zone_changes_nothing`
 
 `src/zoneview.rs:194`: With no audio data `dur` is 0, so the End field's range collapses to 0. egui's DragValue clamps the existing value on draw and reports it as changed (End here, Start at line 187; Vel at 154 and Beats at 211 also clamp on draw). Example: Open a Set with a missing sample in a zone set to 0.5-1.2 s and show the zone view. End becomes 0 (whole sample) on the first frame and Start becomes 0 on the next, as an unasked edit and undo step. After the sample is relinked, the zone plays the whole file.
 
@@ -466,10 +468,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep the point in place with `mid_f = at + (0.5 - pointer_fraction) / zoom`.
 
-### - [ ] 1296. Tags a person adds to a sample disappear or land on other files when samples share a name (Medium)
+### - [x] 1296. Tags a person adds to a sample disappear or land on other files when samples share a name (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. The person's tags are kept by what the item is (as favorites are), not by its name; tags kept by name before are read as they were and carried over to every row that showed them. #625 and #686 kept the name and only added its other spelling.
+- **To verify:** `browser::tag_and_key_tests::a_tag_stays_with_its_file`
 
 `src/browser.rs:1142`: `user_tags` is keyed by the name shown, which becomes `folder/name` in All once two samples have the same name. Example: Tag Kick.wav in All, then add a second folder that also holds a Kick.wav. In All the first now shows as 808/Kick.wav and its tag is gone, while in Samples both files show the tag.
 

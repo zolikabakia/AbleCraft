@@ -345,15 +345,24 @@ thread_local! {
 }
 
 pub fn app_dir() -> PathBuf {
+    app_dir_by(|k| std::env::var_os(k))
+}
+
+/// The folder an environment variable names; one set to nothing counts as not set (as the XDG
+/// standard says): taken as a path it was the folder AbleCraft was started from (#1243).
+pub fn env_dir(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    value.filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// `app_dir`, with the environment's variables read by `var`.
+fn app_dir_by(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let dir = |k: &str| env_dir(var(k));
     // a separate home (for test runs), so they never touch the real settings or autosaves
-    if let Some(home) = std::env::var_os("ABLECRAFT_HOME") {
-        return PathBuf::from(home);
+    if let Some(home) = dir("ABLECRAFT_HOME") {
+        return home;
     }
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(std::env::temp_dir);
+    // (an XDG folder has to be a whole path; one that isn't is passed over, as the standard says)
+    let base = dir("APPDATA").or_else(|| dir("XDG_CONFIG_HOME").filter(|d| d.is_absolute())).or_else(|| dir("HOME").map(|h| h.join(".config"))).unwrap_or_else(std::env::temp_dir);
     base.join("AbleCraft")
 }
 
@@ -499,6 +508,7 @@ impl Prefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     /// A '1 Bar' metronome saved before (as that bar's beats) comes back as one bar of the
     /// signature in force; the other choices stay.
@@ -511,6 +521,28 @@ mod tests {
         assert_eq!(click_rhythm(0.5), 0.5);
         assert_eq!(click_rhythm(0.0), 0.0);
         assert_eq!(click_rhythm(f64::NAN), 0.0);
+    }
+
+    /// A variable set to nothing counts as not set: AbleCraft keeps its folder where it always is,
+    /// not in the one it was started from (#1243).
+    #[test]
+    fn an_empty_variable_names_no_folder() {
+        let root = std::env::temp_dir();
+        let at = |vars: &[(&str, &Path)]| {
+            let vars: Vec<(String, std::ffi::OsString)> = vars.iter().map(|(k, v)| (k.to_string(), v.as_os_str().to_owned())).collect();
+            app_dir_by(move |k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()))
+        };
+        let (none, home) = (Path::new(""), root.join("me"));
+        let usual = home.join(".config").join("AbleCraft");
+        assert_eq!(at(&[("HOME", &home)]), usual);
+        for empty in ["XDG_CONFIG_HOME", "ABLECRAFT_HOME", "APPDATA"] {
+            assert_eq!(at(&[(empty, none), ("HOME", &home)]), usual, "{empty} empty");
+        }
+        assert_eq!(at(&[("XDG_CONFIG_HOME", Path::new("config")), ("HOME", &home)]), usual, "not a whole path");
+        assert!(at(&[("XDG_CONFIG_HOME", none), ("HOME", none)]).is_absolute());
+        // and the ones that name a folder are used
+        assert_eq!(at(&[("XDG_CONFIG_HOME", &root), ("HOME", &home)]), root.join("AbleCraft"));
+        assert_eq!(at(&[("ABLECRAFT_HOME", &root), ("HOME", &home)]), root);
     }
 
     fn temp_dir(name: &str) -> crate::test_dir::TestDir {

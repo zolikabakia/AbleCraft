@@ -582,12 +582,16 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
         let file = dir.join(&r.sample);
         let fs = file.to_string_lossy().to_string();
         let data = cache.entry(fs.clone()).or_insert_with(|| crate::model::load_audio(&fs).ok()).clone();
-        let Some(data) = data else {
+        // (one not found keeps its zone, with the sample's path and no sound: Locate Missing
+        // Samples finds it later - #1237. Not one on another computer, which isn't asked for)
+        if data.is_none() {
             if !missing.contains(&r.sample) {
                 missing.push(r.sample.clone());
             }
-            continue;
-        };
+            if !crate::library::may_open(&file, &[dir]) {
+                continue;
+            }
+        }
         // (transposing the sound up is the same as its root key down; past the ends of the keys,
         // the rest goes into the tuning, so the pitch stays right)
         let want = r.key_center as f32 - r.transpose;
@@ -608,7 +612,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
         };
         let loop_start = ls.filter(|ls| *ls >= start && (end == 0 || *ls < end)).map_or(0, |ls| ls - start);
         dev.zones.push(Zone {
-            sample: AudioRef { path: fs, data: Some(data) },
+            sample: AudioRef { path: fs, data },
             key_lo: r.lokey,
             key_hi: r.hikey,
             root,
@@ -628,7 +632,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
         // (a release not given: a sampled instrument rings on a little after the key comes up)
         envelopes.push(((r.lokey, r.hikey), [r.attack.unwrap_or(0.001).max(0.0), r.decay.unwrap_or(0.0).max(0.0), (r.sustain.unwrap_or(100.0) / 100.0).clamp(0.0, 1.0), r.release.unwrap_or(0.0).max(0.0)]));
     }
-    if dev.zones.is_empty() {
+    if dev.zones.iter().all(|z| z.sample.data.is_none()) {
         return Err(format!("{}: none of its {} samples were found ({}...)", path.display(), missing.len(), missing.first().cloned().unwrap_or_default()));
     }
     if regions.iter().all(|r| r.release.is_none()) {
@@ -651,6 +655,43 @@ mod tests {
             w.write_sample(((i as f32 * 0.05).sin() * 8000.0) as i16).unwrap();
         }
         w.finalize().unwrap();
+    }
+
+    /// A zone whose sample isn't found stays, with its keys and its sample's path: it plays once
+    /// Locate Missing Samples finds it (#1237). A sample on another computer is not kept to be asked
+    /// for, and an instrument with none of its samples is refused as before.
+    #[test]
+    fn a_zone_with_a_missing_sample_can_be_found_again() {
+        let dir = crate::test_dir::TestDir::new("sfz-1237");
+        write_tone(&dir.join("low.wav"), 4_800);
+        let text = "<region> sample=low.wav lokey=0 hikey=59 pitch_keycenter=48\n<region> sample=high.wav lokey=60 hikey=127 lovel=20 pitch_keycenter=72 volume=-3\n";
+        std::fs::write(dir.join("Keys.sfz"), text).unwrap();
+        let mut app = crate::app::App::for_tests();
+        app.song = Song::empty();
+        let (dev, missing) = load(&mut app.song, &dir.join("Keys.sfz")).unwrap();
+        assert_eq!(missing, ["high.wav"]);
+        assert_eq!(dev.zones.len(), 2);
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        app.song.tracks[t].devices = vec![dev];
+        // through a save, as a Set keeps it
+        app.song = serde_json::from_str(&serde_json::to_string(&app.song).unwrap()).unwrap();
+        app.song.reload_audio(&[]);
+        app.song.fix();
+        let new = dir.join("copied");
+        std::fs::create_dir_all(&new).unwrap();
+        write_tone(&new.join("high.wav"), 9_600);
+        app.relink_from(new);
+        let z = &app.song.tracks[t].devices[0].zones[1];
+        assert_eq!((z.key_lo, z.key_hi, z.root, z.vel_lo, z.gain_db), (60, 127, 72, 20, -3.0));
+        assert_eq!(z.sample.data.as_ref().map(|d| d.ch()[0].len()), Some(9_600), "{}", app.status);
+        std::fs::write(dir.join("None.sfz"), "<region> sample=a.wav\n<region> sample=b.wav\n").unwrap();
+        assert!(load(&mut app.song, &dir.join("None.sfz")).unwrap_err().contains("none of its 2 samples"));
+        #[cfg(windows)]
+        {
+            std::fs::write(dir.join("Net.sfz"), "<region> sample=low.wav\n<region> sample=\\\\nobody.invalid\\share\\x.wav\n").unwrap();
+            let (dev, missing) = load(&mut app.song, &dir.join("Net.sfz")).unwrap();
+            assert_eq!((dev.zones.len(), missing.len()), (1, 1));
+        }
     }
 
     /// A name defined again takes its new value from there on, also inside included files and
@@ -954,7 +995,7 @@ mod tests {
         let (dev, missing) = load(&mut song, &dir.join("Keys.sfz")).unwrap();
         assert_eq!(dev.kind, "multi_sampler");
         assert_eq!(dev.preset, "Keys");
-        assert_eq!(dev.zones.len(), 2);
+        assert_eq!((dev.zones.len(), dev.zones[2].sample.data.is_some()), (3, false), "the missing one keeps its zone");
         assert_eq!(missing, vec!["gone.wav".to_string()]);
         let z = &dev.zones[1];
         assert_eq!((z.key_lo, z.key_hi, z.vel_hi, z.root), (60, 72, 90, 66));

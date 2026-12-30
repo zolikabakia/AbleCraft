@@ -12,19 +12,23 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Compare the first peak with silence (or with the peaks before `first`).
 
-### - [ ] 1210. A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids (Low)
+### - [x] 1210. A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 17:36 UTC, commit `2ba86ae7` (Validation of cycle 14)
+- **Fixed:** 2026-12-30 20:13 UTC. `load_device_preset` drops what ties a preset's devices to their old Set (`leave_set`) on loading too, so presets saved before #1090's last fix, which only looked at saving, come in without it.
+- **To verify:** `library::tests::an_older_preset_leaves_its_old_set_behind`
 
 `src/library.rs:630`: A version 2 preset saved before 2ba86ae7 still loads with the sidechains and modulator targets of its old Set in its rack chains: they are cleared only on saving (`leave_set` in `save_device_preset_in`). Seen in a temporary test. Example: A rack with a sidechained compressor was saved as a preset with the build of earlier on 2026-12-30. Loaded into another Set, the compressor still has the old track id 7000 and listens to whatever track has that id there; an LFO in it likewise keeps its old target.
 
 **Fix:** Call `leave_set` on the device in `load_device_preset` too, after the patches are put back.
 
-### - [ ] 1234. A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word (Medium)
+### - [x] 1234. A drum pad in a Live Set that plays a synth, or a sampler inside an Instrument Rack, loses devices without a word (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. What a drum pad can't keep (a synth, a MIDI effect, a rack's other chains) is named in the import's list with its pad; the effects beside a sampler inside an instrument rack stay on the pad.
+- **To verify:** `als::tests::what_a_drum_pad_drops_is_named`
 
 `src/als.rs:925`: In the `drum_kit` branch, `holder.devices.retain(...)` drops every instrument, including any rack with an instrument in it, and nothing goes into `notes.skipped_devices`. Example: A Live drum rack has a pad with Operator on it, and another pad with an Instrument Rack holding Simpler, EQ Eight and Saturator. The Operator pad opens empty and silent. The other pad plays its raw sample without the EQ and Saturator. The opening message lists nothing as skipped, though the module promises that devices without a counterpart are listed.
 
@@ -48,19 +52,23 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Treat `legato` as another region to leave out, as #503 does for release triggers.
 
-### - [ ] 1237. An SFZ zone whose sample isn't found is dropped for good (Medium)
+### - [x] 1237. An SFZ zone whose sample isn't found is dropped for good (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. A zone whose sample isn't found is kept, with its keys, levels and the sample's path; Locate Missing Samples fills it in. One on another computer that may not be opened is still left out, and an SFZ with none of its samples is still refused.
+- **To verify:** `sfz::tests::a_zone_with_a_missing_sample_can_be_found_again`, `sfz::tests::an_instrument_becomes_one_multi_sampler`
 
 `src/sfz.rs:591`: `load` does `continue` when the data is missing, so the zone's path, keys and velocities never reach the device, and Locate Missing Samples has nothing to find. Kits and drum racks keep the path since #654 and #1091. Example: A piano SFZ is loaded while part of its Samples folder hasn't been copied yet, and the message says 12 samples weren't found. The person copies them and runs Locate Missing Samples. It has no record of them, so those keys stay silent, and the saved Set has lost the zones. The instrument has to be loaded again and its edits redone.
 
 **Fix:** Push the zone with `AudioRef { path, data: None }` and still name the sample as missing.
 
-### - [ ] 1238. An older device preset (version 1) whose sample can't be opened loses the sample's path (Medium)
+### - [x] 1238. An older device preset (version 1) whose sample can't be opened loses the sample's path (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. A version 1 preset whose sample can't be opened keeps the sample's path (no sound), so Locate Missing Samples finds it.
+- **To verify:** `library::tests::an_older_presets_missing_sample_can_be_found_again`
 
 `src/library.rs:678`: In `device_of_preset` the error arm only records the name and leaves `d.sample` as None. Example: A Sampler preset saved before version 2 is loaded while its sample drive is unplugged. The device comes in empty. After the drive is back, Locate Missing Samples doesn't find it, and saving the Set stores a Sampler with no sample.
 
@@ -93,19 +101,23 @@ progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(
 
 **Fix:** Take the root from the WAV's `smpl` chunk (`wav_loop` already reads that chunk) for `sample`. For `pitch_keytrack=0`, make one zone per key with its own root, or add key tracking to the zone, or at least say it isn't supported.
 
-### - [ ] 1242. Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them (Low)
+### - [x] 1242. Dropping in a rack or device preset (.adg/.adv) with missing samples says nothing about them (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. The notice after a rack preset is dropped in also names the samples that couldn't be opened, and points to Locate Missing Samples.
+- **To verify:** `app::picked_things_tests::a_dropped_rack_preset_names_its_missing_samples`
 
 `src/app.rs:3699`: The caller of `als::load_preset_device` reports only `notes.skipped_devices` and ignores `notes.missing_samples`. The kit path just below does report them. Example: An Instrument Rack preset whose Simpler sample is on another drive is dragged onto a MIDI track. The rack appears and is silent, with no message that a sample is missing or that Locate Missing Samples could find it.
 
 **Fix:** Name the missing samples in the same notice, as `kit_missing_text` does.
 
-### - [ ] 1243. On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from (Medium)
+### - [x] 1243. On Linux and macOS, an empty `XDG_CONFIG_HOME` makes AbleCraft keep its settings, autosaves and libraries in whatever folder it was started from (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:13 UTC. One helper (`prefs::env_dir`) reads every folder variable, and one set to nothing counts as not set, for the settings folder, the single-instance lock and the Linux menu entry.
+- **To verify:** `prefs::tests::an_empty_variable_names_no_folder`
 
 `src/prefs.rs:354`: `app_dir` takes the empty value as a path, so the result is the relative path `AbleCraft`. An empty `ABLECRAFT_HOME` does the same. Example: A shell profile or launcher exports `XDG_CONFIG_HOME=` with no value, which the XDG standard says to treat as unset. Started from ~/Music, AbleCraft writes ~/Music/AbleCraft with a fresh config. Started from another folder, it seems to have lost its settings, User Library and crash-recovery copies. The single-instance socket moves too, so a second launch opens a second window.
 
