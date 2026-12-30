@@ -111,37 +111,37 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1266. A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied (High)
+### - [x] 1266. A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied (High)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), partial:** Delete, Undo, Copy, Duplicate on device, track and return and the default track are right, and both tests fail with each taken out. But Duplicate Chain in a rack (src/rackview.rs:316-324) copies the chain without `take_patches`: run through the menu, the copy got an old patch ("patch 2") while the original kept "mine". To fix: call `self.take_patches(c.devices.iter_mut())` on the copy before `renew_device_ids`, and add this case to `copies_of_a_plug_in_have_its_patch`.
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 19:47 UTC. Before a Set without a running plug-in goes to the engine, its patch goes into every step of the history that has it (`keep_leaving_patches`: every delete, Undo and Redo); Duplicate, the clipboard, Save as Default Track and Save as Default Preset take the patch as it is now (`take_patches`). #1046 and #1090 added the patch to single commands and missed the others; the first part now sits where every edit reaches the engine.
-- **To verify:** `patch_tests::undo_brings_a_plug_in_back_with_its_patch`, `patch_tests::copies_of_a_plug_in_have_its_patch`
+- **Fixed:** 2026-12-30 19:47 UTC. Before a Set without a running plug-in goes to the engine, its patch goes into every step of the history that has it (`keep_leaving_patches`: every delete, Undo and Redo); Duplicate, the clipboard, Save as Default Track and Save as Default Preset take the patch as it is now (`take_patches`). #1046 and #1090 added the patch to single commands and missed the others; the first part now sits where every edit reaches the engine. 2026-12-30 23:37 UTC: After the validation: Duplicate Chain takes the plug-ins' patches as they are now. A copy made inside a Set goes through one of two functions, `own_devices` (devices, a chain) and `own_track` (a track, a return), which take the patches and give the new ids together; Duplicate on a track, a group and a return use them too. Every other command that copies devices was looked through: Extract Chain, Group, Ungroup and moves keep the running plug-in, and scripts use the same commands
+- **To verify:** `patch_tests::copies_of_a_plug_in_have_its_patch` (through the rack's menu, also with the plug-in in a rack inside the chain, a group's Duplicate, a script), `every_copy_of_devices_is_made_where_the_patch_is_taken` (fails when a new place copies devices by itself)
 
 `src/app.rs:2797`: The Set in memory holds only an old copy of the plug-in's own patch, or none, because only saving a file (in a throwaway copy), Freeze, renders and Save Preset fetch the current one. #1046 and #1090 fixed those cases, but not delete_track, delete_picked_device (3471), duplicate_track (2836), set_clipboard's callers, or Cut and Copy in the device menu (src/detail.rs:641). Example: Load a VST3 synth, choose a patch in its own window that its parameters do not fully describe, then delete the track and press Undo: the new plug-in instance starts from the old or missing state, and the patch is gone. Duplicate Track gives a copy with the wrong sound in the same way.
 
 **Fix:** Call keep_hosted_states() before a hosted plug-in is removed, duplicated or copied.
 
-### - [ ] 1272. Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats (Medium)
+### - [x] 1272. Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), partial:** The code is right: run 3 s after the process began, the same steps pass with the fix and fail with stamps in beats again. But the named test, run on its own, still passes with the fix out, because the clock has only just started and scaling a time near 0 changes nothing (src/recording_tests.rs:346; it adds its hour to the stamps by hand). To fix: let the test's clock itself start far from 0, for instance a test-only offset in `idle_secs`, instead of adding to `capture_buf`.
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 19:35 UTC. Capture MIDI remembers keys in seconds and turns them into beats once, at the tempo of the moment of capture; keys played while the Set runs keep their beat.
-- **To verify:** `recording_tests::capture_midi_survives_a_tempo_change`
+- **Fixed:** 2026-12-30 19:35 UTC. Capture MIDI remembers keys in seconds and turns them into beats once, at the tempo of the moment of capture; keys played while the Set runs keep their beat. 2026-12-30 23:37 UTC: After the validation: the code is as it was; the test's own clock now starts an hour in (`TEST_IDLE_SECS`), so it fails with the fix out also when run on its own, which was tried
+- **To verify:** `cargo test capture_midi_survives_a_tempo_change` alone, with stamps in beats again: it fails
 
 `src/app.rs:2475`: Example: After an hour open, play a phrase and change the tempo from 120 to 119 in the middle: later stamps jump back 60 beats, so Capture gets notes with negative or huge lengths in the wrong order.
 
 **Fix:** Stamp in seconds and convert to beats once, when capturing.
 
-### - [ ] 1282. After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change (Medium)
+### - [x] 1282. After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), partial:** Dragged clips and selections, automation points and the insert marker are right, and the test fails with each taken out. Still beside the bar lines (4/4 to 3/4 at beat 4, 1-bar grid, lines at 4, 7, 10): Shift+Right from 4 selects 4-8, Right moves the selected bar 4-7 to 8-11 (src/app.rs:6795-6822, steps by the plain grid), and a double-click at 7.5 makes a clip at 4 instead of 7 (src/arrange.rs:615, floors to multiples of the grid). To fix: use `grid_lines(g).step(..)` for the selection's edges and start, and the grid line at or before the pointer for the new clip.
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 20:20 UTC. What is snapped in the Arrangement (clips, selections, markers, loop, automation points, the insert marker by the arrow keys) lands on the grid lines as they are drawn: they start again at every bar line, and a grid of bars follows each signature's bars (`Song::grid_lines`).
-- **To verify:** `arrange::menu_delete_tests::snapping_follows_the_bar_lines`
+- **Fixed:** 2026-12-30 20:20 UTC. What is snapped in the Arrangement (clips, selections, markers, loop, automation points, the insert marker by the arrow keys) lands on the grid lines as they are drawn: they start again at every bar line, and a grid of bars follows each signature's bars (`Song::grid_lines`). 2026-12-30 23:37 UTC: After the validation: Shift and the arrow keys on a time selection, the arrow keys moving one, and a double-click making a clip (its start and its length) follow the lines drawn after a time signature change. So do the other places that multiplied a step: Insert Empty MIDI Clip (menu and command), the loop brace's ends when dragged as near each other as they go, a control surface's Rewind and Forward, Add Locator, Copy to Arrangement, and recording into the Arrangement (where a new clip starts, how long it is, how it grows, record quantization)
+- **To verify:** `what_is_put_on_the_timeline_follows_the_bar_lines` (arrange.rs), `recorded_clips_follow_the_bar_lines` (recording_tests.rs); each of the 16 places was taken out on its own and its test failed
 
 `src/arrange.rs:409`: Example: A 4/4 Set changes to 3/4 after one bar, with a 1-bar grid: bar lines are drawn at 4, 7 and 10, but a dragged clip snaps to 4, 8 and 12.
 

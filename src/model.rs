@@ -2295,6 +2295,18 @@ impl GridLines {
         if beat - a < b - beat { a } else { b }
     }
 
+    /// The line at `beat`, or the last before it.
+    pub fn at(&self, beat: f64) -> f64 {
+        self.around(beat).0
+    }
+
+    /// As `step`, but no nearer than a sixteenth note where the grid is that wide: as short as a
+    /// loop or a selection from `beat` gets.
+    pub fn apart(&self, beat: f64, on: bool) -> f64 {
+        let to = self.step(beat, on);
+        if (to - beat).abs() < self.grid.min(0.25) - 1e-6 { self.step(to, on) } else { to }
+    }
+
     /// The line after `beat`, or before it.
     pub fn step(&self, beat: f64, on: bool) -> f64 {
         if on { self.around(beat + 1e-6).1 } else { self.around((beat - 1e-6).max(0.0)).0 }
@@ -3353,6 +3365,11 @@ impl Song {
     /// The arrangement's grid lines for a grid of `grid` beats, to snap to.
     pub fn grid_lines(&self, grid: f64) -> GridLines {
         GridLines { grid, bar: self.bar_len(), sigs: self.sig_changes.clone() }
+    }
+
+    /// The arrangement's bar lines.
+    pub fn bar_lines(&self) -> GridLines {
+        self.grid_lines(self.bar_len())
     }
 
     /// The time signature in force at `beat` (see the test below).

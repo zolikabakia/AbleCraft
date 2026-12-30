@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1273 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 37 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
 | Numbered findings | 1319 | 1273 fully verified (96 %) |
 
@@ -287,12 +287,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Fixed in part | 2026-12-30 19:09 | 2026-12-30 19:47 |  |
+| 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 23:37 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed in part | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
-| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed in part | 2026-12-30 19:09 | 2026-12-30 20:20 |  |
+| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 23:37 |  |
+| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 23:37 |  |
 | 1286 | Interface | Medium | The Automation Arm button does nothing | Fixed in part | 2026-12-30 19:20 | 2026-12-30 21:52 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |

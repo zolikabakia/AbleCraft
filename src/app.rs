@@ -206,9 +206,10 @@ pub fn version_text() -> String {
 }
 
 /// Writes a recorded note at `beat0` into `clips` (a lane of the arrangement): into the clip
-/// already there, or a new four-bar "Recording" clip from the bar it starts in.
+/// already there, or a new four-bar "Recording" clip from the bar it starts in (`bars`: the
+/// Set's bar lines).
 #[allow(clippy::too_many_arguments)]
-fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, pitch: u8, len: f64, vel: u8) {
+fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bars: &crate::model::GridLines, beat0: f64, pitch: u8, len: f64, vel: u8) {
     let idx = match clips.iter().position(|a| beat0 >= a.start && beat0 < a.start + a.len) {
         Some(i) => i,
         None => {
@@ -216,9 +217,11 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
             // of a clip still playing there, to four bars on or the next clip - never over
             // one, #538)
             let prev_end = clips.iter().filter(|a| a.start <= beat0).map(|a| a.start + a.len).fold(f64::MIN, f64::max);
-            let start = ((beat0 / bar).floor() * bar).max(prev_end).min(beat0);
+            let bar = bars.at(beat0);
+            let start = bar.max(prev_end).min(beat0);
             let next = clips.iter().filter(|a| a.start > beat0).map(|a| a.start).fold(f64::MAX, f64::min);
-            let len = (bar * 4.0).min(next - start).max(1.0 / 64.0);
+            let four = (0..4).fold(bar, |b, _| bars.step(b, true)) - bar;
+            let len = four.min(next - start).max(1.0 / 64.0);
             let mut c = Clip::midi("Recording", color, len);
             c.looping = false;
             clips.push(ArrClip::new(start, len, c));
@@ -239,7 +242,10 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bar: f64, beat0: f64, p
         st + el
     };
     if !a.clip.looping && start + len > a.clip.length {
-        crate::model::set_clip_len(&mut a.clip, ((start + len) / bar).ceil() * bar);
+        // (to the bar line after the note)
+        let end = bars.at(beat0 + len - 1e-6);
+        let to = if end < beat0 + len - 1e-6 { bars.step(end, true) } else { end };
+        crate::model::set_clip_len(&mut a.clip, st + a.offset + to - a.start);
         // (grown no further than the next clip on the lane - #538)
         a.len = a.len.max(a.clip.length - st - a.offset).min((next - a.start).max(a.len));
     }
@@ -2571,6 +2577,10 @@ impl App {
     /// A clock in seconds that runs while the transport is stopped (for Capture MIDI timing: in
     /// beats, a tempo change moved every stamp made after it - #1272).
     pub fn idle_secs(&self) -> f64 {
+        #[cfg(test)]
+        if let Some(t) = TEST_IDLE_SECS.with(|t| t.get()) {
+            return t;
+        }
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
     }
@@ -2938,12 +2948,11 @@ impl App {
     }
 
     pub fn duplicate_track(&mut self, i: usize) {
-        // (its hosted plug-ins' patches as they are now, for the copies - #1266)
-        self.keep_hosted_states();
         // (a group with everything inside it, after its last track, the copies in the copied
         // group)
         if self.song.tracks.get(i).is_some_and(|t| t.is_group) {
             let mut block = self.song.track_block(i);
+            self.take_patches(block.iter_mut().flat_map(|t| t.devices.iter_mut()));
             block[0].name = format!("{} Copy", block[0].name);
             let at = i + block.len();
             let root = self.song.tracks[i].group;
@@ -2952,13 +2961,8 @@ impl App {
             self.changed();
             return;
         }
-        if let Some(t) = self.song.tracks.get(i).cloned() {
-            let mut t = t;
-            let from = t.uid;
-            t.uid = self.song.uid();
-            // (every device a new id - inside racks too - with the copy's lanes and modulators
-            // pointing at its own devices, not the original's)
-            self.song.renew_copy_ids(&mut t, from);
+        if let Some(mut t) = self.song.tracks.get(i).cloned() {
+            self.own_track(&mut t);
             t.name = format!("{} Copy", t.name);
             t.fresh_clip_ids();
             self.song.tracks.insert(i + 1, t);
@@ -3776,14 +3780,13 @@ impl App {
         }
         let Some(mut c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() else { return };
         c.id = crate::model::new_clip_id();
-        let bar = self.song.bar_len();
         // (not before the song start: during a count-in the playhead is still short of it)
-        let at = ((self.rv.beat / bar).floor() * bar).max(0.0);
+        let (bar, at, _) = self.song.bar_info(self.rv.beat.max(0.0));
         // (what it plays: with Loop off, to its End marker - #1157)
         let len = crate::model::once_len(&c);
         // (in place of what lay there, as a paste: not on top of it - #538)
         self.song.tracks[t].put_clip(ArrClip::new(at, len, c));
-        self.status = format!("Clip placed in the arrangement at bar {}", (at / bar) as i64 + 1);
+        self.status = format!("Clip placed in the arrangement at bar {}", bar + 1);
         self.changed();
     }
 
@@ -4576,14 +4579,15 @@ impl App {
 
     /// Writes a played note into the clip each armed track is playing, or into the arrangement.
     fn record_note(&mut self, targets: &[u64], pitch: u8, mut clock0: f64, mut beat0: f64, len: f64, vel: u8) {
-        let bar = self.song.bar_len();
+        let bars = self.song.bar_lines();
         // record quantization: pull note starts onto the grid chosen in Preferences
         let q = self.prefs.record_quant;
         let played = (clock0, clock0 + len);
         let mut wrote = false;
         if q > 0.0 {
             clock0 = (clock0 / q).round() * q;
-            beat0 = (beat0 / q).round() * q;
+            // (in the Arrangement onto the lines drawn there - #1282)
+            beat0 = self.song.grid_lines(q).nearest(beat0);
         }
         for uid in targets {
             let Some(ti) = self.song.tracks.iter().position(|t| t.uid == *uid) else { continue };
@@ -4620,7 +4624,7 @@ impl App {
                 wrote = true;
                 let tr = &mut self.song.tracks[ti];
                 let color = tr.color;
-                record_into(&mut tr.arrangement, color, bar, beat0, pitch, len, vel);
+                record_into(&mut tr.arrangement, color, &bars, beat0, pitch, len, vel);
                 // take lanes showing: this pass's notes also go into a take of their own, its
                 // part of the timeline comped from it
                 if tr.show_takes {
@@ -4632,7 +4636,7 @@ impl App {
                             k
                         }
                     };
-                    record_into(&mut tr.takes[lane].clips, color, bar, beat0, pitch, len, vel);
+                    record_into(&mut tr.takes[lane].clips, color, &bars, beat0, pitch, len, vel);
                     let end = beat0 + len;
                     for (k, l) in tr.takes.iter_mut().enumerate() {
                         l.comped = crate::model::ranges_without(&l.comped, beat0, end);
@@ -5103,6 +5107,24 @@ impl App {
                 }
             });
         }
+    }
+
+    /// Makes `devices`, just copied from the open Set to go into it, a copy of its own: with the
+    /// patches its hosted plug-ins have now, and new ids. A command that copies devices within
+    /// the Set does it here or with `own_track` (Duplicate Chain gave new ids alone, and an old
+    /// patch - #1266).
+    pub(crate) fn own_devices(&mut self, devices: &mut [Device]) {
+        self.take_patches(devices.iter_mut());
+        self.song.renew_device_ids(devices);
+    }
+
+    /// As `own_devices`, for a whole track: every device a new id - inside racks too - with the
+    /// copy's lanes and modulators pointing at its own devices, not the original's.
+    pub(crate) fn own_track(&mut self, t: &mut Track) {
+        self.take_patches(t.devices.iter_mut());
+        let from = t.uid;
+        t.uid = self.song.uid();
+        self.song.renew_copy_ids(t, from);
     }
 
     /// As `set_json`, for `song` (the open Set, or the last step kept).
@@ -5867,8 +5889,9 @@ impl App {
 
     pub fn add_locator(&mut self) {
         let b = if self.rv.playing { self.rv.beat } else { self.start_marker };
-        let bar = self.song.bar_len();
-        let b = (b / bar * 4.0).round() / 4.0 * bar;
+        // (to the nearest quarter of the bar it is in)
+        let (_, start, bar) = self.song.bar_info(b.max(0.0));
+        let b = start + ((b - start) / bar * 4.0).round() / 4.0 * bar;
         let n = self.song.locators.len() + 1;
         self.song.locators.push(Locator { beat: b, name: format!("Locator {n}") });
         self.song.locators.sort_by(|a, b| a.beat.total_cmp(&b.beat));
@@ -6768,23 +6791,24 @@ impl App {
             View::Arrange => {
                 let g = self.arr_grid();
                 if dx != 0 {
-                    let d = dx as f64 * g;
+                    // (to the grid lines before or after, as they are drawn - #1282)
+                    let (lines, on) = (self.song.grid_lines(g), dx > 0);
                     match self.arr_sel {
                         // Shift: the edge away from where it grew moves (it grows or shrinks by a
                         // grid step): its start when it grew leftwards from the insert marker -
                         // only its end moved, so a second Shift+Left did nothing (#977)
                         Some((a, b, t0, t1)) if shift => {
                             if (b - self.start_marker).abs() < 1e-9 && a < b {
-                                let na = (a + d).min(b - g).max(0.0);
+                                let na = lines.step(a, on).min(lines.apart(b, false));
                                 self.arr_sel = Some((na, b, t0, t1));
                             } else {
-                                let nb = (b + d).max(a + g);
+                                let nb = lines.step(b, on).max(lines.apart(a, true));
                                 self.arr_sel = Some((a, nb, t0, t1));
                             }
                         }
                         // a time selection moves along
                         Some((a, b, t0, t1)) => {
-                            let na = (a + d).max(0.0);
+                            let na = lines.step(a, on);
                             self.arr_sel = Some((na, na + (b - a), t0, t1));
                             self.set_position(na);
                         }
@@ -6792,16 +6816,13 @@ impl App {
                             // a selection grows from the insert marker
                             let a = self.start_marker;
                             let ti = if let TrackRef::Track(t) = self.sel.track() { t } else { 0 };
-                            if d > 0.0 {
-                                self.arr_sel = Some((a, a + d, ti, ti));
-                            } else if a + d >= 0.0 {
-                                self.arr_sel = Some((a + d, a, ti, ti));
+                            let to = lines.step(a, on);
+                            if to != a {
+                                self.arr_sel = Some((a.min(to), a.max(to), ti, ti));
                             }
                         }
                         None => {
-                            // (the grid line before or after, as they are drawn - #1282)
-                            let nb = self.song.grid_lines(g).step(self.start_marker, dx > 0);
-                            self.set_position(nb);
+                            self.set_position(lines.step(self.start_marker, on));
                         }
                     }
                     return true;
@@ -7087,10 +7108,8 @@ impl App {
             Act::Stop => self.stop_pressed(),
             Act::Record => self.toggle_record(),
             Act::Rewind | Act::Forward => {
-                let bar = self.song.bar_len();
                 let at = if self.rv.playing { self.rv.beat } else { self.start_marker };
-                let to = if a == Act::Rewind { ((at - 1e-6) / bar).floor() * bar } else { (at / bar).floor() * bar + bar };
-                self.set_position(to.max(0.0));
+                self.set_position(self.song.bar_lines().step(at, a == Act::Forward));
             }
             Act::Jog(steps) => {
                 // a quarter beat a step
@@ -8720,6 +8739,9 @@ impl Collected {
 
 #[cfg(test)]
 thread_local! {
+    /// The clock `idle_secs` reads in a test that sets it: one just started reads next to 0, where
+    /// a time counted wrong is as good as a right one (#1272).
+    pub(crate) static TEST_IDLE_SECS: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
     /// For tests on this thread: what the running plug-in of a device id would give as its
     /// patch (no test loads a real plug-in).
     pub(crate) static TEST_HOSTED_STATE: std::cell::RefCell<HashMap<u64, Vec<u8>>> = std::cell::RefCell::new(HashMap::new());
@@ -9797,7 +9819,7 @@ mod app_tests {
         assert!(!overlaps(&app.song.tracks[t].arrangement), "Copy to Arrangement");
         // a note recorded just before a clip: the new Recording clip stops where that one starts
         let mut lane = vec![ArrClip::new(bar * 2.0, bar, clip("c"))];
-        super::record_into(&mut lane, [0, 0, 0], bar, bar * 1.5, 60, 0.5, 100);
+        super::record_into(&mut lane, [0, 0, 0], &app.song.bar_lines(), bar * 1.5, 60, 0.5, 100);
         assert!(!overlaps(&lane), "a recorded note's clip: {:?}", lane.iter().map(|a| (a.start, a.len)).collect::<Vec<_>>());
     }
 
@@ -13508,7 +13530,7 @@ mod app_tests {
     #[test]
     fn recording_and_dragging_respect_the_clip_parts() {
         let mut clips = vec![ArrClip { offset: 8.0, ..ArrClip::new(8.0, 8.0, { let mut c = Clip::midi("r", [0, 0, 0], 16.0); c.looping = false; c }) }];
-        record_into(&mut clips, [0, 0, 0], 4.0, 8.0, 60, 1.0, 100);
+        record_into(&mut clips, [0, 0, 0], &Song::empty().bar_lines(), 8.0, 60, 1.0, 100);
         assert_eq!(clips[0].clip.notes[0].start, 8.0, "at the part played, not at clip beat 0");
         let mut app = App::for_tests();
         let t = app.song.add_track(TrackKind::Midi, 0);

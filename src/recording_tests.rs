@@ -348,20 +348,54 @@ fn capture_midi_survives_a_tempo_change() {
     app.song = Song::empty();
     app.song.add_track(TrackKind::Midi, 0);
     app.sel.set_track(TrackRef::Track(0));
+    // (an hour after the start, a second apart, half a second long)
+    let at = |s: f64| TEST_IDLE_SECS.with(|t| t.set(Some(3_600.0 + s)));
     app.song.tempo = 120.0;
+    at(0.0);
     key(&mut app, 60, true);
+    at(0.5);
     key(&mut app, 60, false);
     app.song.tempo = 60.0;
+    at(1.0);
     key(&mut app, 64, true);
+    at(1.5);
     key(&mut app, 64, false);
-    // (an hour after the start, a second apart, half a second long)
-    for (k, s) in [3_600.0, 3_600.5, 3_601.0, 3_601.5].into_iter().enumerate() {
-        app.capture_buf[k].4 += s;
-    }
+    at(2.0);
     app.capture_midi();
+    TEST_IDLE_SECS.with(|t| t.set(None));
     let c = app.song.tracks[0].slots.iter().flatten().next().expect("a clip");
     let got: Vec<(u8, f64)> = c.notes.iter().map(|n| (n.pitch, (n.len * 100.0).round() / 100.0)).collect();
     assert_eq!(got, [(60, 0.5), (64, 0.5)]);
     let gap = c.notes[1].start - c.notes[0].start;
     assert!((gap - 1.0).abs() < 0.05, "a second apart at 60 BPM: {gap}");
+}
+
+/// Notes recorded past a time signature change (at beat 4) go into clips on the bar lines drawn: a
+/// new one four bars long from the line before the note, one running on past its clip's end takes
+/// the clip to the next line, and record quantization puts them on the beats of their bar (#1282).
+#[test]
+fn recorded_clips_follow_the_bar_lines() {
+    let play = |num: u32, den: u32, quant: f64, from: f64, to: f64, clip: Option<ArrClip>| {
+        let dir = crate::test_dir::TestDir::new("rec-1282");
+        let (mut app, m, _) = recording(&dir, from);
+        app.song.sig_changes = vec![crate::model::SigChange { beat: 4.0, num, den }];
+        app.song.tracks[m].show_takes = true;
+        app.song.tracks[m].arrangement = clip.into_iter().collect();
+        app.prefs.record_quant = quant;
+        key(&mut app, 60, true);
+        at(&mut app, to);
+        key(&mut app, 60, false);
+        let t = &app.song.tracks[m];
+        let spans = |c: &[ArrClip]| c.iter().map(|a| (a.start, a.len, a.clip.length)).collect::<Vec<_>>();
+        (spans(&t.arrangement), spans(&t.takes[0].clips), recorded(&app, m))
+    };
+    // 3/4: lines at 4, 7, 10, 13, 16, 19
+    let four = vec![(7.0, 12.0, 12.0)];
+    assert_eq!(play(3, 4, 0.0, 8.0, 8.5, None), (four.clone(), four, vec![(60, 8.0, 0.5)]));
+    let mut c = Clip::midi("a", [0, 0, 0], 3.0);
+    c.looping = false;
+    assert_eq!(play(3, 4, 0.0, 6.5, 8.5, Some(ArrClip::new(4.0, 3.0, c))).0, [(4.0, 6.0, 6.0)]);
+    // 7/8: lines at 4, 7.5, 11; the beats of the second bar at 7.5, 8.5, 9.5 and 10.5
+    let (clips, _, notes) = play(7, 8, 1.0, 8.25, 9.25, None);
+    assert_eq!((clips[0].0, notes[0].1), (7.5, 8.5));
 }

@@ -183,6 +183,15 @@ impl App {
         self.changed();
     }
 
+    /// Where Insert Empty MIDI Clip puts it in the Arrangement, and how long it is: the time
+    /// selection, or a bar at the insert mark, as long as bars are there (#1282).
+    pub(crate) fn new_clip_span(&self) -> (f64, f64) {
+        match self.arr_sel {
+            Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
+            _ => (self.start_marker, self.song.bar_info(self.start_marker).2),
+        }
+    }
+
     pub fn insert_empty_midi_clip(&mut self) {
         // (each branch hands the exact track that gets the clip to its primitive, which refuses
         // a frozen one and says so by name - #780; a frozen MIDI track has become an audio
@@ -191,10 +200,7 @@ impl App {
         if self.view == crate::app::View::Arrange {
             if let TrackRef::Track(t) = self.sel.track()
                 && self.song.tracks.get(t).is_some_and(|x| x.takes_midi_clips()) {
-                    let (start, len) = match self.arr_sel {
-                        Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
-                        _ => (self.start_marker, self.song.bar_len()),
-                    };
+                    let (start, len) = self.new_clip_span();
                     self.arr_new_midi_clip(t, start, len);
                     return;
                 }

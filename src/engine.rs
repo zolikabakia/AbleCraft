@@ -14250,6 +14250,19 @@ mod playing_alloc_tests {
             total.1 += frees;
         }
         assert_eq!(total, (0, 0), "40 times 8 blocks of busy chords");
+        // Bounce's copies still to come have their room before anything plays: the 400 blocks above
+        // let a list that began with none grow first, unseen (#1253)
+        let waiting = |rt: &Rt| {
+            let d = rt.tracks[&s.tracks[t].uid].devs.iter().find(|d| d.kind == "midi_bounce").unwrap();
+            (d.mfx.pending.len(), d.mfx.pending.capacity())
+        };
+        let mut rt = test_rt("bounce", &s);
+        let (_, room) = waiting(&rt);
+        let most = (0..1_600).map(|_| {
+            rt.render(128);
+            waiting(&rt).0
+        }).max().unwrap();
+        assert!(most > 40 && waiting(&rt).1 == room, "{most} waiting at once: room for {room} made up front, {} at the end", waiting(&rt).1);
     }
 
     /// Moving Track Delay while playing asks the audio thread for no memory: the line got its

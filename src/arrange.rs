@@ -426,7 +426,7 @@ impl App {
         // Snap to Grid off: positions follow the pointer freely (a 1/128 note's precision)
         let snap_on = self.arr_snap;
         let lines = self.song.grid_lines(grid);
-        let snap = move |b: f64| if snap_on { lines.nearest(b) } else { (b * 32.0).round() / 32.0 };
+        let snap = |b: f64| if snap_on { lines.nearest(b) } else { (b * 32.0).round() / 32.0 };
 
         // lanes: tracks (plus their automation lanes), then returns and main
         let mut lanes: Vec<(TrackRef, LaneKind, f32, f32)> = vec![];
@@ -609,9 +609,10 @@ impl App {
             // under the pointer and opens it
             if resp.double_clicked() && kind == TrackKind::Midi
                 && let (TrackRef::Track(ti), Some(p)) = (tr, resp.interact_pointer_pos()) {
-                    let g = if snap_on { grid } else { 0.25 };
-                    let start = ((x2b(p.x) / g).floor() * g).max(0.0);
-                    self.arr_new_midi_clip(ti, start, bar);
+                    let b = x2b(p.x);
+                    let start = if snap_on { lines.at(b) } else { ((b * 4.0).floor() / 4.0).max(0.0) };
+                    // (a bar long where it is - #1282)
+                    self.arr_new_midi_clip(ti, start, self.song.bar_info(start).2);
                 }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| self.arr_lane_menu(ui, tr));
             self.hint(&resp, "Arrangement Lane", "Click to set the insert mark; drag to select time across tracks; double-click a MIDI track to make an empty clip. Right-click for the grid, loop and clip commands. Ctrl+wheel zooms; Alt+wheel makes the track taller or shorter.");
@@ -1113,14 +1114,16 @@ impl App {
                 Drag::LoopStart if down => {
                     let end = self.song.loop_start + self.song.loop_len;
                     // (`min`/`max`, not `clamp`: a loop shorter than a grid step can't panic)
-                    let ns = snap(pointer_beat).min(end - grid.min(end)).max(0.0);
+                    let most = if snap_on { lines.apart(end, false) } else { end - grid.min(end) };
+                    let ns = snap(pointer_beat).min(most).max(0.0);
                     if crate::model::moved(&mut self.song.loop_start, ns) {
                         self.song.loop_len = end - ns;
                         self.changed();
                     }
                 }
                 Drag::LoopEnd if down => {
-                    let ne = snap(pointer_beat).max(self.song.loop_start + grid);
+                    let least = if snap_on { lines.apart(self.song.loop_start, true) } else { self.song.loop_start + grid };
+                    let ne = snap(pointer_beat).max(least);
                     let len = ne - self.song.loop_start;
                     if crate::model::moved(&mut self.song.loop_len, len) {
                         self.changed();
@@ -2125,10 +2128,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         ui.separator();
         if ctx_item(ui, "Insert Empty MIDI Clip", &crate::commands::keys("create.midi_clip"), midi)
             && let TrackRef::Track(ti) = tr {
-                let (start, len) = match self.arr_sel {
-                    Some((a, b, _, _)) if b - a > 1e-6 => (a, b - a),
-                    _ => (self.start_marker, bar),
-                };
+                let (start, len) = self.new_clip_span();
                 self.arr_new_midi_clip(ti, start, len);
             }
         ui.separator();
@@ -3949,6 +3949,103 @@ mod menu_delete_tests {
         frame(&mut app, vec![press(q, false)]);
         frame(&mut app, vec![]);
         assert_eq!(app.arr_sel.map(|r| r.0), Some(7.0), "the time selection");
+    }
+
+    /// What the keys, the menus, the loop brace's ends and a control surface put on the timeline is on
+    /// the bar lines drawn, past a time signature change too: 4/4 to 3/4 at beat 4, lines at 0, 4, 7
+    /// and 10 (#1282).
+    #[test]
+    fn what_is_put_on_the_timeline_follows_the_bar_lines() {
+        use crate::model::{SigChange, Song};
+        use crate::surface::Act;
+        let set = |num: u32, den: u32| {
+            let (mut app, mut h) = arrange();
+            app.song = Song::empty();
+            app.song.sig_changes = vec![SigChange { beat: 4.0, num, den }];
+            app.song.add_track(TrackKind::Midi, 0);
+            app.song.fix();
+            (app.arr_snap, app.arr_fixed, app.arr_zoom, app.main_focus) = (true, Some(4.0), 40.0, true);
+            app.sel.set_track(TrackRef::Track(0));
+            app.changed();
+            app.finish_edit();
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            drop(view);
+            (app, h)
+        };
+        let key = |app: &mut App, right: bool, shift: bool| {
+            app.arrow_key(if right { egui::Key::ArrowRight } else { egui::Key::ArrowLeft }, shift);
+            app.arr_sel.map(|s| (s.0, s.1))
+        };
+        // Shift and the arrows, from the insert marker to its right, then to its left
+        let (mut app, _) = set(3, 4);
+        app.start_marker = 4.0;
+        assert_eq!([true, true, false, false].map(|r| key(&mut app, r, true)), [Some((4.0, 7.0)), Some((4.0, 10.0)), Some((4.0, 7.0)), Some((4.0, 7.0))]);
+        (app.arr_sel, app.start_marker) = (None, 7.0);
+        assert_eq!([false, false, true, true].map(|r| key(&mut app, r, true)), [Some((4.0, 7.0)), Some((0.0, 7.0)), Some((4.0, 7.0)), Some((4.0, 7.0))]);
+        (app.arr_sel, app.start_marker) = (None, 0.0);
+        assert_eq!(key(&mut app, false, true), None, "nothing before the start");
+        // the selection carried on by the arrows
+        app.arr_sel = Some((4.0, 7.0, 0, 0));
+        assert_eq!([true, false, false].map(|r| key(&mut app, r, false)), [Some((7.0, 10.0)), Some((4.0, 7.0)), Some((0.0, 3.0))]);
+        // a double-click on the empty lane, and Insert Empty MIDI Clip in its menu and by its command
+        let clips = |app: &App| app.song.tracks[0].arrangement.iter().map(|a| (a.start, a.len, a.clip.length)).collect::<Vec<_>>();
+        for (beat, clip) in [(7.5, (7.0, 3.0, 3.0)), (1.0, (0.0, 4.0, 4.0))] {
+            for menu in [false, true] {
+                let (mut app, mut h) = set(3, 4);
+                let lane = lane_of(&app, 0);
+                let at = egui::pos2(x_of(&app, lane, beat), lane.center().y);
+                let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+                h.click(at, menu, &mut view);
+                if menu {
+                    assert!(h.click_label("Insert Empty MIDI Clip", &mut view), "{:?}", h.labels());
+                } else {
+                    h.click(at, false, &mut view);
+                }
+                drop(view);
+                assert_eq!(clips(&app), [clip], "at {beat}, by the menu: {menu}");
+            }
+        }
+        let (mut app, _) = set(3, 4);
+        app.start_marker = 7.0;
+        assert!(app.run_command(&egui::Context::default(), "create.midi_clip"));
+        assert_eq!(clips(&app), [(7.0, 3.0, 3.0)]);
+        // the loop's ends dragged as near each other as they go
+        for (end, from, to, want) in [("loop_e", 10.0, 1.0, (4.0, 3.0)), ("loop_s", 4.0, 13.0, (7.0, 3.0))] {
+            let (mut app, mut h) = set(3, 4);
+            (app.song.loop_start, app.song.loop_len) = (4.0, 6.0);
+            app.finish_edit();
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let mut at = h.rect_of(egui::Id::new(end)).expect("the loop's end").center();
+            let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![press(at, true)], &mut view);
+            for _ in 0..9 {
+                at.x += (to - from) as f32 * 40.0 / 9.0;
+                h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            }
+            h.frame(vec![press(at, false)], &mut view);
+            drop(view);
+            assert_eq!((app.song.loop_start, app.song.loop_len), want, "{end}");
+        }
+        // a control surface's Forward and Rewind, Add Locator, Copy to Arrangement
+        let (mut app, _) = set(3, 4);
+        app.start_marker = 4.0;
+        let went = [Act::Forward, Act::Forward, Act::Rewind, Act::Rewind, Act::Rewind].map(|a| {
+            app.surface_act(a);
+            app.start_marker
+        });
+        assert_eq!(went, [7.0, 10.0, 7.0, 4.0, 0.0]);
+        app.start_marker = 8.6;
+        app.add_locator();
+        assert_eq!(app.song.locators[0].beat, 8.5, "a quarter of the bar from 7 to 10");
+        app.song.tracks[0].slots = vec![Some(Clip::midi("s", [0, 0, 0], 3.0))];
+        app.rv.beat = 9.0;
+        app.clip_to_arrangement(0, 0);
+        assert_eq!((clips(&app)[0].0, app.status.as_str()), (7.0, "Clip placed in the arrangement at bar 3"));
     }
 
     /// The Arrangement's loop brace pressed and moved by less than a grid step is no edit (#1166).

@@ -50,17 +50,36 @@ fn plugins_of(devs: &[Device]) -> Vec<u64> {
     out
 }
 
-/// The menu of the device panel at `k`, its entry `entry` clicked.
-fn device_menu(app: &mut App, entry: &str) {
+/// The device panels drawn, and what to draw them again with.
+fn panels(app: &mut App) -> (crate::testui::Harness, impl FnMut(&mut egui::Ui)) {
     app.detail = DetailMode::Devices;
     app.show_detail = true;
     let mut h = crate::testui::Harness::new(1400.0, 700.0);
     let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
     h.frame(vec![], &mut view);
     h.frame(vec![], &mut view);
+    (h, view)
+}
+
+/// The menu of the first chain of the rack that is the track's first device, its entry `entry`
+/// clicked.
+fn chain_menu(app: &mut App, entry: &str) {
+    let rack = app.song.tracks[0].devices[0].uid;
+    let (mut h, mut view) = panels(app);
+    let row = h.rect_of(egui::Id::new(("rk_ch", rack, 0usize))).expect("the chain's row");
+    h.click(row.center(), true, &mut view);
+    assert!(h.click_label(entry, &mut view), "{entry} in {:?}", h.labels());
+    drop(view);
+    app.finish_edit();
+}
+
+/// The menu of the device panel at `k`, its entry `entry` clicked.
+fn device_menu(app: &mut App, entry: &str) {
+    let (mut h, mut view) = panels(app);
     let title = h.find("Device Options").or_else(|| h.find("Stand-in")).unwrap_or_else(|| panic!("the panel: {:?}", h.labels()));
     h.click(title.center(), false, &mut view);
     assert!(h.click_label(entry, &mut view), "{entry} in {:?}", h.labels());
+    drop(view);
     app.finish_edit();
 }
 
@@ -128,8 +147,9 @@ fn undo_brings_a_plug_in_back_with_its_patch() {
     mine(&app, uid, "the step that added it");
 }
 
-/// Duplicate and Copy and Paste - of the device, its track, its return - give a plug-in with the
-/// patch of the one copied, and so does a new track from Save as Default Track (#1266).
+/// Duplicate and Copy and Paste - of the device, its chain in a rack, its track, its track's group,
+/// its return, and by a script - give a plug-in with the patch of the one copied, and so does a new
+/// track from Save as Default Track (#1266).
 #[test]
 fn copies_of_a_plug_in_have_its_patch() {
     let copy = |app: &App, uid: u64, what: &str| {
@@ -137,7 +157,39 @@ fn copies_of_a_plug_in_have_its_patch() {
         assert_eq!(all.len(), 1, "{what}: one copy");
         mine(app, all[0], what);
     };
-    let ways: [Way; 6] = [
+    let ways: [Way; 10] = [
+        ("Duplicate Chain in the rack's menu", |a| {
+            device_menu(a, "Group");
+            chain_menu(a, "Duplicate Chain");
+        }),
+        ("Duplicate Chain with the plug-in in a rack in the chain", |a| {
+            device_menu(a, "Group");
+            let mut outer = a.song.device("rack").unwrap();
+            let inner = a.song.tracks[0].devices.remove(0);
+            outer.chains = vec![crate::model::Chain { devices: vec![inner], ..Default::default() }];
+            a.song.tracks[0].devices.push(outer);
+            a.changed();
+            a.finish_edit();
+            chain_menu(a, "Duplicate Chain");
+        }),
+        ("Duplicate on the track's group", |a| {
+            a.sel.set_device(None);
+            let g = a.song.group_tracks(&[0]).expect("a group");
+            a.changed();
+            a.finish_edit();
+            a.duplicate_tracks(&[g]);
+        }),
+        ("Duplicate by a script", |a| {
+            a.mcp.ctx = Some(egui::Context::default());
+            a.script.doc.replace("app.select{track = 0}\napp.command('edit.duplicate')\n");
+            a.script_start(false, crate::script::Author::Person).expect("it starts");
+            for _ in 0..100_000 {
+                a.script_slice();
+                if a.script.run.is_none() {
+                    break;
+                }
+            }
+        }),
         ("Duplicate on the device", |a| a.duplicate_selected()),
         ("Copy in its menu, and Paste", |a| {
             device_menu(a, "Copy");
@@ -226,4 +278,47 @@ fn a_change_in_a_plug_ins_window_is_asked_about() {
         }
         assert_eq!(v(&app), new, "the Set has the control as it was left");
     }
+}
+
+/// Every place that gives copied devices ids of their own is one known here: either it has taken
+/// the plug-ins' patches as they are now, or what it copies comes from elsewhere than the open Set.
+/// A new command that copies devices uses `App::own_devices` or `App::own_track` (#1266: the
+/// commands had the patch taken one by one, and one was missed).
+#[test]
+fn every_copy_of_devices_is_made_where_the_patch_is_taken() {
+    let known = [
+        // taken there
+        "app.rs own_devices",
+        "app.rs own_track",
+        "app.rs duplicate_track",
+        // taken when it was copied, saved as the default track, or saved as a preset
+        "app.rs put_device_copy",
+        "app.rs paste",
+        "app.rs insert_track_as",
+        "library.rs device_of_preset",
+        // a template's track
+        "app.rs add_item",
+    ];
+    let Ok(dir) = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")) else { return };
+    let mut seen = std::collections::BTreeSet::new();
+    for f in dir.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        // (the model has the functions themselves, and their tests)
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "model.rs" {
+            continue;
+        }
+        let mut within = String::new();
+        for l in crate::test_dir::repo_text(&format!("src/{name}")).unwrap().lines() {
+            let code = l.trim_start();
+            if let Some((before, after)) = code.split_once("fn ")
+                && before.split(' ').all(|w| w.is_empty() || w.starts_with("pub") || w == "unsafe")
+            {
+                within = after.split(['(', '<']).next().unwrap().to_string();
+            }
+            if !code.starts_with("//") && [".renew_device_ids(", ".renew_copy_ids(", ".insert_track_block("].iter().any(|c| code.contains(c)) {
+                seen.insert(format!("{name} {within}"));
+            }
+        }
+    }
+    assert_eq!(seen, known.iter().map(|k| k.to_string()).collect(), "copies made elsewhere: see this test's comment");
 }

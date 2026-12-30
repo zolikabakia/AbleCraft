@@ -1479,15 +1479,24 @@ pub(crate) mod tests {
     #[test]
     fn an_unwarped_transposed_clip_plays_its_own_part() {
         for (coarse, fine, secs) in [(12, 0, 2.0f64), (-12, 0, 8.0), (0, 50, 4.0 / 2f64.powf(0.5 / 12.0)), (0, 0, 4.0)] {
+            // (in the Arrangement too, two beats a second, with a second's fade in and half a one out)
+            let end = secs * 2.0;
             let set = format!(r#"<?xml version="1.0" encoding="UTF-8"?>
 <Ableton MajorVersion="5" MinorVersion="12.0_12049"><LiveSet><Tracks>
 <AudioTrack Id="8"><Name><EffectiveName Value="1 Audio"/><UserName Value=""/></Name><TrackGroupId Value="-1"/><DeviceChain><MainSequencer><ClipSlotList>
 <ClipSlot Id="0"><ClipSlot><Value><AudioClip Id="0" Time="0"><Name Value="a"/><IsWarped Value="false"/><Loop><LoopStart Value="10"/><LoopEnd Value="14"/><StartRelative Value="0"/><LoopOn Value="false"/></Loop>
 <PitchCoarse Value="{coarse}"/><PitchFine Value="{fine}"/><SampleRef><FileRef><Path Value="gone.wav"/></FileRef></SampleRef></AudioClip></Value></ClipSlot></ClipSlot>
-</ClipSlotList></MainSequencer></DeviceChain></AudioTrack>
+</ClipSlotList><ClipTimeable><ArrangerAutomation><Events>
+<AudioClip Id="1" Time="0"><CurrentStart Value="0"/><CurrentEnd Value="{end}"/><Name Value="b"/><IsWarped Value="false"/><Loop><LoopStart Value="10"/><LoopEnd Value="14"/><StartRelative Value="0"/><LoopOn Value="false"/></Loop>
+<Fades><FadeInLength Value="1"/><FadeOutLength Value="0.5"/></Fades><PitchCoarse Value="{coarse}"/><PitchFine Value="{fine}"/><SampleRef><FileRef><Path Value="gone.wav"/></FileRef></SampleRef></AudioClip>
+</Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain></AudioTrack>
 </Tracks><MainTrack><DeviceChain><Mixer><Volume><Manual Value="1"/></Volume><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#);
             let (mut song, _) = parse_als_with(&set, Path::new("."), &[], false).expect("opens");
             assert_eq!(song.tempo, 120.0);
+            // (the fades are lengths of the file: as much shorter or longer as the clip)
+            let a = &song.tracks[0].arrangement[0];
+            let (fi, fo) = (end / 4.0, end / 8.0);
+            assert!((a.len - end).abs() < 1e-9 && (a.fade_in - fi).abs() < 1e-9 && (a.fade_out - fo).abs() < 1e-9, "transposed {coarse}, {fine}: fades of {} and {} beats for {fi} and {fo}", a.fade_in, a.fade_out);
             // the file: a tone only from second 10 to second 14
             let sr = 48_000.0f32;
             let x: Vec<f32> = (0..20 * 48_000).map(|i| if (480_000..672_000).contains(&i) { (i as f32 * 0.06).sin() * 0.5 } else { 0.0 }).collect();

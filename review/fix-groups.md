@@ -117,7 +117,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1213 (High - fixed and verified): Grouping a hosted plug-in into a rack while it runs puts its patch back to the one last stored in the Set, or to its defaults if none was stored
-- #1266 (High - fixed in part): A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied
+- #1266 (High - fixed, not yet verified): A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied
 - #1278 (Medium - fixed and verified): Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified
 
 ## 79. Files keep everything and say what is missing (1 High, 5 Medium, 2 Low)
@@ -259,7 +259,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1233 (High - fixed and verified): A long arrangement clip whose sample is missing can freeze the window
 - #1280 (Medium - fixed and verified): The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value
-- #1282 (Medium - fixed in part): After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change
+- #1282 (Medium - fixed, not yet verified): After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change
 
 ## 78. SFZ and SoundFont playback rules (3 Medium, 1 Low)
 
@@ -314,7 +314,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1263 (High - fixed and verified): Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them
 - #1264 (High - fixed and verified): Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine
 - #1265 (High - fixed and verified): Quitting or opening another Set during an audio recording can lose the take without a question
-- #1272 (Medium - fixed in part): Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats
+- #1272 (Medium - fixed, not yet verified): Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats
 - #1275 (Medium - fixed and verified): Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets
 - #1284 (High - fixed and verified): Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved
 

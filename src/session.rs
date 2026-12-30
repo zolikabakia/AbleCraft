@@ -1936,10 +1936,7 @@ impl App {
     /// gets a send to it at the same level as to the original.
     pub fn duplicate_return(&mut self, i: usize) {
         let Some(mut t) = self.song.returns.get(i).cloned() else { return };
-        self.take_patches(t.devices.iter_mut());
-        let from = t.uid;
-        t.uid = self.song.uid();
-        self.song.renew_copy_ids(&mut t, from);
+        self.own_track(&mut t);
         t.name = format!("{} Copy", t.name);
         self.song.returns.push(t);
         let n = self.song.returns.len();

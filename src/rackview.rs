@@ -316,8 +316,7 @@ impl App {
         if let Some(ci) = dup_chain.and_then(|ci| chain_in(d, nd, ci))
             && let Some(mut c) = nd.chains.get(ci).cloned() {
             c.name = format!("{} Copy", c.name);
-            // (every device in it a new id, inside racks and kit returns too)
-            self.song.renew_device_ids(&mut c.devices);
+            self.own_devices(&mut c.devices);
             nd.chains.insert(ci + 1, c);
             // (the macros on the chains after it stay on their own chains)
             nd.macros_after_chain_insert(ci + 1);
