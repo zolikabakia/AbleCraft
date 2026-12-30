@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(31).md`](../ISSUES(31).md).
+progress and the Work list of every finding are in [`ISSUES(169).md`](../ISSUES(169).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -98,3 +98,394 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 **Language (decided by the person, 2026-12-28):** Lua, in its Luau version, embedded with the `mlua` crate. It is small, made for running untrusted scripts inside a program (sandbox, a hook to stop a running script, a memory limit), easy to read, known in audio from REAPER, and AIs write it well. To check first: its C++ part builds on every platform the project ships for, and its licence is listed. The same language, window and names in AudioCraft (its #883), so scripts feel the same in both; share the code between the two if CraftLibs is a fit.
 
 **Fix:** build it in two rounds: (1) the script engine with one undo step, trial run, limits and the MCP tools; (2) the window with shared editing and saved scripts. **Tests:** a script's edits undo in one step; an error halfway leaves the Set as it was; an endless loop and a memory hog are stopped; files, network and programs are out of reach; the AI's change does not overwrite the person's typing; a trial run changes nothing.
+
+### - [ ] 1084. During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/plugins.rs:668`: `info_seen` compares ids exactly, but the host returns the plug-in's local id when the Set names the class in the other byte order. The remembered table is therefore never found under the Set's id. Example: A Set saved on macOS with a VST3 plug-in is opened on Windows and plays. The person clicks Rescan Plug-Ins: while it runs, `info(id)` misses the cache and returns `None`, so the device shows as missing and its knobs don't respond until the scan ends.
+
+**Fix:** Remember the table under the requested id as well, or compare with `same_plugin`.
+
+### - [ ] 1085. Keyboard shortcuts used in a plug-in's window also play notes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/plugkeys.rs:43`: `key_down` reads each note key from the system without looking at Ctrl, Alt or the Windows key, and its caller `plugin_window_keys` (src/app.rs) doesn't check them either. Example: The computer MIDI keyboard is on and a synth's editor is in front. The person presses Ctrl+S or Ctrl+A in the plug-in: S or A also plays a note on the selected track, and is recorded if recording is on.
+
+**Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
+
+### - [ ] 1139. A script that is still running when another Set is opened replaces that new Set with the old one when it ends (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:4359`: `replace_song` neither stops the run nor bumps `edit_gen`, and `script_finish` (src/scriptview.rs:404) checks only `edit_gen` and `change_pending()`. Example: Start a script that takes several frames, then use File > Open on B.able. When the script ends, the edited copy of Set A becomes `song` while `path` is B's file, so Ctrl+S writes Set A over B.
+
+Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another Set while a script runs lets the script overwrite the newly opened Set. The check at the end of a run compares only `edit_gen` and `change_pending()`, but `App::replace_song` (New, Open, demo, template) raises only `set_gen`, clears the pending flags and leaves the run going. Fix: stop the run in `replace_song`, or keep `set_gen` at the start of the run and refuse to apply when it differs; add a test that opens a Set mid-run. Example: The person starts a script that takes a few seconds and edits the Set, then opens song B before it ends. B is put in place with `edit_gen` unchanged and nothing pending. When the script ends, `self.song` becomes the old Set A plus the script's edits, while `self.path` is B's file. The next Ctrl+S writes A over B's file.
+
+**Fix:** Stop the run in `replace_song`, or record `set_gen` at the start and compare it in `script_finish`.
+
+### - [ ] 1140. Freezing an armed track leaves it armed, with no Arm button shown to switch it off, and what it then records is lost (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5397`: `freeze_track` never clears `arm` and turns the track into an audio track, so with Record on it records from the sound card. `place_audio_takes` (line 7074) then places the take with no frozen check, and `keep_frozen_clips` puts the old clips back. Example: Arm a track with clips, freeze it, press Record and play, then stop. The track records an audio take, the message says it was recorded, and the take is removed again because the track is frozen.
+
+**Fix:** Clear `arm` when freezing, and have recording and take placement skip frozen tracks.
+
+### - [ ] 1141. Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:2839`: The engine keeps the recording slot as a row number in `slot_rec`; `insert_scene` and `delete_scene` move the slots, the mappings and the Jump actions but not that number, and `place_slot_take` writes to it without looking. Example: Record into scene 3 of an armed audio track, click the track's clip in scene 1 and choose Insert Scene. The clip from scene 2 is now in row 3, and when the recording ends the take replaces it.
+
+**Fix:** Remap `slot_rec` with the rows, or finish the take first.
+
+### - [ ] 1142. Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5137`: `copy(true)` puts the focused clip on the clipboard and then calls `delete_selected`, which deletes every Ctrl+clicked clip. The slot-block case above it guards against this, but the Arrangement case does not. Example: Ctrl+click three Arrangement clips, press Ctrl+X, move the insert marker and press Ctrl+V. One clip comes back and the other two are gone unless the cut is undone.
+
+**Fix:** Delete only the clip that was copied, or put all the picked clips on the clipboard.
+
+### - [ ] 1143. Double-clicking a warp marker does not remove it, although its hint says it does (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/detail.rs:1550`: In `audio_editor` the full-size click target `warp_bg` is registered after the marker handles, and egui gives a click to the widget registered last, so the marker's `double_clicked()` is never true. Example: Open a warped audio clip and double-click a warp marker. A marker on the sixteenth grid stays; for one off the grid, a second marker is added at the nearest sixteenth.
+
+**Fix:** Register `warp_bg` before the marker loop, as was done for the group fold button (#926).
+
+### - [ ] 1144. Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/detail.rs:1426`: `clip_envelopes_edit` keeps the last dragged point's number in `cenv_drag` for ever, and once Alt is up the `dragged() && !alt_edit` branch uses that old number. Example: Add or drag point 1 in an envelope, then Alt+drag the line between points 3 and 4 and release Alt first. Point 1 takes the pointer's value and moves as far towards it as its neighbours allow.
+
+**Fix:** Remove `cenv_drag` when a drag stops, and keep the mode chosen when the drag began until it ends.
+
+### - [ ] 1145. The playhead over an unlinked clip envelope shows the wrong place (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/detail.rs:1328`: `clip_envelopes_edit` calls `clip_playhead(sel, len)`, which returns the clip's own looped position capped at the envelope's length, while the engine plays the envelope at elapsed time modulo its own length (`AutoLane`, src/model.rs:895). Example: Unlink an envelope and set it to 4 beats in a 16-beat clip. The playhead crosses once, then sits at the right edge for 12 beats while the envelope loops three more times.
+
+**Fix:** For an unlinked envelope, use the time since the clip started, modulo `unlinked`.
+
+### - [ ] 1146. With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/detail.rs:2324`: The greyed-note test uses the raw click position against the whole note rectangle `nr`, which can run under the key column and the clip panel, and it ignores the focused clip's notes and any popup on top. Example: Pick two MIDI clips where the other one has a long note that starts left of the visible grid. Click a piano key or a clip panel control at that note's height: the editor jumps to the other clip and the picked notes are dropped.
+
+**Fix:** Test `nr.intersect(grid_r)`, and only when the grid background received the click.
+
+### - [ ] 1147. Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/detail.rs:2718`: The key handler in `piano_roll` clamps each note to pitch 0..127 and start 0 on its own, and each press starts from the already clamped values. Example: Select notes at beats 0 and 1 with a one-beat grid and press Left, then Right. They end up together at beat 1. Shift+Up on a chord near the top likewise puts its notes on the same pitch.
+
+**Fix:** Limit the step once for the whole selection so that every note moves by the same amount.
+
+### - [ ] 1148. Delete can remove a locator picked earlier instead of the track or device picked since (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:3296`: `delete_selected` takes `sel_locator` first whenever no clip is selected, and neither `pick_track_header` (line 5743) nor picking a device clears it. Example: In the Arrangement, click a locator, then a track's title or a device, and press Delete. The locator is deleted and the track or device stays.
+
+**Fix:** Clear `sel_locator` whenever a track, device or lane is picked.
+
+### - [ ] 1149. A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:3965`: The Sample branch of `add_item` turns only `ArrLane` into a beat and drops the one in `NewTrackAt(beat)`, which the Clip branch handles. Example: In the Arrangement, drag a sample or a desktop audio file into the empty space below the tracks at bar 5. A new track appears with an empty lane, and the clip is only visible in the Session View.
+
+**Fix:** Match `DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat)`.
+
+### - [ ] 1150. A note being heard from the note editor can sound without end when the editor goes away (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:2392`: `release_stuck_notes` lets go of a held piano key (`pr_key`) but not of `pr_audition`, whose note-off is sent only inside `piano_roll`. Example: With the listen button in, hold the mouse on a note and press the key that switches views, then let go. The note editor is no longer drawn, so the note keeps sounding until a note editor is opened again.
+
+**Fix:** End `pr_audition` there too, once its time is up or the mouse is let go.
+
+### - [ ] 1151. Capture MIDI loses the notes that are still held when it is pressed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:2452`: `capture_midi` takes the whole `capture_buf` and makes notes only from pairs of key-down and key-up; keys still in `open` are dropped, and the buffer is not put back even when nothing was captured. Example: Play a phrase ending on a chord, keep the chord held and click Capture MIDI. The clip lacks the last chord. If only the chord was played, the message says to play something first and the take is gone.
+
+**Fix:** End the held notes at the moment of capture, and restore the buffer when there is no phrase.
+
+### - [ ] 1152. Pasted notes ignore the insert mark set in the note editor (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5269`: A click on the empty grid clears the picked notes and sets `pr_insert`, but `paste` places notes only after the picked ones, or at beat 0 when none is picked; it never reads `pr_insert`. Example: Copy a few notes, click the grid at bar 3 so that the insert line shows there, and press Ctrl+V. The notes land at the start of the clip, on top of what is there.
+
+**Fix:** With no notes picked, paste at `pr_insert`.
+
+### - [ ] 1153. A clip pasted into the Arrangement can land away from the insert marker (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5312`: `paste` rounds `start_marker` to the nearest quarter of a bar, whatever the grid is or if snapping is off. Example: With a 1/16 grid in 4/4, click at beat 2.75 and paste a copied clip. It starts at beat 3 and cuts away what lay there, instead of starting at the marker.
+
+**Fix:** Paste at `start_marker` itself, which was already snapped when it was set.
+
+### - [ ] 1154. Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5306`: The `(_, _, TrackRef::Track(t))` arm of `paste` does not check the view, so it cuts away Arrangement clips under the insert marker and moves the playback position. Example: In the Session View, copy a clip, click another track's title and press Ctrl+V. No clip appears in the grid, but one now replaces what was in that track's Arrangement at the insert marker.
+
+**Fix:** In the Session View, paste into the track's first empty slot, or ask for a slot.
+
+### - [ ] 1155. The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5141`: `copy` handles only notes and clips and answers "Nothing selected to copy", and `duplicate_selected` (line 3466) ignores the picked device and return tracks. Example: Click a device's title and press Ctrl+C: nothing is copied. Press Ctrl+D with the device still picked: the whole track is duplicated.
+
+**Fix:** Let both use the picked device, then the picked tracks, as `delete_selected` does.
+
+### - [ ] 1156. Bounce to New Track gives a clip at the wrong speed when the Set's tempo changes over time (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5498`: `bounce_piece` moves the clip to beat 0 before rendering, while `render_track` keeps the tempo lane, so it is rendered at the tempo of the song's start. The result has Warp off, so it does not follow the tempo where it is placed. Example: The tempo lane goes from 120 to 90 BPM at bar 9. Bounce a MIDI clip at bar 9: the audio plays at 120 BPM and ends early against the other tracks.
+
+**Fix:** Render the piece at its own place, or shift the tempo lane by the clip's start.
+
+### - [ ] 1157. Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:3486`: `clip_to_arrangement` uses `c.length`, and so does pasting a Session clip into the Arrangement (line 5318), while the engine plays such a clip to `clip_end`. Example: A clip with Loop off has a length of 4 beats and its End marker at 8. It plays 8 beats in the Session View, but Copy to Arrangement places only the first 4.
+
+**Fix:** With Loop off, use `clip_end(&c)` less the Start marker.
+
+### - [ ] 1158. A pasted clip can play with another groove than the one it was copied with (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5282`: A clip names its groove by its number in the Set's Groove Pool, the clipboard is kept when another Set is opened, and `remove_pool_groove` does not update it; `paste` uses the old number as it is. Example: Copy a clip that uses the first groove in Set A, open Set B, whose pool starts with a heavy swing, and paste. The clip plays with Set B's swing.
+
+**Fix:** Keep the groove itself with the copied clip and find or add it in the pool on paste.
+
+### - [ ] 1159. A script's time edit (Insert, Delete or Paste Time) can be undone on frozen tracks when the script is applied (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:1790`: `time_edit_settle` is used up by the first `repair_edit` on the script's copy, so the `settle_edits` in `script_finish`, or a later command in the script, compares with `committed` without it. `keep_frozen_clips` then puts the old render back. Example: A frozen track's render tail runs past the end of its original clips. A script inserts time in that tail: the other tracks move, the frozen one jumps back, and a false "frozen" notice shows.
+
+Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time edit is undone on a frozen track when the clips it moves lie only in the render tail (#1003 again, through scripts). `with_script_ctx` uses up `time_edit_settle` on the working copy, so when `script_finish` settles the result `keep_frozen_clips` sees an unexplained change and puts the track back. A later command in the same script triggers the same revert on the copy. Fix: remember in the run that a time edit was made, and set `time_edit_settle` for its later commands and for the final settle. Example: A frozen track's render is longer than its original clips. A script selects a range inside that tail and runs `edit.delete_time` or `edit.insert_silence`. All other tracks shift, but the frozen track's render is restored to its old place with the "frozen" notice, so it plays out of step with the song.
+
+**Fix:** Keep the flag in the run and set it again before each later settle.
+
+### - [ ] 1160. A script that ends while the person is holding a drag replaces the Set under that drag (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scriptview.rs:404`: `script_start` checks `person_busy()`, but `script_finish` checks only `edit_gen` and `change_pending()`, so a drag that has not changed anything yet is missed, and `App::drag` holds places by number. Example: Press on an Arrangement clip and hold it still while a running script deletes an earlier clip on that track. The script is applied, and moving the mouse then drags a different clip.
+
+**Fix:** Wait to apply until `!person_busy()`, or let go of the drag first.
+
+### - [ ] 1161. In a script, a command run after a tool edit can act on a different clip or track from the one selected (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scriptview.rs:331`: Tool edits go through `run.studio.run`, which does not find `run.ctx.sel` again by identity, while the normal MCP path does so with `selection_keys` and `restore_selection`. Example: A script selects track 0, clip 1, adds a clip at bar 0 of that track, then runs `edit.delete`. Clip number 1 is now the former clip 0, so the wrong clip is deleted.
+
+**Fix:** Wrap this call in the same keep and restore; check with a script that adds a clip before the selected one.
+
+### - [ ] 1162. Paste Bounced Audio of a trimmed or split Arrangement clip pastes the whole source clip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/app.rs:5680`: `paste_bounced_audio` takes only `clip` out of `Clipboard::Arr` and calls `bounce_clip`, so the piece's offset, length and fades are lost. Example: Split an 8-bar clip at bar 5, copy the right half and choose Paste Bounced Audio. The pasted audio starts from the beginning of the clip instead of bar 5.
+
+**Fix:** Render `Clipboard::Arr` with `bounce_piece`, as Bounce to New Track does (#783).
+
+### - [ ] 1163. Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/arrange.rs:2445`: The menu reads `pointer.hover_pos()` at the moment the item is clicked. Example: Right-click a lane at bar 3 and choose Add Point Here from the menu that opens beside it. The point lands to the right of and below the spot, at another time and value.
+
+**Fix:** Store the position on the right-click and use it, as the loop brace's menu does.
+
+### - [ ] 1164. With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/session.rs:1745`: `track_menu` passes the single `tr` to each, while the Del key and Group Tracks in the same menu use every picked track. Example: Ctrl+click three track headers, right-click one and choose Delete, which shows the shortcut Del. One track goes and two stay; pressing Del removes all three.
+
+**Fix:** Use `selected_tracks()` when it contains this track, as the clip menu does for a picked block (#795).
+
+### - [ ] 1165. Save as Default Track on a frozen track saves an empty audio track as the default (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/session.rs:1926`: `freeze_track` clears the track's devices and sets its kind to Audio, and `save_default_track` stores that state instead of the kept original in `frozen`. Example: Freeze a MIDI track with an instrument and choose Save as Default Audio Track. The saved audio default is replaced, and new audio tracks take that track's colour and mixer settings with no devices.
+
+**Fix:** Save from `t.frozen` when it is set, or disable the item on a frozen track.
+
+### - [ ] 1166. Actions that change nothing still add an undo step, mark the Set modified and clear Redo (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/arrange.rs:1082`: Here `LoopMove`, `LoopStart` and `LoopEnd` call `changed()` every frame without comparing. The same mistake is in the note editor's loop brace and markers (src/detail.rs:1999-2056), its arrow keys at the limits (src/detail.rs:2687, 2730), key 0 on an empty slot (src/app.rs:7449) and `quantize_selected` (src/app.rs:6040). Example: Undo an edit, then press on the loop brace and move it by less than a grid step, or press 0 on an empty Session slot. Nothing changes, but Redo is gone and the Set asks to be saved.
+
+**Fix:** Call `changed()` only when a value differs, as #978 and #982 did.
+
+### - [ ] 1168. When a script ends, the person's view and selection jump back to where they were when it started (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scriptview.rs:414`: `script_finish` copies `sel`, `view`, `arr_sel`, `sel_scene` and `sel_locator` from the run's context even when the script never selected anything, and selecting or switching views does not raise `edit_gen`. Example: A script that takes 5 seconds is started from the Session View. Meanwhile the person switches to the Arrangement and selects a clip to work on. When the script ends the window flips back to the Session View with the old clip selected, so a Delete pressed at that moment removes the wrong clip.
+
+**Fix:** Apply only the parts the script itself changed, and otherwise keep the person's current selection, carried over by ids.
+
+### - [ ] 1169. What a script did is judged by how many messages it collected, not by whether the Set changed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scriptview.rs:410`: A script that only calls `app.select{...}` adds no message, so its selection is dropped, while `edit.copy` or `edit.select_all` counts as a change and commits an undo step in which nothing changed. Example: Running `app.select{track = 2}` reports "Done: 0 changes" and track 2 is not selected. Running `app.command('edit.select_all')` on a selected MIDI clip reports one change, marks the Set as unsaved, adds an empty undo step and clears everything that could be redone.
+
+**Fix:** Apply the selection whenever the script made one, and commit a step only when the script's Set differs from the one it started with.
+
+### - [ ] 1170. Ctrl+C, Ctrl+X and Ctrl+V do nothing in the popped-out Script window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scripteditor.rs:149`: AbleCraft runs with `clipboard_shortcuts: false`, and only `handle_keys` turns those keys into clipboard events for text fields, reading the main window's input; the popped-out window has input of its own. The popped-out Console's search field is affected the same way. Example: The person clicks Pop Out, copies a script from a web page, clicks in the editor and presses Ctrl+V. Nothing is pasted. Selecting code there and pressing Ctrl+C or Ctrl+X does nothing either, while the docked editor works.
+
+**Fix:** Do the same key-to-clipboard conversion inside each child window's closure before its text fields are drawn, ideally in one shared helper.
+
+### - [ ] 1171. Output that contains line breaks breaks the Script window's output list (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scripteditor.rs:271`: `show_rows` assumes each entry is one row high, but `print` text, tool answers and error messages are stored as one entry with their newlines and drawn as taller labels. Example: A script prints 50 texts of 10 lines each. The scroll area is sized for 50 rows instead of 500, so entries jump while scrolling and the end of the output, including the "Done" line, lies below the reachable area.
+
+**Fix:** Split text at newlines in `script_out` (counting each line towards `MAX_OUTPUT`), or lay the list out with real heights.
+
+### - [ ] 1172. The error message pops up on the wrong line (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scripteditor.rs:338`: The hover area uses `.nth(line - 2)` over rows that end in a newline, which is the row above the marked one for every line from 2 on. Example: A script fails on line 5, and line 5 gets the red mark and dot. Hovering over the red dot shows nothing, while hovering over the unmarked start of line 4 shows the error message.
+
+**Fix:** Use the row at `line - 1` in `galley.rows` (nothing wraps here), or remember the marked row's rectangle in the loop above and use that.
+
+### - [ ] 1173. The red error mark stays at its old line number after the script is changed, so it points at innocent code (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scripteditor.rs:344`: The editing branch clears only `note`, not `script.error`; Use It and an assistant's `script_write` don't clear it either, and opening another script during a run lets the old run's error mark the new text. Example: A script fails on line 3. The person inserts two lines at the top while fixing it. The mark and its message stay on line 3, which is now a different, correct line, until the script is run again.
+
+**Fix:** Clear or move the mark on every text change, and mark a run's error only if the document version is still the one that ran.
+
+### - [ ] 1174. Unsaved script text is thrown away without a question (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scripteditor.rs:363`: Picking an example or a saved script calls `doc.replace` at once, Save silently overwrites another saved script of the same name, and the editor's text is not kept or asked about when AbleCraft closes. Example: The person writes a 100-line script, opens Saved to look at an example and clicks it. The script is replaced immediately with no warning. Likewise, typing the name of an existing script and clicking Save replaces that file.
+
+**Fix:** Track whether the script differs from its saved form, then ask before replacing it, overwriting a different script or quitting, or keep the draft on disk.
+
+### - [ ] 1175. Some scripts listed in the Saved menu can't be opened, or open a different file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/scripteditor.rs:45`: `saved_in` lists every `.luau` file by its real name, but `read_in` passes that name through `file_name`, which drops characters such as dots and brackets and cuts it at 64. Example: A friend's `Fade (2).luau` is copied into the Scripts folder and shows as "Fade (2)". Clicking it looks for `Fade 2.luau` and reports that it could not be opened. If a `Fade 2.luau` exists, that other script is opened, or run with the play button.
+
+**Fix:** Open a listed script by its actual file name, checking only that it has no path parts, or list only names that `file_name` leaves unchanged.
+
+### - [ ] 1176. A Rename dialog left open while a Set finishes loading renames something in the new Set (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/dialogs.rs:1153`: The dialog closes only when `edit_gen` changes, but `replace_song` raises only `set_gen` and does not clear `renaming`, whose target is held by position. Example: The person opens a large Set, which loads on a worker, and presses Ctrl+R on track 1 of the current Set meanwhile. The new Set arrives while the dialog is open. Pressing Enter gives the new Set's track 1 the name typed for the old one.
+
+**Fix:** Also remember `set_gen` for the dialog, or clear `renaming` and `renaming_gen` in `replace_song`.
+
+### - [ ] 1177. Extract Chain puts its new track in the wrong place when groups are involved (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/rackview.rs:751`: It calls `add_track(kind, ti + 1)` directly and never sets `group`, instead of using `place_after` as inserted and pasted tracks do (#545, #674). Example: A group track holds a rack, and the person picks Extract Chain on it. The new track lands between the group's header and its first member while belonging to no group. On a track inside a group, the extracted track drops out of the group, so its sound bypasses the group's effects and volume.
+
+**Fix:** Take the position and parent group from `place_after(Some(ti))` and set the new track's `group`.
+
+### - [ ] 1178. Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/browser.rs:1114`: The `folder:` list turns everything that isn't a kit into `BrowserItem::Sample`, though `scan_dir` also returns Preset, Groove, Tuning and Set files; the User Library list (line 871) does the same to `.scl` tunings. Example: The person adds a folder holding device presets; Settings says presets in these folders show in the browser. Double-clicking one tries to decode it as audio and only shows an error in the status line. A Scala file put in User Library > Tunings fails the same way when double-clicked under Places > User Library, though it works in the Tunings section.
+
+**Fix:** Build the item by file type in one shared helper, as `file_row` already does for Favorites, and use it in both lists.
+
+### - [ ] 1179. The browser's All section hides samples that share a file name (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/browser.rs:1003`: Its sample rows are named by file name only, and the clean-up at the end keeps one row per parent, name and icon, so every later file of that name is dropped. Example: The sample folder holds `808/Kick.wav` and `909/Kick.wav`. All lists one Kick.wav, and searching for "kick" there finds only that one. The other can't be reached from All, and nothing says that it was left out.
+
+**Fix:** Remove duplicates by the item's identity (`fav_key`, which holds the file's path) instead of by name.
+
+### - [ ] 1180. Clicking an effect on a drum kit's return chain does nothing while the Pad Panel is hidden (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`src/kitview.rs:610`: The return chains are drawn with the Chain List, but the window with the effect's controls is drawn only inside the `if d.show_pad_panel` block. Example: The person shows the Chain List, hides the Pad Panel and adds a reverb to Return A. No window opens, and clicking the reverb's chip only highlights it, so its controls can't be reached. Hiding the Pad Panel while an effect's window is open makes that window vanish too.
+
+**Fix:** Move the effect window out of that block and place it by the kit's body when the panel is hidden.

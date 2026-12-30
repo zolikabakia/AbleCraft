@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(31).md`](../ISSUES(31).md).
+progress and the Work list of every finding are in [`ISSUES(169).md`](../ISSUES(169).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -180,3 +180,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** install the handler on every path that opens a window, opening the Set in this window when there is no intake to send it to.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the intake routing is proven (`sender_into` dropping the intake fails the test) and the wiring is still at `src/main.rs:481`; opening a Set from Finder in a second copy still needs the Mac try-out.
+
+### - [ ] 1183. After a shallow clone is made whole, the program keeps showing Cargo.toml's base version (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+
+`build.rs:45`: The script watches HEAD, refs/heads and packed-refs, but not the `shallow` file that `git fetch --unshallow` removes, so it need not run again. Example: Build in a shallow clone, run `git fetch --unshallow` with no new local commit, build again: build.rs is not rerun and the program shows the base version, while tools/version.sh names the package with the commit count.
+
+**Fix:** Also emit rerun-if-changed for `<common git dir>/shallow` while it exists.
