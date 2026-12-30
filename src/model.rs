@@ -3523,6 +3523,9 @@ impl Song {
                 held32(&mut c.transpose, -48.0, 48.0, 0.0, changed);
                 held32(&mut c.detune, -50.0, 50.0, 0.0, changed);
                 held(&mut c.warp_bpm, 0.0, 999.0, 0.0, changed);
+                if let Some(q) = &mut c.launch_quant {
+                    held(q, 0.0, MAX_QUANT, 4.0, changed);
+                }
                 for v in [&mut c.loop_start, &mut c.start_marker, &mut c.end_marker] {
                     held(v, 0.0, MAX_BEATS, 0.0, changed);
                 }
@@ -3602,6 +3605,9 @@ impl Song {
         }
         // the Set's own values: its loop, cue level, tunings, scene tempos and grooves (#1124)
         held(&mut self.loop_start, 0.0, MAX_BEATS, 0.0, &mut changed);
+        // (the engine counts a launch's bars one by one: 4e12 beats from a file stopped the sound
+        // and then the window - #1254)
+        held(&mut self.quant, 0.0, MAX_QUANT, 4.0, &mut changed);
         held(&mut self.loop_len, 0.0, MAX_BEATS, 16.0, &mut changed);
         held32(&mut self.cue_db, -70.0, 6.0, 0.0, &mut changed);
         held32(&mut self.xfader, 0.0, 1.0, 0.5, &mut changed);
@@ -4221,6 +4227,8 @@ pub fn remap_lanes(lanes: &mut [AutoLane], map: &[(u64, u64)]) {
 /// The furthest a clip, a note or a position on the timeline may reach, in beats (a million:
 /// about two days at 120 BPM). Past it the editors' bar-by-bar loops would freeze the window.
 pub const MAX_BEATS: f64 = 1e6;
+/// The longest launch quantization, in beats: 8 Bars, the last of the control bar's choices.
+pub const MAX_QUANT: f64 = 32.0;
 
 /// Time signature changes in order, one per beat (the last one given for a beat wins).
 pub fn tidy_sigs(s: &mut Vec<SigChange>) {

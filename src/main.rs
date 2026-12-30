@@ -733,8 +733,9 @@ mod packaging_tests {
             }
         }
         let kept = |name: &str| iss.contains(&format!("CompareText(Name, '{name}') = 0"));
-        // (and what the person made: their scripts, their default Set - #1184)
-        for name in ["Recorded", "Frozen", "Bounced", "Sliced", "Consolidated", "Separated", "SoundFonts", "Showcase", "Core Library", "MCP", "Scripts", "Default.ablecraft"] {
+        // (and what the person made: their scripts, the one still being written, their default
+        // Set - #1184, #1305)
+        for name in ["Recorded", "Frozen", "Bounced", "Sliced", "Consolidated", "Separated", "SoundFonts", "Showcase", "Core Library", "MCP", "Scripts", "script-draft.luau", "Default.ablecraft"] {
             // (directly, or through `App::render_dir`, which writes `app_dir().join(sub)`)
             let written = src.contains(&format!("app_dir().join(\"{name}\")")) || src.contains(&format!("render_dir(\"{name}\")"));
             assert!(written, "{name}: no longer a folder AbleCraft writes - update this list");

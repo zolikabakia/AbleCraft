@@ -223,6 +223,9 @@ impl Plugin for Chorus {
             }
             for c in 0..2 {
                 let side = if c == 0 { -1.0 } else { 1.0 };
+                // (what goes round again: the three voices together at most as loud as the line they
+                // came from - fed back at the output's 1.1 the Ensemble grew without end - #1246)
+                let mut again = None;
                 let y = match mode {
                     1 => {
                         // three voices, a third of a cycle apart; each side hears the middle one
@@ -233,6 +236,7 @@ impl Plugin for Chorus {
                             let d = centre + swing * (0.5 + 0.5 * (ph * TAU).sin());
                             acc += self.line[c].read(d) * w;
                         }
+                        again = Some(acc * 0.5);
                         acc * 0.55
                     }
                     2 => {
@@ -245,7 +249,7 @@ impl Plugin for Chorus {
                         self.line[c].read(centre + swing * (0.5 + 0.5 * (ph * TAU).sin()))
                     }
                 };
-                self.fb[c] = y;
+                self.fb[c] = again.unwrap_or(y).clamp(-2.0, 2.0);
                 // warmth: a little drive and a darker top
                 let y = if warmth > 0.0 { (y * (1.0 + warmth * 2.0)).tanh() / (1.0 + warmth) } else { y };
                 self.warm[c] = y + (self.warm[c] - y) * warm_a;
@@ -1883,6 +1887,31 @@ mod tests {
             if mode < 2 {
                 assert!(diff > 0.01, "mode {mode} is wide");
             }
+        }
+    }
+
+    /// The Ensemble's three voices go round at most as loud as they came in: a short tone dies away
+    /// at the most Feedback, inverted or not, at any Amount, in every mode (#1246).
+    #[test]
+    fn the_chorus_dies_away_at_full_feedback() {
+        for (mode, invert, amount) in [(1, 0.0, 0.0), (1, 0.0, 75.0), (1, 1.0, 0.0), (0, 0.0, 75.0), (2, 0.0, 75.0)] {
+            let mut c = crate::fx::create("chorus").expect("chorus");
+            c.prepare(48_000.0, 512, 2);
+            for (k, v) in [("mode", mode as f32), ("invert", invert), ("depth", amount), ("feedback", 95.0), ("mix", 100.0), ("warmth", 0.0), ("hp_on", 0.0), ("rate", 0.01)] {
+                c.set_param(k, v);
+            }
+            let mut peak = |from: usize, blocks: usize| {
+                let mut most = 0.0f32;
+                for b in from..from + blocks {
+                    let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..512).map(|i| if b < 10 { ((b * 512 + i) as f32 * 110.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.5 } else { 0.0 }).collect()).collect();
+                    c.process(&mut io, 512);
+                    most = io.iter().flatten().fold(most, |m, v| m.max(v.abs()));
+                }
+                most
+            };
+            // (6 s of silence after 0.1 s of sound)
+            let (first, _, late) = (peak(0, 60), peak(60, 440), peak(500, 60));
+            assert!(first < 8.0 && late < 0.2 * first, "mode {mode}, invert {invert}, amount {amount}: {first} at first, {late} after 5 s");
         }
     }
 

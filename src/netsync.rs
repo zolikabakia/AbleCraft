@@ -541,11 +541,17 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
 }
 
 /// The playing copies' place in the bar now (from what they last said, moved on by the time
-/// since), their speed, and the length of the "bar" compared: this copy's `q`, or one beat when
-/// a playing copy counts another bar length (3/4 against 4/4: their bars never line up, their
-/// beats do).
+/// since), their speed, and the length of the "bar" compared: this copy's `q`, or what fits both
+/// bars when a playing copy counts another bar length - one beat for 3/4 against 4/4 (their bars
+/// never line up, their beats do), half a beat when one of them is 7/8.
 fn session_now(peers: &HashMap<u64, Peer>, q: f64, now: Instant) -> (Option<f64>, f64, f64) {
-    let common = if peers.values().filter(|p| p.playing).all(|p| (p.quantum - q).abs() < 1e-9) { q } else { 1.0 };
+    let mut common = q;
+    for p in peers.values().filter(|p| p.playing && (p.quantum - q).abs() >= 1e-9) {
+        // (the longest part of a beat that goes into both bars: each copy says its place in its
+        // own bar, so within a whole beat a 7/8 bar's was half a beat off every second bar, and
+        // the copies pulled each other out of step - #1229)
+        common = [1.0, 0.5, 0.25, 0.125].into_iter().find(|s| [common.min(1.0), q, p.quantum].iter().all(|b| (b / s - (b / s).round()).abs() < 1e-6)).unwrap_or(0.0625);
+    }
     let phases: Vec<f64> = peers
         .values()
         .filter(|p| p.playing)
@@ -644,6 +650,30 @@ mod tests {
         let (s, _, qc) = session_now(&peers, 4.0, now);
         assert_eq!(qc, 1.0);
         assert!(s.is_some_and(|s| s.abs() < 1e-9 || (s - 1.0).abs() < 1e-9), "{s:?}");
+    }
+
+    /// Two copies in step, one in 4/4 and one with another bar: neither is pulled, wherever they
+    /// are - a 7/8 bar begins on a half beat every second bar, and the 4/4 copy played 5 % off for
+    /// all of it (#1229). One that is off is still pulled back.
+    #[test]
+    fn copies_in_step_stay_so_whatever_their_bars() {
+        for (mine, theirs) in [(4.0, 3.5), (3.5, 4.0), (4.0, 2.5), (4.0, 3.0), (3.5, 2.5), (4.0, 1.25), (0.9375, 4.0), (3.5, 3.5)] {
+            for k in 0..96 {
+                let beat = k as f64 * 0.37;
+                // (the other copy's message, as the network brings it)
+                let p = Packet { playing: true, phase: beat.rem_euclid(theirs), bps: 0.0, quantum: theirs, ..packet() };
+                let state = Mutex::new(State::new(1));
+                state.lock().unwrap().quantum = mine;
+                let readout = crate::engine::Readout::default();
+                let (mut known, mut peers) = (HashMap::new(), HashMap::new());
+                let now = Instant::now();
+                handle(&state, &mut known, &mut peers, &readout, &Packet::decode(&p.encode()).expect("a message"), "192.168.1.2:20809".parse().unwrap(), now);
+                let (s, _, q) = session_now(&peers, mine, now);
+                let pull = |off: f64| trim_for(wrap(s.expect("the other copy plays") - (beat + off).rem_euclid(mine).rem_euclid(q), q));
+                assert_eq!(pull(0.0), 0.0, "bars of {mine} and {theirs}: in step at beat {beat}, compared within {q}");
+                assert!(pull(0.02) < 0.0, "bars of {mine} and {theirs}: 0.02 beats ahead");
+            }
+        }
     }
 
     /// A copy still joining can't switch the session to its own tempo, whatever its id: its

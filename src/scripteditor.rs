@@ -231,6 +231,8 @@ impl App {
 
     /// The draft of the last run, back in the editor.
     pub(crate) fn script_load_draft(&mut self, path: &std::path::Path) {
+        // (nothing typed yet: a draft that can't be read is left where it is)
+        self.script.draft_version = self.script.doc.version;
         if let Some(text) = path.is_file().then(|| read_text(path, "the script draft").ok()).flatten() {
             self.script.doc = crate::script::Doc::new("");
             self.script.doc.person_edit(text);

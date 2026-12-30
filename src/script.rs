@@ -312,7 +312,12 @@ impl Engine {
             Some(LuaValue::String(s)) => size.text(&s).unwrap_or_default(),
             _ => String::new(),
         };
-        match it.next().map(|v| from_lua(v, 0, &mut size)) {
+        // (reading the settings is the script's time too: uncounted, a loop of refused calls with
+        // a million numbers each went on for minutes past the limit - #1231)
+        let reading = Instant::now();
+        let settings = it.next().map(|v| from_lua(v, 0, &mut size));
+        self.used += reading.elapsed();
+        match settings {
             None | Some(Ok(Value::Null)) => Ok(Step::Call { name, args: Value::Object(Default::default()) }),
             Some(Ok(args)) => Ok(Step::Call { name, args }),
             Some(Err(why)) => Err(format!("app.{}: {why}", clip_line(&name))),
@@ -561,7 +566,11 @@ impl Default for Doc {
 
 impl Doc {
     pub fn new(text: &str) -> Doc {
-        Doc { text: text.to_string(), authors: vec![None; line_count(text)], version: 0, person_version: 0, proposal: None }
+        // (counted from the time now, so a version read from an earlier document - before a restart,
+        // or before New - is never one of this one's: counted from 0, an old 400 passed for newer
+        // than what the person had typed since - #1228)
+        let version = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        Doc { text: text.to_string(), authors: vec![None; line_count(text)], version, person_version: 0, proposal: None }
     }
 
     /// The person's editor changed the text.
@@ -585,7 +594,8 @@ impl Doc {
             return Ok(Write::Beside);
         }
         let person_changed = match read {
-            Some(v) => self.person_version > v,
+            // (nor from a version this text never had)
+            Some(v) => self.person_version > v || v > self.version,
             // (no version read: only into a script the person never wrote in)
             None => self.person_version > 0 && !self.text.trim().is_empty(),
         };
@@ -979,6 +989,39 @@ mod tests {
         let read = d.version;
         d.assistant_write("print(1)", Some(read), false).unwrap();
         assert!(matches!(d.assistant_write("print(2)", Some(read), false).unwrap(), Write::Done { .. }));
+    }
+
+    /// The time taken reading a call's settings counts towards the script's limit, whether the
+    /// call is refused for them or goes on: a million numbers in each call took far longer than
+    /// the script itself, and the limit never came (#1231).
+    #[test]
+    fn reading_a_calls_settings_counts_as_the_scripts_time() {
+        for (args, refused) in [("{a = t, b = print}", true), ("{a = t}", false)] {
+            // (one table built once, then asked with again and again)
+            let code = format!("local t = {{}}\nfor i = 1, 60000 do t[i] = i end\nfor i = 1, 40 do pcall(app.set_mix, {args}) end");
+            let t0 = Instant::now();
+            let mut outside = Duration::ZERO;
+            let mut e = Engine::new(&code, &["set_mix"], Limits::default()).unwrap();
+            let (mut reply, mut calls) = (None, 0);
+            loop {
+                match e.resume(reply.take(), Duration::from_secs(5)) {
+                    Step::Call { args, .. } => {
+                        // (letting go of what was read is the host's)
+                        let t = Instant::now();
+                        drop(args);
+                        reply = Some(Ok(Value::Null));
+                        calls += 1;
+                        outside += t.elapsed();
+                    }
+                    Step::Paused => {}
+                    Step::Done => break,
+                    end => panic!("{args}: {end:?}"),
+                }
+            }
+            assert_eq!(calls == 0, refused, "{args}");
+            let whole = t0.elapsed() - outside;
+            assert!(e.used() > whole.mul_f64(0.6), "{args}: {:?} counted of {whole:?}", e.used());
+        }
     }
 
     /// The editor's colours: keywords, strings, comments, numbers and `app`'s calls.

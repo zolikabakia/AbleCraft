@@ -215,6 +215,8 @@ pub struct ScriptRun {
     /// The Set's edit count when it started: a change of the person's since means its result
     /// isn't applied.
     start_gen: u64,
+    /// The Set's tempo when it started.
+    start_tempo: f64,
     answer: Option<Result<Value, String>>,
     started: Instant,
 }
@@ -311,7 +313,8 @@ impl App {
             captured: self.capture_buf.len(),
             version: self.script.doc.version,
             ended: false,
-            start_gen: self.edit_gen,
+            start_gen: self.own_edits(),
+            start_tempo: self.song.tempo,
             answer: None,
             started: Instant::now(),
         }));
@@ -583,7 +586,7 @@ impl App {
             return;
         }
         // the person edited the Set while it ran: theirs stays, the script's isn't applied
-        let edited_since = self.edit_gen != run.start_gen || self.change_pending();
+        let edited_since = self.own_edits() != run.start_gen || self.change_pending();
         if n > 0 && edited_since {
             let why = "The Set changed while the script ran, so its changes were not applied (they would have landed over that change). Run it again.";
             self.script_out(OutKind::Error, why);
@@ -595,7 +598,13 @@ impl App {
             // (the person's own picks, as they are now, stay on what they picked, by identity)
             self.keep_selection();
             let scene = self.sel_scene.and_then(|(s, t)| Some((self.song.scenes.get(s)?.id, t)));
+            // (a tempo followed meanwhile from a clock or another copy stays, unless the script set
+            // one of its own - #1277)
+            let tempo = self.song.tempo;
             self.song = std::mem::replace(&mut run.studio.song, crate::model::Song::empty());
+            if self.song.tempo == run.start_tempo {
+                self.song.tempo = tempo;
+            }
             // (the routes are followed from the Set before the script to the one after it; a
             // frozen track's clips were checked after each of its commands)
             self.outside_edit = true;
@@ -1211,6 +1220,59 @@ pub(crate) mod tests {
         // (where save_set and export_audio would have written)
         let mcp = crate::prefs::app_dir().join("MCP");
         assert!(!mcp.join("x.ablecraft").exists() && !mcp.join("x.wav").exists());
+    }
+
+    /// A version an assistant read from an earlier document - before AbleCraft was started again,
+    /// or one there never was - doesn't let it write over what the person typed since (#1228).
+    #[test]
+    fn a_version_from_before_a_restart_is_a_conflict() {
+        let call = |app: &mut App, name: &str, args: Value| {
+            let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap_or(Value::Null);
+            r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string()
+        };
+        let typed = |edits: usize| {
+            let mut app = app_with_set();
+            app.prefs.mcp_level = 2;
+            app.prefs.mcp_confirm = false;
+            for k in 0..edits {
+                app.script.doc.person_edit(format!("print({k})"));
+            }
+            app
+        };
+        let read = |app: &mut App| serde_json::from_str::<Value>(&call(app, "script_read", json!({}))).unwrap()["version"].as_u64().unwrap();
+        let mut before = typed(40);
+        let old = read(&mut before);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // (after the restart: 30 edits of the person's, then 20 of the assistant's beyond them)
+        let mut app = typed(30);
+        for k in 0..20 {
+            let v = app.script.doc.version;
+            app.script.doc.assistant_write(&format!("print({k}) -- both"), Some(v), false).unwrap();
+        }
+        let text = app.script.doc.text.clone();
+        let ahead = read(&mut app) + 5;
+        for (what, v) in [("before the restart", old), ("never had", ahead)] {
+            let msg = call(&mut app, "script_write", json!({"code": "print('over')", "version": v}));
+            assert_eq!(app.script.doc.text, text, "{what}: {msg}");
+        }
+        let now = read(&mut app);
+        call(&mut app, "script_write", json!({"code": "print('over')", "version": now}));
+        assert_eq!(app.script.doc.text, "print('over')", "the version it has now writes");
+    }
+
+    /// A tempo followed from outside while a script runs is no edit of the person's: the
+    /// script's changes are applied, and the tempo stays - unless the script set one (#1277).
+    #[test]
+    fn a_followed_tempo_doesnt_stop_a_scripts_changes() {
+        for (code, tempo) in [("app.add_track{name = 'A'}", 97.0), ("app.set_tempo_key{tempo = 140}", 140.0)] {
+            let mut app = app_with_set();
+            let tracks = app.song.tracks.len();
+            app.script.doc.replace(code);
+            app.script_start(false, Author::Person).unwrap();
+            assert!(app.tempo_outside_history(97.0));
+            finish(&mut app);
+            assert!(app.song.tempo == tempo && (tempo == 140.0 || app.song.tracks.len() == tracks + 1), "{code}: {} BPM\n{}", app.song.tempo, output(&app));
+        }
     }
 
     /// An assistant's script follows its permission level: at Read only it can't run one (a

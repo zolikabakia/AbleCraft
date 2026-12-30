@@ -659,6 +659,8 @@ pub struct App {
     /// Counts the Set's changes (each settled edit, undo or redo), so an assistant waiting for
     /// the person's next change sees one.
     pub edit_gen: u64,
+    /// How many of those were tempos from outside (`tempo_outside_history`, `own_edits`).
+    outside_tempos: u64,
     /// Counts each change made to the Set (`changed`) and each copy to the clipboard (`copy`),
     /// at once: whether a command acted is read from them (#741)
     pub changes: u64,
@@ -1078,6 +1080,7 @@ impl App {
             recovery,
             mcp: Default::default(),
             edit_gen: 0,
+            outside_tempos: 0,
             set_gen: 0,
             changes: 0,
             copies: 0,
@@ -2014,7 +2017,16 @@ impl App {
         self.changed_outside_history();
         // (assistants waiting for changes hear of it)
         self.edit_gen += 1;
+        self.outside_tempos += 1;
         true
+    }
+
+    /// The edits made here so far (`edit_gen` without the tempos that came from outside): what
+    /// something that waits - a Set being opened, the Rename dialog, a running script - compares
+    /// to see whether the Set was edited meanwhile. (A followed tempo that moved by a tenth of a
+    /// BPM refused the Set being opened - #1277.)
+    pub fn own_edits(&self) -> u64 {
+        self.edit_gen.wrapping_sub(self.outside_tempos)
     }
 
     /// Keeping the change in progress would let go of the earliest step kept (the undo limit
@@ -4836,7 +4848,7 @@ impl App {
             return;
         }
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.display().to_string());
-        self.opening = Some(OpeningSet { path, rx, set_gen: self.set_gen, edit_gen: self.edit_gen });
+        self.opening = Some(OpeningSet { path, rx, set_gen: self.set_gen, edits: self.own_edits() });
         self.notify(&format!("Opening {name}... (Esc stops it)"));
     }
 
@@ -4864,7 +4876,7 @@ impl App {
             Ok(r) => {
                 let Some(o) = self.opening.take() else { return };
                 // (a recording begun meanwhile is a change too - #1264)
-                if self.set_gen != o.set_gen || self.edit_gen != o.edit_gen || self.recording_now() {
+                if self.set_gen != o.set_gen || self.own_edits() != o.edits || self.recording_now() {
                     self.notify(&format!("{name} wasn't opened: the Set on screen changed while it loaded. Open it again to replace it."));
                     return;
                 }
@@ -6875,7 +6887,11 @@ impl App {
                     // (a tempo followed from outside, not an edit: no undo step every few clocks -
                     // as Network Sync and the Tempo Follower)
                     if (bpm - self.song.tempo).abs() >= 0.1 && crate::model::TEMPO.contains(&bpm) {
-                        self.tempo_outside_history(bpm);
+                        // (and to the engine at once: it played on at the old tempo until some
+                        // edit handed it the Set - #1267)
+                        if self.tempo_outside_history(bpm) {
+                            self.sync_engine_now();
+                        }
                     }
                 }
             }
@@ -8498,7 +8514,7 @@ pub struct OpeningSet {
     pub path: PathBuf,
     pub rx: std::sync::mpsc::Receiver<Result<Opened, String>>,
     pub set_gen: u64,
-    pub edit_gen: u64,
+    pub edits: u64,
 }
 
 /// A Set read for opening: an AbleCraft Set with the samples on another computer it named
@@ -11703,6 +11719,88 @@ mod app_tests {
         assert_eq!(frozen(100, 20, -50), frozen(50, 10, 0), "its Velocity Range too");
     }
 
+    /// The tempo of a MIDI clock being followed is the engine's at once, not from the next edit on
+    /// (#1267).
+    #[test]
+    fn a_followed_clocks_tempo_is_what_plays() {
+        let mut app = App::for_tests();
+        app.ext_sync = true;
+        app.song.tempo = 90.0;
+        app.finish_edit();
+        app.sync_engine_now();
+        assert_eq!(app.engine.lock().song.tempo, 90.0);
+        for k in 0..97u64 {
+            let t = 1_000_000 + (k as f64 * 60_000_000.0 / 128.0 / 24.0) as u64;
+            app.follow_clock(0, [0xF8, 0, 0], t, t);
+        }
+        assert!((app.song.tempo - 128.0).abs() < 0.5, "{}", app.song.tempo);
+        assert_eq!(app.engine.lock().song.tempo, app.song.tempo, "heard as shown");
+    }
+
+    /// A tempo followed from outside while a Set opens, or while the Rename dialog is open, is no
+    /// edit: the Set opens and the dialog stays (#1277). An edit still wins over the Set opening.
+    #[test]
+    fn a_followed_tempo_lets_a_set_open() {
+        let ctx = egui::Context::default();
+        for edited in [false, true] {
+            let mut app = App::for_tests();
+            app.song.tempo = 90.0;
+            app.finish_edit();
+            app.renaming = Some((Rename::Track(TrackRef::Track(0)), "New".into()));
+            let windows = |app: &mut App| ctx.clone().run_ui(egui::RawInput::default(), |ui| app.rename_window(ui.ctx())).drop_without_applying_deltas();
+            windows(&mut app);
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.opening = Some(OpeningSet { path: "Big.ablecraft".into(), rx, set_gen: app.set_gen, edits: app.own_edits() });
+            app.ext_sync = true;
+            for k in 0..97u64 {
+                let t = 1_000_000 + (k as f64 * 60_000_000.0 / 128.0 / 24.0) as u64;
+                app.follow_clock(0, [0xF8, 0, 0], t, t);
+            }
+            assert!((app.song.tempo - 128.0).abs() < 0.5, "{}", app.song.tempo);
+            windows(&mut app);
+            assert!(app.renaming.is_some(), "the Rename dialog stays: {}", app.status);
+            if edited {
+                app.song.tracks[0].name = "Mine".into();
+                app.changed();
+                app.finish_edit();
+            }
+            let mut other = crate::model::Song::empty();
+            other.add_track(TrackKind::Midi, 0);
+            other.tracks[0].name = "Opened".into();
+            tx.send(Ok(Opened::Set(other, vec![]))).unwrap();
+            app.poll_opening(&ctx);
+            assert_eq!(app.song.tracks[0].name, if edited { "Mine" } else { "Opened" }, "{}", app.status);
+        }
+    }
+
+    /// A launch quantization no menu offers is held as the Set opens - the Set's, and each clip's
+    /// in the slots, the Arrangement, the take lanes and a frozen track's original - so launching a
+    /// clip never counts 1e12 bars with the engine stopped (#1254).
+    #[test]
+    fn a_huge_launch_quantization_is_held_as_the_set_opens() {
+        let td = crate::test_dir::TestDir::new("quant-1254");
+        for (huge, kept) in [(4e12, crate::model::MAX_QUANT), (-3.0, 0.0), (8.0, 8.0)] {
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            let t = app.song.add_track(TrackKind::Midi, 0);
+            let mut c = crate::model::Clip::midi("c", [0, 0, 0], 4.0);
+            c.launch_quant = Some(huge);
+            app.song.quant = huge;
+            let tr = &mut app.song.tracks[t];
+            tr.slots[0] = Some(c.clone());
+            tr.arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c.clone())];
+            tr.takes = vec![crate::model::TakeLane { clips: tr.arrangement.clone(), ..Default::default() }];
+            tr.frozen = Some(Box::new(tr.clone()));
+            let p = td.join("Huge.ablecraft");
+            std::fs::write(&p, serde_json::to_string(&app.song).unwrap()).unwrap();
+            assert!(std::fs::read_to_string(&p).unwrap().contains(&serde_json::to_string(&huge).unwrap()), "the file holds it");
+            app.open_path_now(&p);
+            let held = |t: &crate::model::Track| -> Vec<Option<f64>> { t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip)).chain(t.takes.iter().flat_map(|l| l.clips.iter().map(|a| &a.clip))).map(|c| c.launch_quant).collect() };
+            let tr = &app.song.tracks[0];
+            assert_eq!((app.song.quant, held(tr), held(tr.frozen.as_ref().expect("frozen"))), (kept, vec![Some(kept); 3], vec![Some(kept); 3]), "{}", app.status);
+        }
+    }
+
     /// The crossfader's position is the Set's: dragged it is an edit to undo, saved with the Set,
     /// and another Set brings its own (#1294).
     #[test]
@@ -13416,7 +13514,7 @@ mod focus_tests {
         use crate::model::{MapTarget, TrackRef};
         let mut app = App::for_tests();
         let (_tx, rx) = std::sync::mpsc::channel();
-        app.opening = Some(OpeningSet { path: "Big.ablecraft".into(), rx, set_gen: app.set_gen, edit_gen: app.edit_gen });
+        app.opening = Some(OpeningSet { path: "Big.ablecraft".into(), rx, set_gen: app.set_gen, edits: app.own_edits() });
         app.key_map_mode = true;
         app.map_sel = Some(MapTarget::Play);
         app.hot_swap = Some((TrackRef::Track(0), 1));
@@ -14319,7 +14417,7 @@ mod picked_things_tests {
     fn rename_closes_when_another_set_opens() {
         let mut app = app(1);
         app.renaming = Some((Rename::Track(TrackRef::Track(0)), "Typed for the old one".into()));
-        app.renaming_gen = Some(app.edit_gen);
+        app.renaming_gen = Some(app.own_edits());
         let mut other = Song::empty();
         other.add_track(TrackKind::Midi, 0);
         app.replace_song(other, None);

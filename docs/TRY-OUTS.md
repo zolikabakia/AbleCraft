@@ -59,6 +59,7 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 558 | (Only when a pre-release, such as 0.3.200-beta, is built.) | The setup is made and installs. |
 | 342 | Run a newer setup over an earlier install. | It asks to update and installs into the same folder as before. |
 | 1184 | Save a script and a default Set (Settings), then uninstall and say Yes to removing the settings, User Library and autosaves. | `Scripts` and `Default.ablecraft` are still in the app's data folder. |
+| 1305 | Write a few lines in the Script window, close AbleCraft without saving them, then uninstall and say Yes to removing the settings. | `script-draft.luau` is still in the app's data folder; after installing again the lines are back in the editor. |
 | 1086 | In a command window, start `ablecraft-cli --stress report.md` and press Ctrl+C. | No `ablecraft.exe` is left in Task Manager. |
 | 1187 | Install, then run a newer setup and choose another folder. | The copy in the old folder is gone, and one AbleCraft is listed under installed apps. |
 | 1188 | Uninstall while AbleCraft is open. | It asks you to close AbleCraft first, and nothing is removed until it is closed. |

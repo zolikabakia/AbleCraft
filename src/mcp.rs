@@ -234,17 +234,22 @@ fn parse_notes(a: &Value) -> Result<Vec<Note>, String> {
             if let Some(k) = n.as_object().and_then(|o| o.keys().find(|k| !matches!(k.as_str(), "pitch" | "start" | "length" | "velocity"))) {
                 return Err(format!("a note has no {k:?}: it takes pitch, start, length and velocity"));
             }
-            let g = |k: &str| n.get(k).and_then(Value::as_f64);
-            let pitch = g("pitch").ok_or("each note needs a pitch (MIDI number, 60 = middle C)")?;
-            let start = g("start").unwrap_or(0.0);
-            let len = g("length").unwrap_or(1.0);
+            // (one given as text, or anything but a number, is refused: "start": "4" was read as no
+            // start, and every note landed on the clip's first beat - #1232)
+            let g = |k: &str| match n.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => v.as_f64().map(Some).ok_or_else(|| format!("a note's {k} is a number, not {v}")),
+            };
+            let pitch = g("pitch")?.ok_or("each note needs a pitch (MIDI number, 60 = middle C)")?;
+            let start = g("start")?.unwrap_or(0.0);
+            let len = g("length")?.unwrap_or(1.0);
             // (within the Arrangement's reach - MAX_BAR bars of up to 16 beats: a start or length
             // of 1e300 was taken, and start + length overflowed - #495)
             let reach = (MAX_BAR + 1.0) * 16.0;
             if !(0.0..=127.0).contains(&pitch) || !(start.is_finite() && start >= 0.0 && len.is_finite() && len > 0.0 && start + len <= reach) {
                 return Err(format!("a note out of range: {n}"));
             }
-            Ok(Note { pitch: pitch as u8, start, len, vel: g("velocity").unwrap_or(100.0).clamp(1.0, 127.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false })
+            Ok(Note { pitch: pitch as u8, start, len, vel: g("velocity")?.unwrap_or(100.0).clamp(1.0, 127.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false })
         })
         .collect()
 }
@@ -419,7 +424,8 @@ impl Studio {
             "add_track" => {
                 let kind = if text("kind").as_deref() == Some("audio") { TrackKind::Audio } else { TrackKind::Midi };
                 let sound = text("sound");
-                let effects: Vec<String> = a.get("effects").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                // (each a name: one that isn't was left out without a word - #1232)
+                let effects = a.get("effects").and_then(Value::as_array).into_iter().flatten().map(|x| x.as_str().map(str::to_string).ok_or_else(|| format!("effects is a list of names, not {x}"))).collect::<Result<Vec<String>, String>>()?;
                 if effects.len() > MAX_CALL_EFFECTS {
                     return Err(format!("{} effects: at most {MAX_CALL_EFFECTS} on a new track", effects.len()));
                 }
@@ -1116,6 +1122,35 @@ mod tests {
         st.song.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: tempo_to_norm(60.0), curve: 0.0 }], unlinked: 0.0 });
         let secs = st.info()["length_seconds"].as_f64().unwrap();
         assert!((secs - 120.0).abs() < 0.5, "{secs}");
+    }
+
+    /// A note's value given as text (or anything but a number), and an effect that isn't a name,
+    /// is refused, saying which, and nothing is changed: they were read as none given, and every
+    /// note landed on the first beat (#1232).
+    #[test]
+    fn wrongly_typed_values_in_a_list_are_refused() {
+        let dir = crate::test_dir::TestDir::new("mcp-1232");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({})).unwrap();
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        st.run("add_clip", &json!({"track": 0, "bar": 0, "bars": 1, "notes": [{"pitch": 60}]})).unwrap();
+        let before = serde_json::to_string(&st.song).unwrap();
+        for (key, note) in [("pitch", json!({"pitch": "60"})), ("start", json!({"pitch": 64, "start": "4"})), ("length", json!({"pitch": 64, "length": [2]})), ("velocity", json!({"pitch": 64, "velocity": true}))] {
+            for (tool, more) in [("set_clip_notes", json!({"track": 0, "clip": 0})), ("add_clip", json!({"track": 0, "bar": 2, "bars": 1}))] {
+                let mut args = more;
+                args["notes"] = json!([{"pitch": 62}, note]);
+                let args = checked_args(tool, &args).unwrap_or(args);
+                let e = st.run(tool, &args).expect_err(key);
+                assert!(e.contains(key) && e.contains("number"), "{tool}, {key}: {e}");
+            }
+        }
+        for effects in [json!(["chorus", 5]), json!([{"name": "chorus"}])] {
+            let e = st.run("add_track", &json!({"name": "FX", "effects": effects})).expect_err("effects");
+            assert!(e.contains("effects"), "{e}");
+        }
+        assert_eq!(serde_json::to_string(&st.song).unwrap(), before, "nothing was written");
+        st.run("set_clip_notes", &json!({"track": 0, "clip": 0, "notes": [{"pitch": 64, "start": 2, "length": 0.5, "velocity": 90}]})).unwrap();
+        st.run("add_track", &json!({"name": "FX", "effects": ["chorus"]})).unwrap();
     }
 
     /// A misspelt, missing or unknown setting is refused with the ones there are, a mode or kind

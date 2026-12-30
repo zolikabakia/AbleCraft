@@ -255,8 +255,8 @@ end;
 // The folders in AbleCraft's own folder that keep recordings, renders and sounds a Set saved
 // elsewhere may still use: a take recorded (or a track frozen, bounced, sliced, consolidated or
 // separated) before its Set had a file goes there, and a save doesn't copy it beside the Set.
-// Removing the settings leaves them (#690), and what the person made themselves: their scripts and
-// their default Set (#1184).
+// Removing the settings leaves them (#690), and what the person made themselves: their scripts,
+// the one still being written (`script-draft.luau`, #1305) and their default Set (#1184).
 function KeptAtUninstall(Name: String): Boolean;
 begin
   Result := (CompareText(Name, 'Recorded') = 0) or (CompareText(Name, 'Frozen') = 0)
@@ -264,7 +264,8 @@ begin
     or (CompareText(Name, 'Consolidated') = 0) or (CompareText(Name, 'Separated') = 0)
     or (CompareText(Name, 'SoundFonts') = 0) or (CompareText(Name, 'Showcase') = 0)
     or (CompareText(Name, 'Core Library') = 0) or (CompareText(Name, 'MCP') = 0)
-    or (CompareText(Name, 'Scripts') = 0) or (CompareText(Name, 'Default.ablecraft') = 0);
+    or (CompareText(Name, 'Scripts') = 0) or (CompareText(Name, 'script-draft.luau') = 0)
+    or (CompareText(Name, 'Default.ablecraft') = 0);
 end;
 
 // Everything else in the folder goes (settings, logs, autosaves, the User Library, the plug-in

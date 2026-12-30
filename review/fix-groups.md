@@ -30,7 +30,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1187 (Medium - fixed, not yet verified): Changing the install folder during a Windows update leaves the old AbleCraft behind for good
 - #1188 (Medium - fixed, not yet verified): Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back
 - #1211 (High - fixed, not yet verified): The macOS Intel package can't be made: the disk image runs out of space, so no platform gets a release
-- #1305 (High): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
+- #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
 - #1309 (Low): The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft`
@@ -227,23 +227,23 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Count all of a run's time; versions can't be from another run.
 
-- #1228 (Medium): An assistant's script_write can replace what the person typed, even though the version check is meant to stop that
-- #1231 (Medium): A script can run far past its 10 s limit and keep the window sluggish
+- #1228 (Medium - fixed, not yet verified): An assistant's script_write can replace what the person typed, even though the version check is meant to stop that
+- #1231 (Medium - fixed, not yet verified): A script can run far past its 10 s limit and keep the window sluggish
 
 ## 74. Network Sync and assistant connection (2 Medium, 1 Low)
 
 **Shared fix:** Compare positions in a unit both sides share.
 
-- #1229 (Medium): Network Sync pulls copies out of step when one Set's bar isn't a whole number of beats (7/8, 5/8) and another's bar is different
-- #1267 (Medium): Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine
-- #1277 (Low): Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything
+- #1229 (Medium - fixed, not yet verified): Network Sync pulls copies out of step when one Set's bar isn't a whole number of beats (7/8, 5/8) and another's bar is different
+- #1267 (Medium - fixed, not yet verified): Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine
+- #1277 (Low - fixed, not yet verified): Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything
 
 ## 83. Song model checks and references (1 High, 3 Medium)
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
 - #1230 (Medium): A MIDI file with an enormous track name can freeze AbleCraft or use up its memory when imported
-- #1254 (High): A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched
+- #1254 (High - fixed, not yet verified): A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched
 - #1255 (Medium): Changing the Seg
 - #1292 (Medium): Extract Chain turns a silenced chain back on
 
@@ -251,7 +251,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument check on every path, nested values too.
 
-- #1232 (Medium): Wrongly typed values inside a note are silently replaced by defaults, so an assistant or script can write a clip with every note in the wrong place
+- #1232 (Medium - fixed, not yet verified): Wrongly typed values inside a note are silently replaced by defaults, so an assistant or script can write a clip with every note in the wrong place
 
 ## 92. Clips and views drawn (1 High, 2 Medium)
 
@@ -274,7 +274,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1246 (High): The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top
+- #1246 (High - fixed, not yet verified): The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top
 - #1247 (Medium): Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings
 - #1248 (Medium): Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence
 - #1249 (Medium): Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates

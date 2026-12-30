@@ -26,10 +26,12 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [ ] 1246. The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top (High)
+### - [x] 1246. The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:35 UTC. What the Ensemble feeds back is its three voices at 0.5 (at most as loud as the line they are read from); the output keeps 0.55. The feedback of all three modes is held to -2..2, as Granular Delay's.
+- **To verify:** `fx4::tests::the_chorus_dies_away_at_full_feedback` (Ensemble at Amount 0 and 75, inverted, and the other modes).
 
 `src/fx4.rs:236`: Its three taps have weights summing to 2.0 and are scaled by 0.55, so the wet signal is 1.1 times the line. That goes straight back in at up to 0.95 (`self.fb[c] = y`, line 248), a loop gain of 1.045 with nothing limiting it. Example: Mode Ensemble, Feedback 95 %, Invert off, any short sound. In a standalone copy of the loop (0.1 s of 110 Hz, then silence) at the default Amount of 75 %, the wet level passed 80 within 4 s, 4e4 within 6 s and 1e13 within 12 s. At Amount 0 it passed 700 within 2 s. The track runs away to full-scale noise, until the numbers overflow and the engine resets the device.
 

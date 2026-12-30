@@ -1162,8 +1162,8 @@ impl App {
         // something else there, so the dialog closes, saying so; the count is taken once the
         // edit that opened it, if any, has gone through)
         match self.renaming_gen {
-            None if !self.dirty => self.renaming_gen = Some(self.edit_gen),
-            Some(g) if g != self.edit_gen => {
+            None if !self.dirty => self.renaming_gen = Some(self.own_edits()),
+            Some(g) if g != self.own_edits() => {
                 self.renaming = None;
                 self.renaming_gen = None;
                 self.notify("The Set changed while the Rename dialog was open: nothing was renamed.");

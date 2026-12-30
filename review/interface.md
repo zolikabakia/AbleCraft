@@ -195,10 +195,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Call keep_hosted_states() before a hosted plug-in is removed, duplicated or copied.
 
-### - [ ] 1267. Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine (Medium)
+### - [x] 1267. Following an external MIDI clock can change the tempo on screen while playback keeps the old one. follow_clock calls tempo_outside_history, which changes the Set but does not hand it to the engine (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:35 UTC. `follow_clock` hands the engine the Set when the tempo changed, as Network Sync does.
+- **To verify:** `app_tests::a_followed_clocks_tempo_is_what_plays` sends clock ticks and reads the engine's tempo.
 
 `src/app.rs:6651`: Network Sync (8013) and the Tempo Follower (7878) call sync_engine_now after it. Example: An input set to Sync sends clock at 100 BPM to a 120 BPM Set with nothing being edited: the control bar shows 100, but the engine plays its last handed-over Set at 120 until some edit syncs it.
 
@@ -293,10 +295,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear clip_src in replace_song, so the existing message that the track is gone appears.
 
-### - [ ] 1277. Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything (Low)
+### - [x] 1277. Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:35 UTC. `App::own_edits` leaves out the tempos that came from outside; `poll_opening` compares it. So do the Rename dialog, which closed for the same reason, and a running script, whose changes were thrown away (the followed tempo stays when they are applied).
+- **To verify:** `app_tests::a_followed_tempo_lets_a_set_open` (with the Rename dialog, and an edit that still wins), `scriptview::tests::a_followed_tempo_doesnt_stop_a_scripts_changes`.
 
 `src/app.rs:4702`: A tempo followed from MIDI clock, the Tempo Follower or Network Sync bumps edit_gen through tempo_outside_history, and poll_opening treats that as an edit. Example: With a drifting MIDI clock being followed, open a large Set that takes a few seconds to load: the tempo moves by 0.1 BPM meanwhile and the Set is not opened.
 

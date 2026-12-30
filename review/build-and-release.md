@@ -229,10 +229,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Give the image a size of its own, the staged files plus room to spare (UDZO packs the empty space away), and print the disk's free space when it still fails.
 
-### - [ ] 1305. Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched (High)
+### - [x] 1305. Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:35 UTC. `KeptAtUninstall` names `script-draft.luau`.
+- **To verify:** `uninstall_keeps_the_audio_sets_may_use` (main.rs) reads the setup script; the uninstall itself is a row in docs/TRY-OUTS.md.
 
 `tools/ablecraft-setup.iss:267`: KeptAtUninstall keeps the `Scripts` folder but not `script-draft.luau`, the unsaved script that src/scripteditor.rs (`draft_path`) keeps in the same AbleCraft folder. Example: A person writes a long script, closes AbleCraft without saving it (it is kept as a draft), then uninstalls a per-user install and answers Yes to removing the settings. The question promises 'nor your scripts', but RemoveSettings deletes %APPDATA%\AbleCraft\script-draft.luau and the script is lost.
 

@@ -16,10 +16,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Leave `n.len` alone when only starts move, and change the `chop_quantize_and_glue` test, which expects the end to stay.
 
-### - [ ] 1254. A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched (High)
+### - [x] 1254. A Set file with a huge launch quantization freezes the audio engine and then the window as soon as a clip or scene is launched (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:35 UTC. `sanitize` holds `Song::quant` and every clip's `launch_quant` (slots, Arrangement, take lanes, a frozen track's original) to 0..`MAX_QUANT` (32 beats: 8 Bars, the longest choice).
+- **To verify:** `app_tests::a_huge_launch_quantization_is_held_as_the_set_opens` writes a Set file and opens it.
 
 `src/model.rs:3587`: `sanitize` never holds `Song::quant` or a clip's `launch_quant`, and `next_bars_at` (src/engine.rs:2792) steps through `quant / 4` bars one by one while the engine is locked. Example: Open a .ablecraft file with "quant": 4e12 (or a clip with "launch_quant": 4e12), press Play, let the first bar pass and launch a clip. `quantized` computes bars = 1e12 and `next_bars_at` loops up to 1e12 times calling `bar_info`, so sound stops and the app hangs. This breaks the project's own review rule that a file must never hang AbleCraft.
 
