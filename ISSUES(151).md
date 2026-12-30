@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 95 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 100 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 55 | Nothing to verify yet |
+| Open, not fixed (here) | 50 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -360,12 +360,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1301 | Interface | Low | The Auto Pan's display shows the wrong speed | Open | 2026-12-30 19:20 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1246 | Instruments and effects | High | The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:35 |  |
-| 1247 | Instruments and effects | Medium | Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings | Open | 2026-12-30 19:09 |  |  |
-| 1248 | Instruments and effects | Medium | Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence | Open | 2026-12-30 19:09 |  |  |
-| 1249 | Instruments and effects | Medium | Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates | Open | 2026-12-30 19:09 |  |  |
-| 1250 | Instruments and effects | Medium | The Bus Compressor's Auto release holds the level down for over a second after a single short peak | Open | 2026-12-30 19:09 |  |  |
+| 1247 | Instruments and effects | Medium | Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
+| 1248 | Instruments and effects | Medium | Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
+| 1249 | Instruments and effects | Medium | Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
+| 1250 | Instruments and effects | Medium | The Bus Compressor's Auto release holds the level down for over a second after a single short peak | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
 | 1253 | Instruments and effects | Medium | The Bounce MIDI effect asks for memory on the audio thread in every block, even with no notes playing | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:48 |  |
-| 1251 | Instruments and effects | Low | Letting go of an Electric Piano key can make the note ring longer than holding it | Open | 2026-12-30 19:09 |  |  |
+| 1251 | Instruments and effects | Low | Letting go of an Electric Piano key can make the note ring longer than holding it | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 20:52 |  |
 | 1302 | Tests and startup | Medium | The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it | Open | 2026-12-30 19:16 |  |  |
 | 1303 | Tests and startup | Medium | AbleCraft crashes at startup when any argument isn't valid Unicode | Open | 2026-12-30 19:16 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |

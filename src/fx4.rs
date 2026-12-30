@@ -94,7 +94,11 @@ impl Plugin for ResonantBody {
                 let r = (-6.9 / (t * self.sr)).exp();
                 let w = TAU * f / self.sr;
                 let amp = if f >= self.sr * 0.45 { 0.0 } else { 1.0 / (1.0 + k as f32).powf(0.4 + (1.0 - mat) * 0.8) };
-                *m = (2.0 * r * w.cos(), -r * r, amp * (1.0 - r) * 3.0);
+                // (a resonator is 1 / sin w louder at its own pitch the lower that is: taken out, so
+                // the body is as loud and as clean at any Tune and sample rate as it is at 220 Hz
+                // and 48 kHz - 34 dB up there, 49 dB at 40 Hz - #1249)
+                let at_220 = TAU * (220.0 * ratio).min(21_600.0) / 48_000.0;
+                *m = (2.0 * r * w.cos(), -r * r, amp * (1.0 - r) * 3.0 * w.sin() / at_220.sin());
             }
         }
         for c in 0..nc {

@@ -37,46 +37,56 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Scale the feedback tap so its weights sum to at most 1 (acc * 0.5 for `fb`, keeping 0.55 for the output), and clamp the feedback as Granular Delay and Multi Drive do.
 
-### - [ ] 1247. Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings (Medium)
+### - [x] 1247. Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:52 UTC. The Plucked string is shortened by what its loss filter holds back at the Shape it has (0 to 0.5 sample), not always by half a sample - the third place of #1108's and #1109's mistake: that fix looked at the one-pole filters, and this one is written another way.
+- **To verify:** `fx::...::a_plucked_engine_is_in_tune` (three notes, four Shapes, within 6 cents).
 
 `src/inst/duo.rs:188`: The string is always shortened by 0.5 sample, but its loss filter is only `d = 0.5 * (1 - shape)` samples late, so 0.5 is right only at Shape 0. This is the tuning fault of #1108 and #1109 in a third place. Example: Engine A Plucked at 48 kHz, measured in a standalone copy of the loop. C6 is 13 cents sharp at Shape 66 % (Engine A's default) and 19 cents at 100 %. C7 is 25 and 38 cents sharp. Beside a Shaped Engine B on the same note, the two beat against each other, though the code comment says they stay together.
 
 **Fix:** Work out `d` first and use `sr / f - d` as the delay.
 
-### - [ ] 1248. Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence (Medium)
+### - [x] 1248. Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:52 UTC. A sample that never crosses zero is analysed without its offset; with no crossing even then the cycles start where the attack ends, and reading stays inside the sample.
+- **To verify:** `cycleblend::tests::a_sample_with_an_offset_plays_as_its_tone_does`.
 
 `src/cycleblend.rs:319`: When no upward zero crossing follows the attack, `i0` falls back to an ordinary sample, but `cross(i0)` still extrapolates the line through two samples to zero. That can land thousands of samples before the start or past the end. `read` then extrapolates from the first two samples. Example: A sample that stays positive (a DC-offset recording or a one-sided waveform) with neighbours 0.5 and 0.50001 at `i0` gives p of about -50,000. The cycles are cut from x[0] + (x[1] - x[0]) * -50,000, so `rms_max` can be hundreds of times full scale. With Amp From on Flat, a note plays at that level. If the slope is negative, p lands past the end, no cycles are found and the instrument is silent.
 
 **Fix:** Use `i0 as f64` as the start when `up(i0)` is false, and clamp the position in `read` to 0..n-1.
 
-### - [ ] 1249. Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates (Medium)
+### - [x] 1249. Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:52 UTC. Each mode's gain is multiplied by sin w over what that is at Tune 220 Hz and 48 kHz: the default sounds exactly as before (its golden sound is unchanged), and every other Tune and rate is as loud.
+- **To verify:** `fx::...::a_resonant_body_is_as_loud_at_any_tune`.
 
 `src/fx4.rs:97`: Each mode's input gain is `amp * (1 - r) * 3`, which leaves out the resonator's 1 / (2 sin w) gain at its own frequency. The peak gain is therefore about 1.5 / sin(w), and it goes into a tanh. Example: By the formula at 48 kHz, a held tone at the body's pitch is raised about 34 dB at Tune 220 Hz, 49 dB at 40 Hz and 15 dB at 2 kHz. A -20 dB tone at 220 Hz comes out as a clipped square wave. The same Set at 96 kHz drives the tanh 6 dB harder, so it sounds different.
 
 **Fix:** Multiply the input gain by sin(w), with a constant chosen to keep today's level at the default Tune.
 
-### - [ ] 1250. The Bus Compressor's Auto release holds the level down for over a second after a single short peak (Medium)
+### - [x] 1250. The Bus Compressor's Auto release holds the level down for over a second after a single short peak (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:52 UTC. The slow follower has an attack of its own, 200 ms.
+- **To verify:** `fx::...::auto_release_tells_a_hit_from_a_loud_part`.
 
 `src/fx3.rs:502`: The quick and slow followers use the same attack (`att`), so any peak that fills the quick one fills the slow one too. The reduction then stays at 70 % with a 1.2 s release. The comment says short peaks recover fast. Example: Release Auto (the default), Attack 1 ms, Threshold -30 dB, one 5 ms drum hit reduced by 10 dB. The music after it is still held down by about 7 dB just after the hit and about 3 dB a second later, as if the loud part had been sustained.
 
 **Fix:** Give the slow follower its own much longer attack (for example 100-300 ms), so only sustained reduction builds it up.
 
-### - [ ] 1251. Letting go of an Electric Piano key can make the note ring longer than holding it (Low)
+### - [x] 1251. Letting go of an Electric Piano key can make the note ring longer than holding it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 20:52 UTC. With the key up the faster of Decay and Release counts, as in Mallet Physics.
+- **To verify:** `fx::...::a_let_go_electric_piano_key_rings_no_longer_than_a_held_one`.
 
 `src/inst.rs:826`: On release the level follows only the Release rate (`rk`), even when Decay is the faster of the two. Mallet Physics takes the faster one (`decays[k].min(rk)`). Example: Decay 200 ms, Release 3000 ms. A held note has almost died away after a second. The same note released after 50 ms rings on for many seconds, as it switches to a time constant 15 times longer.
 

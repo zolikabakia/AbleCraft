@@ -2225,6 +2225,69 @@ mod measured_sound_tests {
         }
     }
 
+    /// Duo Synth's Plucked engine is in tune at every Shape, high notes too, and so stays with a
+    /// Shaped engine on the same note (#1247).
+    #[test]
+    fn a_plucked_engine_is_in_tune() {
+        for (n, shape) in [(57u8, 0.0), (57, 100.0), (84, 0.0), (84, 66.0), (84, 100.0), (96, 50.0), (96, 100.0)] {
+            let set = [("a_type", 2.0), ("a_shape", shape), ("b_level", 0.0), ("cutoff", 18_000.0), ("res", 0.0), ("sustain", 100.0), ("m1_amt", 0.0), ("m2_amt", 0.0)];
+            let [l, _] = note(device("duo_synth", &set).as_mut(), n, 100, 24_000, 24_001);
+            let off = cents(&l[600..14_000], hz(n as f64));
+            assert!(off.abs() <= 6, "note {n} at Shape {shape}: {off} cents off");
+        }
+    }
+
+    /// Resonant Body raises a tone at its own pitch by as much at any Tune and sample rate as at
+    /// its default Tune: 15 dB more at 40 Hz and 6 dB more at 96 kHz drove it into its limiter
+    /// (#1249).
+    #[test]
+    fn a_resonant_body_is_as_loud_at_any_tune() {
+        let raised = |tune: f32, sr: f32, ty: f32| {
+            let mut b = device("resonant_body", &[("tune", tune), ("type", ty), ("mix", 100.0), ("decay", 40.0)]);
+            let n = (3.0 * sr) as usize;
+            let x: Vec<f32> = sine(tune, sr, n).iter().map(|v| v * 1e-3).collect();
+            let y = crate::dsp_common::test_util::run_at(b.as_mut(), sr, &x);
+            db(rms(&y[n * 2 / 3..]), rms(&x[n * 2 / 3..]))
+        };
+        let usual = raised(220.0, SR, 0.0);
+        assert!((25.0..40.0).contains(&usual), "at the default Tune as before: {usual} dB");
+        for (tune, sr, ty) in [(40.0, SR, 0.0), (80.0, SR, 2.0), (2_000.0, SR, 0.0), (220.0, 96_000.0, 0.0), (40.0, 44_100.0, 3.0)] {
+            let got = raised(tune, sr, ty);
+            assert!((got - usual).abs() < 2.0, "Tune {tune} Hz at {sr} Hz, type {ty}: {got} dB, {usual} dB at the default");
+        }
+    }
+
+    /// The Bus Compressor's Auto release lets go soon after one short hit, and slowly after a long
+    /// loud part (#1250).
+    #[test]
+    fn auto_release_tells_a_hit_from_a_loud_part() {
+        // the gain, in dB, `after` seconds past `loud` seconds of a loud tone
+        let held = |loud: f32, after: f32| {
+            let n = (loud * SR) as usize;
+            let mut x = sine(1_000.0, SR, n + 96_000);
+            x.iter_mut().enumerate().for_each(|(i, v)| *v *= if i < n { 2.0 } else { 0.01 });
+            let y = run("bus_comp", &[("threshold", -30.0), ("ratio", 2.0), ("attack", 3.0)], &x);
+            let at = n + (after * SR) as usize;
+            db(rms(&y[at..at + 2_400]), rms(&x[at..at + 2_400]))
+        };
+        assert!(held(0.005, 0.0) < -5.0, "the hit is turned down: {} dB", held(0.005, 0.0));
+        assert!(held(0.005, 0.3) > -1.0, "0.3 s after a hit: {} dB", held(0.005, 0.3));
+        assert!(held(2.0, 0.3) < -8.0, "0.3 s after a loud part: {} dB", held(2.0, 0.3));
+    }
+
+    /// An Electric Piano's key let go never rings longer than held (#1251), and a short Release
+    /// still ends it.
+    #[test]
+    fn a_let_go_electric_piano_key_rings_no_longer_than_a_held_one() {
+        let level = |release: f32, held: usize| {
+            let [l, _] = note(device("epiano", &[("decay", 200.0), ("release", release), ("tine", 0.0)]).as_mut(), 60, 100, held, 60_000);
+            rms(&l[38_400..43_200])
+        };
+        let (held, let_go) = (level(3_000.0, 59_000), level(3_000.0, 2_400));
+        assert!(held > 1e-4 && let_go <= held * 1.05, "0.8 s in: {let_go} let go, {held} held");
+        assert!(level(10.0, 2_400) < 1e-3 * held.max(1e-3), "a short Release ends it");
+    }
+
     /// The Resonators ring at their notes, high ones too, whatever Color is (#1109).
     #[test]
     fn the_resonators_are_in_tune() {

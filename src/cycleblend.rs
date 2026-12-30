@@ -302,6 +302,17 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
     let atk_n = (((attack_end + 0.02) * sr) as usize).min(x.len());
     a.attack = x[..atk_n].to_vec();
     // ---- the cycles: from an upward zero crossing, one period on to the nearest next one
+    // (a sound riding on a constant offset never crosses zero: its cycles are cut from it without
+    // the offset - #1248)
+    let from = ((attack_end * sr) as usize).clamp(1, x.len() - 1);
+    let flat: Vec<f32>;
+    let x = if (from..x.len()).any(|i| x[i - 1] < 0.0 && x[i] >= 0.0) {
+        x
+    } else {
+        let mean = (x.iter().map(|v| *v as f64).sum::<f64>() / x.len() as f64) as f32;
+        flat = x.iter().map(|v| v - mean).collect();
+        &flat
+    };
     let up = |i: usize| x[i - 1] < 0.0 && x[i] >= 0.0;
     let cross = |i: usize| -> f64 {
         // where between i-1 and i it crosses zero
@@ -309,15 +320,12 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
         (i - 1) as f64 + if (q - p).abs() > 1e-12 { -p / (q - p) } else { 0.0 }
     };
     let n = x.len();
-    let mut i0 = ((attack_end * sr) as usize).max(1);
-    while i0 < n && !up(i0) {
-        i0 += 1;
-    }
-    if i0 >= n {
-        i0 = ((attack_end * sr) as usize).clamp(1, n - 1);
-    }
-    let mut p = cross(i0.max(1));
+    // (with no crossing at all it starts where the attack ends: the line through two samples
+    // reached zero thousands of samples away, and the cycles were hundreds of times too loud, or
+    // none - #1248)
+    let mut p = (from..n).find(|&i| up(i)).map_or(from as f64, cross);
     let read = |pos: f64| -> f32 {
+        let pos = pos.clamp(0.0, (n - 1) as f64);
         let i = (pos as usize).min(n - 2);
         let f = (pos - i as f64) as f32;
         x[i] + (x[i + 1] - x[i]) * f
@@ -815,6 +823,32 @@ mod tests {
     use crate::dsp_common::test_util::crossings;
 
     const SR: f32 = 48_000.0;
+
+    /// A sample riding on a constant offset is cut into cycles as loud as the tone in it - never
+    /// hundreds of times too loud, and never none - and so is one with no tone at all (#1248).
+    #[test]
+    fn a_sample_with_an_offset_plays_as_its_tone_does() {
+        let n = SR as usize;
+        let wave = |i: usize| (std::f32::consts::TAU * 220.0 * i as f32 / SR).sin();
+        let cases: [(&str, Vec<f32>, f32); 5] = [
+            ("up", (0..n).map(|i| 0.5 + 0.3 * wave(i)).collect(), 0.3),
+            ("down", (0..n).map(|i| -0.5 + 0.3 * wave(i)).collect(), 0.3),
+            ("one-sided", (0..n).map(|i| wave(i).max(0.0) * 0.5 + 0.01).collect(), 0.5),
+            // (a steep start, then next to flat: the line through two samples of it meets zero far
+            // before the start or past the end)
+            ("rising", (0..n).map(|i| 0.5 + 0.4 * (1.0 - (-(i as f32) / 40.0).exp()) + 1e-5 * i as f32 * 0.1).collect(), 0.6),
+            ("falling", (0..n).map(|i| 0.5 - 0.4 * (i as f32 / n as f32).powf(1.5)).collect(), 0.6),
+        ];
+        for (what, x, most) in cases {
+            let a = analyse(&x, SR);
+            assert!(!a.times.is_empty(), "{what}: no cycles");
+            assert!(a.times.iter().all(|t| (0.0..=a.dur).contains(t)), "{what}: cut from the sample");
+            assert!(a.rms_max < most, "{what}: {} loud", a.rms_max);
+        }
+        let plain = analyse(&(0..n).map(|i| 0.3 * wave(i)).collect::<Vec<_>>(), SR);
+        let offset = analyse(&(0..n).map(|i| 0.5 + 0.3 * wave(i)).collect::<Vec<_>>(), SR);
+        assert!((plain.rms_max - offset.rms_max).abs() < 0.01, "{} and {}", plain.rms_max, offset.rms_max);
+    }
 
     /// A new Cycle Blend sample is analysed on a thread of its own - not the one asking for it -
     /// and the analysis is ready later. A sample let go takes its analysis with it: a new one

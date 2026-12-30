@@ -275,16 +275,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Account for loop delay and gain.
 
 - #1246 (High - fixed, not yet verified): The Chorus in Ensemble mode gets louder and louder without end when Feedback is near its top
-- #1247 (Medium): Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings
-- #1248 (Medium): Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence
-- #1249 (Medium): Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates
+- #1247 (Medium - fixed, not yet verified): Duo Synth's Plucked engine plays sharp, more so on higher notes and at brighter Shape settings
+- #1248 (Medium - fixed, not yet verified): Cycle Blend can turn a sample with a DC offset into a loud DC-like sound, or into silence
+- #1249 (Medium - fixed, not yet verified): Resonant Body gets much louder and more distorted the lower Tune is, and at higher sample rates
 
 ## 82. Voices, tails and state in devices (1 Medium, 1 Low)
 
 **Shared fix:** Release and level followers behave as their settings say.
 
-- #1250 (Medium): The Bus Compressor's Auto release holds the level down for over a second after a single short peak
-- #1251 (Low): Letting go of an Electric Piano key can make the note ring longer than holding it
+- #1250 (Medium - fixed, not yet verified): The Bus Compressor's Auto release holds the level down for over a second after a single short peak
+- #1251 (Low - fixed, not yet verified): Letting go of an Electric Piano key can make the note ring longer than holding it
 
 ## 85. Note, envelope and marker editing (3 Medium, 5 Low)
 

@@ -823,7 +823,9 @@ impl Plugin for EPiano {
                     x.pb = fr(x.pb + inc * 13.9);
                     x.mi *= mk;
                     x.bell *= bk;
-                    x.amp *= if x.held { dk } else { rk };
+                    // (the key up: whichever dies away sooner - a long Release made a note with a
+                    // short Decay ring on after it, longer than held - #1251)
+                    x.amp *= if x.held { dk } else { dk.min(rk) };
                     if x.amp < 1e-4 {
                         x.on = false;
                     }

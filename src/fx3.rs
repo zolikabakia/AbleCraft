@@ -485,6 +485,9 @@ impl Plugin for BusComp {
         let auto = rel_i >= 6;
         let rel = coef(BC_RELEASE_S[rel_i.min(5)] * 1000.0, self.sr);
         let (rel_fast, rel_slow) = (coef(80.0, self.sr), coef(1200.0, self.sr));
+        // (the slow one fills in a fifth of a second: at the Attack it was as full as the quick one
+        // after any peak, and held the level down for over a second after one drum hit - #1250)
+        let att_slow = coef(200.0, self.sr).max(att);
         let makeup = db_to_gain(self.p.g(4));
         let clip = self.p.g(5) >= 0.5;
         let wet = self.p.g(6) / 100.0;
@@ -497,9 +500,9 @@ impl Plugin for BusComp {
             let target = reduction_db(to_db(lvl), thr, ratio);
             let gr = if auto {
                 // a quick and a slow follower: short peaks recover fast, sustained ones slowly
-                let up = |g: &mut f32, r: f32| *g = if target > *g { att * *g + (1.0 - att) * target } else { r * *g + (1.0 - r) * target };
-                up(&mut self.gr_fast, rel_fast);
-                up(&mut self.gr_slow, rel_slow);
+                let up = |g: &mut f32, a: f32, r: f32| *g = if target > *g { a * *g + (1.0 - a) * target } else { r * *g + (1.0 - r) * target };
+                up(&mut self.gr_fast, att, rel_fast);
+                up(&mut self.gr_slow, att_slow, rel_slow);
                 self.gr_fast.max(self.gr_slow * 0.7)
             } else {
                 self.gr_fast = if target > self.gr_fast { att * self.gr_fast + (1.0 - att) * target } else { rel * self.gr_fast + (1.0 - rel) * target };

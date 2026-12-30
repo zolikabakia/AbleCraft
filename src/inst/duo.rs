@@ -185,7 +185,11 @@ fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut crate
             if e.ks_len < 2 {
                 return 0.0;
             }
-            let delay = (sr / f.max(20.0) - 0.5).clamp(1.0, (KS_MAX - 2) as f32);
+            // (the loss filter is `d` samples late: the string is shorter by that much, and by no
+            // more - half a sample at every Shape left bright high notes up to 38 cents sharp -
+            // #1247)
+            let d = 0.5 * (1.0 - shape);
+            let delay = (sr / f.max(20.0) - d).clamp(1.0, (KS_MAX - 2) as f32);
             let mut at = e.ks_pos as f32 - delay;
             if at < 0.0 {
                 at += KS_MAX as f32;
@@ -204,7 +208,6 @@ fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut crate
                 e.ks[0] = rnd(rng);
             }
             let out = e.ks[i] + (e.ks[j] - e.ks[i]) * frac;
-            let d = 0.5 * (1.0 - shape);
             let y = (out * (1.0 - d) + e.ks_last * d) * 0.998;
             e.ks_last = out;
             e.ks[e.ks_pos] = y;
