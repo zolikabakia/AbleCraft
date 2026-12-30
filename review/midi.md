@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(190).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -46,6 +46,7 @@ progress and the Work list of every finding are in [`ISSUES(190).md`](../ISSUES(
 ### - [x] 1081. A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it) (Medium)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2026-12-30 (separate reviewer), partial:** The fix works (a temporary test through `surface_act` failed without it), but the test does not prove the Mackie Rec button of the finding: src/app.rs:9112 looks for the text of the line in app.rs, which also holds the test, so it passes with the check taken out, as does the whole suite. To fix: call `app.surface_act(Act::Arm(0))` on a frozen track and check that it stays disarmed. The mapped control, the assistants and `Song::fix` are proven.
 - **Found:** 2026-12-30 13:08 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
 - **Fixed:** 2026-12-30 14:30 UTC. `Track::can_arm` is the one rule for every way to arm (surface strip, mapped control, shortcut, buttons, assistants), and `Song::fix` disarms what can't be armed. #616 and #672 had covered only the on-screen buttons and the shortcut.
 - **To verify:** `app::app_tests::a_frozen_track_is_never_armed`
