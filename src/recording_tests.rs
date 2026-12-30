@@ -1,0 +1,361 @@
+//! Tests of recording (src/app.rs): what is being recorded is kept when something stops the
+//! transport, closes AbleCraft or brings another Set.
+
+use super::*;
+use crate::engine::Take;
+
+const NOTE: (usize, u8) = (5, 0);
+
+/// A Set in a folder of its own with an armed MIDI track and an armed audio track, saved, with
+/// Record on and the transport running at `beat`.
+fn recording(dir: &crate::test_dir::TestDir, beat: f64) -> (App, usize, usize) {
+    let mut app = App::for_tests();
+    app.song = Song::empty();
+    app.song.tempo = 120.0;
+    let m = app.song.add_track(TrackKind::Midi, 0);
+    let a = app.song.add_track(TrackKind::Audio, 1);
+    for t in [m, a] {
+        app.song.tracks[t].arm = true;
+    }
+    app.song.fix();
+    app.finish_edit();
+    app.path = Some(dir.join("Set.ablecraft"));
+    app.prefs.ask_save_on_close = true;
+    app.screenshot = None;
+    app.record = true;
+    at(&mut app, beat);
+    app.modified = false;
+    (app, m, a)
+}
+
+/// The transport running at `beat` (as the audio thread leaves it).
+fn at(app: &mut App, beat: f64) {
+    let mut rt = app.engine.lock();
+    rt.playing = true;
+    rt.clock = beat;
+    rt.beat = beat;
+    drop(rt);
+    app.rv.playing = true;
+}
+
+fn key(app: &mut App, pitch: u8, on: bool) {
+    app.live_key((NOTE.0, NOTE.1, pitch), on, if on { 100 } else { 0 }, &[]);
+}
+
+/// A second of sound recorded from beat 4 on track `t`, still going: into the arrangement, or
+/// into the session slot `slot`.
+fn take(app: &mut App, t: usize, slot: Option<usize>) {
+    let uid = app.song.tracks[t].uid;
+    let mut rt = app.engine.lock();
+    rt.sr = 48_000.0;
+    rt.takes.insert(uid, (4.0, Take::of(vec![0.2; 2 * 48_000])));
+    match slot {
+        Some(s) => {
+            rt.slot_rec.insert(uid, s);
+        }
+        None => rt.rec_on = true,
+    }
+    drop(rt);
+    app.was_rec = slot.is_none();
+}
+
+fn recorded(app: &App, t: usize) -> Vec<(u8, f64, f64)> {
+    let mut v: Vec<(u8, f64, f64)> = app.song.tracks[t].arrangement.iter().flat_map(|a| a.clip.notes.iter().map(move |n| (n.pitch, a.start + n.start, n.len))).collect();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v
+}
+
+/// Stop, the Stop button, Space, Record switched off and the audio engine switched off all
+/// record the keys still down, up to there; a key let go later adds nothing (#1263, #1261).
+#[test]
+fn stopping_records_the_keys_still_down() {
+    let ways: [Way; 5] = [
+        ("Stop", |a| a.stop()),
+        ("the Stop button", |a| a.stop_pressed()),
+        ("Space", |a| a.toggle_play()),
+        ("Record off", |a| a.toggle_record()),
+        ("Audio Engine off", |a| a.toggle_audio_engine()),
+    ];
+    for (name, stop) in ways {
+        let dir = crate::test_dir::TestDir::new("rec-1263");
+        let (mut app, m, _) = recording(&dir, 4.0);
+        key(&mut app, 60, true);
+        at(&mut app, 5.0);
+        key(&mut app, 64, true);
+        at(&mut app, 7.0);
+        stop(&mut app);
+        assert_eq!(recorded(&app, m), [(60, 4.0, 3.0), (64, 5.0, 2.0)], "{name}");
+        app.finish_edit();
+        assert!(app.modified, "{name}: the Set changed");
+        key(&mut app, 60, false);
+        key(&mut app, 64, false);
+        assert_eq!(recorded(&app, m).len(), 2, "{name}: once each");
+        assert!(app.rec_notes.is_empty(), "{name}");
+    }
+}
+
+/// Keys pressed before the punch-in aren't recorded by Stop either, as their release isn't.
+#[test]
+fn stopping_keeps_to_the_punch_points() {
+    let dir = crate::test_dir::TestDir::new("rec-1263p");
+    let (mut app, m, _) = recording(&dir, 2.0);
+    app.punch_in = true;
+    (app.song.loop_start, app.song.loop_len) = (4.0, 4.0);
+    key(&mut app, 60, true);
+    at(&mut app, 5.0);
+    key(&mut app, 64, true);
+    at(&mut app, 6.0);
+    app.stop();
+    assert_eq!(recorded(&app, m), [(64, 5.0, 1.0)]);
+}
+
+/// With take lanes showing, the pass after the audio engine was switched off gets a take of its
+/// own, and a session slot's take is put in its slot (#1261).
+#[test]
+fn the_audio_engine_off_ends_the_recording() {
+    let dir = crate::test_dir::TestDir::new("rec-1261");
+    let (mut app, m, a) = recording(&dir, 4.0);
+    app.song.tracks[m].show_takes = true;
+    key(&mut app, 60, true);
+    at(&mut app, 5.0);
+    key(&mut app, 60, false);
+    take(&mut app, a, Some(0));
+    app.toggle_audio_engine();
+    assert!(app.song.tracks[a].slots[0].as_ref().is_some_and(|c| c.is_audio()), "{}", app.status);
+    assert!(!app.engine.lock().playing, "nothing started again");
+    at(&mut app, 8.0);
+    key(&mut app, 62, true);
+    at(&mut app, 9.0);
+    key(&mut app, 62, false);
+    let takes: Vec<usize> = app.song.tracks[m].takes.iter().map(|l| l.clips.iter().map(|c| c.clip.notes.len()).sum()).collect();
+    assert_eq!(takes, [1, 1], "a take each");
+}
+
+/// Recording into a playing session clip without Overdub keeps every note of a chord and of a
+/// legato phrase; what was in the clip before goes, and so does an earlier round (#1262).
+#[test]
+fn a_chord_recorded_over_a_clip_is_kept_whole() {
+    let dir = crate::test_dir::TestDir::new("rec-1262");
+    let (mut app, m, _) = recording(&dir, 8.0);
+    let uid = app.song.tracks[m].uid;
+    let old = Note { pitch: 40, start: 0.0, len: 2.0, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+    let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
+    c.notes = vec![old, Note { pitch: 41, start: 3.5, len: 0.25, ..old }];
+    app.song.tracks[m].slots[0] = Some(c);
+    app.finish_edit();
+    let playing = Some(crate::engine::PlayState { slot: 0, origin: 8.0, started_at: 8.0, clip: 0 });
+    app.rv.tracks.insert(uid, TrackView { playing, ..Default::default() });
+    let pitches = |app: &App| {
+        let mut v: Vec<u8> = app.song.tracks[m].slots[0].as_ref().unwrap().notes.iter().map(|n| n.pitch).collect();
+        v.sort_unstable();
+        v
+    };
+    // C-E-G down together, let go one by one, then a note begun before the last was let go and
+    // one after it
+    for p in [60, 64, 67] {
+        key(&mut app, p, true);
+    }
+    for (k, p) in [60, 64, 67].into_iter().enumerate() {
+        at(&mut app, 9.0 + k as f64 * 0.01);
+        if p == 67 {
+            key(&mut app, 72, true);
+        }
+        key(&mut app, p, false);
+    }
+    at(&mut app, 9.5);
+    key(&mut app, 72, false);
+    assert_eq!(pitches(&app), [41, 60, 64, 67, 72], "the old note under them is gone, the one after them isn't");
+    // the next round replaces them
+    at(&mut app, 12.0);
+    key(&mut app, 48, true);
+    at(&mut app, 13.9);
+    key(&mut app, 48, false);
+    assert_eq!(pitches(&app), [41, 48]);
+}
+
+/// Notes played with Record on while no track records them are no edit: Redo stays (#1274).
+#[test]
+fn notes_no_track_records_are_no_edit() {
+    let dir = crate::test_dir::TestDir::new("rec-1274");
+    let (mut app, m, a) = recording(&dir, 4.0);
+    app.song.tracks[m].name = "Keys".into();
+    app.changed();
+    app.finish_edit();
+    app.undo();
+    app.modified = false;
+    let steps = app.undo_steps();
+    assert_eq!(steps.1, 1);
+    // (the audio track armed, a MIDI track only heard)
+    app.song.tracks[m].arm = false;
+    app.song.tracks[m].monitor = 0;
+    app.sel.set_track(TrackRef::Track(a));
+    key(&mut app, 60, true);
+    at(&mut app, 5.0);
+    key(&mut app, 60, false);
+    app.finish_edit();
+    assert!(app.undo_steps() == steps && !app.modified && recorded(&app, m).is_empty());
+}
+
+/// File > New and Open, and the window's close button, during a recording put the take in the
+/// Set first and then ask to save; none of it reaches the next Set, whose tracks have the same
+/// ids (#1264, #1265).
+#[test]
+fn another_set_or_closing_asks_about_the_recording() {
+    let close = |app: &mut App| {
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        input.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { events: vec![egui::ViewportEvent::Close], ..Default::default() });
+        let mut out = ctx.run_ui(input, |ui| app.window_closing(ui.ctx()));
+        out.textures_delta.clear();
+    };
+    for slot in [None, Some(1)] {
+        for way in ["new", "quit", "close"] {
+            let dir = crate::test_dir::TestDir::new("rec-1265");
+            let (mut app, m, a) = recording(&dir, 6.0);
+            key(&mut app, 60, true);
+            take(&mut app, a, slot);
+            at(&mut app, 7.0);
+            match way {
+                "new" => app.request(Pending2::New),
+                "quit" => app.request(Pending2::Quit),
+                _ => close(&mut app),
+            }
+            assert!(app.pending.is_some() && app.modified && !app.allow_close, "{way}: it asks");
+            let t = &app.song.tracks[a];
+            match slot {
+                None => assert_eq!(t.arrangement.iter().map(|c| (c.start, c.clip.is_audio())).collect::<Vec<_>>(), [(4.0, true)], "{way}"),
+                Some(s) => assert!(t.slots[s].as_ref().is_some_and(|c| c.is_audio()), "{way}"),
+            }
+            assert_eq!(recorded(&app, m), [(60, 6.0, 1.0)], "{way}");
+            // the answer Don't Save: nothing of it lands in the new Set
+            app.do_action(Pending2::Template(1));
+            app.audio_input_tick();
+            assert!(app.engine.lock().takes.is_empty() && app.engine.lock().slot_rec.is_empty());
+        }
+    }
+    // with nothing being recorded, the transport runs on behind the question
+    let dir = crate::test_dir::TestDir::new("rec-1265n");
+    let (mut app, _, _) = recording(&dir, 6.0);
+    app.modified = true;
+    app.request(Pending2::New);
+    assert!(app.pending.is_some() && app.engine.lock().playing);
+}
+
+/// Another Set brought without a question (an assistant's new_set, the question switched off)
+/// takes no recording along: no take lands on its track with the same id, no pass goes on in
+/// one of its takes (#1264, #1275). An assistant's leaves the take in the Set Ctrl+Z brings back.
+#[test]
+fn a_new_set_starts_with_no_recording() {
+    let dir = crate::test_dir::TestDir::new("rec-1275");
+    let (mut app, m, a) = recording(&dir, 4.0);
+    app.song.tracks[m].show_takes = true;
+    app.finish_edit();
+    let next = app.song.clone();
+    key(&mut app, 60, true);
+    at(&mut app, 5.0);
+    key(&mut app, 60, false);
+    key(&mut app, 62, true);
+    take(&mut app, a, None);
+    let mut next = next;
+    next.tracks[m].takes = vec![crate::model::TakeLane { name: "Take 1".into(), ..Default::default() }];
+    app.replace_song(next, None);
+    app.audio_input_tick();
+    assert!(app.song.tracks[a].arrangement.is_empty() && !app.modified, "the take isn't in the next Set");
+    at(&mut app, 8.0);
+    key(&mut app, 62, false);
+    key(&mut app, 64, true);
+    at(&mut app, 9.0);
+    key(&mut app, 64, false);
+    let takes: Vec<usize> = app.song.tracks[m].takes.iter().map(|l| l.clips.iter().map(|c| c.clip.notes.len()).sum()).collect();
+    assert_eq!(takes, [0, 1], "a take of its own, with the one note played there");
+
+    // an assistant's new Set
+    let (mut app, _, a) = recording(&dir, 4.0);
+    app.prefs.mcp_level = 3;
+    take(&mut app, a, None);
+    let r = app.mcp_handle(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "new_set", "arguments": {}}}));
+    assert!(!r.unwrap().to_string().contains("\"isError\":true"));
+    app.finish_edit();
+    app.undo();
+    assert_eq!(app.song.tracks[a].arrangement.len(), 1, "the take is in the Set Undo brings back");
+}
+
+/// A Set that finishes loading while a recording has begun isn't put in its place (#1264).
+#[test]
+fn a_set_still_loading_does_not_end_a_recording() {
+    let dir = crate::test_dir::TestDir::new("rec-1264");
+    let (mut app, _, a) = recording(&dir, 4.0);
+    let other = dir.join("Other.ablecraft");
+    std::fs::write(&other, serde_json::to_string(&Song::empty()).unwrap()).unwrap();
+    app.open_path(&other);
+    take(&mut app, a, None);
+    let ctx = egui::Context::default();
+    for _ in 0..1_000 {
+        app.poll_opening(&ctx);
+        if app.opening.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(app.song.tracks.len() == 2 && !app.engine.lock().takes.is_empty(), "{}", app.status);
+    assert!(app.status.contains("wasn't opened"), "{}", app.status);
+}
+
+/// Don't Save leaves the changes marked until another Set is really there: with the file picker
+/// cancelled, or a file that won't open, closing asks again (#1284).
+#[test]
+fn dont_save_then_no_file_keeps_the_changes_marked() {
+    let dir = crate::test_dir::TestDir::new("save-1284");
+    let (mut app, _, _) = recording(&dir, 0.0);
+    app.stop();
+    let bad = dir.join("broken.ablecraft");
+    std::fs::write(&bad, "not a Set").unwrap();
+    for action in [Pending2::Open, Pending2::OpenPath(bad)] {
+        app.modified = true;
+        app.request(action.clone());
+        assert!(app.pending.is_some(), "{action:?}: it asks");
+        let mut h = crate::testui::Harness::new(900.0, 600.0);
+        let mut view = |ui: &mut egui::Ui| app.windows(&ui.ctx().clone());
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.click_label("Don't Save", &mut view), "{:?}", h.labels());
+        assert!(app.pending.is_none(), "{action:?}: answered");
+        let ctx = egui::Context::default();
+        while app.opening.is_some() {
+            app.poll_opening(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(app.modified, "{action:?}: still unsaved");
+        app.request(Pending2::Quit);
+        assert!(app.pending.take().is_some(), "{action:?}: Quit asks");
+    }
+    // a Set that is really brought is unchanged
+    app.do_action(Pending2::Template(0));
+    assert!(!app.modified);
+}
+
+/// Capture MIDI keeps the times of what was played when the tempo changes in the middle, also
+/// long after AbleCraft was started (#1272).
+#[test]
+fn capture_midi_survives_a_tempo_change() {
+    let mut app = App::for_tests();
+    app.song = Song::empty();
+    app.song.add_track(TrackKind::Midi, 0);
+    app.sel.set_track(TrackRef::Track(0));
+    app.song.tempo = 120.0;
+    key(&mut app, 60, true);
+    key(&mut app, 60, false);
+    app.song.tempo = 60.0;
+    key(&mut app, 64, true);
+    key(&mut app, 64, false);
+    // (an hour after the start, a second apart, half a second long)
+    for (k, s) in [3_600.0, 3_600.5, 3_601.0, 3_601.5].into_iter().enumerate() {
+        app.capture_buf[k].4 += s;
+    }
+    app.capture_midi();
+    let c = app.song.tracks[0].slots.iter().flatten().next().expect("a clip");
+    let got: Vec<(u8, f64)> = c.notes.iter().map(|n| (n.pitch, (n.len * 100.0).round() / 100.0)).collect();
+    assert_eq!(got, [(60, 0.5), (64, 0.5)]);
+    let gap = c.notes[1].start - c.notes[0].start;
+    assert!((gap - 1.0).abs() < 0.05, "a second apart at 60 BPM: {gap}");
+}

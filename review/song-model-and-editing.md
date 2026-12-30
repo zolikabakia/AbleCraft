@@ -79,10 +79,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Leave the marker where it is when there is no room, and let the first marker reach 0.
 
-### - [ ] 1261. Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take (Medium)
+### - [x] 1261. Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:01 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Switching the audio engine off now ends the recording like Stop does: the running take is placed and the transport stops (`finish_recording`, then `stop`, in `toggle_audio_engine`).
+- **To verify:** `recording_tests::the_audio_engine_off_ends_the_recording`
 
 `src/actions.rs:252`: `toggle_audio_engine` calls `rt.stop()` directly, while `App::stop` and `stop_pressed` also clear `take_pass` and `rec_notes`. Example: A MIDI track shows its take lanes and is recording. Turn Audio Engine off and on again from Options, then record another pass. `take_pass` still names the first pass's lane (src/app.rs:4454), so the new notes are mixed into that take instead of getting a lane of their own. A key held when the engine went off also stays in `rec_notes` and can be written with a wrong length by a release in the next recording.
 

@@ -32,6 +32,24 @@ pub struct LiveNote {
     id: u32,
     routes: Vec<u64>,
 }
+/// A key played, for Capture MIDI: the engine's beat then (None while stopped), the pitch, on or
+/// off, the velocity, and the steady clock in seconds (`App::idle_secs`).
+pub type Played = (Option<f64>, u8, bool, u8, f64);
+
+/// A note this pass recorded into a session clip: the track and slot, the note as it was written,
+/// and from when to when (engine clock) it was played.
+struct RecNote {
+    at: (u64, usize),
+    note: (u8, u64, u64),
+    played: (f64, f64),
+}
+
+impl RecNote {
+    fn key(n: &Note) -> (u8, u64, u64) {
+        (n.pitch, n.start.to_bits(), n.len.to_bits())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClipSel {
     Slot(usize, usize),
@@ -476,10 +494,9 @@ pub struct App {
     audio_retry_at: f64,
     pub was_rec: bool,
     pub midi_map_mode: bool,
-    /// Recently played keyboard notes (clock in beats, pitch, on, velocity) for Capture MIDI.
-    /// Each with a steady stamp too (`idle_clock`, beats): lengths and gaps are measured on it,
-    /// the first stamp only places the phrase in its bar (the engine's beat while playing).
-    pub capture_buf: Vec<(f64, u8, bool, u8, f64)>,
+    /// Recently played keyboard notes for Capture MIDI. Lengths and gaps are measured on the
+    /// steady clock; the engine's beat only places the phrase in its bar.
+    pub capture_buf: Vec<Played>,
     clip_hold: Option<u64>,
     pub nudging: bool,
     pub show_files: bool,
@@ -520,6 +537,9 @@ pub struct App {
     rec_notes: HashMap<u32, (f64, f64, u8, u8)>,
     /// Take lanes: the lane each track records this pass into (a new one per pass; Stop ends it)
     take_pass: HashMap<u64, usize>,
+    /// The notes this pass recorded into session clips: without Overdub a new note replaces what
+    /// it plays over, but not the rest of its own chord or phrase (#1262).
+    rec_pass: Vec<RecNote>,
     pub record: bool,
     pub metronome: bool,
     pub start_marker: f64,
@@ -995,6 +1015,7 @@ impl App {
             midi_held: Default::default(),
             rec_notes: HashMap::new(),
             take_pass: HashMap::new(),
+            rec_pass: vec![],
             record: false,
             metronome: false,
             start_marker: 0.0,
@@ -2267,28 +2288,72 @@ impl App {
     /// screen's copy (`rv.playing`) is a frame old, and a stop decided on it sent a stopped
     /// playhead home (#804, #805, #856).
     pub fn stop(&mut self) {
-        let mut rt = self.engine.lock();
-        if !rt.playing {
-            return;
+        // (looked at in a line of its own: the engine is let go before it is stopped)
+        let playing = self.engine.lock().playing;
+        if playing {
+            self.end_playing();
         }
+    }
+
+    /// The transport stopped, back at the insert marker, and the recording pass with it: the
+    /// notes of keys still down are recorded up to here (#1263).
+    fn end_playing(&mut self) {
+        self.record_held_notes();
+        self.end_rec_pass();
+        let mut rt = self.engine.lock();
         rt.stop();
         rt.beat = self.start_marker;
+    }
+
+    /// Nothing of a recording pass is left: the next one on a track with take lanes starts a
+    /// new take.
+    fn end_rec_pass(&mut self) {
         self.rec_notes.clear();
-        // the next recording on a track with take lanes starts a new take
         self.take_pass.clear();
+        self.rec_pass.clear();
+    }
+
+    /// Whether something is being recorded that isn't in the Set yet: an audio take, a slot's
+    /// take, notes of keys still down.
+    fn recording_now(&self) -> bool {
+        let rt = self.engine.lock();
+        !rt.slot_rec.is_empty() || !rt.takes.is_empty() || !rt.old_rate_takes.is_empty() || (self.record && rt.playing && !self.rec_notes.is_empty())
+    }
+
+    /// Whatever is being recorded ends here and goes into the Set: before the Set is replaced,
+    /// AbleCraft closes or the audio engine goes off - the take was lost, or landed in the next
+    /// Set, and nothing asked to save it (#1261, #1264, #1265). Nothing happens while nothing is
+    /// recorded.
+    pub(crate) fn finish_recording(&mut self) {
+        if !self.recording_now() {
+            return;
+        }
+        self.stop();
+        // (the screen's copy too: a finished slot take plays on while the transport runs)
+        self.rv.playing = false;
+        self.place_waiting_takes();
+        let slots: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
+        for uid in slots {
+            self.finish_slot_take(uid);
+        }
+        self.engine.lock().rec_on = false;
+        self.was_rec = false;
+        self.place_running_takes();
+        // (a step of its own at once: the Set counts as unsaved from here, not a frame later)
+        if self.change_pending() {
+            self.settle_edits();
+            self.commit_now();
+        }
     }
 
     /// The Stop button (and a control mapped or a surface's key for it): stops, and pressed
     /// again with the transport stopped sends the playhead home - the one place that does.
     pub fn stop_pressed(&mut self) {
-        let mut rt = self.engine.lock();
-        if !rt.playing {
+        let playing = self.engine.lock().playing;
+        if !playing {
             self.start_marker = 0.0;
         }
-        rt.stop();
-        rt.beat = self.start_marker;
-        self.rec_notes.clear();
-        self.take_pass.clear();
+        self.end_playing();
     }
 
     /// Plays from the insert marker, stopping first if it runs (Play clicked or mapped, Play
@@ -2471,11 +2536,11 @@ impl App {
         self.tap_times.last().map(|t| now - t < 0.12).unwrap_or(false)
     }
 
-    /// A beat clock that runs while the transport is stopped (for Capture MIDI timing).
-    pub fn idle_clock(&self) -> f64 {
+    /// A clock in seconds that runs while the transport is stopped (for Capture MIDI timing: in
+    /// beats, a tempo change moved every stamp made after it - #1272).
+    pub fn idle_secs(&self) -> f64 {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        let t = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
-        t * self.song.tempo / 60.0
+        START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
     }
 
     /// Capture MIDI: turns what was just played on the keyboard into a clip, even though
@@ -2483,18 +2548,22 @@ impl App {
     pub fn capture_midi(&mut self) {
         let bar = self.song.bar_len();
         let buf = std::mem::take(&mut self.capture_buf);
-        // (times on the steady clock; each note's place stamp kept beside it)
+        // (times on the steady clock, made beats here, all by the tempo now; each note's place in
+        // the song kept beside it)
+        let tempo = self.song.tempo;
+        let beats = |secs: f64| secs * tempo / 60.0;
         let mut notes: Vec<(Note, f64)> = vec![];
         let mut open: HashMap<u8, (f64, f64, u8)> = HashMap::new();
         for (t, p, on, v, s) in &buf {
+            let s = beats(*s);
             if *on {
-                open.insert(*p, (*s, *t, *v));
+                open.insert(*p, (s, t.unwrap_or(s), *v));
             } else if let Some((s0, t0, v0)) = open.remove(p) {
                 notes.push((Note { pitch: *p, start: s0, len: (s - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
             }
         }
         // (keys still held end here: a phrase ending on a held chord lost it - #1151)
-        let now = self.idle_clock();
+        let now = beats(self.idle_secs());
         for (p, (s0, t0, v0)) in open {
             notes.push((Note { pitch: p, start: s0, len: (now - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
         }
@@ -4332,40 +4401,57 @@ impl App {
         // everything played is remembered for Capture MIDI, even when not recording
         // (and with a steady stamp: the two clocks mixed across a Play or Stop gave a held
         // note thousands of beats, or none - #678)
-        let steady = self.idle_clock();
-        let t_now = if playing { clock } else { steady };
-        self.capture_buf.push((t_now, pitch, on, vel, steady));
+        self.capture_buf.push((playing.then_some(clock), pitch, on, vel, self.idle_secs()));
         if self.capture_buf.len() > 4000 {
             self.capture_buf.drain(..1000);
         }
         // (the notes being recorded are kept by the live note's own id: by pitch, two held notes
         // of one pitch on different channels or ports were one - the second's note-on took the
         // first's place - #676; a note-off whose note-on came another way finds its pitch)
-        let rec_key = if id != 0 { Some(id) } else { self.rec_notes.iter().find(|(_, v)| v.3 == pitch).map(|(k, _)| *k) };
-        if self.record && playing && !on
-            && let Some(k) = rec_key
-            && let Some((_, b0, _, _)) = self.rec_notes.get(&k) {
-                let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
-                if (self.punch_in && *b0 < ls) || (self.punch_out && *b0 >= le) {
-                    self.rec_notes.remove(&k);
-                }
-            }
         if self.record && playing {
+            let rec_key = if id != 0 { Some(id) } else { self.rec_notes.iter().find(|(_, v)| v.3 == pitch).map(|(k, _)| *k) };
             if on {
                 self.rec_notes.insert(id, (clock, beat, vel, pitch));
-            } else if let Some((c0, b0, v, _)) = rec_key.and_then(|k| self.rec_notes.remove(&k)) {
-                let len = (clock - c0).max(0.05);
-                // (only armed tracks record - or, while none is, the selected one: a track that
-                // only monitors the keyboard (Monitor In) hears it but keeps its clips, #782)
-                let any_armed = self.song.tracks.iter().any(|t| t.arm);
-                let rec: Vec<u64> = targets
-                    .iter()
-                    .copied()
-                    .filter(|u| self.song.tracks.iter().position(|t| t.uid == *u).is_some_and(|ti| self.song.tracks[ti].arm || (!any_armed && self.sel.track() == TrackRef::Track(ti))))
-                    .collect();
-                self.record_note(&rec, pitch, c0, b0, len, v);
+            } else if let Some(note) = rec_key.and_then(|k| self.rec_notes.remove(&k)) {
+                self.record_played(&targets, note, clock);
             }
         }
+    }
+
+    /// The notes of keys still down, recorded up to now as if they were let go here (they sound
+    /// on until they are).
+    pub(crate) fn record_held_notes(&mut self) {
+        let mut held: Vec<_> = std::mem::take(&mut self.rec_notes).into_iter().collect();
+        let (clock, playing) = {
+            let rt = self.engine.lock();
+            (rt.clock, rt.playing)
+        };
+        if !self.record || !playing {
+            return;
+        }
+        held.sort_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.0.cmp(&b.0)));
+        for (id, note) in held {
+            let routes = self.live_notes.iter().find(|n| n.id == id).map_or_else(|| self.live_targets(), |n| n.routes.clone());
+            self.record_played(&routes, note, clock);
+        }
+    }
+
+    /// A note played on the tracks `heard` (as `rec_notes` holds it) and let go at `clock`: into
+    /// the tracks that record, unless it began outside the punch points.
+    fn record_played(&mut self, heard: &[u64], (c0, b0, vel, pitch): (f64, f64, u8, u8), clock: f64) {
+        let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
+        if (self.punch_in && b0 < ls) || (self.punch_out && b0 >= le) {
+            return;
+        }
+        // (only armed tracks record - or, while none is, the selected one: a track that
+        // only monitors the keyboard (Monitor In) hears it but keeps its clips, #782)
+        let any_armed = self.song.tracks.iter().any(|t| t.arm);
+        let rec: Vec<u64> = heard
+            .iter()
+            .copied()
+            .filter(|u| self.song.tracks.iter().position(|t| t.uid == *u).is_some_and(|ti| self.song.tracks[ti].arm || (!any_armed && self.sel.track() == TrackRef::Track(ti))))
+            .collect();
+        self.record_note(&rec, pitch, c0, b0, (clock - c0).max(0.05), vel);
     }
 
     /// Insert Take Lane: an empty take lane on the selected track, the take lanes shown.
@@ -4421,6 +4507,8 @@ impl App {
         let bar = self.song.bar_len();
         // record quantization: pull note starts onto the grid chosen in Preferences
         let q = self.prefs.record_quant;
+        let played = (clock0, clock0 + len);
+        let mut wrote = false;
         if q > 0.0 {
             clock0 = (clock0 / q).round() * q;
             beat0 = (beat0 / q).round() * q;
@@ -4438,13 +4526,26 @@ impl App {
                     // elapsed time alone put notes elsewhere, or where they're never heard - #544)
                     let start = crate::model::clip_pos(clip, (clock0 - ps.origin).max(0.0)).min(l - 1.0 / 64.0).max(0.0);
                     let len = len.min(l);
+                    let at = (*uid, ps.slot);
                     if !self.overdub {
-                        // overdub off: the new take replaces whatever it plays over
-                        clip.notes.retain(|n| n.start + n.len <= start || n.start >= start + len);
+                        // overdub off: the new take replaces whatever it plays over - what was
+                        // there before, not the notes just played with it: a chord or a legato
+                        // phrase kept only the note let go last (#1262)
+                        let mine = |n: &Note| {
+                            let key = RecNote::key(n);
+                            self.rec_pass.iter().any(|r| r.at == at && r.note == key && ((r.played.0 < played.1 && played.0 < r.played.1) || (r.played.0 - played.0).abs() < l / 2.0))
+                        };
+                        clip.notes.retain(|n| n.start + n.len <= start || n.start >= start + len || mine(n));
                     }
-                    clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+                    let note = Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+                    // (those of earlier rounds of the clip are never asked for again)
+                    self.rec_pass.retain(|r| r.at != at || played.0 - r.played.1 < l);
+                    self.rec_pass.push(RecNote { at, note: RecNote::key(&note), played });
+                    clip.notes.push(note);
+                    wrote = true;
                 }
             } else if !tv.arr_off {
+                wrote = true;
                 let tr = &mut self.song.tracks[ti];
                 let color = tr.color;
                 record_into(&mut tr.arrangement, color, bar, beat0, pitch, len, vel);
@@ -4470,7 +4571,10 @@ impl App {
                 }
             }
         }
-        self.changed();
+        // (no track recorded it: no edit, no undo step - #1274)
+        if wrote {
+            self.changed();
+        }
     }
 
     // -------------------------------------------------------------- files
@@ -4485,10 +4589,28 @@ impl App {
 
     /// New, Open and Quit go through here: with unsaved changes the "Save changes?" prompt comes first.
     pub fn request(&mut self, a: Pending2) {
+        // (what is being recorded goes into the Set first, so the question counts it - #1265)
+        self.finish_recording();
         if self.modified && self.prefs.ask_save_on_close && self.screenshot.is_none() {
             self.pending = Some(a);
         } else {
             self.do_action(a);
+        }
+    }
+
+    /// The window asked to close: held while the Set is unsaved, for the question.
+    fn window_closing(&mut self, ctx: &egui::Context) {
+        let goes = self.allow_close || self.screenshot.is_some();
+        let asked = ctx.input(|i| i.viewport().close_requested()) && !goes;
+        if asked {
+            // (as `request` does - #1265)
+            self.finish_recording();
+        }
+        let unsaved = self.modified && self.prefs.ask_save_on_close && !goes;
+        if craft_quit::intercept_close(ctx, unsaved) {
+            self.pending = Some(Pending2::Quit);
+        } else if asked {
+            self.do_action(Pending2::Quit);
         }
     }
 
@@ -4604,6 +4726,7 @@ impl App {
     /// of a shorter Set).
     pub(crate) fn fresh_set_view(&mut self) {
         self.engine.lock().stop();
+        self.forget_recording();
         self.end_device_modes();
         self.drag = None;
         self.sel.set_clip(None);
@@ -4618,6 +4741,18 @@ impl App {
         self.sel.set_track(TrackRef::Track(0));
         self.start_marker = 0.0;
         self.validate_selection();
+    }
+
+    /// A recording still going is dropped, and what the last pass recorded forgotten: they are
+    /// about the Set before, whose track ids the next one uses again (#1264, #1275).
+    fn forget_recording(&mut self) {
+        self.end_rec_pass();
+        self.was_rec = false;
+        let mut rt = self.engine.lock();
+        rt.rec_on = false;
+        rt.takes.clear();
+        rt.slot_rec.clear();
+        rt.old_rate_takes.clear();
     }
 
     pub fn new_set(&mut self) {
@@ -4699,7 +4834,8 @@ impl App {
         match o.rx.try_recv() {
             Ok(r) => {
                 let Some(o) = self.opening.take() else { return };
-                if self.set_gen != o.set_gen || self.edit_gen != o.edit_gen {
+                // (a recording begun meanwhile is a change too - #1264)
+                if self.set_gen != o.set_gen || self.edit_gen != o.edit_gen || self.recording_now() {
                     self.notify(&format!("{name} wasn't opened: the Set on screen changed while it loaded. Open it again to replace it."));
                     return;
                 }
@@ -7154,12 +7290,7 @@ impl App {
     /// In, with In set to Ext. In); armed tracks record while Record is on and the transport
     /// runs; when recording stops their takes become audio clips in the arrangement.
     pub fn audio_input_tick(&mut self) {
-        // takes recorded before the output came back at another rate: saved at their own rate
-        // (#643)
-        let old_rate = std::mem::take(&mut self.engine.lock().old_rate_takes);
-        for old in old_rate {
-            self.place_old_rate_takes(old);
-        }
+        self.place_waiting_takes();
         let slot_recs: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
         // session slot takes end when the transport halts (or their track is disarmed)
         for uid in &slot_recs {
@@ -7197,26 +7328,34 @@ impl App {
             self.input_failed = false;
         }
         let rec = self.record && self.rv.playing && self.engine.input_open();
-        let (takes, sr, lat) = {
-            let mut rt = self.engine.lock();
-            rt.rec_on = rec;
-            let (sr, lat) = (rt.sr, rt.rec_latency);
-            if self.was_rec && !rec {
-                // slot takes stay for their slots
-                let keep: Vec<u64> = rt.slot_rec.keys().copied().collect();
-                // (taken out of the map, which keeps its room for the next takes: swapped for a
-                // new one, the next take's entry was made in `render` - #822)
-                let all: Vec<(u64, (f64, crate::engine::Take))> = rt.takes.extract_if(|u, _| !keep.contains(u)).collect();
-                drop(rt);
-                // (put together here, outside the lock)
-                (all.into_iter().map(|(u, (at, tk))| (u, (at, tk.into_vec()))).collect(), sr, lat)
-            } else {
-                (HashMap::new(), sr, lat)
-            }
-        };
-        self.was_rec = rec;
-        if !takes.is_empty() {
-            self.place_audio_takes(takes, sr, lat);
+        self.engine.lock().rec_on = rec;
+        if std::mem::replace(&mut self.was_rec, rec) && !rec {
+            self.place_running_takes();
+        }
+    }
+
+    /// Takes recorded before the output came back at another rate: saved at their own rate
+    /// (#643).
+    fn place_waiting_takes(&mut self) {
+        let old_rate = std::mem::take(&mut self.engine.lock().old_rate_takes);
+        for old in old_rate {
+            self.place_old_rate_takes(old);
+        }
+    }
+
+    /// The takes recorded into the arrangement so far, out of the engine and into the Set.
+    fn place_running_takes(&mut self) {
+        let mut rt = self.engine.lock();
+        let (sr, lat) = (rt.sr, rt.rec_latency);
+        // slot takes stay for their slots
+        let keep: Vec<u64> = rt.slot_rec.keys().copied().collect();
+        // (taken out of the map, which keeps its room for the next takes: swapped for a
+        // new one, the next take's entry was made in `render` - #822)
+        let all: Vec<(u64, (f64, crate::engine::Take))> = rt.takes.extract_if(|u, _| !keep.contains(u)).collect();
+        drop(rt);
+        if !all.is_empty() {
+            // (put together here, outside the lock)
+            self.place_audio_takes(all.into_iter().map(|(u, (at, tk))| (u, (at, tk.into_vec()))).collect(), sr, lat);
         }
     }
 
@@ -8496,13 +8635,7 @@ impl eframe::App for App {
                 None => {}
             }
         }
-        let picture = self.screenshot.is_some();
-        let unsaved = self.modified && self.prefs.ask_save_on_close && !self.allow_close && !picture;
-        if craft_quit::intercept_close(ctx, unsaved) {
-            self.pending = Some(Pending2::Quit);
-        } else if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && !picture {
-            self.do_action(Pending2::Quit);
-        }
+        self.window_closing(ctx);
         if self.allow_close {
             // (the system's quit is asked for once; elsewhere the window closes itself)
             static SYSTEM_QUIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -9028,6 +9161,13 @@ fn feedback_outs(ins: &[String], ports: &[String], kept: &mut Vec<String>) -> (V
     }
     (outs, changed)
 }
+
+/// A way to do something, by name, for tests that try each.
+#[cfg(test)]
+type Way = (&'static str, fn(&mut App));
+#[cfg(test)]
+#[path = "recording_tests.rs"]
+mod recording_tests;
 
 #[cfg(test)]
 mod app_tests {
@@ -9664,11 +9804,11 @@ mod app_tests {
     /// is one beat long, not thousands of beats or the 0.05 least (#678).
     #[test]
     fn capture_measures_a_note_held_across_play_or_stop() {
-        for (on, off) in [((100.0, 10.0), (11.0, 11.0)), ((5_000.0, 5_000.0), (4.0, 5_001.0))] {
+        for (on, off) in [((Some(100.0), 5.0), (None, 5.5)), ((None, 2_500.0), (Some(4.0), 2_500.5))] {
             let mut app = App::for_tests();
+            app.song.tempo = 120.0;
             let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
             app.sel.set_track(TrackRef::Track(t));
-            // (place stamp, pitch, on, velocity, steady stamp)
             app.capture_buf = vec![(on.0, 60, true, 100, on.1), (off.0, 60, false, 0, off.1)];
             app.capture_midi();
             let c = app.song.tracks[t].slots.iter().flatten().next().expect("a captured clip");
@@ -11343,7 +11483,7 @@ mod app_tests {
         });
         run("Capture MIDI", &mut app, &|a| {
             pick(a);
-            a.capture_buf = vec![(0.0, 60, true, 100, 0.0), (1.0, 60, false, 0, 1.0)];
+            a.capture_buf = vec![(None, 60, true, 100, 0.0), (None, 60, false, 0, 0.5)];
             a.capture_midi();
         });
         run("Session Record", &mut app, &|a| {
@@ -14008,15 +14148,16 @@ mod picked_things_tests {
     fn capture_takes_the_keys_still_held() {
         let mut app = app(1);
         app.sel.set_track(TrackRef::Track(0));
-        let now = app.idle_clock();
-        app.capture_buf = vec![(now - 3.0, 60, true, 100, now - 3.0), (now - 2.0, 60, false, 0, now - 2.0), (now - 1.0, 64, true, 90, now - 1.0), (now - 1.0, 67, true, 90, now - 1.0)];
+        app.song.tempo = 60.0;
+        let now = app.idle_secs();
+        app.capture_buf = vec![(None, 60, true, 100, now - 3.0), (None, 60, false, 0, now - 2.0), (None, 64, true, 90, now - 1.0), (None, 67, true, 90, now - 1.0)];
         app.capture_midi();
         let c = app.song.tracks[0].slots.iter().flatten().next().expect("a clip");
         let mut got: Vec<(u8, bool)> = c.notes.iter().map(|n| (n.pitch, (n.len - 1.0).abs() < 0.2)).collect();
         got.sort_unstable();
         assert_eq!(got, [(60, true), (64, true), (67, true)], "the held chord too, as long as it was held");
         // only a key-up left over: nothing to capture, and it isn't thrown away
-        app.capture_buf = vec![(now, 60, false, 0, now)];
+        app.capture_buf = vec![(None, 60, false, 0, now)];
         app.capture_midi();
         assert_eq!(app.capture_buf.len(), 1);
     }

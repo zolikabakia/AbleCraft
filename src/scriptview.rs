@@ -158,7 +158,7 @@ struct Ctx {
     start_marker: f64,
     /// The Arrangement's grid: Snap, the adaptive step, the fixed one.
     grid: (bool, u8, Option<f64>),
-    capture_buf: Vec<(f64, u8, bool, u8, f64)>,
+    capture_buf: Vec<crate::app::Played>,
     route_snapshot: Option<Vec<(u64, String)>>,
     /// The Set after the script's last command, for the check that a frozen track's clips stay
     /// (`App::keep_frozen_clips`), and the edits made, for the selection's (src/selkeep.rs).
@@ -984,7 +984,7 @@ pub(crate) mod tests {
         app.song.tracks[0].arrangement.push(ArrClip::new(8.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
         app.changed();
         app.finish_edit();
-        app.capture_buf = vec![(0.0, 60, true, 100, 0.0), (1.0, 60, false, 0, 1.0)];
+        app.capture_buf = vec![(None, 60, true, 100, 0.0), (None, 60, false, 0, 0.5)];
         app.set_position(3.0);
         // (a clip copied in another Set, with the groove it was made with)
         app.clip_pool = vec![crate::model::PoolGroove::new(crate::model::swing_groove("Theirs", 0.25, 66.0))];

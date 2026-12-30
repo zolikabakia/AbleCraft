@@ -1778,6 +1778,11 @@ impl App {
                 self.song = song;
             }
         }
+        // (another Set is coming: what is being recorded belongs to this one, which Ctrl+Z
+        // brings back - #1264)
+        if matches!(calls_in(m).first(), Some((name, _)) if matches!(name.as_str(), "new_set" | "load_demo" | "open_set")) {
+            self.finish_recording();
+        }
         // the selection by fixed identity, to find it again after the call moved clips about
         let sel_before = self.selection_keys();
         let sv = self.mcp.studio.get_or_insert_with(|| {

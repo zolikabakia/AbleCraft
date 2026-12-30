@@ -223,8 +223,9 @@ impl App {
                 }
             }
             2 => {
+                // (the changes stay marked until the Set is really replaced: with the file
+                // picker cancelled, or a file that won't open, they were counted as saved - #1284)
                 self.pending = None;
-                self.modified = false;
                 self.do_action(action);
             }
             3 => self.pending = None,

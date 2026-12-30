@@ -1448,6 +1448,12 @@ impl Take {
         }
     }
 
+    /// A take of these samples (tests: no input is open there).
+    #[cfg(test)]
+    pub(crate) fn of(samples: Vec<f32>) -> Take {
+        Take { chunks: vec![samples] }
+    }
+
     /// How many samples (interleaved) it holds.
     pub fn len(&self) -> usize {
         self.chunks.iter().map(|c| c.len()).sum()

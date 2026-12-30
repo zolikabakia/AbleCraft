@@ -138,37 +138,45 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start and stop `x` at `p.clip_rect()`, as the waveform branch in `draw_clip_body_at` does, and count the steps with an integer.
 
-### - [ ] 1262. Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass (High)
+### - [x] 1262. Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Without Overdub, a recorded note clears what was in the clip under it, but never the notes of its own pass that sounded together with it (`rec_pass` remembers them).
+- **To verify:** `recording_tests::a_chord_recorded_over_a_clip_is_kept_whole`
 
 `src/app.rs:4441`: Example: Overdub off, armed MIDI track, Session Record into a slot, play C-E-G together and let go: each release removes the notes already written over the same beats, and one note of the chord is left.
 
 **Fix:** Erase only notes that were in the clip before this recording pass (remember what the pass has added and leave it out of the retain).
 
-### - [ ] 1263. Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them (High)
+### - [x] 1263. Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Stop, Pause and switching Record off write the notes still held, up to that beat and within the punch points (`record_held_notes`, `end_playing`).
+- **To verify:** `recording_tests::stopping_records_the_keys_still_down`, `recording_tests::stopping_keeps_to_the_punch_points`
 
 `src/app.rs:2276`: Example: Record on an armed track, hold the last chord and press Stop or Space while holding it: the clip ends without that chord.
 
 **Fix:** Before clearing, write each held note up to the stop position through the same path as a note-off.
 
-### - [ ] 1264. Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine (High)
+### - [x] 1264. Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Every way to another Set (menu, scripts and MCP) first ends the recording and puts its take in the Set it was played for (`finish_recording`); a Set that was still loading doesn't replace one being recorded into, and a new Set forgets everything of the old recording (`forget_recording`).
+- **To verify:** `recording_tests::another_set_or_closing_asks_about_the_recording`, `recording_tests::a_new_set_starts_with_no_recording`, `recording_tests::a_set_still_loading_does_not_end_a_recording`
 
 `src/app.rs:4605`: The takes stay in it, and the next audio_input_tick places them by track uid, which the new Set reuses. Example: Record audio on the first audio track of a saved Set, then File > New: the recorded audio appears as a clip on the new Set's track with the same uid, or vanishes if there is none.
 
 **Fix:** Finish and place running takes (arrangement and slot) before the Set is replaced, or discard them with a notice.
 
-### - [ ] 1265. Quitting or opening another Set during an audio recording can lose the take without a question (High)
+### - [x] 1265. Quitting or opening another Set during an audio recording can lose the take without a question (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Closing the window or opening another Set places the running take and marks the Set unsaved before it is checked for changes, so the question comes up (`window_closing`, `request`).
+- **To verify:** `recording_tests::another_set_or_closing_asks_about_the_recording`
 
 `src/app.rs:4487`: The take is not in the Set and does not set `modified` until recording stops, so request() and the close check (8497) see nothing unsaved. If the question does come, Save (save_to, 4910) writes the Set without the take. Example: Save the Set, record ten minutes of audio, then close the window while still recording: AbleCraft quits without asking and the take is gone.
 
@@ -228,10 +236,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Handle releases of keys in held_keys before these early `continue`s.
 
-### - [ ] 1272. Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats (Medium)
+### - [x] 1272. Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Capture MIDI remembers keys in seconds and turns them into beats once, at the tempo of the moment of capture; keys played while the Set runs keep their beat.
+- **To verify:** `recording_tests::capture_midi_survives_a_tempo_change`
 
 `src/app.rs:2475`: Example: After an hour open, play a phrase and change the tempo from 120 to 119 in the middle: later stamps jump back 60 beats, so Capture gets notes with negative or huge lengths in the wrong order.
 
@@ -246,19 +256,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Call changed() only when a value differs, with crate::model::moved as #1166 did.
 
-### - [ ] 1274. Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty (Low)
+### - [x] 1274. Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. `record_note` marks the Set changed only when a track took the note.
+- **To verify:** `recording_tests::notes_no_track_records_are_no_edit`
 
 `src/app.rs:4473`: Example: Record is on and the notes go to a track that only monitors, or whose clips are locked: every key played adds an empty undo step, clears Redo and marks the Set modified.
 
 **Fix:** Call changed() only if a note was written.
 
-### - [ ] 1275. Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets (Medium)
+### - [x] 1275. Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. A new Set forgets the pass, the held keys and the takes of the Set before it (`forget_recording` in `fresh_set_view`).
+- **To verify:** `recording_tests::a_new_set_starts_with_no_recording`
 
 `src/app.rs:4526`: Example: With take lanes showing, record into take 1 and open another Set while playing: recording on its track with the same uid writes into that track's saved take 1.
 
@@ -336,10 +350,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Show Start and End disabled while the sample has no data, and use `clamp_existing_to_range(false)`.
 
-### - [ ] 1284. Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved (High)
+### - [x] 1284. Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:35 UTC. Don't Save no longer clears the unsaved mark; only the Set that takes this one's place does.
+- **To verify:** `recording_tests::dont_save_then_no_file_keeps_the_changes_marked`
 
 `src/dialogs.rs:227`: `save_prompt` clears `modified` before `do_action`, which for Open only shows a picker. Example: Edit a Set, choose File > Open, click Don't Save, then cancel the picker. The title loses its *, and quitting now closes without a question, so the edits are lost.
 

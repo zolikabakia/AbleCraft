@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 34 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 43 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 116 | Nothing to verify yet |
+| Open, not fixed (here) | 107 | Nothing to verify yet |
 | Numbered findings | 1319 | 1168 fully verified (88 %) |
 
 Separately:
@@ -309,13 +309,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 1233 | Interface | High | A long arrangement clip whose sample is missing can freeze the window | Open | 2026-12-30 18:58 |  |  |
-| 1262 | Interface | High | Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass | Open | 2026-12-30 19:09 |  |  |
-| 1263 | Interface | High | Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them | Open | 2026-12-30 19:09 |  |  |
-| 1264 | Interface | High | Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine | Open | 2026-12-30 19:09 |  |  |
-| 1265 | Interface | High | Quitting or opening another Set during an audio recording can lose the take without a question | Open | 2026-12-30 19:09 |  |  |
+| 1262 | Interface | High | Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
+| 1263 | Interface | High | Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
+| 1264 | Interface | High | Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
+| 1265 | Interface | High | Quitting or opening another Set during an audio recording can lose the take without a question | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Open | 2026-12-30 19:09 |  |  |
 | 1283 | Interface | High | Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them | Open | 2026-12-30 19:20 |  |  |
-| 1284 | Interface | High | Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved | Open | 2026-12-30 19:20 |  |  |
+| 1284 | Interface | High | Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 19:35 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
@@ -324,8 +324,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1269 | Interface | Medium | Delete can remove the clips in an old time selection instead of what was picked last | Open | 2026-12-30 19:09 |  |  |
 | 1270 | Interface | Medium | Commands act on a clip that is not on screen after switching between Session and Arrangement, because the picked clip survives the switch | Open | 2026-12-30 19:09 |  |  |
 | 1271 | Interface | Medium | A note played on the computer keyboard can sound on after its key is let go. handle_keys skips key releases while a text field or Rename is active, while Ctrl or Alt is held (7613), and after the computer keyboard is switched off (7753). release_stuck_notes only covers loss of window focus | Open | 2026-12-30 19:09 |  |  |
-| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Open | 2026-12-30 19:09 |  |  |
-| 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Open | 2026-12-30 19:09 |  |  |
+| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
+| 1275 | Interface | Medium | Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1278 | Interface | Medium | Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified | Open | 2026-12-30 19:09 |  |  |
 | 1279 | Interface | Medium | Dragging several selected notes to the edge of the editor flattens the chord or phrase | Open | 2026-12-30 19:09 |  |  |
 | 1280 | Interface | Medium | The mixer under the Arrangement and in the Second Window cannot be scrolled sideways, so tracks past its right edge cannot be reached there. mixer_row places its strips by session_scroll_x, but only the Session View's own drawing changes or limits that value | Open | 2026-12-30 19:09 |  |  |
@@ -347,7 +347,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1206 | Interface | Low | The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end | Open | 2026-12-30 16:37 |  |  |
 | 1207 | Interface | Low | An assistant's edit lets go of the locator the person picked | Open | 2026-12-30 16:37 |  |  |
 | 1273 | Interface | Low | Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values | Open | 2026-12-30 19:09 |  |  |
-| 1274 | Interface | Low | Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty | Open | 2026-12-30 19:09 |  |  |
+| 1274 | Interface | Low | Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 19:35 |  |
 | 1276 | Interface | Low | Paste Bounced Audio can render a clip through an unrelated track after another Set is opened. clip_src keeps the old Set's track uid, and the new Set can have a different track with that uid | Open | 2026-12-30 19:09 |  |  |
 | 1277 | Interface | Low | Opening a Set can be refused with "the Set on screen changed while it loaded" although nobody edited anything | Open | 2026-12-30 19:09 |  |  |
 | 1281 | Interface | Low | The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade | Open | 2026-12-30 19:09 |  |  |
@@ -427,7 +427,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1256 | Song model and editing | Medium | Consolidating clips whose envelopes have bent (Alt+dragged) segments straightens the bends, so the sound changes | Open | 2026-12-30 19:01 |  |  |
 | 1258 | Song model and editing | Medium | Continue Playback (Shift+Space) starts from the insert marker, exactly like Play, instead of carrying on from where playback stopped | Open | 2026-12-30 19:01 |  |  |
 | 1259 | Song model and editing | Medium | When Consolidate fails to render or write the audio, the person is told 'No clips there to consolidate' instead of the real error | Open | 2026-12-30 19:01 |  |  |
-| 1261 | Song model and editing | Medium | Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take | Open | 2026-12-30 19:01 |  |  |
+| 1261 | Song model and editing | Medium | Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take | Fixed, not yet verified | 2026-12-30 19:01 | 2026-12-30 19:35 |  |
 | 1257 | Song model and editing | Low | Consolidating a time range that holds only deactivated audio clips replaces them with a new, active, silent audio file | Open | 2026-12-30 19:01 |  |  |
 | 1260 | Song model and editing | Low | Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there | Open | 2026-12-30 19:01 |  |  |
 

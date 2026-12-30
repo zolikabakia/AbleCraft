@@ -293,7 +293,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1252 (Medium): The Quantize note tool squashes short notes to almost nothing
 - #1260 (Low): Dragging a warp marker that sits between two close neighbours can put it past the next marker, so the audio jumps backwards there
 - #1273 (Low): Launching a scene that has a tempo or time signature adds an undo step and clears Redo even when the Set already has those values
-- #1274 (Low): Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty
+- #1274 (Low - fixed, not yet verified): Playing notes in record mode makes empty undo steps when no track actually records them. record_note calls changed() at its end even when its list of recording tracks is empty
 - #1279 (Medium): Dragging several selected notes to the edge of the editor flattens the chord or phrase
 - #1281 (Low): The crossfader A and B buttons do nothing on a MIDI track without an instrument, yet each click adds an empty undo step. mixer_strip's branch for such tracks copies back only mute, solo and arm, while strip_buttons still draws the A/B buttons and changes nt.xfade
 - #1293 (Medium): Dragging the Pitch box in the clip panel flattens a chord at the end of the note range
@@ -309,14 +309,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1261 (Medium): Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take
-- #1262 (High): Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass
-- #1263 (High): Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them
-- #1264 (High): Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine
-- #1265 (High): Quitting or opening another Set during an audio recording can lose the take without a question
-- #1272 (Medium): Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats
-- #1275 (Medium): Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets
-- #1284 (High): Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved
+- #1261 (Medium - fixed, not yet verified): Turning the audio engine off while recording leaves the recording half open, so the next recording goes into the old take
+- #1262 (High - fixed, not yet verified): Recording into a playing Session clip with Overdub off (the default) keeps only the last-released note of a chord or overlapping legato phrase. record_note erases every clip note that overlaps the finished note, including notes recorded a moment earlier in the same pass
+- #1263 (High - fixed, not yet verified): Pressing Stop while recording throws away MIDI notes still held down, so a held final chord is never recorded. stop() and stop_pressed() (2290) clear rec_notes without writing them
+- #1264 (High - fixed, not yet verified): Opening another Set or making a new one while audio is being recorded loses the take, or puts it in the wrong Set. fresh_set_view only stops the engine
+- #1265 (High - fixed, not yet verified): Quitting or opening another Set during an audio recording can lose the take without a question
+- #1272 (Medium - fixed, not yet verified): Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats
+- #1275 (Medium - fixed, not yet verified): Recording in a newly opened Set can add notes to one of its existing takes instead of starting a new one. replace_song clears neither take_pass nor rec_notes, which stop() does clear, and track uids are reused between Sets
+- #1284 (High - fixed, not yet verified): Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved
 
 ## 86. Script editor (2 Medium)
 

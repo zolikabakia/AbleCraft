@@ -78,6 +78,10 @@ impl App {
     }
 
     pub fn toggle_record(&mut self) {
+        // (Record switched off with keys down: their notes are recorded up to here - #1263)
+        if self.record {
+            self.record_held_notes();
+        }
         self.record = !self.record;
         if self.record && !self.rv.playing {
             if self.prefs.count_in_bars > 0 {
@@ -255,6 +259,10 @@ impl App {
             self.engine.restart(self.prefs.output_device.clone());
             self.status = "Audio engine on.".into();
         } else {
+            // (as Stop does it, with the takes put in the Set: it left them open, and the next
+            // recording went into them - #1261)
+            self.finish_recording();
+            self.stop();
             {
                 let mut rt = self.engine.lock();
                 rt.stop();
