@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
+progress and the Work list of every finding are in [`ISSUES(142).md`](../ISSUES(142).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -39,3 +39,21 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/build.yml:199`: All release jobs share the group `release-<ref>`, and GitHub keeps only one waiting job per group, so a later arrival cancels the one already waiting even with `cancel-in-progress: false`. Example: Release A is uploading and the newest commit B's release job is waiting. A re-run of older commit C reaches its release job, so GitHub cancels B's waiting job. B never gets a release, and an older build stays Latest until the next push.
 
 **Fix:** Give each run its own release group, since Latest is already decided by comparing with the branch head, or use a queue setting that keeps every waiting job if GitHub offers one.
+
+### - [ ] 1306. The Rust cache holds nothing, so every CI job compiles all dependencies from scratch (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`.github/workflows/build.yml:78`: Swatinem/rust-cache drops crates that lie inside the workspace, and all of AbleCraft's are in vendor/crates; `gh cache list` shows caches of about 1 KB. The same step is at lines 37, 120 and 171, and in review.yml at 44 and 120. Example: In the successful Build run 52775246778, the linux job reports 'Cache Size: ~0 MB (1680 B)' and 'full match: true', then compiles for 15 min 27 s. Every push repeats this in every job, and a newer push often cancels the run before it can release. If the cache is filled without a key per runner, build scripts built on 24.04 could be restored on 22.04, whose glibc is older.
+
+**Fix:** Set `cache-workspace-crates: true` (the pinned version lists it as an input), check the saved size, and give the tests matrix a `key: ${{ matrix.runner }}`, because ubuntu-22.04 and 24.04 share one cache key today.
+
+### - [ ] 1310. A deleted branch's fix-list issue can come back open and stay open (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`.github/workflows/review.yml:100`: The delete run has its own concurrency group, so it doesn't stop a review of that branch still running, and that review then reopens or creates the issue without checking that the branch exists. Example: Someone pushes to a branch and deletes it a minute later. close-branch-list closes the issue within seconds. The review job, still in clippy, finishes minutes later and runs `gh issue reopen` (or `gh issue create`), so a list for a branch that no longer exists stays open for good.
+
+**Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.

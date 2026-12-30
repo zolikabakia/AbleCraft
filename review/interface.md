@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
+progress and the Work list of every finding are in [`ISSUES(142).md`](../ISSUES(142).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -326,3 +326,174 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/arrange.rs:409`: Example: A 4/4 Set changes to 3/4 after one bar, with a 1-bar grid: bar lines are drawn at 4, 7 and 10, but a dragged clip snaps to 4, 8 and 12.
 
 **Fix:** Snap relative to the start of the bar that holds the beat, using song.bar_info, and use the same function in auto_lane_ui (2272).
+
+### - [ ] 1283. Opening a Multi Sampler zone whose sample file is missing wipes the zone's End and then its Start, without anyone touching them (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/zoneview.rs:194`: With no audio data `dur` is 0, so the End field's range collapses to 0. egui's DragValue clamps the existing value on draw and reports it as changed (End here, Start at line 187; Vel at 154 and Beats at 211 also clamp on draw). Example: Open a Set with a missing sample in a zone set to 0.5-1.2 s and show the zone view. End becomes 0 (whole sample) on the first frame and Start becomes 0 on the next, as an unasked edit and undo step. After the sample is relinked, the zone plays the whole file.
+
+**Fix:** Show Start and End disabled while the sample has no data, and use `clamp_existing_to_range(false)`.
+
+### - [ ] 1284. Choosing Don't Save and then cancelling the Open file picker leaves the changed Set marked as saved (High)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/dialogs.rs:227`: `save_prompt` clears `modified` before `do_action`, which for Open only shows a picker. Example: Edit a Set, choose File > Open, click Don't Save, then cancel the picker. The title loses its *, and quitting now closes without a question, so the edits are lost.
+
+**Fix:** Clear `modified` only once the Set is really replaced or the app closes, or put it back when the picker is cancelled or the file won't open.
+
+### - [ ] 1285. Use It on an assistant's proposal replaces the person's unsaved script with no question (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/scripteditor.rs:439`: `script_act` calls `use_proposal()` straight away, while examples, saved scripts and save-over all go through `Ask`. Example: Write a script without saving it, let an assistant propose another one beside it, and click Use It. The unsaved script is replaced without the warning that every other replacing action gives.
+
+**Fix:** Ask in the same way when the script has unsaved changes.
+
+### - [ ] 1286. The Automation Arm button does nothing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/controlbar.rs:718`: Its hint says that with it on, moving a track's volume or pan during playback writes automation points, but clicking only flips `auto_arm`, which no other code reads, and no code records fader moves into a lane. Example: Leave Automation Arm lit (it is on by default), play the arrangement and ride a track's fader. No point is written to its lane, and the moves are not in the song on the next playback.
+
+**Fix:** Write points from the mixer's volume and pan changes while playing with it on, or remove the button and its line in `docs/02-interface.md`.
+
+### - [ ] 1287. After a script prints as many lines as the output list keeps, everything that follows is dropped, including the error line and the list of changes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/scriptview.rs:237`: `script_out` applies `MAX_OUTPUT` to every kind of line. Example: A trial run prints a few thousand lines in a loop and then makes changes. The result line gives a number of changes listed, but the output shows none of them; a script that fails after such a loop shows no error line in the output.
+
+**Fix:** Drop the oldest Print lines to make room for Error, Change and Info lines, or reserve room for them.
+
+### - [ ] 1288. Only the first few stored macro variations of a rack can be reached (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/rackview.rs:403`: The row stops drawing at the first button past the edge (`break`), with no scrolling or menu, so later variations can't be recalled, overwritten or deleted. Example: Store six macro variations in a rack. The last ones never appear, although they are saved in the Set.
+
+**Fix:** Scroll the row with `list_first` and `list_arrow`, or put the variations in a menu.
+
+### - [ ] 1289. A device inside a rack chain shows only the controls that fit; the rest can't be seen, edited or mapped to a macro there (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/rackview.rs:643`: The control grid stops at the right edge (`break`) and has no paging or scrolling. Example: Put a device with many controls, such as Grain Studio, in a rack chain and pick it. The controls past the last column that fits are missing, with nothing to show that there are more.
+
+**Fix:** Page or scroll the grid.
+
+### - [ ] 1290. Effects on a drum pad past the first few can't be reached (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/kitview.rs:564`: The Pad Panel's row of effect chips stops at the first one that doesn't fit (`break`), and the kit's return chains do the same at line 441. Example: Add five effects to one pad and close their windows. The last ones have no chip, so they still sound but can't be edited, switched off or removed.
+
+**Fix:** Scroll the row, or list the effects that don't fit in a menu with edit, on/off and remove.
+
+### - [ ] 1291. The high edge of a narrow key, velocity or chain-select zone can't be dragged (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/rackview.rs:251`: The grab tests the low edge first within 5 points, so a zone only a few points wide always grabs its low edge, which can't pass the high one. Example: Set a chain's zone to a single key, then try to drag it wider to the right. Nothing moves; a zone at 0-0 can't be dragged at all.
+
+**Fix:** Take the nearer edge, and for a tiny zone choose the edge by the drag's direction.
+
+### - [ ] 1292. Extract Chain turns a silenced chain back on (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/rackview.rs:759`: `extract_chain` copies the chain's devices, name, volume and pan, but not its mute or solo, and it drops the key, velocity and select zones without saying so. Example: Switch a rack chain off, then choose Extract Chain. The new track sounds at once. A chain limited to the low keys now answers to the whole keyboard.
+
+**Fix:** Carry mute and solo over to the new track, and keep the zones or name them in the notice.
+
+### - [ ] 1293. Dragging the Pitch box in the clip panel flattens a chord at the end of the note range (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/clippanel.rs:861`: Each note is clamped to 0-127 on its own, so the top notes stop while the others keep moving. Example: Select a chord with notes at 120, 124 and 127 and drag the Pitch box up by 7. All three end on 127, and dragging back down moves them as one pitch, so the chord is lost.
+
+**Fix:** Limit the step so that the highest and lowest picked notes stay in range, and move all notes by the same amount.
+
+### - [ ] 1294. The crossfader's position is not part of the Set (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/controlbar.rs:1056`: It lives only in `App::xfader`, while each track's A or B side is saved, and `replace_song` doesn't reset it. Example: Move the crossfader fully to A, then open another Set that has tracks on B. Those tracks are silent, and with the crossfader hidden nothing shows why. A Set saved with the fader at one side also sounds different after a restart.
+
+**Fix:** Keep the position in the Song, or at least put it back to the middle when another Set opens.
+
+### - [ ] 1295. Ctrl + wheel zoom in the sample view runs away from the pointer instead of zooming around it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/grainview.rs:267`: It sets the middle of the view to the point under the pointer, so that point jumps to the centre and the next wheel step picks a different one. Example: Rest the pointer near the right end of the waveform and turn the wheel with Ctrl held. Each event moves the view further right, so the spot aimed at slides away to the left.
+
+**Fix:** Keep the point in place with `mid_f = at + (0.5 - pointer_fraction) / zoom`.
+
+### - [ ] 1296. Tags a person adds to a sample disappear or land on other files when samples share a name (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/browser.rs:1142`: `user_tags` is keyed by the name shown, which becomes `folder/name` in All once two samples have the same name. Example: Tag Kick.wav in All, then add a second folder that also holds a Kick.wav. In All the first now shows as 808/Kick.wav and its tag is gone, while in Samples both files show the tag.
+
+**Fix:** Key the tags by `fav_key` or the path, and carry the old entries over.
+
+### - [ ] 1297. Turning the wheel over a menu or floating window also scrolls the panel beneath it, and in a drum kit it changes the Set (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/widgets.rs:216`: `list_first` tests only whether the pointer is inside the rectangle, not whether something lies on top; the same is done in `src/kitview.rs:142` (pad grid, which edits `pad_view`) and `src/clippanel.rs:317`. Example: Open a tool window over the drum kit's pads and scroll inside it. The pad grid behind it moves to other pads, and the Set is marked changed.
+
+**Fix:** Use `ui.rect_contains_pointer(...)`, as the kit's chain list does.
+
+### - [ ] 1298. Edit > Delete is greyed out for a picked device on Main or a return track, although the Delete key removes it and Cut and Copy are enabled (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/menus.rs:420`: The entry's condition checks only clips, tracks and a time selection. Example: Click a device on a return track and open the Edit menu. Cut and Copy work, but Delete can't be chosen.
+
+**Fix:** Add `self.sel.device().is_some()` to it.
+
+### - [ ] 1299. Add Interval can freeze the window on a clip with very many notes (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/clippanel.rs:1446`: `add_interval` compares every new note with every note in the clip, and it ignores the note limit the other tools keep to. Example: Select all notes of a 100,000-note clip and click Add Interval. That is billions of comparisons on the interface thread, so the window stops answering.
+
+**Fix:** Look notes up in a set of (pitch, rounded start), as Arpeggiate does with its map, and stop at `MAX_GEN_NOTES`.
+
+### - [ ] 1300. The clip panel shows Global for a clip whose own launch quantization is 4 Bars, 8 Bars or a triplet (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/clippanel.rs:758`: The Quantize list lacks those values and `quant_name` falls back to "Global", but `quant_beats` in `src/als.rs` gives them to clips from Live Sets. Example: Open a Live Set with a clip set to launch on 8 Bars. The panel reads Global, yet the clip waits for the next 8-bar line however the Set's quantization is changed.
+
+**Fix:** Use the control bar's `LAUNCH_QUANTS` plus Global here, and show any other value as a number.
+
+### - [ ] 1301. The Auto Pan's display shows the wrong speed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/devview.rs:626`: It takes Rate / 60 as cycles per second, but the device also divides by Duration (1 Bar by default) and uses the song's tempo when Link to Tempo is on. Example: Add an Auto Pan with its default settings in 4/4. The display says 2.00 Hz and its cursor runs at that speed, while the sound pans at 0.5 Hz. With Link to Tempo on, turning Rate changes the display but not the sound.
+
+**Fix:** Work out the display's rate as `lfo_hz` in the device does, with the tempo that `device_display` already receives.

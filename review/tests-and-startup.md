@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
+progress and the Work list of every finding are in [`ISSUES(142).md`](../ISSUES(142).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -27,3 +27,30 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
+
+### - [ ] 1302. The full test run can fail at random because two tests write to the program-wide tuning table while other tests render with it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:16 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/engine.rs:12090`: `a_sync_puts_the_sets_tuning_in_force` puts a seven-step scale into `soundcraft_dsp`'s global `TUNE`, which instruments read as they play. `a_track_plays_in_its_own_tuning` (line 12056) resets the same table and then asserts exact values from it. Example: `cargo test` runs `the_demo_set_renders_as_recorded` beside `a_sync_puts_the_sets_tuning_in_force`. The export syncs its own equal temperament, the other test then stores the seven-step table, and notes playing at that moment are read hundreds of cents off, so the golden comparison fails with nothing changed. In the same way `assert_eq!(tune_cents(64), 0.0)` fails when the other test's sync lands between the reset and the assertion.
+
+**Fix:** Make the table thread-local or per-engine in test builds, or hold one shared lock in these two tests and in every test that compares a render's sound (the golden tests, `sharing_tracks_out_sounds_the_same`, `groups_sidechains_and_routing_share_out_and_sound_the_same`).
+
+### - [ ] 1303. AbleCraft crashes at startup when any argument isn't valid Unicode (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:16 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/main.rs:358`: `main` reads the command line with `std::env::args()`, which panics on such an argument, and this happens before logging and the crash log are set up. Example: On Linux, a Set whose file name holds a Latin-1 byte (`caf\xe9.ablecraft`, from an old disk or ZIP) is double-clicked. The desktop entry passes the raw path with `%f`, `args()` panics, and no window or message appears.
+
+**Fix:** Read `std::env::args_os()`, keep Set names as `PathBuf` from the `OsString`, and give a normal error for options that aren't Unicode (`ablecraft-cli` already uses `args_os`).
+
+### - [ ] 1304. The PDF manual prints a question mark where the text names the ▶ button (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-30 19:16 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+
+`src/manual_pdf.rs:94`: `encode` turns every character outside Windows-1252 that it has no spelling for into `?`, and `docs/02-interface.md:82` uses `▶`. Example: Help > Read the AbleCraft Manual > Save as PDF, or `ablecraft --docs DIR`: the chapter The Window reads "The ? beside a saved script opens and runs it."
+
+**Fix:** Spell out `▶` (for example as `Run` or `>`) in `encode`, and add a test that no chapter or the Device Reference holds a character that falls through to `?`.
