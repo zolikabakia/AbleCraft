@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
+progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -217,3 +217,14 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/ablecraft-setup.iss:56`: `CloseApplications` works only for the setup, not the uninstaller. The script has no `AppMutex` and no running check, and the app creates no named mutex. Example: A person uninstalls with AbleCraft open and says Yes to removing the settings. Windows can't delete the running ablecraft.exe, so it stays in the install folder. The settings are deleted under the open program, and `on_exit` (src/app.rs:8604) can write them back when it closes.
 
 **Fix:** Create a named mutex in AbleCraft at start and name it in `AppMutex`, so the uninstaller asks the person to close AbleCraft first.
+
+### - [x] 1211. The macOS Intel package can't be made: the disk image runs out of space, so no platform gets a release (High)
+
+- **Status:** Fixed, not yet verified
+- **Found:** 2026-12-30 18:37 UTC, commit `2a341af0` (GitHub build after cycle 14)
+- **Fixed:** 2026-12-30 18:37 UTC. The image is made with `-size`, the staged files plus 64 MB.
+- **To verify:** the `macos (macos-15-intel, x86_64)` job of the Build run on GitHub makes the .dmg.
+
+`tools/package-macos.sh:124`: `hdiutil create -srcfolder` estimates the image's size itself, and the copy of the program into it stops with 'No space left on device', in all five tries. Example: Build runs 52793499024 (`a0c0fbd5`) and 52804073896 (`2a341af0`) failed in `macos (macos-15-intel, x86_64)`, though `6b303ff1` was packaged; the arm64 image still fits. The release job needs every platform, so it was skipped.
+
+**Fix:** Give the image a size of its own, the staged files plus room to spare (UDZO packs the empty space away), and print the disk's free space when it still fails.

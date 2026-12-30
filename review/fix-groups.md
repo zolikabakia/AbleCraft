@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(42).md`](../ISSUES(42).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(43).md`](../ISSUES(43).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-30 17:36 UTC: every finding of `ISSUES(42).md` in its group.
+As of 2026-12-30 18:37 UTC: every finding of `ISSUES(43).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (4 High, 8 Medium, 3 Low)
+## 2. Release packaging (5 High, 8 Medium, 3 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -29,6 +29,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1184 (High - fixed, not yet verified): Uninstalling on Windows can delete every script the person wrote and saved, without saying so
 - #1187 (Medium - fixed, not yet verified): Changing the install folder during a Windows update leaves the old AbleCraft behind for good
 - #1188 (Medium - fixed, not yet verified): Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back
+- #1211 (High - fixed, not yet verified): The macOS Intel package can't be made: the disk image runs out of space, so no platform gets a release
 
 ## 46. Imported and collected files (1 High)
 

@@ -120,11 +120,15 @@ mkdir -p dist
 OUT="dist/AbleCraft-$VERSION-macos.dmg"
 # (hdiutil now and then says "Resource busy" while the system still looks at the new files: tried
 # again a few times before giving up - #432)
+# (the image gets a size of its own, the files plus room to spare: hdiutil's own estimate came out
+# too small for the Intel program - #1211. UDZO packs the empty space away)
+SIZE_MB=$(($(du -sm "$STAGE" | cut -f1) + 64))
 tries=0
-until hdiutil create -volname "AbleCraft" -srcfolder "$STAGE" -ov -format UDZO "$OUT"; do
+until hdiutil create -volname "AbleCraft" -size "${SIZE_MB}m" -srcfolder "$STAGE" -ov -format UDZO "$OUT"; do
     tries=$((tries + 1))
     if [ "$tries" -ge 5 ]; then
         echo "hdiutil failed $tries times" >&2
+        df -h "$WORK" dist >&2
         exit 1
     fi
     echo "hdiutil failed; trying again in 5 s ($tries of 5)" >&2

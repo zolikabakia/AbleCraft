@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
+progress and the Work list of every finding are in [`ISSUES(43).md`](../ISSUES(43).md).
 
 ### - [ ] 1208. Extract Groove misses a hit exactly at the start of the clip (Low)
 
