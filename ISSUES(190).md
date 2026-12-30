@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1014 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 83 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 127 | Nothing to verify yet |
+| Open, not fixed (here) | 106 | Nothing to verify yet |
 | Numbered findings | 1204 | 1014 fully verified (84 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-30 the list holds 14 High, 103 Medium and 73 Low findings
-and 0 Info: 127 open, 1 fixed in part and 62 fixed and not yet verified
+and 0 Info: 106 open, 1 fixed in part and 83 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -280,7 +280,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
 | 1046 | Audio engine | High | Freeze loses a hosted plug-in's unsaved patch, and renders don't use it | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
-| 1067 | Audio engine | High | Pressing Stop can crash AbleCraft after an instrument has failed | Open | 2026-12-30 13:08 |  |  |
+| 1067 | Audio engine | High | Pressing Stop can crash AbleCraft after an instrument has failed | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1047 | Audio engine | Medium | An exported fade-out jumps back to full level for the tail | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
@@ -288,26 +288,26 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1049 | Audio engine | Medium | Freezing a track with automated sends bakes the return effects into the audio, and they are heard twice afterwards | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
 | 1050 | Audio engine | Medium | Freezing or bouncing a looping Session clip whose loop start isn't 0 gives audio that loops at the wrong place | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
 | 1051 | Audio engine | Medium | A frozen Session clip with a start marker skips its beginning | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
-| 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Open | 2026-12-30 13:08 |  |  |
-| 1053 | Audio engine | Medium | The audio output isn't reopened when its stream becomes invalid | Open | 2026-12-30 13:08 |  |  |
-| 1054 | Audio engine | Medium | Launching a scene doesn't cancel a clip that is only waiting to start | Open | 2026-12-30 13:08 |  |  |
-| 1055 | Audio engine | Medium | Stop All Clips leaves clips that start anyway | Open | 2026-12-30 13:08 |  |  |
-| 1056 | Audio engine | Medium | A track's own Back to Arrangement button is undone by the next Play if it is pressed while stopped | Open | 2026-12-30 13:08 |  |  |
-| 1058 | Audio engine | Medium | An Envelope MIDI modulator never releases again after Stop is pressed while a note sounds | Open | 2026-12-30 13:08 |  |  |
-| 1059 | Audio engine | Medium | Hardware following MIDI clock starts early during a count-in | Open | 2026-12-30 13:08 |  |  |
-| 1061 | Audio engine | Medium | Plug-ins and bar-synced effects get the wrong bar after a time signature change | Open | 2026-12-30 13:08 |  |  |
-| 1062 | Audio engine | Medium | Long notes end at the wrong time when the tempo changes while they sound | Open | 2026-12-30 13:08 |  |  |
+| 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1053 | Audio engine | Medium | The audio output isn't reopened when its stream becomes invalid | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1054 | Audio engine | Medium | Launching a scene doesn't cancel a clip that is only waiting to start | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1055 | Audio engine | Medium | Stop All Clips leaves clips that start anyway | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1056 | Audio engine | Medium | A track's own Back to Arrangement button is undone by the next Play if it is pressed while stopped | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1058 | Audio engine | Medium | An Envelope MIDI modulator never releases again after Stop is pressed while a note sounds | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1059 | Audio engine | Medium | Hardware following MIDI clock starts early during a count-in | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1061 | Audio engine | Medium | Plug-ins and bar-synced effects get the wrong bar after a time signature change | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1062 | Audio engine | Medium | Long notes end at the wrong time when the tempo changes while they sound | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
 | 1064 | Audio engine | Medium | An export ignores where the crossfader stands | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
-| 1068 | Audio engine | Medium | Playing a clip with note expression asks for memory on the audio thread every block | Open | 2026-12-30 13:08 |  |  |
-| 1069 | Audio engine | Medium | A modulator cancels the automation of the control it is mapped to, and two modulators on one control don't add up | Open | 2026-12-30 13:08 |  |  |
-| 1057 | Audio engine | Low | A sidechained effect can keep the wrong key delay after devices are moved on its track | Open | 2026-12-30 13:08 |  |  |
-| 1060 | Audio engine | Low | Hardware following MIDI clock runs up to a sixteenth behind when playback starts or jumps between sixteenths | Open | 2026-12-30 13:08 |  |  |
+| 1068 | Audio engine | Medium | Playing a clip with note expression asks for memory on the audio thread every block | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1069 | Audio engine | Medium | A modulator cancels the automation of the control it is mapped to, and two modulators on one control don't add up | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1057 | Audio engine | Low | A sidechained effect can keep the wrong key delay after devices are moved on its track | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1060 | Audio engine | Low | Hardware following MIDI clock runs up to a sixteenth behind when playback starts or jumps between sixteenths | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
 | 1063 | Audio engine | Low | Exporting a loop range puts synced LFOs in the wrong phase | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
-| 1065 | Audio engine | Low | A note can hang when a MIDI effect rack's key zone is edited while the note is held | Open | 2026-12-30 13:08 |  |  |
-| 1066 | Audio engine | Low | CC Control, MPE Control and MIDI Monitor do nothing inside a rack | Open | 2026-12-30 13:08 |  |  |
-| 1070 | Audio engine | Low | A new instrument never gets CC Control's settings | Open | 2026-12-30 13:08 |  |  |
-| 1071 | Audio engine | Low | A cued track inside a group is heard too early on a separate cue output when the group has devices with latency | Open | 2026-12-30 13:08 |  |  |
-| 1072 | Audio engine | Low | Switching a track off with its Track Activator doesn't silence a hardware synth it plays | Open | 2026-12-30 13:08 |  |  |
+| 1065 | Audio engine | Low | A note can hang when a MIDI effect rack's key zone is edited while the note is held | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1066 | Audio engine | Low | CC Control, MPE Control and MIDI Monitor do nothing inside a rack | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1070 | Audio engine | Low | A new instrument never gets CC Control's settings | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1071 | Audio engine | Low | A cued track inside a group is heard too early on a separate cue output when the group has devices with latency | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
+| 1072 | Audio engine | Low | Switching a track off with its Track Activator doesn't silence a hardware synth it plays | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:14 |  |
 | 1073 | Security and network | High | A script can crash AbleCraft with a native stack overflow, losing unsaved work | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
 | 1074 | Security and network | High | A small script can make AbleCraft use up all the computer's memory, despite the 64 MB script limit | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:04 |  |
 | 1167 | Security and network | High | The Allow window can show one script and run another | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
@@ -327,7 +327,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 1139 | Interface | High | A script that is still running when another Set is opened replaces that new Set with the old one when it ends | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
 | 1140 | Interface | High | Freezing an armed track leaves it armed, with no Arm button shown to switch it off, and what it then records is lost | Open | 2026-12-30 13:26 |  |  |
-| 1141 | Interface | High | Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip | Open | 2026-12-30 13:26 |  |  |
+| 1141 | Interface | High | Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:14 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1084 | Interface | Medium | During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it) | Open | 2026-12-30 13:08 |  |  |
@@ -391,7 +391,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1117 | Instruments and effects | Low | The Drum Sampler Kit cuts ringing hits with a click (#242 again, in another device) | Open | 2026-12-30 13:17 |  |  |
 | 1118 | Instruments and effects | Low | Spectral Delay's Tilt and Spray stop working properly at long Delay Times | Open | 2026-12-30 13:17 |  |  |
 | 1119 | Instruments and effects | Low | The Wavetable Synth lets part of its sound past the filter and the velocity | Open | 2026-12-30 13:17 |  |  |
-| 1120 | Instruments and effects | Low | A controller's NRPN data can change the pitch-bend range | Open | 2026-12-30 13:17 |  |  |
+| 1120 | Instruments and effects | Low | A controller's NRPN data can change the pitch-bend range | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:14 |  |
 | 1121 | Instruments and effects | Low | A long held Cycle Blend note in Loop mode drifts in speed and finally stops moving | Open | 2026-12-30 13:17 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |

@@ -465,6 +465,8 @@ pub struct App {
     /// The sound card input could not be opened (not retried every frame), and whether armed
     /// audio tracks were recording last frame.
     pub input_failed: bool,
+    /// When the input was last tried (`ui_now`).
+    input_retry_at: f64,
     /// No audio output since the last notice (said once), and when it was last tried.
     audio_lost: bool,
     audio_retry_at: f64,
@@ -958,6 +960,7 @@ impl App {
             plugin_scan_seen: false,
             ui_now: 0.0,
             input_failed: false,
+            input_retry_at: 0.0,
             audio_lost: false,
             audio_retry_at: 0.0,
             was_rec: false,
@@ -6955,12 +6958,19 @@ impl App {
             || self.song.all_tracks().any(|t| t.devices.iter().any(|d| d.on && (d.kind == "ext_fx" || d.kind == "ext_inst")))
             // (the External Instrument's synth comes back there, and the Tempo Follower listens)
             || self.follow_tempo;
-        if wants && !self.engine.input_open() && !self.input_failed {
+        // (one that can't be opened - unplugged, say - is tried again every few seconds, and
+        // said once - #1052)
+        if wants && !self.engine.input_open() && (!self.input_failed || self.ui_now - self.input_retry_at >= 3.0) {
+            self.input_retry_at = self.ui_now;
             match self.engine.start_input() {
-                Ok(()) => self.status = format!("Listening to {}", self.engine.input_name),
+                Ok(()) => {
+                    self.input_failed = false;
+                    self.status = format!("Listening to {}", self.engine.input_name);
+                }
                 Err(e) => {
-                    self.input_failed = true;
-                    self.notify(&format!("No sound card input: {e}"));
+                    if !std::mem::replace(&mut self.input_failed, true) {
+                        self.notify(&format!("No sound card input: {e}"));
+                    }
                 }
             }
         }
@@ -7067,9 +7077,19 @@ impl App {
         let (_, data) = crate::model::trim_take(0.0, &data, 1.0, lat, None, None);
         if let Some(mut clip) = self.take_to_clip(ti, &data, sr) {
             clip.looping = true;
-            if let Some(sl) = self.song.tracks[ti].slots.get_mut(slot) {
-                *sl = Some(clip);
-            }
+            // (its scene deleted meanwhile, or another clip put in the slot: the track's next
+            // free slot - a take never replaces a clip, nor gets lost - #1141)
+            let slots = &self.song.tracks[ti].slots;
+            let slot = if slots.get(slot).is_some_and(Option::is_none) {
+                slot
+            } else {
+                let from = if slot < slots.len() { slot } else { 0 };
+                match (from..slots.len()).chain(0..from).find(|&s| slots[s].is_none()) {
+                    Some(s) => s,
+                    None => self.append_scene(),
+                }
+            };
+            self.song.tracks[ti].slots[slot] = Some(clip);
             self.changed();
             self.engine.sync_song(&self.song);
             if self.rv.playing {
@@ -8760,6 +8780,26 @@ fn feedback_outs(ins: &[String], ports: &[String], kept: &mut Vec<String>) -> (V
 #[cfg(test)]
 mod app_tests {
     use super::*;
+
+    /// A slot take whose scene is gone, or whose slot another clip took meanwhile, goes into a
+    /// free slot: no clip is replaced and no take lost (#1141).
+    #[test]
+    fn a_take_never_replaces_another_clip() {
+        let dir = crate::test_dir::TestDir::new("take-1141");
+        let mut app = App::for_tests();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song = Song::empty();
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        app.song.fix();
+        let uid = app.song.tracks[t].uid;
+        app.song.tracks[t].slots[1] = Some(Clip::midi("mine", [0, 0, 0], 4.0));
+        let take = || vec![0.2f32; 48_000];
+        app.place_slot_take(uid, 1, take(), 48_000.0, 0.0);
+        assert_eq!(app.song.tracks[t].slots[1].as_ref().unwrap().name, "mine");
+        assert!(app.song.tracks[t].slots[2].as_ref().is_some_and(|c| c.is_audio()), "{}", app.status);
+        app.place_slot_take(uid, usize::MAX, take(), 48_000.0, 0.0);
+        assert!(app.song.tracks[t].slots[0].as_ref().is_some_and(|c| c.is_audio()));
+    }
 
     /// Freeze keeps the patch a hosted plug-in has now: it is what the render plays, what Unfreeze
     /// brings back and what Undo goes back to - not the one of the last save (#1046).

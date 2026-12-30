@@ -621,6 +621,8 @@ impl Plugin for CycleBlend {
             }
             (0xB0, 101) => self.rpn = if msg[2] == 0 { self.rpn | 1 } else { self.rpn & !1 },
             (0xB0, 100) => self.rpn = if msg[2] == 0 { self.rpn | 2 } else { self.rpn & !2 },
+            // (an NRPN picked instead: the data after it is not the bend range - #1120)
+            (0xB0, 98 | 99) => self.rpn = 0,
             (0xB0, 6) if self.rpn == 3 => {
                 self.bend_range = (msg[2] & 0x7F).clamp(1, 48) as f32;
                 self.bend = self.bend_norm * self.bend_range;
@@ -907,6 +909,11 @@ mod tests {
         c.midi(0, [0xB0, 64, 127]);
         c.midi(0, [0xB0, 123, 0]);
         assert!(!c.pedal && c.pedal_held.is_empty());
+        // an NRPN's data after RPN 0, with no null RPN between, isn't the bend range (#1120)
+        for m in [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, 12], [0xB0, 99, 1], [0xB0, 98, 8], [0xB0, 6, 40], [0xE0, 0x7F, 0x7F]] {
+            c.midi(0, m);
+        }
+        assert!((c.bend - 12.0).abs() < 0.01, "{}", c.bend);
     }
 
     /// A saw-like tone: `f0` Hz with a slow vibrato of `vib` semitones, decaying.

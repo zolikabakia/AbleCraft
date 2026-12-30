@@ -325,16 +325,17 @@ pub fn expression_at(c: &Clip, pos: f64) -> Option<(f32, f32, f32)> {
 /// Every note of `c` sounding at `pos` that has expression, with its own (place in the clip's
 /// notes, pitch, bend in semitones, slide, pressure) - per-note expression for instruments that
 /// take it (the place makes the note's id, so it reaches the note through MIDI effects).
-pub fn expressions_at(c: &Clip, pos: f64) -> Vec<(usize, u8, f32, f32, f32)> {
+/// One after another, no list made: the engine asks every block (#1068). A switched-off note
+/// has none (#1125).
+pub fn expressions_at(c: &Clip, pos: f64) -> impl Iterator<Item = (usize, u8, f32, f32, f32)> + '_ {
     c.notes
         .iter()
         .enumerate()
-        .filter(|(_, n)| !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6))
-        .map(|(i, n)| {
+        .filter(move |(_, n)| !n.off && !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6))
+        .map(move |(i, n)| {
             let t = ((pos - n.start) / n.len.max(1e-6)) as f32;
             (i, n.pitch, n.expr.value(0, t).unwrap_or(0.0), n.expr.value(1, t).unwrap_or(0.5), n.expr.value(2, t).unwrap_or(0.0))
         })
-        .collect()
 }
 
 /// The scales the Key & Scale chip offers: a name and semitone steps from the root.

@@ -172,10 +172,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Filter the side signal too (a second filter per voice) and scale it by the same velocity factor.
 
-### - [ ] 1120. A controller's NRPN data can change the pitch-bend range (Low)
+### - [x] 1120. A controller's NRPN data can change the pitch-bend range (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:17 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:14 UTC. CC 98 and 99 (an NRPN picked) end the bend-range selection in the synths, Grain Studio's player and Cycle Blend, as the MPE input already did (#742).
+- **To verify:** `inst::tests::the_bend_range_follows_rpn_0`, `grain::tests::the_bend_range_follows_rpn_0`, `cycleblend::tests::cycle_blend_takes_bend_pedal_and_panic`
 
 `src/inst.rs:318`: RPN 0 stays picked until another RPN comes; CC 98 and 99 (NRPN select) are ignored, so a later CC 6 meant for the NRPN sets `ev.7`. src/grain.rs:1054 and src/cycleblend.rs:624 do the same. Example: A keyboard sends RPN 0 with 2 semitones and no null RPN, then an NRPN edit (CC 99, CC 98, CC 6 = 40). The bend range becomes 40 semitones, and the next small wheel move jumps the pitch far away.
 

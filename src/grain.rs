@@ -1051,6 +1051,8 @@ impl Plugin for Granular {
             // pick it, CC 6 sets the semitones; another RPN (the null one) ends it
             0xB0 if msg[1] == 101 => self.rpn = if msg[2] == 0 { self.rpn | 1 } else { self.rpn & !1 },
             0xB0 if msg[1] == 100 => self.rpn = if msg[2] == 0 { self.rpn | 2 } else { self.rpn & !2 },
+            // (an NRPN picked instead: the data after it is not the bend range - #1120)
+            0xB0 if matches!(msg[1], 98 | 99) => self.rpn = 0,
             0xB0 if msg[1] == 6 && self.rpn == 3 => {
                 self.bend_range = (msg[2] & 0x7F).clamp(1, 48) as f32;
                 self.bend = self.bend_norm * self.bend_range;
@@ -1500,6 +1502,11 @@ mod tests {
         g.midi(0, [0xB0, 6, 48]);
         g.midi(0, full_up);
         assert!((g.bend - 12.0).abs() < 0.01, "after the null RPN a CC 6 changes nothing: {}", g.bend);
+        // nor an NRPN's data after RPN 0, with no null RPN between (#1120)
+        for m in [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, 12], [0xB0, 99, 1], [0xB0, 98, 8], [0xB0, 6, 40], full_up] {
+            g.midi(0, m);
+        }
+        assert!((g.bend - 12.0).abs() < 0.01, "{}", g.bend);
     }
 
     /// A note's own expression given in the block its note starts reaches its new voice - not a

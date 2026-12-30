@@ -126,52 +126,52 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A lost or invalid stream, in or out, is opened again.
 
 - #220 (Medium - fixed, not yet verified): After the output device changes rate, recording runs at the wrong speed again
-- #1052 (Medium): Sound card input never comes back after its device is unplugged
-- #1053 (Medium): The audio output isn't reopened when its stream becomes invalid
+- #1052 (Medium - fixed, not yet verified): Sound card input never comes back after its device is unplugged
+- #1053 (Medium - fixed, not yet verified): The audio output isn't reopened when its stream becomes invalid
 
 ## 66. Session launch, stop and recording state (1 High, 3 Medium)
 
 **Shared fix:** Stop, launch and scene edits treat a queued, resumed or recording slot like a playing one.
 
-- #1054 (Medium): Launching a scene doesn't cancel a clip that is only waiting to start
-- #1055 (Medium): Stop All Clips leaves clips that start anyway
-- #1056 (Medium): A track's own Back to Arrangement button is undone by the next Play if it is pressed while stopped
-- #1141 (High): Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip
+- #1054 (Medium - fixed, not yet verified): Launching a scene doesn't cancel a clip that is only waiting to start
+- #1055 (Medium - fixed, not yet verified): Stop All Clips leaves clips that start anyway
+- #1056 (Medium - fixed, not yet verified): A track's own Back to Arrangement button is undone by the next Play if it is pressed while stopped
+- #1141 (High - fixed, not yet verified): Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip
 
 ## 67. Delay Compensation for keys and cue (2 Low)
 
 **Shared fix:** Work the lags out again whenever order or routing changes, and use them on every path.
 
-- #1057 (Low): A sidechained effect can keep the wrong key delay after devices are moved on its track
-- #1071 (Low): A cued track inside a group is heard too early on a separate cue output when the group has devices with latency
+- #1057 (Low - fixed, not yet verified): A sidechained effect can keep the wrong key delay after devices are moved on its track
+- #1071 (Low - fixed, not yet verified): A cued track inside a group is heard too early on a separate cue output when the group has devices with latency
 
 ## 68. Notes and controllers in the engine (1 High, 2 Medium, 5 Low)
 
 **Shared fix:** Every note that starts gets its end on every path, and controller state follows the devices.
 
-- #1058 (Medium): An Envelope MIDI modulator never releases again after Stop is pressed while a note sounds
-- #1062 (Medium): Long notes end at the wrong time when the tempo changes while they sound
-- #1065 (Low): A note can hang when a MIDI effect rack's key zone is edited while the note is held
-- #1066 (Low): CC Control, MPE Control and MIDI Monitor do nothing inside a rack
-- #1067 (High): Pressing Stop can crash AbleCraft after an instrument has failed
-- #1070 (Low): A new instrument never gets CC Control's settings
-- #1072 (Low): Switching a track off with its Track Activator doesn't silence a hardware synth it plays
-- #1120 (Low): A controller's NRPN data can change the pitch-bend range
+- #1058 (Medium - fixed, not yet verified): An Envelope MIDI modulator never releases again after Stop is pressed while a note sounds
+- #1062 (Medium - fixed, not yet verified): Long notes end at the wrong time when the tempo changes while they sound
+- #1065 (Low - fixed, not yet verified): A note can hang when a MIDI effect rack's key zone is edited while the note is held
+- #1066 (Low - fixed, not yet verified): CC Control, MPE Control and MIDI Monitor do nothing inside a rack
+- #1067 (High - fixed, not yet verified): Pressing Stop can crash AbleCraft after an instrument has failed
+- #1070 (Low - fixed, not yet verified): A new instrument never gets CC Control's settings
+- #1072 (Low - fixed, not yet verified): Switching a track off with its Track Activator doesn't silence a hardware synth it plays
+- #1120 (Low - fixed, not yet verified): A controller's NRPN data can change the pitch-bend range
 
 ## 69. MIDI clock and bar position (2 Medium, 1 Low)
 
 **Shared fix:** Clock, Song Position and plug-in transport follow the real beat and the signature in force.
 
-- #1059 (Medium): Hardware following MIDI clock starts early during a count-in
-- #1060 (Low): Hardware following MIDI clock runs up to a sixteenth behind when playback starts or jumps between sixteenths
-- #1061 (Medium): Plug-ins and bar-synced effects get the wrong bar after a time signature change
+- #1059 (Medium - fixed, not yet verified): Hardware following MIDI clock starts early during a count-in
+- #1060 (Low - fixed, not yet verified): Hardware following MIDI clock runs up to a sixteenth behind when playback starts or jumps between sixteenths
+- #1061 (Medium - fixed, not yet verified): Plug-ins and bar-synced effects get the wrong bar after a time signature change
 
 ## 71. Per-block work and modulation (2 Medium)
 
 **Shared fix:** No allocation per block; modulators add to the value in force.
 
-- #1068 (Medium): Playing a clip with note expression asks for memory on the audio thread every block
-- #1069 (Medium): A modulator cancels the automation of the control it is mapped to, and two modulators on one control don't add up
+- #1068 (Medium - fixed, not yet verified): Playing a clip with note expression asks for memory on the audio thread every block
+- #1069 (Medium - fixed, not yet verified): A modulator cancels the automation of the control it is mapped to, and two modulators on one control don't add up
 
 ## 72. Scripts: limits and isolation (4 High, 6 Medium, 1 Low)
 

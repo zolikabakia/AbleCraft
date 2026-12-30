@@ -315,6 +315,8 @@ macro_rules! basics {
                 // RPN 0 (pitch bend range): CC 101 and 100 at 0 pick it, CC 6 sets the semitones
                 (0xB0, 101) => self.ev.8 = if msg[2] == 0 { self.ev.8 | 1 } else { self.ev.8 & !1 },
                 (0xB0, 100) => self.ev.8 = if msg[2] == 0 { self.ev.8 | 2 } else { self.ev.8 & !2 },
+                // (an NRPN picked instead: the data after it is not the bend range - #1120)
+                (0xB0, 98 | 99) => self.ev.8 = 0,
                 (0xB0, 6) if self.ev.8 == 3 => {
                     // a bend already held follows the new range: it is kept as the wheel's
                     // position times the range, and the range is never below 1 (#919)
@@ -1502,6 +1504,11 @@ mod tests {
         fm.midi(0, [0xB0, 6, 2]);
         fm.midi(0, [0xE0, 0x7F, 0x7F]);
         assert!((fm.ev.1 - 12.0).abs() < 0.01);
+        // nor an NRPN's data after RPN 0, with no null RPN between (#1120)
+        for m in [[0xB0, 101, 0], [0xB0, 100, 0], [0xB0, 6, 12], [0xB0, 99, 1], [0xB0, 98, 8], [0xB0, 6, 40], [0xE0, 0x7F, 0x7F]] {
+            fm.midi(0, m);
+        }
+        assert!((fm.ev.1 - 12.0).abs() < 0.01, "{}", fm.ev.1);
     }
 
     #[test]

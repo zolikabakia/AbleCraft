@@ -139,10 +139,12 @@ Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another S
 
 **Fix:** Clear `arm` when freezing, and have recording and take placement skip frozen tracks.
 
-### - [ ] 1141. Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip (High)
+### - [x] 1141. Inserting, deleting or otherwise moving scene rows while an audio track records into a Session slot puts the take in the wrong slot, and it can replace another clip (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 14:14 UTC. The engine follows the slot being recorded into by its scene's id each time it gets a Set, whatever moved the rows; with the scene gone, or another clip in the slot, the take goes into the track's next free slot (`place_slot_take`), never over a clip.
+- **To verify:** `engine::cycle14_tests::a_slot_recording_follows_its_scene`, `app::app_tests::a_take_never_replaces_another_clip`
 
 `src/app.rs:2839`: The engine keeps the recording slot as a row number in `slot_rec`; `insert_scene` and `delete_scene` move the slots, the mappings and the Jump actions but not that number, and `place_slot_take` writes to it without looking. Example: Record into scene 3 of an armed audio track, click the track's clip in scene 1 and choose Insert Scene. The clip from scene 2 is now in row 3, and when the recording ends the take replaces it.
 
