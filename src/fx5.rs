@@ -381,6 +381,11 @@ impl Plugin for StereoWidener {
         self.hp.reset();
         self.buf.fill(0.0);
     }
+    /// The right side comes out as late as Delay says: rested sooner, a click's right half stayed
+    /// in the line until the next sound (#1112).
+    fn tail_samples(&self) -> usize {
+        (self.p.g(1) * 0.001 * self.sr) as usize + 1
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         if nc < 2 || self.buf.is_empty() {

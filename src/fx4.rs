@@ -17,7 +17,7 @@ fn bq(kind: FilterType, f: f32, q: f32, sr: f32) -> Biquad {
     Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, 0.0, sr)
 }
 
-use crate::dsp_common::{DcBlock, Ring, Rng, plugin_basics as basics};
+use crate::dsp_common::{DcBlock, Ring, Rng, ThreeBand, plugin_basics as basics};
 
 /// Mixes `wet` into `dry` by `mix` (0..1).
 fn blend(dry: f32, wet: f32, mix: f32) -> f32 {
@@ -1135,6 +1135,8 @@ static SPT_PARAMS: [ParamInfo; 6] = [
 pub static SPT_INFO: PluginInfo = PluginInfo { id: "spectral_time", name: "Spectral Delay", short_name: "Spec Dly", category: Category::Delay, params: &SPT_PARAMS, is_instrument: false, audiosuite: false };
 
 const SPT_FRAMES: usize = 400;
+/// How far back Spectral Delay can ask, in Delay Times: 1.8 with full Tilt, 1 more with full Spray.
+const SPT_LONGEST: f32 = 2.85;
 
 /// Delays each frequency on its own: Tilt makes highs or lows come back later, Spray scatters
 /// them; Freeze holds the sound that is there now and lets it ring on.
@@ -1176,8 +1178,10 @@ impl Plugin for SpectralTime {
     basics!(SPT_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
-        // (2 s of frames at any rate: at 96 kHz 400 frames were only 1 s)
-        self.frames = SPT_FRAMES.max((2.05 * sr / HOP as f32).ceil() as usize + 4);
+        // (the longest Delay Time, 2 s, with full Tilt - up to 1.8 times it - and full Spray - as
+        // much again: past the end every bin came back at one moment - #1118. At any rate: at
+        // 96 kHz 400 frames were only 1 s)
+        self.frames = SPT_FRAMES.max((SPT_LONGEST * 2.0 * sr / HOP as f32).ceil() as usize + 4);
         let z = Complex32::new(0.0, 0.0);
         for h in &mut self.hist {
             h.resize(self.frames * BINS, z);
@@ -1229,6 +1233,9 @@ impl Plugin for SpectralTime {
                             }
                             *cap = false;
                         }
+                        // (what comes in goes on into the history: left as it was, its old sound
+                        // came back when Freeze went off - #1114)
+                        h[now * BINS..(now + 1) * BINS].copy_from_slice(&s[..BINS]);
                         for b in 0..BINS {
                             ph[b] = (ph[b] + TAU * b as f32 * HOP as f32 / FFT_N as f32) % TAU;
                             s[b] = Complex32::from_polar(fz[b], ph[b]);
@@ -1357,6 +1364,9 @@ pub struct SpectralResonator {
     res: [Vec<f32>; 2],
     phase: [Vec<f32>; 2],
     weight: Vec<f32>,
+    /// The frequency each bin rings at: its harmonic's, or the one it had while it still rings
+    /// after a change of Pitch
+    hz: Vec<f32>,
     key: (f32, f32, f32, f32),
     dry: [Ring; 2],
 }
@@ -1369,6 +1379,7 @@ impl SpectralResonator {
             res: [vec![0.0; BINS], vec![0.0; BINS]],
             phase: [vec![0.0; BINS], vec![0.0; BINS]],
             weight: vec![0.0; BINS],
+            hz: vec![0.0; BINS],
             key: (-1.0, 0.0, 0.0, 0.0),
             dry: dry_line(),
         }
@@ -1390,9 +1401,18 @@ impl SpectralResonator {
             let amp = (h as f32).powf(-(1.0 - k.3 / 100.0) * 1.2);
             let cb = f / bin_hz;
             let lo = (cb - 2.0).floor().max(0.0) as usize;
+            let mid = (cb.round() as usize).min(BINS - 1);
             for b in lo..((cb + 3.0) as usize).min(BINS) {
                 let dist = (b as f32 - cb).abs();
-                self.weight[b] = self.weight[b].max(amp * (-dist * dist * 1.5).exp());
+                let w = amp * (-dist * dist * 1.5).exp();
+                if w > self.weight[b] {
+                    self.weight[b] = w;
+                    self.hz[b] = f;
+                    // (the bins of one harmonic move together: one tone, not a beating few)
+                    for ph in &mut self.phase {
+                        ph[b] = ph[mid];
+                    }
+                }
             }
         }
     }
@@ -1420,7 +1440,8 @@ impl Plugin for SpectralResonator {
         self.weights();
         let decay = (-(HOP as f32) / (self.p.g(2) * 0.001 * self.sr / 6.9)).exp();
         let mix = self.p.g(5) / 100.0;
-        let Self { stft, res, phase, weight, dry, .. } = self;
+        let turn = TAU * HOP as f32 / self.sr;
+        let Self { stft, res, phase, weight, hz, dry, .. } = self;
         for c in 0..nc {
             for i in 0..n {
                 let x = io[c][i];
@@ -1431,8 +1452,11 @@ impl Plugin for SpectralResonator {
                     for b in 0..BINS {
                         let caught = s[b].norm() * weight[b];
                         rs[b] = (rs[b] * decay).max(caught);
-                        ph[b] = (ph[b] + TAU * b as f32 * HOP as f32 / FFT_N as f32) % TAU;
-                        s[b] = Complex32::from_polar(rs[b], ph[b]);
+                        // (at the harmonic's own frequency: at the bin's, a step of 47 Hz, low
+                        // notes rang up to a semitone and more off - #1107. Every other bin half a
+                        // turn on, so a tone's bins add up in the middle of the window)
+                        ph[b] = (ph[b] + hz[b] * turn) % TAU;
+                        s[b] = Complex32::from_polar(rs[b], ph[b] + if b % 2 == 1 { PI } else { 0.0 });
                     }
                 };
                 let y = stft[c].tick(x, &mut f);
@@ -1463,40 +1487,29 @@ pub static BS_INFO: PluginInfo = PluginInfo { id: "band_shaper", name: "Band Sha
 pub struct BandShaper {
     p: Params,
     sr: f32,
-    lp: [Biquad; 2],
-    hp: [Biquad; 2],
+    bands: ThreeBand,
     fast: [[f32; 3]; 2],
     slow: [[f32; 3]; 2],
-    key: (f32, f32),
 }
 impl BandShaper {
     pub fn new() -> Self {
-        let b = || bq(FilterType::LowPass, 200.0, 0.7, 48000.0);
-        Self { p: Params::new(&BS_INFO), sr: 48000.0, lp: [b(), b()], hp: [b(), b()], fast: [[0.0; 3]; 2], slow: [[0.0; 3]; 2], key: (-1.0, -1.0) }
+        Self { p: Params::new(&BS_INFO), sr: 48000.0, bands: ThreeBand::new(), fast: [[0.0; 3]; 2], slow: [[0.0; 3]; 2] }
     }
 }
 impl Plugin for BandShaper {
     basics!(BS_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
-        self.key = (-1.0, -1.0);
         self.reset();
     }
     fn reset(&mut self) {
         self.fast = [[0.0; 3]; 2];
         self.slow = [[0.0; 3]; 2];
-        self.lp.iter_mut().chain(self.hp.iter_mut()).for_each(Biquad::reset);
+        self.bands.reset();
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
-        let k = (self.p.g(0), self.p.g(1));
-        if k != self.key {
-            self.key = k;
-            for c in 0..2 {
-                self.lp[c].set(FilterType::LowPass, k.0, 0.707, 0.0, self.sr);
-                self.hp[c].set(FilterType::HighPass, k.1.min(self.sr * 0.45), 0.707, 0.0, self.sr);
-            }
-        }
+        self.bands.set(self.p.g(0), self.p.g(1), self.sr);
         let amt: [(f32, f32); 3] = std::array::from_fn(|b| (self.p.g(2 + b * 2) / 100.0, self.p.g(3 + b * 2) / 100.0));
         let out = db_to_gain(self.p.g(8));
         let mix = self.p.g(9) / 100.0;
@@ -1504,10 +1517,11 @@ impl Plugin for BandShaper {
         let (sa, srl) = (coef(25.0, self.sr), coef(250.0, self.sr));
         for c in 0..nc {
             for i in 0..n {
-                let x = io[c][i];
-                let lo = self.lp[c].process_sample(x);
-                let hi = self.hp[c].process_sample(x);
-                let bands = [lo, x - lo - hi, hi];
+                // (a real crossover, as the Three-Band EQ's: the middle was what the other two left
+                // of the input, with much of the bass and treble in it - #1104. The dry side is the
+                // bands' own sum: the input itself, not turned as they are, would cancel them)
+                let bands = self.bands.split(c, io[c][i]);
+                let x: f32 = bands.iter().sum();
                 let mut y = 0.0;
                 for (b, v) in bands.iter().enumerate() {
                     let a = v.abs();

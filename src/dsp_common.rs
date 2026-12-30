@@ -2,6 +2,8 @@
 //! file before): a fast random number source, a fractional delay line, and the three plain
 //! `Plugin` methods every effect with a `Params` field `p` writes the same way.
 
+use soundcraft_dsp::biquad::{Biquad, FilterType};
+
 /// A gain from dB where the bottom of the range (`floor`) means silence.
 pub(crate) fn gain_or_off(db: f32, floor: f32) -> f32 {
     if db <= floor + 0.05 { 0.0 } else { soundcraft_dsp::db_to_gain(db) }
@@ -22,6 +24,69 @@ pub(crate) fn to_db(x: f32) -> f32 {
 /// by the first channel only - #870).
 pub(crate) fn io_size(io: &[Vec<f32>], frames: usize) -> (usize, usize) {
     (io.len().min(2), frames.min(io.iter().map(|c| c.len()).min().unwrap_or(0)))
+}
+
+/// The one-pole low-pass `y += b * (x - y)` at `w` radians a sample: its gain, and how many
+/// samples late it is (its phase delay). A loop with one in it - a string, a comb - is longer by
+/// that, and plays flat unless its line is shorter by as much (#1108, #1109).
+pub(crate) fn one_pole_at(b: f32, w: f32) -> (f32, f32) {
+    let a = 1.0 - b;
+    let (s, c) = w.max(1e-6).sin_cos();
+    let (re, im) = (1.0 - a * c, a * s);
+    (b / (re * re + im * im).sqrt().max(1e-9), im.atan2(re) / w.max(1e-6))
+}
+
+/// A crossover into a low, a middle and a high band, for up to two channels: each split a
+/// fourth-order Linkwitz-Riley pair (24 dB an octave), the low band turned as the second split
+/// turns the other two, so the bands add up to the sound with its levels as they were. The middle
+/// was what the low and high filters left of the input, and their phase shift left most of the
+/// bass and treble in it (#1104).
+#[derive(Clone)]
+pub(crate) struct ThreeBand {
+    /// Per channel: low (two), its turn, the rest (two), middle (two), high (two)
+    f: [[Biquad; 9]; 2],
+    at: (f32, f32, f32),
+}
+
+impl ThreeBand {
+    pub(crate) fn new() -> Self {
+        Self { f: [[Biquad::design(FilterType::LowPass, 1000.0, 0.707, 0.0, 48_000.0); 9]; 2], at: (0.0, 0.0, 0.0) }
+    }
+    /// The two splits, `low` and `high` Hz (worked out again only when they change).
+    pub(crate) fn set(&mut self, low: f32, high: f32, sr: f32) {
+        let at = (low.min(sr * 0.45), high.min(sr * 0.45), sr);
+        if self.at == at {
+            return;
+        }
+        self.at = at;
+        let q = std::f32::consts::FRAC_1_SQRT_2;
+        let kinds = [
+            (FilterType::LowPass, at.0),
+            (FilterType::LowPass, at.0),
+            (FilterType::AllPass, at.1),
+            (FilterType::HighPass, at.0),
+            (FilterType::HighPass, at.0),
+            (FilterType::LowPass, at.1),
+            (FilterType::LowPass, at.1),
+            (FilterType::HighPass, at.1),
+            (FilterType::HighPass, at.1),
+        ];
+        for ch in self.f.iter_mut() {
+            for (b, (ty, f)) in ch.iter_mut().zip(kinds) {
+                b.set(ty, f, q, 0.0, sr);
+            }
+        }
+    }
+    pub(crate) fn reset(&mut self) {
+        self.f.iter_mut().flatten().for_each(Biquad::reset);
+    }
+    /// Channel `c`'s next sample as its low, middle and high band.
+    pub(crate) fn split(&mut self, c: usize, x: f32) -> [f32; 3] {
+        let [l1, l2, turn, r1, r2, m1, m2, h1, h2] = &mut self.f[c];
+        let low = turn.process_sample(l2.process_sample(l1.process_sample(x)));
+        let rest = r2.process_sample(r1.process_sample(x));
+        [low, m2.process_sample(m1.process_sample(rest)), h2.process_sample(h1.process_sample(rest))]
+    }
 }
 
 /// A small, fast random number source (xorshift32), the same sequence for the same seed.

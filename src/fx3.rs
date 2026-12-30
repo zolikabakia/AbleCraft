@@ -26,7 +26,7 @@ fn pan_gains(p: f32) -> (f32, f32) {
     (a.cos() * std::f32::consts::SQRT_2, a.sin() * std::f32::consts::SQRT_2)
 }
 
-use crate::dsp_common::{Ring, Rng, plugin_basics};
+use crate::dsp_common::{Ring, Rng, ThreeBand, plugin_basics};
 
 // ------------------------------------------------------------------ Time Align
 
@@ -544,15 +544,12 @@ pub static MB_INFO: PluginInfo = PluginInfo { id: "multiband_dyn", name: "Three-
 pub struct MultibandDyn {
     p: Params,
     sr: f32,
-    lo: [[Biquad; 2]; 2],
-    hi: [[Biquad; 2]; 2],
+    bands: ThreeBand,
     env: [f32; 3],
 }
 impl MultibandDyn {
     pub fn new() -> Self {
-        let l = bq(LP, 120.0, 0.707, 0.0, 48000.0);
-        let h = bq(HP, 2500.0, 0.707, 0.0, 48000.0);
-        Self { p: Params::new(&MB_INFO), sr: 48000.0, lo: [[l, l], [l, l]], hi: [[h, h], [h, h]], env: [0.0; 3] }
+        Self { p: Params::new(&MB_INFO), sr: 48000.0, bands: ThreeBand::new(), env: [0.0; 3] }
     }
 }
 impl Plugin for MultibandDyn {
@@ -561,23 +558,14 @@ impl Plugin for MultibandDyn {
         self.sr = sr;
     }
     fn reset(&mut self) {
-        for s in self.lo.iter_mut().chain(self.hi.iter_mut()) {
-            s.iter_mut().for_each(Biquad::reset);
-        }
+        self.bands.reset();
         self.env = [0.0; 3];
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         let fl = self.p.g(0);
         let fh = self.p.g(1).max(fl * 1.5);
-        for c in 0..2 {
-            for b in self.lo[c].iter_mut() {
-                b.set(LP, fl, 0.707, 0.0, self.sr);
-            }
-            for b in self.hi[c].iter_mut() {
-                b.set(HP, fh.min(self.sr * 0.45), 0.707, 0.0, self.sr);
-            }
-        }
+        self.bands.set(fl, fh, self.sr);
         let amt = self.p.g(11) / 100.0;
         let out = db_to_gain(self.p.g(12));
         let att = coef(5.0, self.sr);
@@ -588,12 +576,7 @@ impl Plugin for MultibandDyn {
         for i in 0..n {
             let mut split = [[0.0f32; 3]; 2];
             for c in 0..nc {
-                let x = io[c][i];
-                let l1 = self.lo[c][0].process_sample(x);
-                let low = self.lo[c][1].process_sample(l1);
-                let h1 = self.hi[c][0].process_sample(x);
-                let high = self.hi[c][1].process_sample(h1);
-                split[c] = [low, x - low - high, high];
+                split[c] = self.bands.split(c, io[c][i]);
             }
             let mut ys = [0.0f32; 2];
             for k in 0..3 {
@@ -654,6 +637,8 @@ pub struct StutterRepeat {
     left: usize,
     played: f32,
     cycle: i64,
+    /// where the song should be when the next block begins
+    next_q: f64,
     rng: Rng,
     filt: [Biquad; 2],
 }
@@ -672,6 +657,7 @@ impl StutterRepeat {
             left: 0,
             played: 0.0,
             cycle: i64::MIN,
+            next_q: 0.0,
             rng: Rng(0x1234_5679),
             filt: [b, b],
         }
@@ -739,6 +725,12 @@ impl Plugin for StutterRepeat {
             }
         }
         let cap = self.buf[0].len();
+        // (the song jumped - its loop came round, a locator: as at a start, the next repeat waits
+        // for its line. Any change of cycle set one off, at the loop's start - #1116)
+        if (self.quarters - self.next_q).abs() > 0.01 {
+            self.cycle = i64::MIN;
+        }
+        self.next_q = self.quarters + n as f64 * beats_per_sample;
         for i in 0..n {
             let q = self.quarters + i as f64 * beats_per_sample;
             let cyc = ((q - offset) / interval).floor() as i64;

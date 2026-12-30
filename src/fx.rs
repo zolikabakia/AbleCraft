@@ -259,6 +259,8 @@ struct AutoFilter {
     env: f32,
     rnd: f32,
     rng: u32,
+    /// which of the synced LFO's cycles `rnd` was drawn for
+    cycle: i64,
     tempo: f64,
     beats: f64,
     playing: bool,
@@ -274,7 +276,7 @@ struct AutoFilter {
 impl AutoFilter {
     fn new() -> Self {
         let b = Biquad::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0);
-        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, f: [b, b], f2: [b, b], svf: [[[0.0; 2]; 2]; 2], f3: [b, b], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, tempo: 120.0, beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
+        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, f: [b, b], f2: [b, b], svf: [[[0.0; 2]; 2]; 2], f3: [b, b], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
     }
 }
 
@@ -355,15 +357,26 @@ impl Plugin for AutoFilter {
         let drive = soundcraft_dsp::db_to_gain(self.p.get("drive").unwrap_or(0.0));
         // (driven harder, the level comes back down part of the way)
         let makeup = 1.0 / drive.sqrt();
-        if sync && self.playing {
-            let beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
+        let synced = sync && self.playing;
+        let cycle_beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
+        if synced {
             // (from a count-in's negative position too: into 0..1 - #976)
-            self.phase = ((self.beats / beats).rem_euclid(1.0)) as f32;
+            self.phase = ((self.beats / cycle_beats).rem_euclid(1.0)) as f32;
         }
+        let beats_per_sample = self.tempo / 60.0 / self.sr as f64;
         let step = 16;
         let mut i = 0;
         while i < n {
             let end = (i + step).min(n);
+            // synced, a random value per cycle of the song's own position: seen as the phase
+            // wrapping, a cycle that began just with a block was missed (#1115)
+            if synced {
+                let cycle = ((self.beats + i as f64 * beats_per_sample) / cycle_beats + 1e-6).floor() as i64;
+                if cycle != self.cycle {
+                    self.cycle = cycle;
+                    self.draw();
+                }
+            }
             // envelope follower on the block
             let mut pk = 0.0f32;
             if self.key_on {
@@ -469,9 +482,8 @@ impl Plugin for AutoFilter {
             let adv = rate * (end - i) as f32 / self.sr;
             let before = self.phase;
             self.phase = (self.phase + adv).rem_euclid(1.0);
-            if self.phase < before {
-                self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
-                self.rnd = (self.rng >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+            if self.phase < before && !synced {
+                self.draw();
             }
             i = end;
         }
@@ -488,6 +500,12 @@ impl Plugin for AutoFilter {
 }
 
 impl AutoFilter {
+    /// The Random LFO's next value.
+    fn draw(&mut self) {
+        self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
+        self.rnd = (self.rng >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+    }
+
     /// One stretch of channel `c` through the round-144 filter types, at frequency `f`.
     #[allow(clippy::too_many_arguments)]
     fn extra(&mut self, ty: usize, c: usize, buf: &mut [f32], f: f32, q: f32, res: f32, morph: f32, steep: bool) {
@@ -582,7 +600,7 @@ pub static UTILITY_INFO: PluginInfo = PluginInfo {
 struct Utility {
     p: Params,
     sr: f32,
-    lp: Biquad,
+    hp: Biquad,
 }
 
 impl Plugin for Utility {
@@ -592,7 +610,7 @@ impl Plugin for Utility {
         self.reset();
     }
     fn reset(&mut self) {
-        self.lp.reset();
+        self.hp.reset();
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if io.len() < 2 {
@@ -606,7 +624,7 @@ impl Plugin for Utility {
         let (bl, br) = crate::engine::pan_gains(bal);
         let bass_mono = self.p.g(4) >= 0.5;
         if bass_mono {
-            self.lp.set(FilterType::LowPass, self.p.g(5), 0.707, 0.0, self.sr);
+            self.hp.set(FilterType::HighPass, self.p.g(5), 0.707, 0.0, self.sr);
         }
         let il = if self.p.g(6) >= 0.5 { -1.0 } else { 1.0 };
         let ir = if self.p.g(7) >= 0.5 { -1.0 } else { 1.0 };
@@ -616,9 +634,9 @@ impl Plugin for Utility {
             let m = (l + r) * 0.5;
             let mut s = (l - r) * 0.5 * width;
             if bass_mono {
-                // remove the low part of the side signal
-                let low = self.lp.process_sample(s);
-                s -= low;
+                // the side without its bass, as the Stereo Widener's (a low-passed copy taken off
+                // it was turned in phase and hardly cancelled anything - #1111)
+                s = self.hp.process_sample(s);
             }
             a[0][k] = (m + s) * g * bl;
             b[0][k] = (m - s) * g * br;
@@ -1132,6 +1150,22 @@ struct KitVoice {
     pos: f64,
     gain: f32,
     on: bool,
+    /// Cut (choked, a hat closed on it, Stop): how many frames until it starts to fade, and how
+    /// loud it still is, going to nothing over `KIT_CUT_MS`. Off at once, it clicked (#1117).
+    cut: Option<(usize, f32)>,
+}
+
+/// How long a cut kit voice takes to fade, in ms.
+const KIT_CUT_MS: f32 = 4.0;
+
+impl KitVoice {
+    /// Lets it fade, from `at` frames into the next block (sooner when it was cut already).
+    fn cut_at(&mut self, at: usize) {
+        self.cut = Some(match self.cut {
+            Some((was, level)) => (was.min(at), level),
+            None => (at, 1.0),
+        });
+    }
 }
 
 /// One pad's mixing inside the kit: gain, pan (-1..1), mute, solo, choke group, tuning.
@@ -1212,7 +1246,7 @@ impl Plugin for KitPlayer {
         self.sr = sr.max(1.0);
     }
     fn reset(&mut self) {
-        self.all_notes_off();
+        self.voices.iter_mut().for_each(|v| v.on = false);
     }
     fn set_param(&mut self, id: &str, v: f32) -> bool {
         if id == "target_pad" {
@@ -1305,14 +1339,14 @@ impl Plugin for KitPlayer {
         if group > 0 {
             let mix = self.mix;
             for v in self.voices.iter_mut().filter(|v| v.on && v.pad != pad && mix[v.pad].choke == group) {
-                v.on = false;
+                v.cut_at(offset);
             }
         }
         // a closed or pedal hat (F#1 and G#1) cuts a ringing open hat (A#1) - every note has
         // its own pad, so these are the hats' notes
         if self.p.g(3) >= 0.5 && (pad == 42 || pad == 44) {
-            for v in self.voices.iter_mut().filter(|v| v.pad == 46) {
-                v.on = false;
+            for v in self.voices.iter_mut().filter(|v| v.on && v.pad == 46) {
+                v.cut_at(offset);
             }
         }
         let sens = self.p.g(2) / 100.0;
@@ -1322,11 +1356,11 @@ impl Plugin for KitPlayer {
             self.next = (self.next + 1) % self.voices.len();
             self.next
         });
-        self.voices[slot] = KitVoice { pad, pos: -(offset as f64), gain, on: true };
+        self.voices[slot] = KitVoice { pad, pos: -(offset as f64), gain, on: true, cut: None };
     }
     fn all_notes_off(&mut self) {
-        for v in self.voices.iter_mut() {
-            v.on = false;
+        for v in self.voices.iter_mut().filter(|v| v.on) {
+            v.cut_at(0);
         }
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
@@ -1366,7 +1400,21 @@ impl Plugin for KitPlayer {
             // equal-power pan per pad
             let a = (m.pan + 1.0) * std::f32::consts::FRAC_PI_4;
             let (gl, gr) = (a.cos() * std::f32::consts::SQRT_2, a.sin() * std::f32::consts::SQRT_2);
+            let fade = 1.0 / (KIT_CUT_MS * 0.001 * self.sr);
             for i in 0..frames {
+                let mut g = g;
+                if let Some((wait, level)) = &mut v.cut {
+                    if *wait > 0 {
+                        *wait -= 1;
+                    } else {
+                        *level -= fade;
+                        if *level <= 0.0 {
+                            v.on = false;
+                            break;
+                        }
+                        g *= *level;
+                    }
+                }
                 if v.pos < 0.0 {
                     v.pos += 1.0;
                     continue;
@@ -1437,7 +1485,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
     let flat = Biquad::new(Coeffs::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0));
     Some(match kind {
         "auto_filter" => Box::new(AutoFilter::new()),
-        "stereo_utility" => Box::new(Utility { p: Params::new(&UTILITY_INFO), sr: 48000.0, lp: flat }),
+        "stereo_utility" => Box::new(Utility { p: Params::new(&UTILITY_INFO), sr: 48000.0, hp: flat }),
         "tempo_echo" => Box::new(Echo {
             p: Params::new(&ECHO_INFO),
             sr: 48000.0,
@@ -2033,5 +2081,355 @@ mod kit_maps_tests {
         let mut io = vec![vec![0.0f32; 512]; 2];
         k.process(&mut io, 512);
         assert!(!k.maps_due && k.mix[5].tune == 24.0, "applied at the next block: {}", k.mix[5].tune);
+    }
+}
+
+/// How the devices of cycle 14's sound fixes measure: levels, pitch and ring times, not only a
+/// recording of how they were (src/golden.rs).
+#[cfg(test)]
+mod measured_sound_tests {
+    use super::*;
+    use crate::dsp_common::test_util::sine;
+
+    const SR: f32 = 48_000.0;
+
+    fn device(kind: &str, set: &[(&str, f32)]) -> Box<dyn Plugin> {
+        let mut p = create(kind).expect(kind);
+        p.prepare(SR, 512, 2);
+        for (k, v) in set {
+            assert!(p.set_param(k, *v), "{kind}: {k}");
+        }
+        p
+    }
+
+    /// `l` and `r` through `p`, in blocks of 512.
+    fn through(p: &mut dyn Plugin, l: &[f32], r: &[f32]) -> [Vec<f32>; 2] {
+        let mut out = [vec![], vec![]];
+        for (a, b) in l.chunks(512).zip(r.chunks(512)) {
+            let mut io = vec![a.to_vec(), b.to_vec()];
+            p.process(&mut io, a.len());
+            out[0].extend_from_slice(&io[0]);
+            out[1].extend_from_slice(&io[1]);
+        }
+        out
+    }
+
+    fn run(kind: &str, set: &[(&str, f32)], x: &[f32]) -> Vec<f32> {
+        let [l, _] = through(device(kind, set).as_mut(), x, x);
+        l
+    }
+
+    /// An instrument's `note` at `vel`, held `held` samples of `n`.
+    fn note(p: &mut dyn Plugin, note: u8, vel: u8, held: usize, n: usize) -> [Vec<f32>; 2] {
+        p.note_on(0, note, vel);
+        let z = vec![0.0; held];
+        let [mut l, mut r] = through(p, &z, &z);
+        p.note_off(0, note);
+        let z = vec![0.0; n - held];
+        let [l2, r2] = through(p, &z, &z);
+        l.extend(l2);
+        r.extend(r2);
+        [l, r]
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+    }
+
+    fn db(a: f32, b: f32) -> f32 {
+        20.0 * (a.max(1e-9) / b.max(1e-9)).log10()
+    }
+
+    /// The level of `x` at `f` Hz (a Hann window over all of it).
+    fn at(x: &[f32], f: f64) -> f64 {
+        let n = x.len() as f64;
+        let w = std::f64::consts::TAU * f / SR as f64;
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let win = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n).cos();
+            re += *v as f64 * win * (w * i as f64).cos();
+            im += *v as f64 * win * (w * i as f64).sin();
+        }
+        (re * re + im * im).sqrt() / n
+    }
+
+    /// How many cents `x`'s strongest tone near `f` (within 1.5 semitones) is off it.
+    fn cents(x: &[f32], f: f64) -> i32 {
+        (-75..=75).map(|k| k * 2).max_by(|a, b| at(x, f * 2f64.powf(*a as f64 / 1200.0)).total_cmp(&at(x, f * 2f64.powf(*b as f64 / 1200.0)))).unwrap()
+    }
+
+    fn hz(note: f64) -> f64 {
+        440.0 * 2f64.powf((note - 69.0) / 12.0)
+    }
+
+    fn noise(n: usize) -> Vec<f32> {
+        let mut r = crate::dsp_common::Rng(9);
+        (0..n).map(|_| r.bi() * 0.3).collect()
+    }
+
+    /// The level change, in dB, of a steady `f` Hz tone through the device.
+    fn change(kind: &str, set: &[(&str, f32)], f: f32) -> f32 {
+        let x = sine(f, SR, 24_000);
+        let y = run(kind, set, &x);
+        db(rms(&y[12_000..]), rms(&x[12_000..]))
+    }
+
+    /// A band switched off or turned down is gone, and the bands together leave every level as it
+    /// was (#1104).
+    #[test]
+    fn a_band_switched_off_is_gone() {
+        let off = |f: f32| change("eq_three", &[("low_on", 0.0)], f);
+        assert!(off(50.0) < -40.0 && off(100.0) < -25.0, "50 Hz {} dB, 100 Hz {} dB", off(50.0), off(100.0));
+        assert!(off(1000.0).abs() < 0.5, "the middle stays: {}", off(1000.0));
+        assert!(change("eq_three", &[("high_on", 0.0)], 10_000.0) < -40.0);
+        let still = [("low_thr", 0.0), ("mid_thr", 0.0), ("high_thr", 0.0)];
+        let low = [&still[..], &[("low_gain", -24.0)]].concat();
+        let d = change("multiband_dyn", &low, 50.0);
+        assert!(d < -20.0, "Three-Band Dynamics' Low Gain at 50 Hz: {d} dB");
+        for f in [40.0, 120.0, 250.0, 800.0, 2500.0, 9000.0] {
+            for (kind, set) in [("eq_three", &[][..]), ("multiband_dyn", &still[..]), ("band_shaper", &[][..]), ("band_shaper", &[("mix", 50.0)][..])] {
+                let d = change(kind, set, f);
+                assert!(d.abs() < 0.2, "{kind} leaves {f} Hz as it was: {d} dB");
+            }
+        }
+    }
+
+    /// Hats, cymbals, claps and a snare's rattle follow the velocity (#1105).
+    #[test]
+    fn a_soft_hit_is_softer_on_every_drum_synth() {
+        for (kind, set) in [("hat_synth", &[][..]), ("cymbal_synth", &[][..]), ("clap_synth", &[][..]), ("snare_synth", &[("snap", 100.0)][..])] {
+            let hit = |vel: u8| {
+                let [l, _] = note(device(kind, set).as_mut(), 60, vel, 2000, 4000);
+                rms(&l)
+            };
+            let d = db(hit(20), hit(127));
+            assert!((d - db(20.0, 127.0)).abs() < 3.0, "{kind}: velocity 20 is {d} dB under 127");
+        }
+    }
+
+    /// String Physics dies away with Damping once the key is up (#1106), and is in tune over the
+    /// keyboard and at any Brightness (#1108).
+    #[test]
+    fn a_string_is_damped_and_in_tune() {
+        for (ms, most) in [(120.0, 1.2f32), (10.0, 0.3)] {
+            let held = 9600;
+            let [l, _] = note(device("string_synth", &[("release", ms)]).as_mut(), 60, 100, held, held + 96_000);
+            let start = rms(&l[held - 2400..held]);
+            let quiet = (held..l.len() - 1200).step_by(1200).find(|&i| rms(&l[i..i + 1200]) < start * 1e-3).map(|i| (i - held) as f32 / SR);
+            assert!(quiet.is_some_and(|s| s < most), "Damping {ms} ms: quiet {quiet:?} s after the key is up");
+        }
+        for (n, bright) in [(45u8, 50.0), (69, 0.0), (69, 50.0), (69, 100.0), (84, 50.0)] {
+            let [l, _] = note(device("string_synth", &[("brightness", bright), ("decay", 100.0), ("body", 0.0)]).as_mut(), n, 100, 48_000, 48_001);
+            let off = cents(&l[2400..40_000], hz(n as f64));
+            assert!(off.abs() <= 6, "note {n} at Brightness {bright}: {off} cents off");
+        }
+    }
+
+    /// The Resonators ring at their notes, high ones too, whatever Color is (#1109).
+    #[test]
+    fn the_resonators_are_in_tune() {
+        for (n, color) in [(48.0, 50.0), (67.0, 100.0), (67.0, 0.0), (96.0, 50.0), (84.0, 0.0)] {
+            let mut x = noise(2400);
+            x.resize(40_000, 0.0);
+            let set = [("filter", hz(n) as f32), ("note", n as f32), ("decay", 100.0), ("color", color), ("gain2", 0.0), ("gain3", 0.0), ("mix", 100.0)];
+            let y = run("resonators", &set, &x);
+            let off = cents(&y[2400..14_400], hz(n));
+            assert!(off.abs() <= 12, "note {n} at Color {color}: {off} cents off");
+        }
+    }
+
+    /// The Spectral Resonator rings at the pitch it is set to, not at the nearest step of its
+    /// analysis (#1107).
+    #[test]
+    fn the_spectral_resonator_is_in_tune() {
+        for n in [48.0, 51.0, 57.0, 64.0] {
+            let y = run("spectral_resonator", &[("pitch", n), ("harmonics", 1.0), ("mix", 100.0), ("decay", 4000.0)], &noise(72_000));
+            let off = cents(&y[24_000..], hz(n as f64));
+            assert!(off.abs() <= 8, "pitch {n}: {off} cents off");
+            assert!(rms(&y[24_000..]) > 1e-3, "and is heard");
+        }
+    }
+
+    /// Grain Studio with its Filter off plays its grains as they are, whatever type is chosen
+    /// (#1110).
+    #[test]
+    fn grain_studio_with_its_filter_off_is_unfiltered() {
+        let play = |ty: f32| {
+            let mut p = create("grain_studio").unwrap();
+            p.prepare(SR, 512, 2);
+            p.set_sample(Some(std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![sine(220.0, SR, 48_000); 2] })));
+            p.set_param("filter", 0.0);
+            p.set_param("variation", 0.0);
+            p.set_param("flt_type", ty);
+            let [l, _] = note(p.as_mut(), 60, 100, 24_000, 24_001);
+            rms(&l[4800..])
+        };
+        let open = play(0.0);
+        assert!(open > 1e-3);
+        for ty in [2.0, 3.0] {
+            assert!(db(play(ty), open).abs() < 1.0, "type {ty}: {} against {open}", play(ty));
+        }
+    }
+
+    /// Bass Mono takes the bass out of the sides (#1111).
+    #[test]
+    fn bass_mono_narrows_the_bass() {
+        let side = |f: f32| {
+            let l = sine(f, SR, 24_000);
+            let r: Vec<f32> = l.iter().map(|v| -v).collect();
+            let [y, _] = through(device("stereo_utility", &[("bass_mono", 1.0)]).as_mut(), &l, &r);
+            db(rms(&y[12_000..]), rms(&l[12_000..]))
+        };
+        assert!(side(60.0) < -10.0 && side(100.0) < -4.0, "60 Hz {} dB, 100 Hz {} dB", side(60.0), side(100.0));
+        assert!(side(1000.0).abs() < 0.2, "above it the sides stay");
+    }
+
+    /// A late right side, or a low note's first repeat, isn't rested away (#1112).
+    #[test]
+    fn a_delayed_side_and_a_low_ring_keep_their_device_awake() {
+        let w = device("stereo_widener", &[("haas", 30.0)]);
+        assert!(w.tail_samples() >= 1440, "{}", w.tail_samples());
+        assert!(device("stereo_widener", &[]).tail_samples() < 64, "no delay: none");
+        let r = device("resonators", &[("note", 24.0), ("pitch2", -24.0)]);
+        assert!(r.tail_samples() >= (SR / 8.0) as usize && r.tail_samples() <= 480_001, "{}", r.tail_samples());
+    }
+
+    /// Spectral Delay after Freeze plays what came in since, not what was there before it
+    /// (#1114); Tilt still spreads the bins at the longest Delay Time (#1118).
+    #[test]
+    fn spectral_delay_keeps_its_history_straight() {
+        let mut p = device("spectral_time", &[("time", 2000.0), ("feedback", 0.0), ("mix", 100.0)]);
+        let loud = noise(48_000);
+        through(p.as_mut(), &loud, &loud);
+        p.set_param("freeze", 1.0);
+        let z = vec![0.0; 512 * 300];
+        through(p.as_mut(), &z, &z);
+        p.set_param("freeze", 0.0);
+        let [y, _] = through(p.as_mut(), &z, &z);
+        assert!(rms(&y[4096..]) < 1e-5, "silence came in for 3 s: {}", rms(&y[4096..]));
+        // a burst at 18 kHz, with full Tilt: 1.4 times the Delay Time later
+        let mut x = sine(18_000.0, SR, 4800);
+        x.resize(48_000 * 4, 0.0);
+        let y = run("spectral_time", &[("time", 2000.0), ("feedback", 0.0), ("tilt", 100.0), ("mix", 100.0)], &x);
+        let peak = (0..y.len() / 1200).max_by(|a, b| rms(&y[a * 1200..(a + 1) * 1200]).total_cmp(&rms(&y[b * 1200..(b + 1) * 1200]))).unwrap() as f32 * 1200.0 / SR;
+        assert!((2.7..3.0).contains(&peak), "it comes {peak} s later");
+    }
+
+    /// The synced Random LFO takes a new value in every cycle, though each begins exactly with a
+    /// block (#1115).
+    #[test]
+    fn the_synced_random_lfo_never_skips_a_cycle() {
+        let mut f = AutoFilter::new();
+        f.prepare(SR, 64, 2);
+        for (k, v) in [("lfo_shape", 4.0), ("lfo_sync", 1.0), ("lfo_sync_rate", 8.0), ("lfo_amount", 50.0)] {
+            assert!(f.set_param(k, v), "{k}");
+        }
+        let mut seen = vec![];
+        for b in 0..375 * 60 {
+            f.set_transport(&Transport { tempo: 120.0, quarters: b as f64 * 64.0 * 2.0 / SR as f64, playing: true, ..Default::default() });
+            f.process(&mut [vec![0.0; 64], vec![0.0; 64]], 64);
+            if b % 375 == 187 {
+                seen.push(f.rnd);
+            }
+        }
+        assert_eq!(seen.len(), 60);
+        assert!(seen.windows(2).all(|w| w[0] != w[1]), "a new value every beat: {seen:?}");
+    }
+
+    /// Stutter Repeat after the song's loop came round waits for its next line (#1116).
+    #[test]
+    fn a_stutter_waits_for_its_line_after_a_jump() {
+        let mut p = device("beat_repeat", &[("interval", 5.0), ("mode", 2.0), ("gate", 4.0), ("grid", 1.0)]);
+        let x = vec![0.5f32; 480];
+        // beats 2 to 6 twice, at 120 BPM: 50 blocks of 480 to a beat
+        let mut heard = vec![];
+        for round in 0..2 {
+            for b in 0..200 {
+                let q = 2.0 + b as f64 / 50.0;
+                p.set_transport(&Transport { tempo: 120.0, quarters: q, playing: true, ..Default::default() });
+                let mut io = [x.clone(), x.clone()];
+                p.process(&mut io, 480);
+                if rms(&io[0]) > 1e-3 {
+                    heard.push((round, q));
+                }
+            }
+        }
+        for round in 0..2 {
+            let first = heard.iter().find(|h| h.0 == round).expect("it repeats").1;
+            assert!((first - 4.0).abs() < 0.03, "round {round}: from beat 4, not {first}");
+        }
+    }
+
+    /// A kit's hits cut by a choke group, a closed hat or Stop fade in a few ms, without a click
+    /// (#1117).
+    #[test]
+    fn a_cut_kit_hit_fades() {
+        let kit = || {
+            let mut k = KitPlayer::new();
+            k.prepare(SR, 512, 2);
+            for pad in [36.0, 42.0, 46.0] {
+                k.set_param("target_pad", pad);
+                // (a long steady level: any cut at once is a step of all of it; the hats' own quiet)
+                let v = if pad == 42.0 { 0.0 } else { 0.5 };
+                k.set_sample(Some(std::sync::Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: SR, channels: vec![vec![v; 48_000]] })));
+            }
+            k
+        };
+        let play = |k: &mut KitPlayer| {
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            k.process(&mut io, 512);
+            io[0].clone()
+        };
+        let check = |what: &str, first: Vec<f32>, second: Vec<f32>, from: usize| {
+            let level = first[511];
+            assert!(level > 0.1, "{what}: it sounds");
+            let mut all = vec![level];
+            all.extend(&second);
+            let step = all.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+            assert!(step < level * 0.02, "{what}: a step of {step} from {level}");
+            assert!(second[..from].iter().all(|v| (v - level).abs() < 1e-4), "{what}: until then it sounds on");
+            assert!(second[from + 240] == 0.0, "{what}: gone 5 ms later");
+        };
+        let mut k = kit();
+        k.note_on(0, KIT_BASE_NOTE + 36, 127);
+        let first = play(&mut k);
+        k.all_notes_off();
+        let second = play(&mut k);
+        check("Stop", first, second, 0);
+        // a closed hat, 100 samples into the block, on the open one
+        let mut k = kit();
+        k.set_param("choke", 1.0);
+        k.note_on(0, KIT_BASE_NOTE + 46, 127);
+        let first = play(&mut k);
+        k.note_on(100, KIT_BASE_NOTE + 42, 127);
+        let second = play(&mut k);
+        check("Hat Choke", first, second, 100);
+        // a choke group
+        let mut k = kit();
+        for pad in [36.0, 42.0] {
+            k.set_param("target_pad", pad);
+            k.set_param("pad_choke", 1.0);
+        }
+        k.note_on(0, KIT_BASE_NOTE + 36, 127);
+        let first = play(&mut k);
+        k.note_on(50, KIT_BASE_NOTE + 42, 127);
+        let second = play(&mut k);
+        check("a choke group", first, second, 50);
+    }
+
+    /// The Wavetable Synth's stereo part goes through its filter and by the velocity (#1119).
+    #[test]
+    fn the_wavetables_sides_are_filtered() {
+        let side = |cut: f32, vel: u8| {
+            let [l, r] = note(device("wavetable_synth", &[("position", 100.0), ("cutoff", cut)]).as_mut(), 84, vel, 24_000, 24_001);
+            let s: Vec<f32> = l.iter().zip(&r).map(|(a, b)| (a - b) * 0.5).collect();
+            rms(&s[2400..])
+        };
+        let open = side(18_000.0, 127);
+        assert!(open > 1e-4);
+        let closed = db(side(100.0, 127), open);
+        assert!(closed < -30.0, "Cutoff at 100 Hz: the sides are {closed} dB down");
+        let soft = db(side(18_000.0, 1), open);
+        assert!(soft < -6.0, "velocity 1: the sides are {soft} dB down");
     }
 }

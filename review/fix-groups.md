@@ -260,27 +260,27 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Account for filter phase and loop delay.
 
-- #1104 (Medium): Switching a band off in the Three-Band EQ hardly removes it, and Three-Band Dynamics (src/fx3.rs:596) barely controls its low band
-- #1106 (Medium): String Physics rings on after the key is let go, and Damping does almost nothing
-- #1107 (Medium): The Spectral Resonator doesn't ring at the pitch it is set to
-- #1108 (Medium): String Physics plays flat, more so the lower Brightness is and the higher the note
-- #1109 (Medium): The Resonators ring out of tune on higher notes, and Color changes their pitch
-- #1110 (Medium): Switching Grain Studio's Filter off almost silences it when the filter type is HP 12 or BP 12
-- #1111 (Medium): Bass Mono in the Stereo Utility leaves most of the bass in stereo
+- #1104 (Medium - fixed, not yet verified): Switching a band off in the Three-Band EQ hardly removes it, and Three-Band Dynamics (src/fx3.rs:596) barely controls its low band
+- #1106 (Medium - fixed, not yet verified): String Physics rings on after the key is let go, and Damping does almost nothing
+- #1107 (Medium - fixed, not yet verified): The Spectral Resonator doesn't ring at the pitch it is set to
+- #1108 (Medium - fixed, not yet verified): String Physics plays flat, more so the lower Brightness is and the higher the note
+- #1109 (Medium - fixed, not yet verified): The Resonators ring out of tune on higher notes, and Color changes their pitch
+- #1110 (Medium - fixed, not yet verified): Switching Grain Studio's Filter off almost silences it when the filter type is HP 12 or BP 12
+- #1111 (Medium - fixed, not yet verified): Bass Mono in the Stereo Utility leaves most of the bass in stereo
 
 ## 82. Voices, tails and state in devices (2 Medium, 7 Low)
 
 **Shared fix:** Carry state across changes, report tails, fade voices, scale by velocity.
 
-- #1105 (Medium): Velocity does nothing on the Hi-Hat, Cymbal and Clap Synths, and nothing on the Snare Synth's noise
-- #1112 (Medium): The Stereo Widener's delayed right side can be lost after a short sound, then come out later in the wrong place (#657 again, in other devices)
-- #1114 (Low): Turning Freeze off in Spectral Delay replays old sound from before the freeze
-- #1115 (Low): Auto Filter's synced Random LFO can skip a step and hold one value for two cycles
-- #1116 (Low): Stutter Repeat starts a repeat off its grid when the song loop jumps back
-- #1117 (Low): The Drum Sampler Kit cuts ringing hits with a click (#242 again, in another device)
-- #1118 (Low): Spectral Delay's Tilt and Spray stop working properly at long Delay Times
-- #1119 (Low): The Wavetable Synth lets part of its sound past the filter and the velocity
-- #1121 (Low): A long held Cycle Blend note in Loop mode drifts in speed and finally stops moving
+- #1105 (Medium - fixed, not yet verified): Velocity does nothing on the Hi-Hat, Cymbal and Clap Synths, and nothing on the Snare Synth's noise
+- #1112 (Medium - fixed, not yet verified): The Stereo Widener's delayed right side can be lost after a short sound, then come out later in the wrong place (#657 again, in other devices)
+- #1114 (Low - fixed, not yet verified): Turning Freeze off in Spectral Delay replays old sound from before the freeze
+- #1115 (Low - fixed, not yet verified): Auto Filter's synced Random LFO can skip a step and hold one value for two cycles
+- #1116 (Low - fixed, not yet verified): Stutter Repeat starts a repeat off its grid when the song loop jumps back
+- #1117 (Low - fixed, not yet verified): The Drum Sampler Kit cuts ringing hits with a click (#242 again, in another device)
+- #1118 (Low - fixed, not yet verified): Spectral Delay's Tilt and Spray stop working properly at long Delay Times
+- #1119 (Low - fixed, not yet verified): The Wavetable Synth lets part of its sound past the filter and the velocity
+- #1121 (Low - fixed, not yet verified): A long held Cycle Blend note in Loop mode drifts in speed and finally stops moving
 
 ## 83. Song model checks and references (7 Medium, 3 Low)
 

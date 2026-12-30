@@ -3,7 +3,7 @@
 //! processing is AbleCraft's own: filters from the borrowed SoundCraft biquad, simple waveshapers,
 //! comb filters and envelopes.
 
-use crate::dsp_common::{DcBlock, plugin_basics};
+use crate::dsp_common::{DcBlock, ThreeBand, one_pole_at, plugin_basics, read_at};
 use crate::dsp_common::gain_or_off;
 use crate::dsp_common::io_size;
 use crate::fx::{Params, choice, lin, log, toggle};
@@ -45,12 +45,11 @@ pub static EQ3_INFO: PluginInfo = PluginInfo { id: "eq_three", name: "Three-Band
 pub struct EqThree {
     p: Params,
     sr: f32,
-    lo: [[Biquad; 2]; 2],
-    hi: [[Biquad; 2]; 2],
+    bands: ThreeBand,
 }
 impl EqThree {
     pub fn new() -> Self {
-        Self { p: Params::new(&EQ3_INFO), sr: 48000.0, lo: [bq(LP, 250.0, 0.707, 0.0, 48000.0), bq(LP, 250.0, 0.707, 0.0, 48000.0)], hi: [bq(HP, 2500.0, 0.707, 0.0, 48000.0), bq(HP, 2500.0, 0.707, 0.0, 48000.0)] }
+        Self { p: Params::new(&EQ3_INFO), sr: 48000.0, bands: ThreeBand::new() }
     }
 }
 impl Plugin for EqThree {
@@ -59,33 +58,19 @@ impl Plugin for EqThree {
         self.sr = sr;
     }
     fn reset(&mut self) {
-        for s in self.lo.iter_mut().chain(self.hi.iter_mut()) {
-            for b in s.iter_mut() {
-                b.reset();
-            }
-        }
+        self.bands.reset();
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         let fl = self.p.g(6);
         let fh = self.p.g(7).max(fl * 1.2);
-        for s in self.lo.iter_mut() {
-            set2(s, LP, fl, 0.707, 0.0, self.sr);
-        }
-        for s in self.hi.iter_mut() {
-            set2(s, HP, fh, 0.707, 0.0, self.sr);
-        }
+        self.bands.set(fl, fh, self.sr);
         // a band can be switched off entirely (a "kill"), or turned down to silence
         let g = |db: f32, on: f32| if on >= 0.5 { gain_or_off(db, -70.0) } else { 0.0 };
         let (gl, gm, gh) = (g(self.p.g(0), self.p.g(3)), g(self.p.g(1), self.p.g(4)), g(self.p.g(2), self.p.g(5)));
         for c in 0..nc {
             for i in 0..n {
-                let x = io[c][i];
-                let l1 = self.lo[0][c].process_sample(x);
-                let low = self.lo[1][c].process_sample(l1);
-                let h1 = self.hi[0][c].process_sample(x);
-                let high = self.hi[1][c].process_sample(h1);
-                let mid = x - low - high;
+                let [low, mid, high] = self.bands.split(c, io[c][i]);
                 io[c][i] = low * gl + mid * gm + high * gh;
             }
         }
@@ -526,6 +511,15 @@ impl Resonators {
     pub fn new() -> Self {
         Self { p: Params::new(&RES_INFO), sr: 48000.0, input: bq(BP, 500.0, 0.5, 0.0, 48000.0), buf: vec![], pos: [0; RES_N], damp: [0.0; RES_N] }
     }
+    /// The loops' feedback and low-pass.
+    fn loops(&self) -> (f32, f32) {
+        (0.8 + self.p.g(2) / 100.0 * 0.1995, 0.05 + (1.0 - self.p.g(3) / 100.0) * 0.9)
+    }
+    /// Each resonator's note, in Hz.
+    fn notes(&self) -> [f32; RES_N] {
+        // (an array, not a Vec each block - #48)
+        [0.0, self.p.g(4), self.p.g(5), self.p.g(6), self.p.g(7)].map(|p| 440.0 * 2f32.powf((self.p.g(1) + p - 69.0) / 12.0))
+    }
 }
 impl Plugin for Resonators {
     plugin_basics!(RES_INFO);
@@ -542,26 +536,32 @@ impl Plugin for Resonators {
         }
         self.damp = [0.0; RES_N];
     }
+    /// The longest any of them rings (to -60 dB; two rounds of its loop at least, 10 s at most): a
+    /// short hit was rested before a low note's first repeat, and never rang (#1112).
+    fn tail_samples(&self) -> usize {
+        let (fb, lp) = self.loops();
+        let ring = |f: f32| {
+            let round = self.sr / f;
+            let kept = (fb * one_pole_at(lp, std::f32::consts::TAU * f / self.sr).0).clamp(1e-6, 0.9999);
+            (round * (0.001f32.ln() / kept.ln()).max(2.0)).min(self.sr * 10.0)
+        };
+        self.notes().into_iter().map(ring).fold(0.0, f32::max) as usize + 1
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         if self.buf.is_empty() {
             return;
         }
         set2(&mut self.input, BP, self.p.g(0), 0.5, 0.0, self.sr);
-        let note = self.p.g(1);
-        let pitches = [0.0, self.p.g(4), self.p.g(5), self.p.g(6), self.p.g(7)];
         let gains = [self.p.g(8), self.p.g(9), self.p.g(10), self.p.g(11), self.p.g(12)].map(|g| g / 100.0);
-        let fb = 0.8 + self.p.g(2) / 100.0 * 0.1995;
-        let lp = 0.05 + (1.0 - self.p.g(3) / 100.0) * 0.9;
+        let (fb, lp) = self.loops();
         let width = self.p.g(13) / 100.0;
         let out = db_to_gain(self.p.g(14));
         let wet = self.p.g(15) / 100.0;
         let len = self.buf[0].len();
-        // (an array, not a Vec each block - #48)
-        let lens: [usize; RES_N] = pitches.map(|p| {
-            let f = 440.0 * 2f32.powf((note + p - 69.0) / 12.0);
-            ((self.sr / f) as usize).clamp(2, len - 1)
-        });
+        // (between two samples, and shorter by as much as the low-pass in the loop is late: whole
+        // samples made high notes sharp, and Color made them all flat - #1109)
+        let lens = self.notes().map(|f| (self.sr / f - one_pole_at(lp, std::f32::consts::TAU * f / self.sr).1).clamp(1.0, (len - 2) as f32));
         for i in 0..n {
             let x = if nc > 1 { (io[0][i] + io[1][i]) * 0.5 } else { io[0][i] };
             let exc = self.input[0].process_sample(x);
@@ -570,9 +570,10 @@ impl Plugin for Resonators {
             for k in 0..RES_N {
                 let b = &mut self.buf[k];
                 let p = self.pos[k];
-                let read = (p + len - lens[k]) % len;
+                let (at, f) = read_at(p, len, lens[k]);
+                let past = b[at] + (b[if at + 1 == len { 0 } else { at + 1 }] - b[at]) * f;
                 // a comb filter with a little low-pass in its loop: the colour darkens the ring
-                self.damp[k] += lp * (b[read] - self.damp[k]);
+                self.damp[k] += lp * (past - self.damp[k]);
                 let y = exc + self.damp[k] * fb;
                 b[p] = y.clamp(-4.0, 4.0);
                 self.pos[k] = (p + 1) % len;

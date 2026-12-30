@@ -589,6 +589,8 @@ struct WtVoice {
     ph: [f32; 3],
     env: Adsr,
     f: Biquad,
+    /// The same filter for what the outer oscillators lean left and right
+    side: Biquad,
 }
 
 /// Three slightly detuned oscillators reading waves that morph into each other, through a
@@ -610,7 +612,7 @@ pub struct WavetableSynth {
 impl WavetableSynth {
     pub fn new() -> Self {
         let f = Biquad::design(FilterType::LowPass, 6000.0, 0.7, 0.0, 48000.0);
-        let v = WtVoice { note: 0, vel: 0.0, ph: [0.0, 0.33, 0.66], env: Adsr::default(), f };
+        let v = WtVoice { note: 0, vel: 0.0, ph: [0.0, 0.33, 0.66], env: Adsr::default(), f, side: f };
         Self { ages: Ages::default(), p: Params::new(&WT_INFO), sr: 48000.0, tables: wt_tables(), v: vec![v; MAX_VOICES], ev: Events::new(), mix: vec![vec![0.0; TABLE_LEN]; WT_BANDS.len()], mix_at: -1.0 }
     }
 }
@@ -631,6 +633,7 @@ impl Plugin for WavetableSynth {
         for v in self.v.iter_mut() {
             v.env = Adsr::default();
             v.f.reset();
+            v.side.reset();
         }
     }
     fn all_notes_off(&mut self) {
@@ -648,6 +651,7 @@ impl Plugin for WavetableSynth {
         let sr = self.sr;
         for v in self.v.iter_mut() {
             v.f.set(FilterType::LowPass, cut.min(sr * 0.45), q, 0.0, sr);
+            v.side.set(FilterType::LowPass, cut.min(sr * 0.45), q, 0.0, sr);
         }
         // a still position: its blended wave made once (when it changes), so each oscillator
         // reads one wave instead of two
@@ -684,6 +688,7 @@ impl Plugin for WavetableSynth {
                 v[i].env = Adsr::default();
                 v[i].env.gate_on();
                 v[i].f.reset();
+                v[i].side.reset();
             },
             |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.env.gate_off()),
             |v| {
@@ -702,10 +707,13 @@ impl Plugin for WavetableSynth {
                         sum[u] = w;
                         x.ph[u] = fr(x.ph[u] + f0 * detune[u]);
                     }
-                    let y = x.f.process_sample((sum[0] + sum[1] + sum[2]) / 3.0) * e * (0.4 + 0.6 * x.vel);
-                    // the outer two oscillators lean left and right
-                    l += y + (sum[0] - sum[2]) * 0.1 * e;
-                    rr += y - (sum[0] - sum[2]) * 0.1 * e;
+                    let v = e * (0.4 + 0.6 * x.vel);
+                    let y = x.f.process_sample((sum[0] + sum[1] + sum[2]) / 3.0) * v;
+                    // the outer two oscillators lean left and right (through the filter and by
+                    // the velocity too: they went past both - #1119)
+                    let side = x.side.process_sample(sum[0] - sum[2]) * 0.1 * v;
+                    l += y + side;
+                    rr += y - side;
                 }
                 (l * level * 0.5, rr * level * 0.5)
             },
@@ -990,6 +998,8 @@ struct StrVoice {
     held: bool,
     buf: Vec<f32>,
     len: f32,
+    /// What a trip round the string leaves of it once the key is let go
+    fade: f32,
     w: usize,
     lp: f32,
     level: f32,
@@ -1023,7 +1033,7 @@ pub struct StringSynth {
 }
 impl StringSynth {
     pub fn new() -> Self {
-        let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, w: 0, lp: 0.0, level: 0.0, quiet: 0, clean_from: 0, wrapped: true };
+        let v = StrVoice { note: 0, on: false, held: false, buf: vec![0.0; STR_MAX], len: 100.0, fade: 1.0, w: 0, lp: 0.0, level: 0.0, quiet: 0, clean_from: 0, wrapped: true };
         let b = Biquad::design(FilterType::Peak, 220.0, 1.2, 6.0, 48000.0);
         Self { ages: Ages::default(), p: Params::new(&STR_INFO), sr: 48000.0, v: vec![v; 12], ev: Events::new(), body: [b, b], rng: crate::dsp_common::Rng(0x1357_9BDF), pluck: vec![0.0; STR_MAX] }
     }
@@ -1051,7 +1061,15 @@ impl Plugin for StringSynth {
         let bright = 0.15 + g(1) / 100.0 * 0.8;
         let pos = g(2) / 100.0;
         let body_amt = g(3) / 100.0;
-        let damp = (-1.0 / (g(4) * 0.001 * sr)).exp();
+        // a string at `f` Hz: how long its loop is - shorter by as much as the low-pass in it is
+        // late, which made it flat (#1108) - and what one trip round it leaves after the key is
+        // let go: Damping's fade for as long as the trip takes (a sample's worth was taken each
+        // trip, and it rang on for seconds - #1106)
+        let ms = g(4);
+        let string = |f: f32| {
+            let late = crate::dsp_common::one_pole_at(bright, TAU * f / sr).1;
+            ((sr / f - late).clamp(2.0, (STR_MAX - 2) as f32), (-1.0 / (ms * 0.001 * f)).exp())
+        };
         let level = db_to_gain(g(5));
         self.body[0].set(FilterType::Peak, 180.0, 1.0, 9.0 * body_amt, sr);
         self.body[1].set(FilterType::Peak, 420.0, 1.4, 6.0 * body_amt, sr);
@@ -1063,7 +1081,7 @@ impl Plugin for StringSynth {
         // (the strings already sounding follow the bend and the vibrato: their length worked
         // out again each block)
         for x in self.v.iter_mut().filter(|x| x.on) {
-            x.len = (sr / mtof(x.note as f32 + bend)).clamp(2.0, (STR_MAX - 2) as f32);
+            (x.len, x.fade) = string(mtof(x.note as f32 + bend));
         }
         run_block(
             &mut self.v,
@@ -1072,12 +1090,12 @@ impl Plugin for StringSynth {
             frames,
             |v, note, vel| {
                 let i = self.ages.pick(v.iter().map(|x| x.on));
-                let len = (sr / mtof(note as f32 + bend)).clamp(2.0, (STR_MAX - 2) as f32);
+                let (len, fade) = string(mtof(note as f32 + bend));
                 let x = &mut v[i];
                 let n = len as usize;
                 // (only the pluck is written: the rest of the string reads as silence until the
                 // loop has written it - `str_read`)
-                *x = StrVoice { note, on: true, held: true, len, w: 0, lp: 0.0, level: 1.0, quiet: 0, buf: std::mem::take(&mut x.buf), clean_from: STR_MAX - n, wrapped: false };
+                *x = StrVoice { note, on: true, held: true, len, fade, w: 0, lp: 0.0, level: 1.0, quiet: 0, buf: std::mem::take(&mut x.buf), clean_from: STR_MAX - n, wrapped: false };
                 // the pluck: noise, with a notch where the string is plucked (a comb)
                 let amp = vel as f32 / 127.0;
                 let off = ((len * pos) as usize).max(1);
@@ -1100,7 +1118,7 @@ impl Plugin for StringSynth {
                     let r1 = str_read(x, (x.w + STR_MAX - n - 1) % STR_MAX);
                     let y = r0 + (r1 - r0) * frac;
                     x.lp += (y - x.lp) * bright;
-                    let g = if x.held { keep } else { keep * damp };
+                    let g = if x.held { keep } else { keep * x.fade };
                     let fbv = x.lp * g;
                     x.buf[x.w] = fbv;
                     x.w = (x.w + 1) % STR_MAX;
@@ -1326,7 +1344,9 @@ impl Plugin for DrumSynth {
                             // that wrapped - a click every cycle)
                             x.ph2 = fr(x.ph2 + f * 1.77 * isr);
                             let tone = (sin_t(x.ph) + sin_t(x.ph2) * 0.5) * e0[3];
-                            noise_sum += noise * amp * third;
+                            // (every part of a hit by its velocity: the noise went by none, so a
+                            // hat, a cymbal and a clap were always as loud - #1105)
+                            noise_sum += noise * amp * third * x.vel;
                             tone * (1.0 - third * 0.5)
                         }
                         DrumKind::Hat | DrumKind::Cymbal => {
@@ -1337,14 +1357,14 @@ impl Plugin for DrumSynth {
                                 x.mph[k] = fr(x.mph[k] + fm * METAL[k]);
                                 m += if x.mph[k] < 0.5 { 1.0 } else { -1.0 };
                             }
-                            noise_sum += (m / 6.0 * 0.6 + noise * 0.4) * amp;
+                            noise_sum += (m / 6.0 * 0.6 + noise * 0.4) * amp * x.vel;
                             0.0
                         }
                         DrumKind::Clap => {
                             // three quick bursts, then a tail
                             let burst = [0.0f32, 0.011, 0.022].iter().map(|b| if t >= *b { fexp(-(t - b) / 0.004) } else { 0.0 }).sum::<f32>();
                             let spread = 0.5 + third;
-                            noise_sum += noise * (burst * spread + amp * 0.6);
+                            noise_sum += noise * (burst * spread + amp * 0.6) * x.vel;
                             0.0
                         }
                     };

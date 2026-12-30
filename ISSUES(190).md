@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1014 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 153 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 169 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 36 | Nothing to verify yet |
+| Open, not fixed (here) | 20 | Nothing to verify yet |
 | Numbered findings | 1204 | 1014 fully verified (84 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-30 the list holds 14 High, 103 Medium and 73 Low findings
-and 0 Info: 36 open, 1 fixed in part and 153 fixed and not yet verified
+and 0 Info: 20 open, 1 fixed in part and 169 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -376,23 +376,23 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1175 | Interface | Low | Some scripts listed in the Saved menu can't be opened, or open a different file | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1103 | Instruments and effects | Medium | An export or freeze loses the Convolution Reverb's sound while one of its controls is automated | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:04 |  |
-| 1104 | Instruments and effects | Medium | Switching a band off in the Three-Band EQ hardly removes it, and Three-Band Dynamics (src/fx3.rs:596) barely controls its low band | Open | 2026-12-30 13:17 |  |  |
-| 1105 | Instruments and effects | Medium | Velocity does nothing on the Hi-Hat, Cymbal and Clap Synths, and nothing on the Snare Synth's noise | Open | 2026-12-30 13:17 |  |  |
-| 1106 | Instruments and effects | Medium | String Physics rings on after the key is let go, and Damping does almost nothing | Open | 2026-12-30 13:17 |  |  |
-| 1107 | Instruments and effects | Medium | The Spectral Resonator doesn't ring at the pitch it is set to | Open | 2026-12-30 13:17 |  |  |
-| 1108 | Instruments and effects | Medium | String Physics plays flat, more so the lower Brightness is and the higher the note | Open | 2026-12-30 13:17 |  |  |
-| 1109 | Instruments and effects | Medium | The Resonators ring out of tune on higher notes, and Color changes their pitch | Open | 2026-12-30 13:17 |  |  |
-| 1110 | Instruments and effects | Medium | Switching Grain Studio's Filter off almost silences it when the filter type is HP 12 or BP 12 | Open | 2026-12-30 13:17 |  |  |
-| 1111 | Instruments and effects | Medium | Bass Mono in the Stereo Utility leaves most of the bass in stereo | Open | 2026-12-30 13:17 |  |  |
-| 1112 | Instruments and effects | Medium | The Stereo Widener's delayed right side can be lost after a short sound, then come out later in the wrong place (#657 again, in other devices) | Open | 2026-12-30 13:17 |  |  |
-| 1114 | Instruments and effects | Low | Turning Freeze off in Spectral Delay replays old sound from before the freeze | Open | 2026-12-30 13:17 |  |  |
-| 1115 | Instruments and effects | Low | Auto Filter's synced Random LFO can skip a step and hold one value for two cycles | Open | 2026-12-30 13:17 |  |  |
-| 1116 | Instruments and effects | Low | Stutter Repeat starts a repeat off its grid when the song loop jumps back | Open | 2026-12-30 13:17 |  |  |
-| 1117 | Instruments and effects | Low | The Drum Sampler Kit cuts ringing hits with a click (#242 again, in another device) | Open | 2026-12-30 13:17 |  |  |
-| 1118 | Instruments and effects | Low | Spectral Delay's Tilt and Spray stop working properly at long Delay Times | Open | 2026-12-30 13:17 |  |  |
-| 1119 | Instruments and effects | Low | The Wavetable Synth lets part of its sound past the filter and the velocity | Open | 2026-12-30 13:17 |  |  |
+| 1104 | Instruments and effects | Medium | Switching a band off in the Three-Band EQ hardly removes it, and Three-Band Dynamics (src/fx3.rs:596) barely controls its low band | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1105 | Instruments and effects | Medium | Velocity does nothing on the Hi-Hat, Cymbal and Clap Synths, and nothing on the Snare Synth's noise | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1106 | Instruments and effects | Medium | String Physics rings on after the key is let go, and Damping does almost nothing | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1107 | Instruments and effects | Medium | The Spectral Resonator doesn't ring at the pitch it is set to | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1108 | Instruments and effects | Medium | String Physics plays flat, more so the lower Brightness is and the higher the note | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1109 | Instruments and effects | Medium | The Resonators ring out of tune on higher notes, and Color changes their pitch | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1110 | Instruments and effects | Medium | Switching Grain Studio's Filter off almost silences it when the filter type is HP 12 or BP 12 | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1111 | Instruments and effects | Medium | Bass Mono in the Stereo Utility leaves most of the bass in stereo | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1112 | Instruments and effects | Medium | The Stereo Widener's delayed right side can be lost after a short sound, then come out later in the wrong place (#657 again, in other devices) | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1114 | Instruments and effects | Low | Turning Freeze off in Spectral Delay replays old sound from before the freeze | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1115 | Instruments and effects | Low | Auto Filter's synced Random LFO can skip a step and hold one value for two cycles | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1116 | Instruments and effects | Low | Stutter Repeat starts a repeat off its grid when the song loop jumps back | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1117 | Instruments and effects | Low | The Drum Sampler Kit cuts ringing hits with a click (#242 again, in another device) | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1118 | Instruments and effects | Low | Spectral Delay's Tilt and Spray stop working properly at long Delay Times | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
+| 1119 | Instruments and effects | Low | The Wavetable Synth lets part of its sound past the filter and the velocity | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
 | 1120 | Instruments and effects | Low | A controller's NRPN data can change the pitch-bend range | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 14:14 |  |
-| 1121 | Instruments and effects | Low | A long held Cycle Blend note in Loop mode drifts in speed and finally stops moving | Open | 2026-12-30 13:17 |  |  |
+| 1121 | Instruments and effects | Low | A long held Cycle Blend note in Loop mode drifts in speed and finally stops moving | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 15:28 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 1086 | Tests and startup | Low | Ctrl+C in the console ends only `ablecraft-cli`, and the AbleCraft it started keeps running unseen | Open | 2026-12-30 13:08 |  |  |

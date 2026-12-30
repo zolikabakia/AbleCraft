@@ -1189,7 +1189,9 @@ impl Plugin for Granular {
             self.settle(frames_src, ssr, len);
             // per-voice filters (Studio)
             if self.kind == Kind::Studio {
-                let ty = self.g("flt_type").round() as u8;
+                // (switched off it is an open low-pass: a high- or band-pass at 20 kHz left next
+                // to nothing - #1110)
+                let ty = if self.on("filter") { self.g("flt_type").round() as u8 } else { 0 };
                 let q = 0.6 + self.g("res") / 100.0 * 8.0;
                 let sr = self.sr;
                 for vi in 0..MAX_VOICES {
@@ -1213,7 +1215,7 @@ impl Plugin for Granular {
                 }
             }
             // (read once for the stretch, not every sample - #394)
-            let studio_ty = if self.kind == Kind::Studio { self.g("flt_type").round() as u8 } else { 0 };
+            let studio_ty = if self.kind == Kind::Studio && self.on("filter") { self.g("flt_type").round() as u8 } else { 0 };
             for i in start..end {
                 // voices: their envelopes, Scan, and grains coming due
                 for vi in 0..MAX_VOICES {

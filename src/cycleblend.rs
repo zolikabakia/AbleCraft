@@ -424,7 +424,7 @@ struct Voice {
     vel: f32,
     /// time through the curves (seconds), the oscillator's phase (0..1), the attack's read
     /// position (source frames), the release level
-    t: f32,
+    t: f64,
     ph: f32,
     atk: f64,
     env: f32,
@@ -709,10 +709,12 @@ impl Plugin for CycleBlend {
         crate::inst::sort_by_offset(&mut evs);
         let mut k = 0;
         // the time through a source's curves: from Start, at Speed; held at the end or looped
-        let time = |a: &Analysis, t: f32| -> f32 {
-            let tt = start + t;
-            let (t0, t1) = (a.times[0], *a.times.last().unwrap_or(&0.0));
-            if looped && t1 > t0 { t0 + (tt - t0).rem_euclid(t1 - t0) } else { tt.clamp(t0, t1) }
+        // (counted in f64: a sample's step was lost in an f32 after a minute or so, and a held
+        // note's loop slowed down and stopped - #1121)
+        let time = |a: &Analysis, t: f64| -> f32 {
+            let tt = start as f64 + t;
+            let (t0, t1) = (a.times[0] as f64, *a.times.last().unwrap_or(&0.0) as f64);
+            (if looped && t1 > t0 { t0 + (tt - t0).rem_euclid(t1 - t0) } else { tt.clamp(t0, t1) }) as f32
         };
         for i in 0..n {
             while k < evs.len() && evs[k].0 <= i {
@@ -781,7 +783,7 @@ impl Plugin for CycleBlend {
                 let velg = 1.0 - sens + sens * v.vel;
                 out += y * v.env * velg;
                 v.ph = crate::inst::fr(v.ph + f_note * v.ratio * isr);
-                v.t += speed * isr;
+                v.t += (speed * isr) as f64;
                 if !v.held {
                     v.env *= rk;
                     if v.env < 1e-4 {
@@ -1002,6 +1004,33 @@ mod tests {
             out.extend_from_slice(&io[0]);
         }
         out
+    }
+
+    /// A note held for minutes in Loop goes through its curves at the same speed as at first
+    /// (#1121: past a minute or so an f32's step was too coarse, and it slowed down and stopped).
+    #[test]
+    fn a_long_held_note_keeps_its_speed() {
+        let mut c = CycleBlend::new();
+        c.prepare(SR, 480, 2);
+        c.set_param("target_zone", 0.0);
+        c.set_sample(Some(Arc::new(Buf(tone(220.0, 0.0, 0.5)))));
+        c.note_on(0, 60, 120);
+        let second = |c: &mut CycleBlend| {
+            let at = c.v.iter().find(|v| v.on).expect("the note").t;
+            for _ in 0..100 {
+                c.process(&mut [vec![0.0f32; 480], vec![0.0; 480]], 480);
+            }
+            c.v.iter().find(|v| v.on).expect("the note").t - at
+        };
+        // (the note begins in the block after it)
+        c.process(&mut [vec![0.0f32; 480], vec![0.0; 480]], 480);
+        let first = second(&mut c);
+        assert!(first > 0.5, "it moves: {first}");
+        for t in [130.0, 600.0, 3600.0] {
+            c.v.iter_mut().filter(|v| v.on).for_each(|v| v.t = t);
+            let later = second(&mut c);
+            assert!((later / first - 1.0).abs() < 0.001, "after {t} s: {later} a second, not {first}");
+        }
     }
 
     /// Cycles taken from a bright 110 Hz sound played at C6 (1046.5 Hz) at 48 kHz: their
