@@ -1,5 +1,7 @@
 # AbleCraft
 
+**[☕ Support AbleCraft on Buy Me a Coffee](https://buymeacoffee.com/BKSN)**
+
 **A clip-based music workstation for Windows, macOS and Linux, written in pure Rust.**
 
 Sketch ideas as clips in the Session view, arrange them into a song on the timeline, play them
