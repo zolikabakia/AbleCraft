@@ -1939,6 +1939,7 @@ impl App {
     /// gets a send to it at the same level as to the original.
     pub fn duplicate_return(&mut self, i: usize) {
         let Some(mut t) = self.song.returns.get(i).cloned() else { return };
+        self.take_patches(t.devices.iter_mut());
         let from = t.uid;
         t.uid = self.song.uid();
         self.song.renew_copy_ids(&mut t, from);
@@ -1967,7 +1968,8 @@ impl App {
     /// Remembers this track's devices, colour and mixer settings as the starting point for new
     /// tracks of its kind (Insert Audio / MIDI Track use it).
     pub fn save_default_track(&mut self, t: &Track) {
-        let d = default_track_of(t);
+        let mut d = default_track_of(t);
+        self.take_patches(d.devices.iter_mut());
         match serde_json::to_string(&d) {
             Ok(js) => {
                 if d.kind == TrackKind::Midi {

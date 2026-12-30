@@ -22,21 +22,6 @@ pub fn queue(ctx: &egui::Context) -> Dialogs<Then> {
     Dialogs::new(craft_dialogs::Wake::new(move || ctx.request_repaint()))
 }
 
-/// A device's id among `devs` and, inside racks, their chains' devices (at any depth).
-fn device_mut(devs: &mut [Device], uid: u64) -> Option<&mut Device> {
-    for d in devs.iter_mut() {
-        if d.uid == uid {
-            return Some(d);
-        }
-        for c in d.chains.iter_mut() {
-            if let Some(x) = device_mut(&mut c.devices, uid) {
-                return Some(x);
-            }
-        }
-    }
-    None
-}
-
 impl App {
     /// Asks for files with `dialog`; `then` runs with the paths once they are chosen.
     #[track_caller]
@@ -92,7 +77,7 @@ impl App {
         let mut f = Some(f);
         let mut found = false;
         for t in self.song.all_tracks_mut() {
-            if let Some(d) = device_mut(&mut t.devices, uid) {
+            if let Some(d) = crate::model::find_device_deep_mut(&mut t.devices, uid) {
                 if let Some(f) = f.take() {
                     f(d);
                 }
@@ -140,8 +125,6 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// A device inside a rack's chain is found by id, and changed in place.
     #[test]
     fn devices_are_found_at_any_depth() {
@@ -152,9 +135,9 @@ mod tests {
         rack.chains.push(Default::default());
         rack.chains[0].devices.push(inner);
         song.tracks[0].devices.push(rack);
-        let found = device_mut(&mut song.tracks[0].devices, uid);
+        let found = crate::model::find_device_deep_mut(&mut song.tracks[0].devices, uid);
         assert!(found.is_some_and(|d| d.kind == "multi_sampler"));
-        assert!(device_mut(&mut song.tracks[0].devices, u64::MAX).is_none());
+        assert!(crate::model::find_device_deep_mut(&mut song.tracks[0].devices, u64::MAX).is_none());
     }
 }
 

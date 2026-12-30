@@ -182,10 +182,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Stop and place running takes before request(), the close check and saving, or treat a running audio take as unsaved.
 
-### - [ ] 1266. A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied (High)
+### - [x] 1266. A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:47 UTC. Before a Set without a running plug-in goes to the engine, its patch goes into every step of the history that has it (`keep_leaving_patches`: every delete, Undo and Redo); Duplicate, the clipboard, Save as Default Track and Save as Default Preset take the patch as it is now (`take_patches`). #1046 and #1090 added the patch to single commands and missed the others; the first part now sits where every edit reaches the engine.
+- **To verify:** `patch_tests::undo_brings_a_plug_in_back_with_its_patch`, `patch_tests::copies_of_a_plug_in_have_its_patch`
 
 `src/app.rs:2797`: The Set in memory holds only an old copy of the plug-in's own patch, or none, because only saving a file (in a throwaway copy), Freeze, renders and Save Preset fetch the current one. #1046 and #1090 fixed those cases, but not delete_track, delete_picked_device (3471), duplicate_track (2836), set_clipboard's callers, or Cut and Copy in the device menu (src/detail.rs:641). Example: Load a VST3 synth, choose a patch in its own window that its parameters do not fully describe, then delete the track and press Undo: the new plug-in instance starts from the old or missing state, and the patch is gone. Duplicate Track gives a copy with the wrong sound in the same way.
 
@@ -296,10 +298,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Do not count outside tempo changes in this check, for example with a separate counter for them.
 
-### - [ ] 1278. Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified (Medium)
+### - [x] 1278. Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:47 UTC. A control moved in a plug-in's own window, or the plug-in saying its sound changed, marks the Set unsaved (without an undo step). Also: a plug-in in a rack was looked for only among the track's own devices here, so its window closed at once and its changes were lost.
+- **To verify:** `patch_tests::a_change_in_a_plug_ins_window_is_asked_about`
 
 `src/app.rs:7918`: Example: Open a saved Set, spend time on a patch in the plug-in's window and close AbleCraft: no "Save changes?" question appears and the patch is lost.
 

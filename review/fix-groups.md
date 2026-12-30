@@ -116,9 +116,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
-- #1213 (High): Grouping a hosted plug-in into a rack while it runs puts its patch back to the one last stored in the Set, or to its defaults if none was stored
-- #1266 (High): A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied
-- #1278 (Medium): Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified
+- #1213 (High - fixed, not yet verified): Grouping a hosted plug-in into a rack while it runs puts its patch back to the one last stored in the Set, or to its defaults if none was stored
+- #1266 (High - fixed, not yet verified): A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied
+- #1278 (Medium - fixed, not yet verified): Closing AbleCraft after changing a sound only in a plug-in's own window can lose that sound without asking. read_engine writes the window's parameter edits straight into the Set but never marks it modified
 
 ## 79. Files keep everything and say what is missing (1 High, 5 Medium, 2 Low)
 

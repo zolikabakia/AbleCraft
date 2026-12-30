@@ -1,0 +1,229 @@
+//! Tests of what a hosted plug-in's sound lives through (src/app.rs, src/engine.rs): the patch it
+//! has now - picked in its own window, in no saved file yet - goes with it.
+
+use super::*;
+use crate::model::Device;
+use crate::plugins::stand_in;
+
+/// An empty Set with an audio track holding a stand-in plug-in, running with the patch "mine"
+/// that the Set doesn't know of.
+fn with_plugin() -> (App, usize, u64) {
+    stand_in::register();
+    let mut app = App::for_tests();
+    app.song = Song::empty();
+    let t = app.song.add_track(TrackKind::Audio, 0);
+    let mut d = app.song.device("stereo_utility").unwrap();
+    d.kind = stand_in::ID.into();
+    let uid = d.uid;
+    app.song.tracks[t].devices = vec![d];
+    app.changed();
+    app.finish_edit();
+    app.sel.set_track(TrackRef::Track(t));
+    app.sel.set_device(Some(0));
+    pick(&app, uid, b"mine");
+    (app, t, uid)
+}
+
+fn pick(app: &App, uid: u64, patch: &[u8]) {
+    assert!(app.engine.lock().put_plugin(uid, stand_in::with_patch(patch)), "it runs");
+}
+
+/// The patch `uid` runs with.
+fn patch(app: &App, uid: u64) -> Option<String> {
+    app.engine.lock().hosted_state(uid).map(|p| String::from_utf8(p).unwrap())
+}
+
+fn mine(app: &App, uid: u64, what: &str) {
+    assert_eq!(patch(app, uid).as_deref(), Some("mine"), "{what}");
+}
+
+/// The plug-ins on `devs`, in racks too.
+fn plugins_of(devs: &[Device]) -> Vec<u64> {
+    let mut out = vec![];
+    for mut d in devs.iter().cloned() {
+        d.each_deep(&mut |d| {
+            if d.kind == stand_in::ID {
+                out.push(d.uid);
+            }
+        });
+    }
+    out
+}
+
+/// The menu of the device panel at `k`, its entry `entry` clicked.
+fn device_menu(app: &mut App, entry: &str) {
+    app.detail = DetailMode::Devices;
+    app.show_detail = true;
+    let mut h = crate::testui::Harness::new(1400.0, 700.0);
+    let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+    h.frame(vec![], &mut view);
+    h.frame(vec![], &mut view);
+    let title = h.find("Device Options").or_else(|| h.find("Stand-in")).unwrap_or_else(|| panic!("the panel: {:?}", h.labels()));
+    h.click(title.center(), false, &mut view);
+    assert!(h.click_label(entry, &mut view), "{entry} in {:?}", h.labels());
+    app.finish_edit();
+}
+
+/// Group and Ungroup in the device's menu, and Undo and Redo of them, keep the running plug-in with
+/// its patch; so does its move to another track (#1213).
+#[test]
+fn grouping_keeps_the_running_patch() {
+    let (mut app, t, uid) = with_plugin();
+    let made = stand_in::made();
+    device_menu(&mut app, "Group");
+    assert_eq!(stand_in::made(), made, "no second one is loaded beside it");
+    assert!(app.song.tracks[t].devices[0].is_rack() && plugins_of(&app.song.tracks[t].devices) == [uid]);
+    mine(&app, uid, "Group");
+    app.undo();
+    assert_eq!(app.song.tracks[t].devices[0].uid, uid);
+    mine(&app, uid, "Undo");
+    app.redo();
+    mine(&app, uid, "Redo");
+    app.sel.set_device(Some(0));
+    device_menu(&mut app, "Ungroup");
+    assert_eq!(app.song.tracks[t].devices[0].uid, uid);
+    mine(&app, uid, "Ungroup");
+    let b = app.song.add_track(TrackKind::Audio, 1);
+    let d = app.song.tracks[t].devices.remove(0);
+    app.song.tracks[b].devices.push(d);
+    app.changed();
+    app.finish_edit();
+    mine(&app, uid, "on another track");
+}
+
+/// A plug-in taken away - itself, its track, its return, a rack around it - comes back with Undo
+/// as it sounded; one whose adding was undone comes back with Redo, whichever step brings it
+/// (#1266).
+#[test]
+fn undo_brings_a_plug_in_back_with_its_patch() {
+    let ways: [Way; 5] = [
+        ("Delete on the picked device", |a| a.delete_selected()),
+        ("Delete in its menu", |a| device_menu(a, "Delete")),
+        ("Cut", |a| a.copy(true)),
+        ("Delete Track", |a| a.delete_track(TrackRef::Track(0))),
+        ("Delete on the picked track", |a| {
+            a.sel.set_device(None);
+            a.dev_focus = false;
+            a.delete_tracks(&[0]);
+        }),
+    ];
+    for (what, way) in ways {
+        let (mut app, _, uid) = with_plugin();
+        way(&mut app);
+        app.finish_edit();
+        assert_eq!(patch(&app, uid), None, "{what}: it is gone");
+        app.undo();
+        mine(&app, uid, what);
+    }
+    // its adding undone, several steps back at once, and brought back one step at a time
+    let (mut app, t, uid) = with_plugin();
+    for db in [-3.0, -6.0] {
+        app.song.tracks[t].volume_db = db;
+        app.changed();
+        app.finish_edit();
+    }
+    app.history_go(true, 3);
+    assert_eq!(patch(&app, uid), None, "undone to before it was added");
+    app.redo();
+    mine(&app, uid, "the step that added it");
+}
+
+/// Duplicate and Copy and Paste - of the device, its track, its return - give a plug-in with the
+/// patch of the one copied, and so does a new track from Save as Default Track (#1266).
+#[test]
+fn copies_of_a_plug_in_have_its_patch() {
+    let copy = |app: &App, uid: u64, what: &str| {
+        let all: Vec<u64> = app.song.all_tracks().flat_map(|t| plugins_of(&t.devices)).filter(|u| *u != uid).collect();
+        assert_eq!(all.len(), 1, "{what}: one copy");
+        mine(app, all[0], what);
+    };
+    let ways: [Way; 6] = [
+        ("Duplicate on the device", |a| a.duplicate_selected()),
+        ("Copy in its menu, and Paste", |a| {
+            device_menu(a, "Copy");
+            a.paste();
+        }),
+        ("Copy and Paste of the device", |a| {
+            a.copy(false);
+            a.paste();
+        }),
+        ("Duplicate on the track", |a| {
+            a.sel.set_device(None);
+            a.duplicate_tracks(&[0]);
+        }),
+        ("Copy and Paste of the track", |a| {
+            a.sel.set_device(None);
+            a.copy_tracks(&[0], false);
+            a.paste();
+        }),
+        ("Save as Default Track", |a| {
+            let was = a.prefs.default_audio_track.take();
+            let t = a.song.tracks[0].clone();
+            a.save_default_track(&t);
+            a.insert_track(TrackKind::Audio);
+            a.prefs.default_audio_track = was;
+        }),
+    ];
+    for (what, way) in ways {
+        let (mut app, _, uid) = with_plugin();
+        way(&mut app);
+        app.finish_edit();
+        copy(&app, uid, what);
+        mine(&app, uid, "the one copied");
+    }
+    let (mut app, t, uid) = with_plugin();
+    let d = app.song.tracks[t].devices.remove(0);
+    app.song.add_return();
+    let r = app.song.returns.len() - 1;
+    app.song.returns[r].devices = vec![d];
+    app.changed();
+    app.finish_edit();
+    app.duplicate_return(r);
+    app.finish_edit();
+    copy(&app, uid, "Duplicate on a return");
+}
+
+/// A sound made in a plug-in's own window - a control moved there, or a patch its controls don't
+/// show, the plug-in in a rack or not - is unsaved work: closing AbleCraft asks (#1278).
+#[test]
+fn a_change_in_a_plug_ins_window_is_asked_about() {
+    struct Window(Vec<(String, f32)>, bool);
+    impl soundcraft_dsp::PluginEditor for Window {
+        fn open(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn close(&mut self) {}
+        fn is_open(&self) -> bool {
+            true
+        }
+        fn idle(&mut self) -> Vec<(String, f32)> {
+            std::mem::take(&mut self.0)
+        }
+        fn state_changed(&mut self) -> bool {
+            std::mem::take(&mut self.1)
+        }
+    }
+    for racked in [false, true] {
+        let (mut app, t, uid) = with_plugin();
+        if racked {
+            device_menu(&mut app, "Group");
+        }
+        app.screenshot = None;
+        app.prefs.ask_save_on_close = true;
+        let pid = crate::fx::info("stereo_utility").unwrap().params[0].id;
+        let v = |app: &App| app.song.tracks[t].device_deep(uid).unwrap().get(pid).unwrap();
+        let new = if v(&app) == crate::fx::info("stereo_utility").unwrap().params[0].max { crate::fx::info("stereo_utility").unwrap().params[0].min } else { crate::fx::info("stereo_utility").unwrap().params[0].max };
+        let same = v(&app);
+        for (edits, dirty, asks) in [(vec![], false, false), (vec![(pid.to_string(), same)], false, false), (vec![(pid.to_string(), new)], false, true), (vec![], true, true)] {
+            app.modified = false;
+            app.pending = None;
+            app.plug_editors = vec![(uid, Box::new(Window(edits, dirty)))];
+            app.read_engine(1.0);
+            assert_eq!(app.plug_editors.len(), 1, "its window stays open (in a rack: {racked})");
+            app.request(Pending2::Quit);
+            assert_eq!(app.pending.is_some(), asks, "in a rack: {racked}, dirty: {dirty}");
+            app.allow_close = false;
+        }
+        assert_eq!(v(&app), new, "the Set has the control as it was left");
+    }
+}

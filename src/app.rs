@@ -1783,6 +1783,7 @@ impl App {
             return;
         }
         self.repair_edit();
+        self.keep_leaving_patches(None);
         self.engine.sync_song(&self.song);
         self.engine_synced_frame = self.frame_count;
         self.dirty = false;
@@ -2083,6 +2084,8 @@ impl App {
             self.status = "Nothing to redo: the change just made let go of the steps that could be redone".into();
             return HistoryMove::Nothing;
         }
+        let there = if back { self.undo.len() } else { self.redo.len() }.saturating_sub(k);
+        self.keep_leaving_patches(Some((back, there)));
         let mut moved = 0;
         for _ in 0..k {
             let (from, to, names_from, names_to) = if back { (&mut self.undo, &mut self.redo, &mut self.undo_names, &mut self.redo_names) } else { (&mut self.redo, &mut self.undo, &mut self.redo_names, &mut self.undo_names) };
@@ -2903,6 +2906,8 @@ impl App {
     }
 
     pub fn duplicate_track(&mut self, i: usize) {
+        // (its hosted plug-ins' patches as they are now, for the copies - #1266)
+        self.keep_hosted_states();
         // (a group with everything inside it, after its last track, the copies in the copied
         // group)
         if self.song.tracks.get(i).is_some_and(|t| t.is_group) {
@@ -3584,7 +3589,14 @@ impl App {
     }
 
     /// Puts `cb` on the clipboard, with the Groove Pool its clips name their grooves in.
-    pub fn set_clipboard(&mut self, cb: Clipboard) {
+    pub fn set_clipboard(&mut self, mut cb: Clipboard) {
+        // (a hosted plug-in with the patch it has now, not that of the last save - #1266)
+        match &mut cb {
+            Clipboard::Device(d) => self.take_patches(std::iter::once(d)),
+            Clipboard::Track(t) => self.take_patches(t.devices.iter_mut()),
+            Clipboard::Tracks(ts) => self.take_patches(ts.iter_mut().flat_map(|t| t.devices.iter_mut())),
+            _ => {}
+        }
         self.clip_pool = self.song.groove_pool.clone();
         self.clipboard = Some(cb);
         self.copies += 1;
@@ -3685,7 +3697,8 @@ impl App {
             None => {
                 // (the picked device, then the picked tracks, as Delete: with a device picked the
                 // whole track was duplicated, and a return never - #1155)
-                if let Some((di, d)) = self.sel.device().and_then(|i| Some((i, self.song.track(self.sel.track())?.devices.get(i)?.clone()))) {
+                if let Some((di, mut d)) = self.sel.device().and_then(|i| Some((i, self.song.track(self.sel.track())?.devices.get(i)?.clone()))) {
+                    self.take_patches(std::iter::once(&mut d));
                     if let Some(at) = self.put_device_copy(d, Some(di + 1), "Duplicated") {
                         self.sel.set_device(Some(at));
                     }
@@ -4943,21 +4956,81 @@ impl App {
         self.committed = before;
     }
 
+    /// The patches of the hosted plug-ins that stop running with the next Set handed to the
+    /// engine, into every step of the history that has them: whichever step brings one back brings
+    /// it back with the sound it had (#1266). The Set they leave is the last one kept, its next
+    /// the open Set; or, with `to`, the open Set and the step at that place of the undo (true) or
+    /// redo list.
+    fn keep_leaving_patches(&mut self, to: Option<(bool, usize)>) {
+        fn hosted(s: &Song) -> HashSet<u64> {
+            fn walk(ds: &[crate::model::Device], out: &mut HashSet<u64>) {
+                for d in ds {
+                    if crate::plugins::is_hosted(&d.kind) {
+                        out.insert(d.uid);
+                    }
+                    for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                        walk(&c.devices, out);
+                    }
+                }
+            }
+            let mut out = HashSet::new();
+            for t in s.all_tracks() {
+                walk(&t.devices, &mut out);
+            }
+            out
+        }
+        let (now, next) = match to {
+            None => (&self.committed, Some(&self.song)),
+            Some((back, at)) => (&self.song, if back { &self.undo } else { &self.redo }.get(at)),
+        };
+        let mut going = hosted(now);
+        if going.is_empty() {
+            return;
+        }
+        let Some(next) = next else { return };
+        let stay = hosted(next);
+        going.retain(|u| !stay.contains(u));
+        let patches: HashMap<u64, Vec<u8>> = going.into_iter().filter_map(|u| Some((u, self.hosted_patch(u)?))).collect();
+        if patches.is_empty() {
+            return;
+        }
+        for s in self.undo.iter_mut().chain(self.redo.iter_mut()).chain([&mut self.committed, &mut self.song]) {
+            for d in s.all_tracks_mut().flat_map(|t| t.devices.iter_mut()) {
+                d.each_deep(&mut |d| {
+                    if let Some(p) = patches.get(&d.uid) {
+                        d.state = Some(p.clone());
+                    }
+                });
+            }
+        }
+    }
+
+    /// The patch hosted plug-in `uid` has now, from its running instance.
+    fn hosted_patch(&self, uid: u64) -> Option<Vec<u8>> {
+        let state = self.engine.lock().hosted_state(uid);
+        #[cfg(test)]
+        let state = state.or_else(|| TEST_HOSTED_STATE.with(|t| t.borrow().get(&uid).cloned()));
+        state
+    }
+
     /// Each hosted plug-in's complete state, from its running instance, into `song` (inside
-    /// racks and kit returns too). The engine's lock is taken for one plug-in at a time; a Set
-    /// without hosted plug-ins doesn't take it at all.
+    /// racks and kit returns too).
     pub(crate) fn take_hosted_states(&self, song: &mut Song) {
-        for d in song.all_tracks_mut().flat_map(|t| t.devices.iter_mut()) {
+        self.take_patches(song.all_tracks_mut().flat_map(|t| t.devices.iter_mut()));
+    }
+
+    /// As `take_hosted_states`, for copies of the Set's devices made to go elsewhere (the
+    /// clipboard, a default track). The engine's lock is taken for one plug-in at a time; without
+    /// hosted plug-ins it isn't taken at all.
+    pub(crate) fn take_patches<'a>(&self, devices: impl Iterator<Item = &'a mut crate::model::Device>) {
+        for d in devices {
             // (a plug-in not running here - not installed on this machine, hosting off - keeps
             // the state it was saved with: else its sound would be lost on the next save)
             d.each_deep(&mut |d| {
                 if !crate::plugins::is_hosted(&d.kind) {
                     return;
                 }
-                let state = self.engine.lock().hosted_state(d.uid);
-                #[cfg(test)]
-                let state = state.or_else(|| TEST_HOSTED_STATE.with(|t| t.borrow().get(&d.uid).cloned()));
-                if let Some(s) = state {
+                if let Some(s) = self.hosted_patch(d.uid) {
                     d.state = Some(s);
                 }
                 // (and what it is, for a computer without it: Sets saved before the name was
@@ -8047,6 +8120,7 @@ impl App {
         self.rebind_plugin_windows();
         // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user
         // closed, and take the parameter edits made in them (clamped into range by Device::set)
+        let mut edited = false;
         let Self { plug_editors, song, .. } = self;
         // (servicing a plug-in's window - and its closing, when the person shuts it - can switch
         // the drawing context away from AbleCraft's window: it is put back after; the person
@@ -8054,16 +8128,24 @@ impl App {
         let _keep = (!plug_editors.is_empty()).then(crate::glkeep::GlKeep::new);
         plug_editors.retain_mut(|(uid, ed)| {
             let edits = ed.idle();
-            for (pid, v) in edits {
-                for t in song.all_tracks_mut() {
-                    if let Some(d) = t.devices.iter_mut().find(|d| d.uid == *uid) {
-                        d.set(&pid, v);
-                        break;
-                    }
+            edited |= ed.state_changed();
+            // (a plug-in in a rack too)
+            let dev = song.all_tracks_mut().find_map(|t| crate::model::find_device_deep_mut(&mut t.devices, *uid));
+            let there = dev.is_some();
+            if let Some(d) = dev {
+                for (pid, v) in edits {
+                    let was = d.get(&pid);
+                    d.set(&pid, v);
+                    edited |= d.get(&pid) != was;
                 }
             }
-            ed.is_open() && song.all_tracks().any(|t| t.devices.iter().any(|d| d.uid == *uid))
+            ed.is_open() && there
         });
+        // (a sound made in a plug-in's own window is a change to save, though no undo step takes
+        // it back: AbleCraft closed without asking - #1278)
+        if edited {
+            self.changed_outside_history();
+        }
         for (k, v) in m {
             let e = self.meters.entry(k).or_insert([0.0; 2]);
             for c in 0..2 {
@@ -9168,6 +9250,9 @@ type Way = (&'static str, fn(&mut App));
 #[cfg(test)]
 #[path = "recording_tests.rs"]
 mod recording_tests;
+#[cfg(test)]
+#[path = "patch_tests.rs"]
+mod patch_tests;
 
 #[cfg(test)]
 mod app_tests {

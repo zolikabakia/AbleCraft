@@ -718,6 +718,13 @@ pub(crate) mod stand_in {
     pub const ID: &str = "clap:test.stand-in-with-a-patch";
     pub const SILENT: &[u8] = b"silent";
 
+    thread_local!(static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+    /// How many stand-ins this thread has made.
+    pub fn made() -> usize {
+        MADE.with(|m| m.get())
+    }
+
     struct StandIn(Box<dyn Plugin>, Vec<u8>);
     impl Plugin for StandIn {
         fn info(&self) -> &'static PluginInfo {
@@ -756,9 +763,13 @@ pub(crate) mod stand_in {
     }
 
     fn make() -> Box<dyn Plugin> {
-        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let n = MADE.with(|m| m.replace(m.get() + 1)) + 1;
         Box::new(StandIn(crate::fx::create("stereo_utility").expect("Utility"), format!("patch {n}").into_bytes()))
+    }
+
+    /// A running stand-in with the patch `patch`, as if it had been picked in its own window.
+    pub fn with_patch(patch: &[u8]) -> Box<dyn Plugin> {
+        Box::new(StandIn(crate::fx::create("stereo_utility").expect("Utility"), patch.to_vec()))
     }
 
     /// Makes the stand-in known (its controls and its running instance); idempotent.

@@ -675,10 +675,14 @@ impl App {
                     crate::library::Reset::Already => self.status = format!("{} is at its defaults already", d.display_name()),
                     crate::library::Reset::Nothing => self.notify(&format!("{} has no controls to reset", d.display_name())),
                 },
-                DevAct::SaveDefault => match crate::library::save_default_preset(&d) {
-                    Ok(()) => self.notify(&format!("New {} devices will start with these settings", device_title(&d.kind))),
-                    Err(e) => self.notify(&e),
-                },
+                DevAct::SaveDefault => {
+                    let mut now = d.clone();
+                    self.take_patches(std::iter::once(&mut now));
+                    match crate::library::save_default_preset(&now) {
+                        Ok(()) => self.notify(&format!("New {} devices will start with these settings", device_title(&d.kind))),
+                        Err(e) => self.notify(&e),
+                    }
+                }
                 DevAct::MoveLeft => out = Some(-1),
                 DevAct::MoveRight => out = Some(1),
                 DevAct::LoadKit => {

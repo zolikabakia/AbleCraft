@@ -54,10 +54,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Let go only of notes nothing still owns, for example when the track's MIDI effects hold or wait on nothing and no routed note is still down, or when the output or port really changed.
 
-### - [ ] 1213. Grouping a hosted plug-in into a rack while it runs puts its patch back to the one last stored in the Set, or to its defaults if none was stored (High)
+### - [x] 1213. Grouping a hosted plug-in into a rack while it runs puts its patch back to the one last stored in the Set, or to its defaults if none was stored (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 18:58 UTC, commit `82bcaf2f` (Cycle 15 medium review)
+- **Fixed:** 2026-12-30 19:47 UTC. A running device that the new Set has in another place (a new rack, out of one, on another track) is taken there as it runs (`take_moved`), and no second instance is loaded for it (`prepare_devices` leaves it out of a new rack). It covers every device that makes or changes sound; MIDI effects and modulators start afresh, as before.
+- **To verify:** `patch_tests::grouping_keeps_the_running_patch`
 
 `src/engine.rs:5733`: `sync_devices_from` looks for a running device only in the list it stood in, so one that changes level is made anew from `d.state`, and the live patch goes with the old instance. Ungroup, a move to another track, and Undo of a delete hit the same lookup, and the Group action doesn't call `keep_hosted_states` first. Example: The person adds a VST3 synth, picks a patch in the plug-in's own window, then right-clicks the device and picks Group. The rack's id is new, so `prepare_devices` builds the rack and a new synth inside it from `d.state`, which is still None. The old instance is let go and the synth plays its default sound; Ctrl+Z makes another new instance and doesn't bring the patch back.
 

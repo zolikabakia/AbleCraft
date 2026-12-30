@@ -3129,6 +3129,8 @@ impl Rt {
         // by a map of the old ids made once: each later track searched the whole list - #338)
         let old_uids: Vec<u64> = olds.iter().map(|o| o.uid).collect();
         let mut old_index = None;
+        let moved = take_moved(&mut self.tracks, song);
+        MOVED.with(|m| *m.borrow_mut() = moved);
         for (k, t) in song.all_tracks().enumerate() {
             alive.push(t.uid);
             let tr = self.tracks.entry(t.uid).or_insert_with(|| {
@@ -3204,6 +3206,7 @@ impl Rt {
                     tr.cut_notes(self.midi_out.as_ref());
                 }
         }
+        put_aside(MOVED.with(|m| std::mem::take(&mut *m.borrow_mut())).into_values());
         let before = self.tracks.len();
         // (a deleted track's devices are let go after the lock too - #970)
         alive.sort_unstable();
@@ -5531,6 +5534,54 @@ thread_local! {
     /// engine's lock is (`let_go_now`): a hosted plug-in shuts down and closes its window when
     /// dropped, and under the lock the audio waited for it (#970).
     static LET_GO: std::cell::RefCell<Vec<DevRt>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Running devices the new Set has in another place, taken out of where they ran for the sync
+    /// going on (`take_moved`), by id.
+    static MOVED: std::cell::RefCell<HashMap<u64, DevRt>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Takes the running devices that `song` has in another place - put into a rack (Group), taken out
+/// of one, on another track - out of the place they ran in, so the sync puts them in their new one
+/// as they are: each place looked only among its own devices, and a hosted plug-in that moved was
+/// made anew without the patch it had (#1213). MIDI effects and modulators start afresh, as they
+/// always did: what they hold belongs to the notes of their old place. The notes of one that moves
+/// are let go, as their note-offs go to the old place.
+fn take_moved(tracks: &mut HashMap<u64, TrackRt>, song: &Song) -> HashMap<u64, DevRt> {
+    // each device's place: the track or the device it is in
+    fn homes(ds: &[Device], home: u64, out: &mut Vec<(u64, u64, bool)>) {
+        for d in ds {
+            out.push((d.uid, home, d.hq && crate::oversample::can_oversample(&d.kind)));
+            for c in d.chains.iter().chain(d.kit_returns.iter()) {
+                homes(&c.devices, d.uid, out);
+            }
+        }
+    }
+    fn walk(ds: &mut Vec<DevRt>, home: u64, new: &[(u64, u64, bool)], out: &mut HashMap<u64, DevRt>) {
+        let mut i = 0;
+        while i < ds.len() {
+            let d = &mut ds[i];
+            for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                walk(&mut c.devs, d.uid, new, out);
+            }
+            let stays = crate::fx::is_midi_fx(&d.kind) || crate::fx::is_modulator(&d.kind) || new.binary_search_by_key(&d.uid, |h| h.0).map_or(true, |k| new[k].1 == home || new[k].2 != d.hq);
+            if stays {
+                i += 1;
+            } else {
+                let mut d = ds.remove(i);
+                d.notes_off();
+                out.insert(d.uid, d);
+            }
+        }
+    }
+    let mut new = vec![];
+    for t in song.all_tracks() {
+        homes(&t.devices, t.uid, &mut new);
+    }
+    new.sort_unstable();
+    let mut out = HashMap::new();
+    for (uid, tr) in tracks.iter_mut() {
+        walk(&mut tr.devs, *uid, &new, &mut out);
+    }
+    out
 }
 
 /// Devices to let go of once the engine's lock is released (see `LET_GO`).
@@ -5567,14 +5618,25 @@ fn prepare_devices(song: &Song, have: &HashMap<u64, (String, bool)>, sr: f32, of
         for d in ds {
             let hq = d.hq && crate::oversample::can_oversample(&d.kind);
             if have.get(&d.uid).is_none_or(|(kind, h)| *kind != d.kind || *h != hq) {
-                // a whole new device (with whatever is inside it)
-                if let Some(dr) = sync_devices(vec![], std::slice::from_ref(d), sr, offline).pop() {
+                // a whole new device (with whatever is inside it, but for what runs already: a
+                // device put into a new rack goes on in it - `take_moved`)
+                let mut d = d.clone();
+                leave_running(&mut d, have);
+                if let Some(dr) = sync_devices(vec![], std::slice::from_ref(&d), sr, offline).pop() {
                     out.insert(d.uid, dr);
                 }
                 continue;
             }
             for c in d.chains.iter().chain(d.kit_returns.iter()) {
                 walk(&c.devices, have, sr, offline, out);
+            }
+        }
+    }
+    fn leave_running(d: &mut Device, have: &HashMap<u64, (String, bool)>) {
+        for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+            c.devices.retain(|x| !have.contains_key(&x.uid));
+            for x in &mut c.devices {
+                leave_running(x, have);
             }
         }
     }
@@ -5736,13 +5798,16 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
     let mut out = Vec::with_capacity(devices.len());
     for d in devices {
                 let hq = d.hq && crate::oversample::can_oversample(&d.kind);
-                let pos = old.iter().position(|x| x.uid == d.uid && x.kind == d.kind && x.hq == hq);
+                // (one that ran in another place first)
+                let same = |x: &DevRt| x.kind == d.kind && x.hq == hq;
+                let moved = MOVED.with(|m| m.borrow_mut().remove(&d.uid)).filter(same);
+                let pos = if moved.is_some() { None } else { old.iter().position(|x| x.uid == d.uid && same(x)) };
                 // a device made ready outside the engine's lock (see `Engine::sync_song`)
-                let ready = if pos.is_none() { PREPARED.with(|m| m.borrow_mut().remove(&d.uid)).filter(|x| x.kind == d.kind && x.hq == hq) } else { None };
+                let ready = if pos.is_none() && moved.is_none() { PREPARED.with(|m| m.borrow_mut().remove(&d.uid)).filter(same) } else { None };
                 if ready.is_some() {
                     PREPARED_USED.with(|c| c.set(c.get() + 1));
                 }
-                let mut dr = match (pos, ready) {
+                let mut dr = match (pos, moved.or(ready)) {
                     (Some(p), _) => old.remove(p),
                     (None, Some(x)) => x,
                     (None, None) => {
