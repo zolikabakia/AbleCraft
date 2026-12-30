@@ -210,15 +210,18 @@ impl App {
     }
 
     pub fn select_neighbor_track(&mut self, dir: i32) {
-        let n = self.song.tracks.len() as i32;
+        // (the tracks shown: one inside a folded group was picked out of sight, and Solo, Arm or
+        // Rename then worked on it - #1138)
+        let vis = self.visible_tracks();
         // (from a return or the Main track: down goes to the first track, up to the last)
         let next = match self.sel.track() {
-            TrackRef::Track(i) => (i as i32 + dir).rem_euclid(n.max(1)),
-            _ if dir > 0 => 0,
-            _ => n - 1,
+            TrackRef::Track(i) if dir > 0 => vis.iter().find(|&&v| v > i).or(vis.first()),
+            TrackRef::Track(i) => vis.iter().rev().find(|&&v| v < i).or(vis.last()),
+            _ if dir > 0 => vis.first(),
+            _ => vis.last(),
         };
-        if n > 0 {
-            self.sel.set_track(TrackRef::Track(next as usize));
+        if let Some(&next) = next {
+            self.sel.set_track(TrackRef::Track(next));
             self.sel.set_clip(None);
             // (a device number belonged to the old track's chain: another track's device at
             // that number was never picked)

@@ -156,127 +156,155 @@ Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another S
 
 **Fix:** Remap `slot_rec` with the rows, or finish the take first.
 
-### - [ ] 1142. Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste (Medium)
+### - [x] 1142. Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Cut takes away only the clip it put on the clipboard (`delete_arr_clips`); the others picked stay.
+- **To verify:** `app::picked_things_tests::cut_takes_only_the_clip_it_copied`
 
 `src/app.rs:5137`: `copy(true)` puts the focused clip on the clipboard and then calls `delete_selected`, which deletes every Ctrl+clicked clip. The slot-block case above it guards against this, but the Arrangement case does not. Example: Ctrl+click three Arrangement clips, press Ctrl+X, move the insert marker and press Ctrl+V. One clip comes back and the other two are gone unless the cut is undone.
 
 **Fix:** Delete only the clip that was copied, or put all the picked clips on the clipboard.
 
-### - [ ] 1143. Double-clicking a warp marker does not remove it, although its hint says it does (Medium)
+### - [x] 1143. Double-clicking a warp marker does not remove it, although its hint says it does (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. The waveform's own click target lies under the warp markers now, so they get their double-clicks.
+- **To verify:** `detail::editor_use_tests::a_double_click_takes_a_warp_marker_away`
 
 `src/detail.rs:1550`: In `audio_editor` the full-size click target `warp_bg` is registered after the marker handles, and egui gives a click to the widget registered last, so the marker's `double_clicked()` is never true. Example: Open a warped audio clip and double-click a warp marker. A marker on the sixteenth grid stays; for one off the grid, a second marker is added at the nearest sixteenth.
 
 **Fix:** Register `warp_bg` before the marker loop, as was done for the group fold button (#926).
 
-### - [ ] 1144. Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer (Medium)
+### - [x] 1144. Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. A drag in a clip envelope stays what it was when it began (bending or moving a point), and is forgotten when it ends.
+- **To verify:** `detail::editor_use_tests::letting_go_of_alt_while_bending_moves_no_point`
 
 `src/detail.rs:1426`: `clip_envelopes_edit` keeps the last dragged point's number in `cenv_drag` for ever, and once Alt is up the `dragged() && !alt_edit` branch uses that old number. Example: Add or drag point 1 in an envelope, then Alt+drag the line between points 3 and 4 and release Alt first. Point 1 takes the pointer's value and moves as far towards it as its neighbours allow.
 
 **Fix:** Remove `cenv_drag` when a drag stops, and keep the mode chosen when the drag began until it ends.
 
-### - [ ] 1145. The playhead over an unlinked clip envelope shows the wrong place (Low)
+### - [x] 1145. The playhead over an unlinked clip envelope shows the wrong place (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. An unlinked envelope's playhead is the time since the clip started, in the envelope's own loop, as the engine plays it.
+- **To verify:** `detail::editor_use_tests::an_unlinked_envelopes_playhead_runs_in_its_own_loop`
 
 `src/detail.rs:1328`: `clip_envelopes_edit` calls `clip_playhead(sel, len)`, which returns the clip's own looped position capped at the envelope's length, while the engine plays the envelope at elapsed time modulo its own length (`AutoLane`, src/model.rs:895). Example: Unlink an envelope and set it to 4 beats in a 16-beat clip. The playhead crosses once, then sits at the right edge for 12 beats while the envelope loops three more times.
 
 **Fix:** For an unlinked envelope, use the time since the clip started, modulo `unlinked`.
 
-### - [ ] 1146. With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip (Medium)
+### - [x] 1146. With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Only a click the empty grid itself got goes to another picked clip's note.
+- **To verify:** `detail::editor_use_tests::only_a_click_in_the_grid_goes_to_the_other_clip`
 
 `src/detail.rs:2324`: The greyed-note test uses the raw click position against the whole note rectangle `nr`, which can run under the key column and the clip panel, and it ignores the focused clip's notes and any popup on top. Example: Pick two MIDI clips where the other one has a long note that starts left of the visible grid. Click a piano key or a clip panel control at that note's height: the editor jumps to the other clip and the picked notes are dropped.
 
 **Fix:** Test `nr.intersect(grid_r)`, and only when the grid background received the click.
 
-### - [ ] 1147. Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it (Medium)
+### - [x] 1147. Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. One step for all picked notes, short enough for the first at its limit; an octave that doesn't fit isn't taken.
+- **To verify:** `detail::editor_use_tests::arrow_keys_keep_a_phrases_shape`
 
 `src/detail.rs:2718`: The key handler in `piano_roll` clamps each note to pitch 0..127 and start 0 on its own, and each press starts from the already clamped values. Example: Select notes at beats 0 and 1 with a one-beat grid and press Left, then Right. They end up together at beat 1. Shift+Up on a chord near the top likewise puts its notes on the same pitch.
 
 **Fix:** Limit the step once for the whole selection so that every note moves by the same amount.
 
-### - [ ] 1148. Delete can remove a locator picked earlier instead of the track or device picked since (Medium)
+### - [x] 1148. Delete can remove a locator picked earlier instead of the track or device picked since (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. The selection counts its picks, and a locator picked before the last one is let go, so Delete is for what was picked last.
+- **To verify:** `app::picked_things_tests::delete_leaves_a_locator_picked_before_the_track`
 
 `src/app.rs:3296`: `delete_selected` takes `sel_locator` first whenever no clip is selected, and neither `pick_track_header` (line 5743) nor picking a device clears it. Example: In the Arrangement, click a locator, then a track's title or a device, and press Delete. The locator is deleted and the track or device stays.
 
 **Fix:** Clear `sel_locator` whenever a track, device or lane is picked.
 
-### - [ ] 1149. A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline (Medium)
+### - [x] 1149. A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. A sample dropped in the band under the tracks goes on the new track's lane at that beat.
+- **To verify:** `app::picked_things_tests::a_sample_in_the_empty_band_goes_on_the_timeline`
 
 `src/app.rs:3965`: The Sample branch of `add_item` turns only `ArrLane` into a beat and drops the one in `NewTrackAt(beat)`, which the Clip branch handles. Example: In the Arrangement, drag a sample or a desktop audio file into the empty space below the tracks at bar 5. A new track appears with an empty lane, and the clip is only visible in the Session View.
 
 **Fix:** Match `DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat)`.
 
-### - [ ] 1150. A note being heard from the note editor can sound without end when the editor goes away (Medium)
+### - [x] 1150. A note being heard from the note editor can sound without end when the editor goes away (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. A note heard from the note editor is ended with the other stuck notes, every frame, whatever is on screen.
+- **To verify:** `detail::editor_use_tests::a_heard_note_ends_when_the_editor_is_gone`
 
 `src/app.rs:2392`: `release_stuck_notes` lets go of a held piano key (`pr_key`) but not of `pr_audition`, whose note-off is sent only inside `piano_roll`. Example: With the listen button in, hold the mouse on a note and press the key that switches views, then let go. The note editor is no longer drawn, so the note keeps sounding until a note editor is opened again.
 
 **Fix:** End `pr_audition` there too, once its time is up or the mouse is let go.
 
-### - [ ] 1151. Capture MIDI loses the notes that are still held when it is pressed (Medium)
+### - [x] 1151. Capture MIDI loses the notes that are still held when it is pressed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Capture MIDI ends the held keys at that moment, and keeps what was played when there is nothing to capture.
+- **To verify:** `app::picked_things_tests::capture_takes_the_keys_still_held`
 
 `src/app.rs:2452`: `capture_midi` takes the whole `capture_buf` and makes notes only from pairs of key-down and key-up; keys still in `open` are dropped, and the buffer is not put back even when nothing was captured. Example: Play a phrase ending on a chord, keep the chord held and click Capture MIDI. The clip lacks the last chord. If only the chord was played, the message says to play something first and the take is gone.
 
 **Fix:** End the held notes at the moment of capture, and restore the buffer when there is no phrase.
 
-### - [ ] 1152. Pasted notes ignore the insert mark set in the note editor (Medium)
+### - [x] 1152. Pasted notes ignore the insert mark set in the note editor (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. With no notes picked, notes are pasted at the insert mark.
+- **To verify:** `app::picked_things_tests::notes_are_pasted_at_the_insert_mark`
 
 `src/app.rs:5269`: A click on the empty grid clears the picked notes and sets `pr_insert`, but `paste` places notes only after the picked ones, or at beat 0 when none is picked; it never reads `pr_insert`. Example: Copy a few notes, click the grid at bar 3 so that the insert line shows there, and press Ctrl+V. The notes land at the start of the clip, on top of what is there.
 
 **Fix:** With no notes picked, paste at `pr_insert`.
 
-### - [ ] 1153. A clip pasted into the Arrangement can land away from the insert marker (Medium)
+### - [x] 1153. A clip pasted into the Arrangement can land away from the insert marker (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. A clip is pasted at the insert marker itself.
+- **To verify:** `app::picked_things_tests::a_clip_is_pasted_at_the_marker_as_long_as_it_plays`
 
 `src/app.rs:5312`: `paste` rounds `start_marker` to the nearest quarter of a bar, whatever the grid is or if snapping is off. Example: With a 1/16 grid in 4/4, click at beat 2.75 and paste a copied clip. It starts at beat 3 and cuts away what lay there, instead of starting at the marker.
 
 **Fix:** Paste at `start_marker` itself, which was already snapped when it was set.
 
-### - [ ] 1154. Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight (Medium)
+### - [x] 1154. Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. In the Session View, a paste with a track's title picked goes into its first empty slot.
+- **To verify:** `app::picked_things_tests::a_paste_on_a_track_title_stays_in_the_session_view`
 
 `src/app.rs:5306`: The `(_, _, TrackRef::Track(t))` arm of `paste` does not check the view, so it cuts away Arrangement clips under the insert marker and moves the playback position. Example: In the Session View, copy a clip, click another track's title and press Ctrl+V. No clip appears in the grid, but one now replaces what was in that track's Arrangement at the insert marker.
 
 **Fix:** In the Session View, paste into the track's first empty slot, or ask for a slot.
 
-### - [ ] 1155. The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title (Medium)
+### - [x] 1155. The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Copy, Cut and Duplicate take the picked device, then the picked tracks (Duplicate a return too), and the Edit menu offers them.
+- **To verify:** `app::picked_things_tests::the_shortcuts_take_the_picked_device_or_tracks`
 
 `src/app.rs:5141`: `copy` handles only notes and clips and answers "Nothing selected to copy", and `duplicate_selected` (line 3466) ignores the picked device and return tracks. Example: Click a device's title and press Ctrl+C: nothing is copied. Press Ctrl+D with the device still picked: the whole track is duplicated.
 
@@ -293,19 +321,23 @@ Also found by the review of part 6b (`src/scriptview.rs:404`): Opening another S
 
 **Fix:** Render the piece at its own place, or shift the tempo lane by the clip's start.
 
-### - [ ] 1157. Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker (Medium)
+### - [x] 1157. Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. One length for a clip put on the timeline (`model::once_len`): with Loop off, from its Start to its End marker; a dropped clip too.
+- **To verify:** `app::picked_things_tests::a_clip_is_pasted_at_the_marker_as_long_as_it_plays`
 
 `src/app.rs:3486`: `clip_to_arrangement` uses `c.length`, and so does pasting a Session clip into the Arrangement (line 5318), while the engine plays such a clip to `clip_end`. Example: A clip with Loop off has a length of 4 beats and its End marker at 8. It plays 8 beats in the Session View, but Copy to Arrangement places only the first 4.
 
 **Fix:** With Loop off, use `clip_end(&c)` less the Start marker.
 
-### - [ ] 1158. A pasted clip can play with another groove than the one it was copied with (Low)
+### - [x] 1158. A pasted clip can play with another groove than the one it was copied with (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. The clipboard keeps the Groove Pool its clips were copied with, and a paste (a clip, a track, Paste Time, a template's track) finds or adds each clip's own groove.
+- **To verify:** `app::picked_things_tests::a_pasted_clip_keeps_its_own_groove`
 
 `src/app.rs:5282`: A clip names its groove by its number in the Set's Groove Pool, the clipboard is kept when another Set is opened, and `remove_pool_groove` does not update it; `paste` uses the old number as it is. Example: Copy a clip that uses the first groove in Set A, open Set B, whose pool starts with a heavy swing, and paste. The clip plays with Set B's swing.
 
@@ -357,19 +389,23 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Render `Clipboard::Arr` with `bounce_piece`, as Bounce to New Track does (#783).
 
-### - [ ] 1163. Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked (Low)
+### - [x] 1163. Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Add Point Here uses the place the lane was right-clicked.
+- **To verify:** `arrange::menu_delete_tests::add_point_here_is_where_the_right_click_was`
 
 `src/arrange.rs:2445`: The menu reads `pointer.hover_pos()` at the moment the item is clicked. Example: Right-click a lane at bar 3 and choose Add Point Here from the menu that opens beside it. The point lands to the right of and below the spot, at another time and value.
 
 **Fix:** Store the position on the right-click and use it, as the loop brace's menu does.
 
-### - [ ] 1164. With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked (Medium)
+### - [x] 1164. With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. The track menu's Cut, Copy, Duplicate and Delete work on every picked track when the one clicked is among them.
+- **To verify:** `app::picked_things_tests::the_track_menu_takes_every_picked_track`, `app::picked_things_tests::the_track_menus_delete_takes_every_picked_track`
 
 `src/session.rs:1745`: `track_menu` passes the single `tr` to each, while the Del key and Group Tracks in the same menu use every picked track. Example: Ctrl+click three track headers, right-click one and choose Delete, which shows the shortcut Del. One track goes and two stay; pressing Del removes all three.
 
@@ -386,10 +422,12 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Save from `t.frozen` when it is set, or disable the item on a frozen track.
 
-### - [ ] 1166. Actions that change nothing still add an undo step, mark the Set modified and clear Redo (Low)
+### - [x] 1166. Actions that change nothing still add an undo step, mark the Set modified and clear Redo (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. One helper (`model::moved`) says whether a drag changed a value: the loop braces, the clip's markers, warp markers, arrow keys, key 0 and Quantize are edits only when something changed.
+- **To verify:** `arrange::menu_delete_tests::the_loop_brace_held_still_is_no_edit`, `detail::editor_use_tests::a_loop_brace_held_still_is_no_edit`, `detail::editor_use_tests::arrow_keys_keep_a_phrases_shape`, `app::picked_things_tests::quantizing_what_is_on_the_grid_is_no_edit`
 
 `src/arrange.rs:1082`: Here `LoopMove`, `LoopStart` and `LoopEnd` call `changed()` every frame without comparing. The same mistake is in the note editor's loop brace and markers (src/detail.rs:1999-2056), its arrow keys at the limits (src/detail.rs:2687, 2730), key 0 on an empty slot (src/app.rs:7449) and `quantize_selected` (src/app.rs:6040). Example: Undo an edit, then press on the loop brace and move it by less than a grid step, or press 0 on an empty Session slot. Nothing changes, but Redo is gone and the Set asks to be saved.
 
@@ -483,10 +521,12 @@ Also found by the review of part 6b (`src/scriptview.rs:420`): A script's time e
 
 **Fix:** Open a listed script by its actual file name, checking only that it has no path parts, or list only names that `file_name` leaves unchanged.
 
-### - [ ] 1176. A Rename dialog left open while a Set finishes loading renames something in the new Set (Medium)
+### - [x] 1176. A Rename dialog left open while a Set finishes loading renames something in the new Set (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:32 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Opening another Set closes the Rename dialog.
+- **To verify:** `app::picked_things_tests::rename_closes_when_another_set_opens`
 
 `src/dialogs.rs:1153`: The dialog closes only when `edit_gen` changes, but `replace_song` raises only `set_gen` and does not clear `renaming`, whose target is held by position. Example: The person opens a large Set, which loads on a worker, and presses Ctrl+R on track 1 of the current Set meanwhile. The new Set arrives while the dialog is open. Pressing Enter gives the new Set's track 1 the name typed for the old one.
 

@@ -313,6 +313,10 @@ pub struct App {
     /// when locators are added or removed (see `keep_locator_pick`).
     sel_locator_key: Option<(f64, String)>,
     sel_locator_seen: Option<usize>,
+    /// The selection's pick count when the locator was picked (`Selection::picks`).
+    sel_locator_picks: u64,
+    /// The Groove Pool the clipboard's clips name their grooves in (`set_clipboard`).
+    pub(crate) clip_pool: Vec<crate::model::PoolGroove>,
     /// The edit count when the Rename dialog opened: an edit or undo from elsewhere meanwhile
     /// closes it, so OK never names what has moved into its target's place.
     pub(crate) renaming_gen: Option<u64>,
@@ -872,6 +876,8 @@ impl App {
             route_snapshot: None,
             sel_locator_key: None,
             sel_locator_seen: None,
+            sel_locator_picks: 0,
+            clip_pool: Vec::new(),
             renaming_gen: None,
             controller_pending: false,
             song,
@@ -2409,6 +2415,16 @@ impl App {
             && let Some((uid, p)) = self.pr_key.take() {
                 self.engine.lock().live.push(crate::engine::LiveEv { track: uid, on: false, pitch: p, vel: 0, id: 0 });
             }
+        // (a note heard from the note editor: one pressed until the mouse is let go, others for a
+        // quarter second. It was ended only while a note editor was drawn - #1150)
+        let now = ctx.input(|i| i.time);
+        let let_go = self.pr_audition_held && !(down && focused);
+        if let Some((uid, p, t0)) = self.pr_audition
+            && (let_go || (!self.pr_audition_held && now - t0 > 0.25)) {
+                self.pr_audition = None;
+                self.engine.lock().live.push(crate::engine::LiveEv { track: uid, on: false, pitch: p, vel: 0, id: 0 });
+            }
+        self.pr_audition_held &= !let_go;
     }
 
     /// Whether the computer MIDI keyboard is read from the system: a plug-in's window of
@@ -2479,6 +2495,11 @@ impl App {
                 notes.push((Note { pitch: *p, start: s0, len: (s - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
             }
         }
+        // (keys still held end here: a phrase ending on a held chord lost it - #1151)
+        let now = self.idle_clock();
+        for (p, (s0, t0, v0)) in open {
+            notes.push((Note { pitch: p, start: s0, len: (now - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
+        }
         notes.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
         // keep the last phrase
         let mut cut = 0;
@@ -2490,6 +2511,7 @@ impl App {
         let phrase = notes.split_off(cut);
         let Some(&(ref first, place)) = phrase.first() else {
             self.status = "Capture MIDI: play something on the computer keyboard first.".into();
+            self.capture_buf = buf;
             return;
         };
         // the phrase where its first note was in its bar (on the song's bars when played along),
@@ -3231,7 +3253,7 @@ impl App {
         }
         match at {
             Some(beat) => {
-                let len = clip.length;
+                let len = crate::model::once_len(&clip);
                 // (in place of what lies there, as a paste: not on top of it - #935)
                 let ni = self.song.tracks[ti].put_clip(ArrClip::new(beat.max(0.0), len, clip));
                 self.sel.set_clip(Some(ClipSel::Arr(ti, ni)));
@@ -3322,6 +3344,7 @@ impl App {
     pub fn delete_selected(&mut self) {
         // (a locator only when no clip is selected: picking a clip afterwards must win - Del
         // deleted the old locator instead of the clip before)
+        self.keep_locator_pick();
         if self.view == View::Arrange && self.sel.clip().is_none()
             && let Some(i) = self.sel_locator.take()
                 && i < self.song.locators.len() {
@@ -3378,54 +3401,18 @@ impl App {
                 // track so the numbers still to go stay right; none on a frozen track (#620)
                 let mut picked: Vec<(usize, usize)> = self.sel.multi().clone();
                 picked.push((t, i));
-                picked.sort_unstable_by(|a, b| b.cmp(a));
-                picked.dedup();
-                let mut skipped_frozen = false;
-                let mut gone = false;
-                for (pt, pi) in picked {
-                    let Some(tr) = self.song.tracks.get_mut(pt) else { continue };
-                    if tr.frozen.is_some() {
-                        skipped_frozen = true;
-                        continue;
-                    }
-                    if pi < tr.arrangement.len() {
-                        tr.arrangement.remove(pi);
-                        self.sel.arr_clip_removed(pt, pi);
-                        gone = true;
-                    }
-                }
-                if gone {
-                    self.sel.set_clip(None);
-                    self.sel.set_multi(Vec::new());
-                    self.changed();
-                }
-                if skipped_frozen {
-                    self.notify("Frozen clips can't be deleted: unfreeze the track first");
-                }
+                self.delete_arr_clips(picked);
             }
             None => {
-                if let Some(d) = self.sel.device() {
-                    let r = self.sel.track();
-                    if let Some(tr) = self.song.track_mut(r)
-                        && d < tr.devices.len() {
-                            let gone = crate::model::device_uids_deep(&tr.devices.remove(d));
-                            crate::model::forget_devices(tr, &gone);
-                            self.sel.set_device(None);
-                            self.changed();
-                        }
-                } else if self.head_sel_at == Some((self.sel.track(), None)) {
+                if self.sel.device().is_some() {
+                    self.delete_picked_device();
+                } else if self.tracks_picked() {
                     // a picked track (its title clicked last): Del deletes it, or every picked
                     // track; a return track too. Main stays.
                     match self.sel.track() {
                         TrackRef::Track(_) => {
-                            let uids: Vec<u64> = self.selected_tracks().iter().filter_map(|&i| self.song.tracks.get(i).map(|t| t.uid)).collect();
-                            for u in uids {
-                                if let Some(i) = self.song.tracks.iter().position(|t| t.uid == u) {
-                                    self.delete_track(TrackRef::Track(i));
-                                }
-                            }
-                            self.sel_more.clear();
-                            self.head_sel_at = None;
+                            let picks = self.selected_tracks();
+                            self.delete_tracks(&picks);
                         }
                         TrackRef::Return(i) => {
                             self.delete_track(TrackRef::Return(i));
@@ -3446,6 +3433,142 @@ impl App {
         self.song.tracks[t].slots[s] = None;
         self.changed();
         true
+    }
+
+    /// Whether track titles are what is picked (one clicked last), so that Delete, Cut, Copy and
+    /// Duplicate mean the tracks.
+    pub fn tracks_picked(&self) -> bool {
+        self.sel.clip().is_none() && self.head_sel_at == Some((self.sel.track(), None))
+    }
+
+    /// Takes the Arrangement clips `picked` (track, clip) away; none on a frozen track.
+    fn delete_arr_clips(&mut self, mut picked: Vec<(usize, usize)>) {
+        picked.sort_unstable_by(|a, b| b.cmp(a));
+        picked.dedup();
+        let mut skipped_frozen = false;
+        let mut gone = false;
+        for (pt, pi) in picked {
+            let Some(tr) = self.song.tracks.get_mut(pt) else { continue };
+            if tr.frozen.is_some() {
+                skipped_frozen = true;
+                continue;
+            }
+            if pi < tr.arrangement.len() {
+                tr.arrangement.remove(pi);
+                self.sel.arr_clip_removed(pt, pi);
+                gone = true;
+            }
+        }
+        if gone {
+            self.sel.set_clip(None);
+            self.sel.set_multi(Vec::new());
+            self.changed();
+        }
+        if skipped_frozen {
+            self.notify("Frozen clips can't be deleted: unfreeze the track first");
+        }
+    }
+
+    /// Takes the picked device out of its chain.
+    fn delete_picked_device(&mut self) {
+        let Some(d) = self.sel.device() else { return };
+        let r = self.sel.track();
+        if let Some(tr) = self.song.track_mut(r)
+            && d < tr.devices.len() {
+                let gone = crate::model::device_uids_deep(&tr.devices.remove(d));
+                crate::model::forget_devices(tr, &gone);
+                self.sel.set_device(None);
+                self.changed();
+            }
+    }
+
+    /// Deletes the tracks `picks` (a group with everything inside it).
+    pub fn delete_tracks(&mut self, picks: &[usize]) {
+        let uids: Vec<u64> = picks.iter().filter_map(|&i| self.song.tracks.get(i).map(|t| t.uid)).collect();
+        for u in uids {
+            if let Some(i) = self.song.tracks.iter().position(|t| t.uid == u) {
+                self.delete_track(TrackRef::Track(i));
+            }
+        }
+        self.sel_more.clear();
+        self.head_sel_at = None;
+    }
+
+    /// Copies the tracks `picks` to the clipboard, a group with everything inside it (Cut
+    /// deletes them all, so they all come back on Paste).
+    pub fn copy_tracks(&mut self, picks: &[usize], cut: bool) {
+        let tops = self.song.outermost(picks);
+        let mut block: Vec<Track> = tops.iter().flat_map(|&i| self.song.track_block(i)).collect();
+        let Some(first) = block.first() else { return };
+        let msg = if tops.len() > 1 { format!("Copied {} tracks", tops.len()) } else { format!("Copied {}", first.name) };
+        let one = block.len() == 1 && !first.is_group;
+        self.set_clipboard(if one { Clipboard::Track(block.remove(0)) } else { Clipboard::Tracks(block) });
+        self.notify(&msg);
+        if cut {
+            self.delete_tracks(picks);
+        }
+    }
+
+    /// Duplicates the tracks `picks`, each copy after its own track.
+    pub fn duplicate_tracks(&mut self, picks: &[usize]) {
+        for i in self.song.outermost(picks).into_iter().rev() {
+            self.duplicate_track(i);
+        }
+    }
+
+    /// Puts `cb` on the clipboard, with the Groove Pool its clips name their grooves in.
+    pub fn set_clipboard(&mut self, cb: Clipboard) {
+        self.clip_pool = self.song.groove_pool.clone();
+        self.clipboard = Some(cb);
+        self.copies += 1;
+    }
+
+    /// Has `c`, a clip from the clipboard or a template, name the groove it was made with (in the
+    /// pool `from`) by its place in this Set's pool, put in there when it isn't (the number it was copied with can be another
+    /// groove's in another Set, or after a groove was taken out - #1158).
+    fn own_groove(&mut self, c: &mut Clip, from: &[crate::model::PoolGroove]) {
+        let Some(pg) = c.groove.and_then(|g| from.get(g)).cloned() else {
+            c.groove = None;
+            return;
+        };
+        let pool = &mut self.song.groove_pool;
+        // (its old place first, then anywhere: the same groove can be in the pool twice)
+        let at = c.groove.filter(|&g| pool.get(g).is_some_and(|p| p.groove == pg.groove)).or_else(|| pool.iter().position(|p| p.groove == pg.groove));
+        c.groove = Some(at.unwrap_or_else(|| {
+            let mut pg = pg;
+            // (another groove by that name stays apart from it)
+            let name = pg.groove.name.clone();
+            let mut n = 2;
+            while pool.iter().any(|p| p.groove.name == pg.groove.name) {
+                pg.groove.name = format!("{name} {n}");
+                n += 1;
+            }
+            pool.push(pg);
+            pool.len() - 1
+        }));
+    }
+
+    /// Puts a copy of device `d` into the selected track's chain at `at` (the end: None) and
+    /// shows the chain. Where it went, or None with the reason said when the track can't take it.
+    fn put_device_copy(&mut self, mut d: Device, at: Option<usize>, done: &str) -> Option<usize> {
+        self.song.renew_device_ids(std::slice::from_mut(&mut d));
+        let name = d.display_name();
+        // (the interface's rules: an instrument or MIDI effect only on a MIDI track, a
+        // frozen track takes nothing)
+        let t = self.song.track_mut(self.sel.track())?;
+        let at = at.unwrap_or(t.devices.len()).min(t.devices.len());
+        match t.put_device(d, Some(at), &[]) {
+            Err(why) => {
+                self.notify(&why);
+                None
+            }
+            Ok(at) => {
+                self.notify(&format!("{done} {name}"));
+                self.detail = DetailMode::Devices;
+                self.changed();
+                Some(at)
+            }
+        }
     }
 
     pub fn duplicate_selected(&mut self) {
@@ -3493,8 +3616,21 @@ impl App {
                 self.changed();
             }
             None => {
-                if let TrackRef::Track(i) = self.sel.track() {
-                    self.duplicate_track(i);
+                // (the picked device, then the picked tracks, as Delete: with a device picked the
+                // whole track was duplicated, and a return never - #1155)
+                if let Some((di, d)) = self.sel.device().and_then(|i| Some((i, self.song.track(self.sel.track())?.devices.get(i)?.clone()))) {
+                    if let Some(at) = self.put_device_copy(d, Some(di + 1), "Duplicated") {
+                        self.sel.set_device(Some(at));
+                    }
+                    return;
+                }
+                match self.sel.track() {
+                    TrackRef::Track(_) => {
+                        let picks = self.selected_tracks();
+                        self.duplicate_tracks(&picks);
+                    }
+                    TrackRef::Return(i) => self.duplicate_return(i),
+                    TrackRef::Master => {}
                 }
             }
         }
@@ -3512,7 +3648,8 @@ impl App {
         let bar = self.song.bar_len();
         // (not before the song start: during a count-in the playhead is still short of it)
         let at = ((self.rv.beat / bar).floor() * bar).max(0.0);
-        let len = c.length;
+        // (what it plays: with Loop off, to its End marker - #1157)
+        let len = crate::model::once_len(&c);
         // (in place of what lay there, as a paste: not on top of it - #538)
         self.song.tracks[t].put_clip(ArrClip::new(at, len, c));
         self.status = format!("Clip placed in the arrangement at bar {}", (at / bar) as i64 + 1);
@@ -3850,6 +3987,7 @@ impl App {
                 self.song.renew_copy_ids(&mut t, from);
                 t.is_group = false;
                 t.frozen = None;
+                t.each_clip_mut(&mut |c| self.own_groove(c, &src.groove_pool));
                 // (after the track it was dropped on, placed as a new track is - #674)
                 let (at, parent) = self.place_after(match target {
                     DropTarget::Track(TrackRef::Track(ti)) | DropTarget::Slot(ti, _) | DropTarget::ArrLane(ti, _) => Some(ti),
@@ -3989,8 +4127,10 @@ impl App {
                 };
                 let color = self.song.tracks[ti].color;
                 let clip = Clip { audio: Some(AudioRef { path: p.to_string_lossy().into(), data: Some(data) }), warp: true, warp_bpm: bpm, ..Clip::midi(&name, color, beats.max(0.25)) };
+                // (in the empty band under the tracks too: the sample went into a Session slot of
+                // the new track, out of sight - #1149)
                 let at = match target {
-                    DropTarget::ArrLane(_, beat) => Some(beat),
+                    DropTarget::ArrLane(_, beat) | DropTarget::NewTrackAt(beat) => Some(beat),
                     _ => None,
                 };
                 if !self.place_dropped_clip(ti, clip, at, target) {
@@ -4391,6 +4531,10 @@ impl App {
         self.script_stop_because("Stopped: another Set was opened.");
         // (a Set still loading on a worker came too late: this one wins - #799)
         self.set_gen += 1;
+        // (an open Rename dialog holds what it renames by number: it would rename something in
+        // the next Set - #1176)
+        self.renaming = None;
+        self.renaming_gen = None;
         // (menu actions waiting for the frame's end named the old Set's tracks and scenes)
         self.later.clear();
         // (lane heights, shown automation lanes and peak holds are kept by track id, which the
@@ -5164,8 +5308,7 @@ impl App {
                     n.start -= first;
                 }
                 self.notify(&format!("Copied {} notes", notes.len()));
-                self.clipboard = Some(Clipboard::Notes(notes));
-                self.copies += 1;
+                self.set_clipboard(Clipboard::Notes(notes));
                 // (the notes themselves - not "whatever is selected": from the menu bar the note
                 // editor has lost the focus, and the whole clip would go)
                 if cut {
@@ -5177,8 +5320,7 @@ impl App {
             Some(ClipSel::Slot(t, s)) => {
                 if let Some(c) = self.clip_ref(ClipSel::Slot(t, s)).cloned() {
                     self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
-                    self.clipboard = Some(Clipboard::Clip(c));
-                    self.copies += 1;
+                    self.set_clipboard(Clipboard::Clip(c));
                     self.notify("Copied clip");
                     // (a Session clip is cut only where it is shown - #816)
                     if cut && self.view == View::Session {
@@ -5195,15 +5337,31 @@ impl App {
             Some(ClipSel::Arr(t, i)) => {
                 if let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)).cloned() {
                     self.clip_src = self.song.tracks.get(t).map(|tr| tr.uid);
-                    self.clipboard = Some(Clipboard::Arr(a));
-                    self.copies += 1;
+                    self.set_clipboard(Clipboard::Arr(a));
                     self.notify("Copied clip");
                     if cut {
-                        self.delete_selected();
+                        // (the one clip it copied: the others Ctrl+clicked with it went too, and
+                        // the clipboard didn't hold them - #1142)
+                        self.delete_arr_clips(vec![(t, i)]);
                     }
                 }
             }
-            None => self.notify("Nothing selected to copy"),
+            // the picked device, then the picked tracks, as Delete (#1155)
+            None => {
+                if let Some(d) = self.sel.device().and_then(|i| self.song.track(self.sel.track())?.devices.get(i).cloned()) {
+                    let msg = format!("Copied {}", d.display_name());
+                    self.set_clipboard(Clipboard::Device(d));
+                    self.notify(&msg);
+                    if cut {
+                        self.delete_picked_device();
+                    }
+                } else if self.tracks_picked() && matches!(self.sel.track(), TrackRef::Track(_)) {
+                    let picks = self.selected_tracks();
+                    self.copy_tracks(&picks, cut);
+                } else {
+                    self.notify("Nothing selected to copy");
+                }
+            }
         }
     }
 
@@ -5222,12 +5380,12 @@ impl App {
         let (a, len) = self.time_range();
         match op {
             "copy" => {
-                self.clipboard = Some(Clipboard::Time(self.song.copy_time(a, len)));
+                self.set_clipboard(Clipboard::Time(self.song.copy_time(a, len)));
                 self.notify("Copied time");
                 return;
             }
             "cut" => {
-                self.clipboard = Some(Clipboard::Time(self.song.copy_time(a, len)));
+                self.set_clipboard(Clipboard::Time(self.song.copy_time(a, len)));
                 self.song.delete_time(a, len);
                 self.notify("Cut time");
             }
@@ -5259,6 +5417,7 @@ impl App {
             self.notify("The clipboard is empty");
             return;
         };
+        let pool = self.clip_pool.clone();
         match cb {
             Clipboard::Track(t) => {
                 // a fresh copy of the track (new ids for it and its devices) after the selected one
@@ -5267,6 +5426,7 @@ impl App {
                 t.uid = self.song.uid();
                 self.song.renew_copy_ids(&mut t, from);
                 t.fresh_clip_ids();
+                t.each_clip_mut(&mut |c| self.own_groove(c, &pool));
                 // (placed as a new track is, and in the group of where it goes - not between a
                 // group's header and its members, still in its old group - #674)
                 let (at, parent) = self.place_after(match self.sel.track() {
@@ -5291,6 +5451,8 @@ impl App {
                     }
                     _ => (self.song.tracks.len(), None),
                 };
+                let mut block = block;
+                block.iter_mut().for_each(|t| t.each_clip_mut(&mut |c| self.own_groove(c, &pool)));
                 let name = block.first().map(|t| t.name.clone()).unwrap_or_default();
                 let n = self.song.insert_track_block(at, block, root);
                 self.sel.set_track(TrackRef::Track(at));
@@ -5299,25 +5461,16 @@ impl App {
             }
             Clipboard::Device(d) => {
                 // a copied device goes into the selected track's chain, after the selected device
-                let mut d = d;
-                self.song.renew_device_ids(std::slice::from_mut(&mut d));
-                let Some(t) = self.song.track(self.sel.track()) else { return };
-                let at = self.sel.device().map(|i| i + 1).unwrap_or(t.devices.len()).min(t.devices.len());
-                let name = d.display_name();
-                // (the interface's rules: an instrument or MIDI effect only on a MIDI track, a
-                // frozen track takes nothing)
-                let put = self.song.track_mut(self.sel.track()).map(|t| t.put_device(d, Some(at), &[]));
-                if let Some(Err(why)) = put {
-                    self.notify(&why);
-                    return;
-                }
-                self.notify(&format!("Pasted {name}"));
-                self.detail = DetailMode::Devices;
-                self.changed();
+                let at = self.sel.device().map(|i| i + 1);
+                self.put_device_copy(d, at, "Pasted");
             }
             Clipboard::Time(chunk) => {
                 // Paste Time: the copied range goes in at the insert marker on every track
                 let at = self.start_marker;
+                let mut chunk = chunk;
+                for a in chunk.clips_mut() {
+                    self.own_groove(&mut a.clip, &pool);
+                }
                 self.song.paste_time(at, &chunk);
                 self.time_edit_settle = true;
                 self.notify("Pasted time");
@@ -5331,7 +5484,13 @@ impl App {
                     self.notify("Notes go into MIDI clips: pick a MIDI clip to paste them into.");
                     return;
                 }
-                let at = self.sel.notes().iter().filter_map(|i| self.clip_ref(sel).and_then(|c| c.notes.get(*i)).map(|n| n.start + n.len)).fold(0.0, f64::max);
+                // after the picked notes; with none picked, at the insert mark a click on the
+                // empty grid sets (it was never read: they went to the clip's start - #1152)
+                let at = if self.sel.notes().is_empty() {
+                    self.pr_insert.unwrap_or(0.0)
+                } else {
+                    self.sel.notes().iter().filter_map(|i| self.clip_ref(sel).and_then(|c| c.notes.get(*i)).map(|n| n.start + n.len)).fold(0.0, f64::max)
+                };
                 if let Some(c) = self.clip_mut(sel) {
                     let base = c.notes.len();
                     for n in &notes {
@@ -5345,7 +5504,6 @@ impl App {
                 // (each paste is a clip of its own, not the one copied)
                 let mut c = c;
                 c.id = crate::model::new_clip_id();
-                let bar = self.song.bar_len();
                 // (not onto a group track, which shows only its members' clips, nor a frozen one,
                 // whose clips Unfreeze replaces: the clip would be lost from sight or for good)
                 let target = match (self.view, self.sel.clip(), self.sel.track()) {
@@ -5362,6 +5520,7 @@ impl App {
                     (View::Session, Some(ClipSel::Slot(t, s)), _) => {
                         let ok = self.song.tracks.get(t).map(|tr| (tr.kind == TrackKind::Audio) == c.is_audio()).unwrap_or(false);
                         if ok {
+                            self.own_groove(&mut c, &pool);
                             self.song.tracks[t].slots[s] = Some(c);
                             self.changed();
                         } else {
@@ -5374,13 +5533,26 @@ impl App {
                             self.notify("Audio clips go on audio tracks, MIDI clips on MIDI tracks");
                             return;
                         }
-                        let start = (self.start_marker / bar * 4.0).round() / 4.0 * bar;
+                        self.own_groove(&mut c, &pool);
+                        // (in the Session View, with a track's title picked: into its first empty
+                        // slot, where it shows - it went into the Arrangement, over what lay
+                        // there, out of sight - #1154)
+                        if self.view == View::Session {
+                            let s = self.slot_for_drop(t, DropTarget::Track(TrackRef::Track(t)));
+                            self.song.tracks[t].slots[s] = Some(c);
+                            self.sel.set_clip(Some(ClipSel::Slot(t, s)));
+                            self.changed();
+                            return;
+                        }
+                        // (at the marker itself, which kept to the grid when it was set: rounded
+                        // to quarter bars, the clip landed beside it - #1153)
+                        let start = self.start_marker;
                         // a copied arrangement clip comes back whole - its offset into the clip
                         // (the right half of a split plays from where it was cut) and its fades -
                         // as a new clip; a session clip is placed from its start
                         let placed = match &self.clipboard {
                             Some(Clipboard::Arr(a)) => ArrClip { start, clip: c, ..a.clone() },
-                            _ => ArrClip::new(start, c.length, c),
+                            _ => ArrClip::new(start, crate::model::once_len(&c), c),
                         };
                         let len = placed.len;
                         // it takes its time on the lane: clips there are cut at its edges and the
@@ -5642,28 +5814,16 @@ impl App {
             return;
         }
         self.song.groove_pool.remove(i);
-        let fix = |c: &mut Clip| {
-            c.groove = match c.groove {
-                Some(g) if g == i => None,
-                Some(g) if g > i => Some(g - 1),
-                other => other,
-            };
-        };
         // (on every track and each frozen track's kept original alike, take lanes too: the
         // original's numbers stayed, and pointed at other grooves after Unfreeze - #937)
-        let fix_track = |t: &mut crate::model::Track| {
-            for c in t.slots.iter_mut().flatten() {
-                fix(c);
-            }
-            for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
-                fix(&mut a.clip);
-            }
-        };
         for t in self.song.tracks.iter_mut() {
-            fix_track(t);
-            if let Some(f) = t.frozen.as_deref_mut() {
-                fix_track(f);
-            }
+            t.each_clip_mut(&mut |c| {
+                c.groove = match c.groove {
+                    Some(g) if g == i => None,
+                    Some(g) if g > i => Some(g - 1),
+                    other => other,
+                }
+            });
         }
         self.changed();
     }
@@ -5843,6 +6003,7 @@ impl App {
             return;
         }
         self.sel.set_track(tr);
+        self.sel_locator = None;
         self.sel_more.clear();
         self.sel.set_device(None);
         self.detail = DetailMode::Devices;
@@ -6131,21 +6292,28 @@ impl App {
             // (a clip quantized to nothing is left as it was)
             if n > 0
                 && let Some(c) = self.clip_mut(cs)
+                && (c.warp, c.warp_bpm, &c.warp_markers) != (q.warp, q.warp_bpm, &q.warp_markers)
             {
                 (c.warp, c.warp_bpm, c.warp_markers) = (q.warp, q.warp_bpm, q.warp_markers);
+                self.changed();
             }
-            self.changed();
             self.notify(&format!("Quantized {n} hits of the audio onto the grid"));
             return;
         }
         if let Some(c) = self.sel.clip().and_then(|c| self.clip_mut(c)) {
+            let mut any = false;
             for (i, n) in c.notes.iter_mut().enumerate() {
                 if sel.is_empty() || sel.contains(&i) {
-                    n.start = (n.start / g).round() * g;
+                    let to = (n.start / g).round() * g;
+                    any |= crate::model::moved(&mut n.start, to);
                 }
             }
-            self.changed();
-            self.notify("Quantized");
+            if any {
+                self.changed();
+                self.notify("Quantized");
+            } else {
+                self.notify("Nothing to quantize: the notes are on the grid");
+            }
         }
     }
     // -------------------------------------------------------------- keyboard
@@ -6531,6 +6699,11 @@ impl App {
         let is = |l: &crate::model::Locator, k: &(f64, String)| l.beat == k.0 && l.name == k.1;
         if self.sel_locator_seen != Some(i) || self.sel_locator_key.is_none() {
             self.sel_locator_key = self.song.locators.get(i).map(|l| (l.beat, l.name.clone()));
+            self.sel_locator_picks = self.sel.picks();
+        } else if self.sel_locator_picks != self.sel.picks() {
+            // (a track, device or clip picked since: Delete is for that one - #1148)
+            self.sel_locator = None;
+            self.sel_locator_key = None;
         } else if let Some(k) = self.sel_locator_key.clone()
             && !self.song.locators.get(i).is_some_and(|l| is(l, &k)) {
                 self.sel_locator = self.song.locators.iter().position(|l| is(l, &k));
@@ -7539,10 +7712,11 @@ impl App {
                         }
                         // 0: deactivate / activate the selected clip
                         Key::Num0 if self.sel.clip().is_some() => {
+                            // (an empty slot picked: nothing to switch, no edit - #1166)
                             if let Some(c) = self.sel.clip().and_then(|s| self.clip_mut(s)) {
                                 c.active = !c.active;
+                                self.changed();
                             }
-                            self.changed();
                             true
                         }
                         Key::O => {
@@ -13401,5 +13575,386 @@ mod late_output_feedback_tests {
         let faders = sent.iter().filter(|(p, m)| *p == 0 && m[0] & 0xF0 == 0xE0).count();
         assert!(faders >= 4, "the three tracks' faders and the master's go out: {faders} of {sent:?}");
         assert!(sent.iter().any(|(p, _)| *p == 1), "the pad grid's lights go out too");
+    }
+}
+
+/// Cut, Copy, Paste, Duplicate and Delete on what is picked, and where a paste goes (cycle 14).
+#[cfg(test)]
+mod picked_things_tests {
+    use super::*;
+
+    fn clip(name: &str, len: f64) -> Clip {
+        Clip::midi(name, [0, 0, 0], len)
+    }
+
+    /// An empty Set in the Arrangement with `n` MIDI tracks named T0, T1, ...
+    fn app(n: usize) -> App {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        for k in 0..n {
+            app.song.add_track(TrackKind::Midi, k);
+            app.song.tracks[k].name = format!("T{k}");
+        }
+        app.song.fix();
+        app.view = View::Arrange;
+        app.detail = DetailMode::Devices;
+        app.finish_edit();
+        app
+    }
+
+    fn names(app: &App) -> Vec<&str> {
+        app.song.tracks.iter().map(|t| t.name.as_str()).collect()
+    }
+
+    fn pick(app: &mut App, t: TrackRef, ctrl: bool) {
+        app.pick_track_header(t, egui::Modifiers { ctrl, command: ctrl, ..Default::default() });
+    }
+
+    /// Ctrl+X with several Arrangement clips picked cuts the one clip it copies (#1142).
+    #[test]
+    fn cut_takes_only_the_clip_it_copied() {
+        let mut app = app(1);
+        app.song.tracks[0].arrangement = (0..3).map(|k| ArrClip::new(k as f64 * 4.0, 4.0, clip(&format!("c{k}"), 4.0))).collect();
+        app.finish_edit();
+        app.sel.set_multi(vec![(0, 0), (0, 1), (0, 2)]);
+        app.sel.set_clip(Some(ClipSel::Arr(0, 1)));
+        app.copy(true);
+        let left: Vec<&str> = app.song.tracks[0].arrangement.iter().map(|a| a.clip.name.as_str()).collect();
+        assert_eq!(left, ["c0", "c2"]);
+        assert!(matches!(&app.clipboard, Some(Clipboard::Arr(a)) if a.clip.name == "c1"));
+    }
+
+    /// Delete is for the thing picked last: a locator only until a track, a device or a clip is
+    /// picked (#1148).
+    #[test]
+    fn delete_leaves_a_locator_picked_before_the_track() {
+        let locators = |app: &mut App| {
+            app.song.locators = vec![crate::model::Locator { beat: 8.0, name: "A".into() }];
+            app.sel.set_clip(None);
+            app.sel_locator = Some(0);
+            app.keep_locator_pick();
+        };
+        // the locator alone: it goes
+        let mut a = app(2);
+        locators(&mut a);
+        a.delete_selected();
+        assert!(a.song.locators.is_empty());
+        // a track's title clicked since
+        locators(&mut a);
+        pick(&mut a, TrackRef::Track(1), false);
+        a.delete_selected();
+        assert_eq!((names(&a), a.song.locators.len()), (vec!["T0"], 1));
+        // a device clicked since (as its title does: the device, and no clip)
+        let d = a.song.device("midi_arp").unwrap();
+        a.song.tracks[0].devices.push(d);
+        a.finish_edit();
+        locators(&mut a);
+        a.sel.set_device(Some(0));
+        a.sel.set_clip(None);
+        a.delete_selected();
+        assert_eq!((a.song.tracks[0].devices.len(), a.song.locators.len()), (0, 1));
+    }
+
+    /// A sample dropped in the band under the Arrangement's tracks lands on the timeline (#1149).
+    #[test]
+    fn a_sample_in_the_empty_band_goes_on_the_timeline() {
+        let mut app = app(1);
+        let dir = std::env::temp_dir().join(format!("ablecraft-band-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("hit.wav");
+        crate::engine::write_render(&vec![0.1; 48_000 * 2], &wav.to_string_lossy(), 48_000).unwrap();
+        app.add_item(&BrowserItem::Sample(wav.clone()), DropTarget::NewTrackAt(16.0));
+        let t = app.song.tracks.last().unwrap();
+        assert_eq!(t.arrangement.iter().map(|a| a.start).collect::<Vec<_>>(), [16.0], "on the new track's lane at bar 5");
+        assert!(t.slots.iter().all(Option::is_none), "and in no slot");
+        let _ = std::fs::remove_file(&wav);
+    }
+
+    /// Pasted notes go after the picked ones, or at the insert mark with none picked (#1152).
+    #[test]
+    fn notes_are_pasted_at_the_insert_mark() {
+        let mut app = app(1);
+        let mut c = clip("n", 16.0);
+        c.notes = vec![Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        app.set_clipboard(Clipboard::Notes(c.notes.clone()));
+        app.song.tracks[0].slots[0] = Some(c);
+        app.view = View::Session;
+        app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+        app.sel.set_notes(vec![]);
+        app.pr_insert = Some(8.0);
+        app.paste();
+        let starts = |app: &App| app.song.tracks[0].slots[0].as_ref().unwrap().notes.iter().map(|n| n.start).collect::<Vec<_>>();
+        assert_eq!(starts(&app), [0.0, 8.0]);
+        // (the pasted note is picked now: the next one goes after it)
+        app.paste();
+        assert_eq!(starts(&app), [0.0, 8.0, 9.0]);
+    }
+
+    /// A clip is pasted at the insert marker, wherever the grid put it (#1153); one with Loop
+    /// off as long as it plays, to its End marker (#1157).
+    #[test]
+    fn a_clip_is_pasted_at_the_marker_as_long_as_it_plays() {
+        let mut app = app(1);
+        let mut c = clip("tail", 4.0);
+        c.looping = false;
+        c.start_marker = 1.0;
+        c.end_marker = 8.0;
+        app.song.tracks[0].slots[0] = Some(c.clone());
+        app.set_clipboard(Clipboard::Clip(c));
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(None);
+        app.start_marker = 2.75;
+        app.paste();
+        let at = |app: &App| app.song.tracks[0].arrangement.iter().map(|a| (a.start, a.len)).collect::<Vec<_>>();
+        assert_eq!(at(&app), [(2.75, 7.0)]);
+        // Copy to Arrangement too
+        app.song.tracks[0].arrangement.clear();
+        app.clip_to_arrangement(0, 0);
+        assert_eq!(at(&app), [(0.0, 7.0)]);
+        // (a looping one stays its loop's length)
+        let mut l = clip("loop", 4.0);
+        l.end_marker = 8.0;
+        assert_eq!(crate::model::once_len(&l), 4.0);
+    }
+
+    /// In the Session View a clip pasted with a track's title picked goes into that track's
+    /// first empty slot, not into the Arrangement out of sight (#1154).
+    #[test]
+    fn a_paste_on_a_track_title_stays_in_the_session_view() {
+        let mut app = app(2);
+        app.view = View::Session;
+        app.song.tracks[1].slots[0] = Some(clip("there", 4.0));
+        app.song.tracks[1].arrangement = vec![ArrClip::new(0.0, 8.0, clip("lane", 8.0))];
+        app.finish_edit();
+        app.set_clipboard(Clipboard::Clip(clip("new", 4.0)));
+        pick(&mut app, TrackRef::Track(1), false);
+        app.paste();
+        let t = &app.song.tracks[1];
+        assert_eq!(t.arrangement.iter().map(|a| a.len).collect::<Vec<_>>(), [8.0], "the lane is left alone");
+        assert_eq!(t.slots.iter().flatten().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["there", "new"]);
+        assert_eq!(app.sel.clip(), Some(ClipSel::Slot(1, 1)));
+    }
+
+    /// Copy, Cut and Duplicate work on the picked device, then on the picked tracks and
+    /// returns (#1155).
+    #[test]
+    fn the_shortcuts_take_the_picked_device_or_tracks() {
+        let mut app = app(3);
+        let d = app.song.device("midi_arp").unwrap();
+        app.song.tracks[0].devices.push(d);
+        app.finish_edit();
+        let kinds = |app: &App| app.song.tracks[0].devices.iter().map(|d| d.kind.clone()).collect::<Vec<_>>();
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(None);
+        app.sel.set_device(Some(0));
+        app.duplicate_selected();
+        assert_eq!((kinds(&app).len(), app.song.tracks.len()), (2, 3), "the device, not its track");
+        assert_ne!(app.song.tracks[0].devices[0].uid, app.song.tracks[0].devices[1].uid);
+        assert_eq!(app.sel.device(), Some(1), "the copy is picked");
+        app.copy(true);
+        assert_eq!(kinds(&app).len(), 1);
+        app.paste();
+        assert_eq!(kinds(&app), ["midi_arp", "midi_arp"]);
+        // two picked tracks
+        pick(&mut app, TrackRef::Track(0), false);
+        pick(&mut app, TrackRef::Track(2), true);
+        app.copy(true);
+        assert_eq!(names(&app), ["T1"]);
+        pick(&mut app, TrackRef::Track(0), false);
+        app.paste();
+        assert_eq!(names(&app), ["T1", "T0", "T2"], "both come back, in their order");
+        // a return is duplicated
+        app.song.returns.push(app.song.tracks[0].clone());
+        app.song.fix();
+        let n = app.song.returns.len();
+        pick(&mut app, TrackRef::Return(n - 1), false);
+        app.duplicate_selected();
+        assert_eq!(app.song.returns.len(), n + 1);
+    }
+
+    /// The track menu works on every picked track when the one clicked is among them (#1164).
+    #[test]
+    fn the_track_menu_takes_every_picked_track() {
+        let mut app = app(4);
+        pick(&mut app, TrackRef::Track(0), false);
+        pick(&mut app, TrackRef::Track(2), true);
+        assert_eq!(app.menu_tracks(TrackRef::Track(2)), [0, 2]);
+        assert_eq!(app.menu_tracks(TrackRef::Track(1)), [1], "one that isn't picked: it alone");
+        app.duplicate_tracks(&[0, 2]);
+        assert_eq!(names(&app), ["T0", "T0 Copy", "T1", "T2", "T2 Copy", "T3"]);
+        app.delete_tracks(&[0, 3]);
+        assert_eq!(names(&app), ["T0 Copy", "T1", "T2 Copy", "T3"]);
+        // a picked group stands for its own tracks: they aren't taken twice
+        app.song.group_tracks(&[1, 2]);
+        app.song.fix();
+        let all: Vec<usize> = (0..app.song.tracks.len()).collect();
+        assert_eq!(app.song.outermost(&all).len(), 3);
+        let n = app.song.tracks.len();
+        app.copy_tracks(&all, false);
+        assert!(matches!(&app.clipboard, Some(Clipboard::Tracks(b)) if b.len() == n));
+    }
+
+    /// The menus' own row: right-click a picked track, Delete, and all the picked ones go.
+    #[test]
+    fn the_track_menus_delete_takes_every_picked_track() {
+        let mut app = app(3);
+        pick(&mut app, TrackRef::Track(0), false);
+        pick(&mut app, TrackRef::Track(1), true);
+        let ctx = egui::Context::default();
+        let find = |app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>| {
+            let mut at = None;
+            let mut out = ctx.run_ui(egui::RawInput { events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 1200.0))), ..Default::default() }, |ui| {
+                app.track_menu(ui, TrackRef::Track(1), false);
+            });
+            for s in &out.shapes {
+                if let egui::Shape::Text(t) = &s.shape
+                    && t.galley.text() == "Delete" {
+                        at = Some(t.pos + vec2(4.0, 4.0));
+                    }
+            }
+            out.textures_delta.clear();
+            at
+        };
+        find(&mut app, &ctx, vec![]);
+        let at = find(&mut app, &ctx, vec![]).expect("a Delete row");
+        let b = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        find(&mut app, &ctx, vec![egui::Event::PointerMoved(at)]);
+        find(&mut app, &ctx, vec![b(true)]);
+        find(&mut app, &ctx, vec![b(false)]);
+        for f in std::mem::take(&mut app.later) {
+            f(&mut app);
+        }
+        assert_eq!(names(&app), ["T2"]);
+    }
+
+    /// A pasted clip keeps the groove it was copied with, in another Set or after its pool
+    /// changed (#1158).
+    #[test]
+    fn a_pasted_clip_keeps_its_own_groove() {
+        use crate::model::PoolGroove;
+        let groove = |name: &str, shift: f64| PoolGroove::new(crate::library::GrooveFile { format: "ablecraft-groove".into(), version: 1, name: name.into(), grid: 0.25, length: 0.5, timing: vec![0.0, shift], velocity: vec![-1.0; 2] });
+        let mut app = app(1);
+        app.view = View::Session;
+        app.song.groove_pool = vec![groove("Light", 0.02)];
+        let mut c = clip("g", 4.0);
+        c.groove = Some(0);
+        app.song.tracks[0].slots[0] = Some(c);
+        app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+        app.copy(false);
+        // pasted beside itself: the same pool entry
+        app.sel.set_clip(Some(ClipSel::Slot(0, 1)));
+        app.paste();
+        assert_eq!((app.song.groove_pool.len(), app.song.tracks[0].slots[1].as_ref().unwrap().groove), (1, Some(0)));
+        // another Set, whose pool starts with a heavy swing - by the same name
+        let mut other = Song::empty();
+        other.add_track(TrackKind::Midi, 0);
+        other.groove_pool = vec![groove("Light", 0.2)];
+        app.replace_song(other, None);
+        app.view = View::Session;
+        app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+        app.paste();
+        let g = app.song.tracks[0].slots[0].as_ref().unwrap().groove.unwrap();
+        assert_eq!(app.song.groove_pool[g].groove.timing, [0.0, 0.02], "its own feel");
+        assert_eq!(app.song.groove_pool.len(), 2);
+        assert_ne!(app.song.groove_pool[0].groove.name, app.song.groove_pool[1].groove.name, "told apart in the pool");
+        // Paste Time's clips and a whole track's too
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, app.song.tracks[0].slots[0].clone().unwrap())];
+        app.set_clipboard(Clipboard::Time(app.song.copy_time(0.0, 4.0)));
+        app.remove_pool_groove(0);
+        app.remove_pool_groove(0);
+        app.start_marker = 8.0;
+        app.paste();
+        let c = &app.song.tracks[0].arrangement.last().unwrap().clip;
+        assert_eq!(c.groove.map(|g| app.song.groove_pool[g].groove.timing.clone()), Some(vec![0.0, 0.02]), "put back in the pool");
+    }
+
+    /// Next and Previous step over the tracks inside a folded group (#1138).
+    #[test]
+    fn next_and_previous_pick_only_tracks_that_show() {
+        let mut app = app(4);
+        app.song.group_tracks(&[1, 2]);
+        app.song.fix();
+        let g = app.song.tracks.iter().position(|t| t.is_group).unwrap();
+        app.song.tracks[g].group_folded = true;
+        let last = app.song.tracks.len() - 1;
+        app.sel.set_track(TrackRef::Track(g));
+        app.select_neighbor_track(1);
+        assert_eq!(app.sel.track(), TrackRef::Track(last));
+        app.select_neighbor_track(-1);
+        assert_eq!(app.sel.track(), TrackRef::Track(g));
+        app.select_neighbor_track(-1);
+        app.select_neighbor_track(-1);
+        assert_eq!(app.sel.track(), TrackRef::Track(last), "round from the first to the last");
+    }
+
+    /// A Rename dialog open while another Set arrives closes: it named a track of the Set
+    /// before by its place (#1176).
+    #[test]
+    fn rename_closes_when_another_set_opens() {
+        let mut app = app(1);
+        app.renaming = Some((Rename::Track(TrackRef::Track(0)), "Typed for the old one".into()));
+        app.renaming_gen = Some(app.edit_gen);
+        let mut other = Song::empty();
+        other.add_track(TrackKind::Midi, 0);
+        app.replace_song(other, None);
+        assert!(app.renaming.is_none() && app.renaming_gen.is_none());
+    }
+
+    /// Capture MIDI takes the keys still held, up to that moment; with nothing to take, what was
+    /// played stays (#1151).
+    #[test]
+    fn capture_takes_the_keys_still_held() {
+        let mut app = app(1);
+        app.sel.set_track(TrackRef::Track(0));
+        let now = app.idle_clock();
+        app.capture_buf = vec![(now - 3.0, 60, true, 100, now - 3.0), (now - 2.0, 60, false, 0, now - 2.0), (now - 1.0, 64, true, 90, now - 1.0), (now - 1.0, 67, true, 90, now - 1.0)];
+        app.capture_midi();
+        let c = app.song.tracks[0].slots.iter().flatten().next().expect("a clip");
+        let mut got: Vec<(u8, bool)> = c.notes.iter().map(|n| (n.pitch, (n.len - 1.0).abs() < 0.2)).collect();
+        got.sort_unstable();
+        assert_eq!(got, [(60, true), (64, true), (67, true)], "the held chord too, as long as it was held");
+        // only a key-up left over: nothing to capture, and it isn't thrown away
+        app.capture_buf = vec![(now, 60, false, 0, now)];
+        app.capture_midi();
+        assert_eq!(app.capture_buf.len(), 1);
+    }
+
+    /// Commands that change nothing are no edit: Redo stays and the Set isn't marked (#1166).
+    #[test]
+    fn quantizing_what_is_on_the_grid_is_no_edit() {
+        let mut app = app(1);
+        let mut c = clip("q", 4.0);
+        c.notes = vec![Note { pitch: 60, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        app.song.tracks[0].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+        app.pr_grid = 0.25;
+        let changes = app.changes;
+        app.quantize_selected();
+        assert_eq!(app.changes, changes);
+        app.song.tracks[0].slots[0].as_mut().unwrap().notes[0].start = 1.1;
+        app.quantize_selected();
+        assert_eq!((app.changes, app.song.tracks[0].slots[0].as_ref().unwrap().notes[0].start), (changes + 1, 1.0));
+        // key 0 on an empty slot (the computer keyboard off, which takes the keys for notes)
+        app.keys_on = false;
+        app.finish_edit();
+        app.view = View::Session;
+        app.sel.set_clip(Some(ClipSel::Slot(0, 1)));
+        let ctx = egui::Context::default();
+        let press = egui::Event::Key { key: Key::Num0, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let act = |app: &mut App| {
+            let c = ctx.clone();
+            let mut release = press.clone();
+            if let egui::Event::Key { pressed, .. } = &mut release {
+                *pressed = false;
+            }
+            ctx.run_ui(egui::RawInput { events: vec![press.clone(), release], focused: true, ..Default::default() }, |_| app.handle_keys(&c)).drop_without_applying_deltas();
+        };
+        let changes = app.changes;
+        act(&mut app);
+        assert_eq!(app.changes, changes, "an empty slot");
+        app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+        act(&mut app);
+        assert!(app.changes > changes && !app.song.tracks[0].slots[0].as_ref().unwrap().active, "a clip is switched off");
     }
 }

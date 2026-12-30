@@ -56,9 +56,12 @@ pub struct Selection {
     slot_anchor: Option<(usize, usize)>,
     chosen: Chosen,
     memo: Option<Memo>,
-    /// The Arrangement time selection as last seen, its first and last track by id, and the
-    /// Set's edit count then (`keep_arr_sel`).
-    arr_memo: Option<(ArrSel, u64, u64, u64)>,
+    /// The Arrangement time selection as last seen, every track in it by id, and the Set's edit
+    /// count then (`keep_arr_sel`).
+    arr_memo: Option<(ArrSel, Vec<u64>, u64)>,
+    /// How many times a track, a device or a clip was picked: a locator picked before that is no
+    /// longer the thing Delete takes (#1148).
+    picks: u64,
 }
 
 /// The Arrangement time selection: from beat, to beat, first track, last track (`App::arr_sel`).
@@ -66,7 +69,7 @@ type ArrSel = (f64, f64, usize, usize);
 
 impl Default for Selection {
     fn default() -> Self {
-        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], slot_anchor: None, chosen: Chosen::default(), memo: None, arr_memo: None }
+        Self { track: TrackRef::Track(0), device: None, clip: None, editor: None, multi: vec![], notes: vec![], slot_anchor: None, chosen: Chosen::default(), picks: 0, memo: None, arr_memo: None }
     }
 }
 
@@ -100,16 +103,24 @@ impl Selection {
         &self.notes
     }
 
+    /// How many picks of a track, a device or a clip there have been (`picks`).
+    pub fn picks(&self) -> u64 {
+        self.picks
+    }
+
     pub fn set_track(&mut self, t: TrackRef) {
         self.track = t;
+        self.picks += 1;
         self.chosen.track = true;
     }
     pub fn set_device(&mut self, d: Option<usize>) {
         self.device = d;
+        self.picks += u64::from(d.is_some());
         self.chosen.device = true;
     }
     pub fn set_clip(&mut self, c: Option<ClipSel>) {
         self.clip = c;
+        self.picks += u64::from(c.is_some());
         self.slot_anchor = None;
         self.chosen.clip = true;
     }
@@ -172,19 +183,38 @@ impl Selection {
     /// The Arrangement time selection across an edit: when the Set changed and nothing set the
     /// selection since, its tracks are found again by their ids (a track deleted, moved, put in
     /// or pasted above it, an Undo), and it goes when one of its end tracks is gone. It kept its
-    /// track numbers, and Delete then cut clips on tracks never selected (#925).
+    /// track numbers, and Delete then cut clips on tracks never selected (#925). It holds only
+    /// tracks that were in it: moved apart, or with another put between them, it keeps the most
+    /// of them that are still side by side (its ends alone were remembered, and everything
+    /// between their new places was taken in - #1128).
     fn keep_arr_sel(&mut self, now: Option<ArrSel>, song: &Song, edit_gen: u64) -> Option<ArrSel> {
         let mut out = now;
-        if let Some((was, u0, u1, seen)) = self.arr_memo.take()
-            && seen != edit_gen
+        if let Some((was, ids, seen)) = self.arr_memo.take()
             && Some(was) == now {
-                let at = |u: u64| song.tracks.iter().position(|t| t.uid == u);
-                out = match (at(u0), at(u1)) {
-                    (Some(i), Some(j)) => Some((was.0, was.1, i, j)),
-                    _ => None,
-                };
+                if seen == edit_gen {
+                    self.arr_memo = Some((was, ids, seen));
+                    return now;
+                }
+                let ends_there = [ids.first(), ids.last()].iter().all(|u| u.is_some_and(|u| song.tracks.iter().any(|t| t.uid == *u)));
+                // the longest run of neighbours that were all in it (the first such)
+                let mut best: Option<(usize, usize)> = None;
+                let mut from = None;
+                for (i, t) in song.tracks.iter().enumerate() {
+                    if !ids.contains(&t.uid) {
+                        from = None;
+                        continue;
+                    }
+                    let a = *from.get_or_insert(i);
+                    if best.is_none_or(|(x, y)| i - a > y - x) {
+                        best = Some((a, i));
+                    }
+                }
+                out = best.filter(|_| ends_there).map(|(a, b)| if was.2 <= was.3 { (was.0, was.1, a, b) } else { (was.0, was.1, b, a) });
             }
-        self.arr_memo = out.and_then(|o| Some((o, song.tracks.get(o.2)?.uid, song.tracks.get(o.3)?.uid, edit_gen)));
+        self.arr_memo = out.and_then(|o| {
+            let ids = song.tracks.get(o.2.min(o.3)..=o.2.max(o.3))?.iter().map(|t| t.uid).collect();
+            Some((o, ids, edit_gen))
+        });
         out
     }
 
@@ -653,5 +683,37 @@ mod tests {
         song.tracks[0].arrangement[0].clip.notes.reverse();
         s.keep(&song, 2);
         assert!(s.notes().is_empty(), "reordered: the number would name another note");
+    }
+
+    /// A time selection holds only tracks that were in it: an end track moved away, or a track
+    /// put in between, takes no other track in (#1128).
+    #[test]
+    fn a_time_selection_never_grows_over_other_tracks() {
+        let song = |order: &[u64]| {
+            let mut s = Song::empty();
+            for (k, u) in order.iter().enumerate() {
+                s.add_track(TrackKind::Midi, k);
+                s.tracks[k].uid = *u;
+            }
+            s
+        };
+        let keep = |from: (usize, usize), after: &[u64]| {
+            let before = song(&[11, 12, 13, 14, 15, 16]);
+            let mut sel = Selection::default();
+            let now = Some((0.0, 16.0, from.0, from.1));
+            assert_eq!(sel.keep_arr_sel(now, &before, 1), now);
+            assert_eq!(sel.keep_arr_sel(now, &before, 1), now, "an idle frame");
+            sel.keep_arr_sel(now, &song(after), 2).map(|s| (s.2, s.3))
+        };
+        // tracks 1 and 2 selected, track 1 dragged to the end: one of them is left, not all six
+        let left = keep((0, 1), &[12, 13, 14, 15, 16, 11]);
+        assert_eq!(left, Some((0, 0)));
+        // one put in between
+        assert_eq!(keep((0, 2), &[11, 99, 12, 13, 14, 15, 16]), Some((2, 3)));
+        // moved together, or a middle one taken out: they stay
+        assert_eq!(keep((0, 1), &[13, 14, 11, 12, 15, 16]), Some((2, 3)));
+        assert_eq!(keep((2, 0), &[11, 13, 14, 15, 16]), Some((1, 0)));
+        // an end track gone: none
+        assert_eq!(keep((0, 1), &[12, 13, 14, 15, 16]), None);
     }
 }

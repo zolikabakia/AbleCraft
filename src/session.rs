@@ -1709,6 +1709,14 @@ impl App {
 
 
 impl App {
+    /// The tracks track `tr`'s menu works on: every picked one when it is among them, else it
+    /// alone (none for a return or Main).
+    pub(crate) fn menu_tracks(&self, tr: TrackRef) -> Vec<usize> {
+        let TrackRef::Track(ti) = tr else { return Vec::new() };
+        let picked = self.selected_tracks();
+        if picked.contains(&ti) { picked } else { vec![ti] }
+    }
+
     /// A track header's right-click menu, as the original lays it out for each kind of track:
     /// audio and MIDI tracks (edit, rename, freeze, insert, select, colours, assign, save as
     /// default), return tracks (edit, rename, insert, colours) and the Main track (insert,
@@ -1720,29 +1728,29 @@ impl App {
         let main = t.kind == TrackKind::Master;
         if !main {
             // (structural changes wait until the views are drawn: `after_frame`)
-            // (a group goes with every track inside it: Cut deletes them all, so they all come
-            // back on Paste)
-            let taken = match tr {
-                TrackRef::Track(i) if t.is_group => crate::app::Clipboard::Tracks(self.song.track_block(i)),
-                _ => crate::app::Clipboard::Track(t.clone()),
-            };
+            // (every picked track when this one is among them, as their keys do: only the one
+            // under the pointer was taken, though all stayed lit - #1164)
+            let picks = self.menu_tracks(tr);
             if item(ui, "Cut", &crate::commands::keys("edit.cut"), chan) {
-                self.clipboard = Some(taken.clone());
-                self.after_frame(move |a| a.delete_track(tr));
+                let picks = picks.clone();
+                self.after_frame(move |a| a.copy_tracks(&picks, true));
             }
             if item(ui, "Copy", &crate::commands::keys("edit.copy"), chan) {
-                self.clipboard = Some(taken);
-                self.notify(&format!("Copied {}", t.name));
+                self.copy_tracks(&picks, false);
             }
             if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), true) {
+                let picks = picks.clone();
                 self.after_frame(move |a| match tr {
-                    TrackRef::Track(i) => a.duplicate_track(i),
+                    TrackRef::Track(_) => a.duplicate_tracks(&picks),
                     TrackRef::Return(i) => a.duplicate_return(i),
                     TrackRef::Master => {}
                 });
             }
             if item(ui, "Delete", "Del", true) {
-                self.after_frame(move |a| a.delete_track(tr));
+                self.after_frame(move |a| match tr {
+                    TrackRef::Track(_) => a.delete_tracks(&picks),
+                    _ => a.delete_track(tr),
+                });
             }
             ui.separator();
             if item(ui, "Rename", &crate::commands::keys("edit.rename"), true) {
@@ -1817,8 +1825,7 @@ impl App {
         self.insert_track_items(ui);
         if let (true, TrackRef::Track(ti)) = (chan, tr) {
             // several picked tracks (Ctrl/Shift on the name plates) go into one group together
-            let picked = self.selected_tracks();
-            let many = picked.len() > 1 && picked.contains(&ti);
+            let many = self.menu_tracks(tr).len() > 1;
             if item(ui, "Group Tracks", &crate::commands::keys("edit.group"), true) {
                 self.after_frame(move |a| {
                     if !many {

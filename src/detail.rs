@@ -642,7 +642,7 @@ impl App {
             match act {
                 DevAct::None => {}
                 DevAct::Cut | DevAct::Copy => {
-                    self.clipboard = Some(crate::app::Clipboard::Device(d.clone()));
+                    self.set_clipboard(crate::app::Clipboard::Device(d.clone()));
                     self.notify(&format!("Copied {}", d.display_name()));
                     if act == DevAct::Cut {
                         out = Some(0);
@@ -1333,7 +1333,10 @@ impl App {
             }
         }
         // the playhead
-        if let Some(ph) = self.clip_playhead(sel, len) {
+        // (an unlinked envelope's own: it loops by itself from when the clip started, as the
+        // engine plays it - #1145)
+        let ph = if unl > 0.0 { self.clip_elapsed(sel).map(|el| el.rem_euclid(unl)) } else { self.clip_playhead(sel, len) };
+        if let Some(ph) = ph {
             let x = b2x(ph);
             p.line_segment([pos2(x, area.top()), pos2(x, area.bottom())], Stroke::new(1.0, crate::theme::g(255)));
         }
@@ -1358,32 +1361,37 @@ impl App {
                 egui::CursorIcon::Crosshair
             });
         }
-        if alt && li.is_some() {
-            if resp.drag_started()
-                && let Some(pos) = resp.interact_pointer_pos() {
-                    ui.ctx().data_mut(|d| d.insert_temp(curve_id, seg_at(pos.x)));
+        let alt_edit = alt && li.is_some();
+        // a drag stays what it was when it began: bending a line, or moving a point - with Alt let
+        // go first, the point dragged last, somewhere else, jumped to the pointer (#1144)
+        if resp.drag_started() {
+            let seg = resp.interact_pointer_pos().filter(|_| alt_edit).map(|pos| seg_at(pos.x));
+            ui.ctx().data_mut(|d| match seg {
+                Some(k) => {
+                    d.insert_temp(curve_id, k);
+                    d.remove::<usize>(drag_id);
                 }
-            if resp.dragged()
-                && let (Some(i), Some(Some(k))) = (li, ui.ctx().data(|d| d.get_temp::<Option<usize>>(curve_id)))
-                    && k + 1 < nc.envelopes[i].points.len() {
-                        let ps = &mut nc.envelopes[i].points;
-                        let rising = ps[k + 1].value >= ps[k].value;
-                        let d = resp.drag_delta().y / 80.0 * if rising { 1.0 } else { -1.0 };
-                        ps[k].curve = (ps[k].curve + d).clamp(-1.0, 1.0);
-                        changed = true;
-                    }
-            if resp.double_clicked()
+                None => d.remove::<Option<usize>>(curve_id),
+            });
+        }
+        let bending = ui.ctx().data(|d| d.get_temp::<Option<usize>>(curve_id));
+        if resp.dragged()
+            && let (Some(i), Some(Some(k))) = (li, bending)
+                && k + 1 < nc.envelopes[i].points.len() {
+                    let ps = &mut nc.envelopes[i].points;
+                    let rising = ps[k + 1].value >= ps[k].value;
+                    let d = resp.drag_delta().y / 80.0 * if rising { 1.0 } else { -1.0 };
+                    ps[k].curve = (ps[k].curve + d).clamp(-1.0, 1.0);
+                    changed = true;
+                }
+        if alt_edit
+            && resp.double_clicked()
                 && let (Some(i), Some(pos)) = (li, resp.interact_pointer_pos())
                     && let Some(k) = seg_at(pos.x)
                         && let Some(q) = nc.envelopes[i].points.get_mut(k) {
                             q.curve = 0.0;
                             changed = true;
                         }
-        }
-        if resp.drag_stopped() {
-            ui.ctx().data_mut(|d| d.remove::<Option<usize>>(curve_id));
-        }
-        let alt_edit = alt && li.is_some();
         // the value under the pointer
         if let Some(pos) = resp.hover_pos() {
             let v = y2v(pos.y);
@@ -1393,7 +1401,7 @@ impl App {
             };
             p.text(pos + vec2(10.0, -10.0), Align2::LEFT_BOTTOM, shown, egui::FontId::proportional(11.0), TEXT());
         }
-        if alt_edit {
+        if alt_edit || bending.is_some() {
             // (bending, above: no point is added or moved)
         } else if resp.double_clicked() {
             if let (Some(pos), Some(i)) = (resp.interact_pointer_pos(), li)
@@ -1430,7 +1438,7 @@ impl App {
                 ui.ctx().data_mut(|d| d.insert_temp(drag_id, k));
                 changed = true;
             }
-        if resp.dragged() && !alt_edit {
+        if resp.dragged() && bending.is_none() {
             let k = ui.ctx().data(|d| d.get_temp::<usize>(drag_id));
             let i = nc.envelopes.iter().position(|l| l.target == target);
             if let (Some(pos), Some(k), Some(i)) = (resp.interact_pointer_pos(), k, i) {
@@ -1448,6 +1456,12 @@ impl App {
                     changed = true;
                 }
             }
+        }
+        if resp.drag_stopped() {
+            ui.ctx().data_mut(|d| {
+                d.remove::<Option<usize>>(curve_id);
+                d.remove::<usize>(drag_id);
+            });
         }
         egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
             if crate::menus::ctx_item(ui, "Clear Envelope", "", li.is_some()) {
@@ -1476,11 +1490,21 @@ impl App {
             }
             return None;
         }
+        let el = self.clip_elapsed(sel)?;
+        self.clip_ref(sel).map(|c| crate::model::clip_pos(c, el).min(len.max(0.25)))
+    }
+
+    /// How long the selected clip has played since it started (from its beginning, for a piece
+    /// in the Arrangement), in beats: the engine's own count (`engine::clip_env_at`).
+    fn clip_elapsed(&self, sel: ClipSel) -> Option<f64> {
+        if !self.rv.playing {
+            return None;
+        }
         match sel {
             ClipSel::Slot(t, s) => {
                 let uid = self.song.tracks.get(t)?.uid;
                 let ps = self.rv.tracks.get(&uid)?.playing?;
-                (ps.slot == s).then(|| self.clip_ref(sel).map(|c| crate::model::clip_pos(c, (self.rv.clock - ps.origin).max(0.0))).unwrap_or(0.0).min(len.max(0.25)))
+                (ps.slot == s).then(|| (self.rv.clock - ps.origin).max(0.0))
             }
             ClipSel::Arr(t, i) => {
                 let tr = self.song.tracks.get(t)?;
@@ -1488,7 +1512,7 @@ impl App {
                     return None;
                 }
                 let a = tr.arrangement.get(i)?;
-                (self.rv.beat >= a.start && self.rv.beat < a.start + a.len).then(|| crate::model::clip_pos(&a.clip, self.rv.beat - a.start + a.offset).min(len.max(0.25)))
+                (self.rv.beat >= a.start && self.rv.beat < a.start + a.len).then_some(self.rv.beat - a.start + a.offset)
             }
         }
     }
@@ -1524,6 +1548,9 @@ impl App {
         let b2x = |b: f64| r.left() + (b / len) as f32 * r.width();
         let x2b = |x: f32| ((x - r.left()) / r.width()) as f64 * len;
         if clip.warp {
+            // (put in before the markers, which lie on top of it: after them it took their
+            // double-clicks, and a second marker came instead of the one going - #1143)
+            let bg = crate::craftpress::press_sense(ui, Id::new("warp_bg"), r, "Audio Clip", Sense::click());
             // the markers: a yellow tab along the top and a line through the waveform
             let marker_col = Color32::from_rgb(236, 200, 60);
             let mut grabbed: Option<(usize, egui::Response)> = None;
@@ -1550,12 +1577,12 @@ impl App {
                     let free = ui.input(|i| i.modifiers.shift);
                     let b = x2b(pp.x);
                     let b = if free { b } else { (b * 4.0).round() / 4.0 };
+                    let was = clip.warp_markers.clone();
                     crate::model::move_warp_marker(clip, k, b);
-                    changed = true;
+                    changed |= clip.warp_markers != was;
                 }
             }
             // a double-click elsewhere adds one (on the sixteenth grid unless Shift is held)
-            let bg = crate::craftpress::press_sense(ui, Id::new("warp_bg"), r, "Audio Clip", Sense::click());
             if bg.double_clicked() && !changed
                 && let Some(pp) = bg.interact_pointer_pos() {
                     let free = ui.input(|i| i.modifiers.shift);
@@ -2005,12 +2032,12 @@ impl App {
         let pg = self.pr_grid.max(1.0 / 32.0);
         let snapb = |b: f64| if free { (b * 64.0).round() / 64.0 } else { (b / pg).round() * pg };
         if let Some(pp) = r_s.interact_pointer_pos().filter(|_| r_s.dragged()) {
-            clip.loop_start = snapb(x2b(pp.x)).clamp(0.0, clip.length - pg.min(clip.length * 0.5));
-            changed = true;
+            let to = snapb(x2b(pp.x)).clamp(0.0, clip.length - pg.min(clip.length * 0.5));
+            changed |= crate::model::moved(&mut clip.loop_start, to);
         }
         if let Some(pp) = r_e.interact_pointer_pos().filter(|_| r_e.dragged()) {
-            clip.length = snapb(x2b(pp.x)).max(clip.loop_start + pg.min(1.0));
-            changed = true;
+            let to = snapb(x2b(pp.x)).max(clip.loop_start + pg.min(1.0));
+            changed |= crate::model::moved(&mut clip.length, to);
         }
         let grab_id = Id::new("pr_loop_grab");
         if r_m.drag_started()
@@ -2021,9 +2048,10 @@ impl App {
             let grab: f64 = ui.ctx().data(|d| d.get_temp(grab_id).unwrap_or(0.0));
             let span = clip.length - clip.loop_start;
             let ns = snapb(x2b(pp.x) - grab).max(0.0);
-            clip.loop_start = ns;
-            clip.length = ns + span;
-            changed = true;
+            if crate::model::moved(&mut clip.loop_start, ns) {
+                clip.length = ns + span;
+                changed = true;
+            }
         }
         // the start marker: a small flag on the ruler's upper half showing where launching
         // the clip begins playback; drag it along the ruler
@@ -2041,8 +2069,8 @@ impl App {
             }
             self.hint(&r_st, "Start Marker", "Where the clip starts playing when it is launched. Drag along the ruler (Shift: off the grid); the clip panel's Start follows.");
             if let Some(pp) = r_st.interact_pointer_pos().filter(|_| r_st.dragged()) {
-                clip.start_marker = snapb(x2b(pp.x)).clamp(0.0, (clip.length - pg.min(clip.length * 0.5)).max(0.0));
-                changed = true;
+                let to = snapb(x2b(pp.x)).clamp(0.0, (clip.length - pg.min(clip.length * 0.5)).max(0.0));
+                changed |= crate::model::moved(&mut clip.start_marker, to);
             }
         }
         // the End marker (Loop off): a flag pointing left where the clip stops playing
@@ -2060,8 +2088,8 @@ impl App {
                 }
                 self.hint(&r_en, "End Marker", "Where the clip stops playing while Loop is off. Drag along the ruler (Shift: off the grid); the clip panel's End follows.");
                 if let Some(pp) = r_en.interact_pointer_pos().filter(|_| r_en.dragged()) {
-                    clip.end_marker = snapb(x2b(pp.x)).max(clip.start_marker + pg.min(1.0));
-                    changed = true;
+                    let to = snapb(x2b(pp.x)).max(clip.start_marker + pg.min(1.0));
+                    changed |= crate::model::moved(&mut clip.end_marker, to);
                 }
             }
         }
@@ -2281,20 +2309,8 @@ impl App {
         } else if let Some((ou, old)) = self.pr_key.take() {
             self.engine.lock().live.push(crate::engine::LiveEv { track: ou, on: false, pitch: old, vel: 0, id: 0 });
         }
-        // (a note pressed sounds until the mouse is let go; others for a quarter second)
-        let mouse_down = ui.input(|i| i.pointer.primary_down());
-        if self.pr_audition_held && !mouse_down {
-            self.pr_audition_held = false;
-            if let Some((u, pitch, _)) = self.pr_audition.take() {
-                self.engine.lock().live.push(crate::engine::LiveEv { track: u, on: false, pitch, vel: 0, id: 0 });
-            }
-        }
-        if let Some((u, pitch, t0)) = self.pr_audition
-            && !self.pr_audition_held
-            && now_t - t0 > 0.25 {
-                self.engine.lock().live.push(crate::engine::LiveEv { track: u, on: false, pitch, vel: 0, id: 0 });
-                self.pr_audition = None;
-            }
+        // (a note pressed sounds until the mouse is let go; others for a quarter second: ended in
+        // `release_stuck_notes`, whatever is on screen by then)
 
         // multi-clip editing: the other picked arrangement clips' notes, greyed, where they fall
         // against this clip in the song; a click on one brings its clip into focus
@@ -2302,7 +2318,9 @@ impl App {
         if let ClipSel::Arr(ft, fi) = sel {
             let focus = self.song.tracks.get(ft).and_then(|t| t.arrangement.get(fi)).map(|a| a.start - a.offset);
             if let (Some(origin), false) = (focus, self.sel.multi().is_empty()) {
-                let click = ui.input(|i| if i.pointer.primary_clicked() { i.pointer.interact_pos() } else { None });
+                // (a click the empty grid itself got: one on the piano keys, the clip panel, a
+                // menu or this clip's own note, over a long grey note, switched clips - #1146)
+                let click = bresp.interact_pointer_pos().filter(|_| bresp.clicked());
                 for &(ot, oi) in self.sel.multi() {
                     if (ot, oi) == (ft, fi) {
                         continue;
@@ -2689,10 +2707,11 @@ impl App {
                     let d: i32 = if up { 1 } else { -1 };
                     for k in self.sel.notes().clone() {
                         if let Some(n) = clip.notes.get_mut(k) {
-                            n.vel = (n.vel as i32 + d).clamp(1, 127) as u8;
+                            let v = (n.vel as i32 + d).clamp(1, 127) as u8;
+                            changed |= v != n.vel;
+                            n.vel = v;
                         }
                     }
-                    changed = true;
                 }
                 (false, false, false, false)
             } else if ctrl {
@@ -2716,9 +2735,17 @@ impl App {
             } else {
                 (up, dn, lf, rt)
             };
+            // (one step for all of them, short enough for the first to reach its limit: each
+            // stopped there by itself, which flattened a chord or a phrase for good - #1147. An
+            // octave that doesn't fit isn't taken: part of one would change the notes' names)
+            let picked = || self.sel.notes().iter().filter_map(|&k| clip.notes.get(k));
+            let (low, high) = picked().fold((127, 0), |(l, h), n| (l.min(n.pitch as i32), h.max(n.pitch as i32)));
             let dp = (if up { 1 } else if dn { -1 } else { 0 }) * if sh { 12 } else { 1 };
+            let dp = if low + dp < 0 || high + dp > 127 { 0 } else { dp };
             let dt = if rt { g } else if lf { -g } else { 0.0 };
-            if dp != 0 || dt != 0.0 {
+            let room = picked().map(|n| if sh { n.len - MIN_NOTE_LEN } else { n.start }).fold(f64::MAX, f64::min).max(0.0);
+            let dt = if dt < 0.0 { dt.max(-room) } else { dt };
+            if dp != 0 || dt.abs() > 1e-9 {
                 let mut heard = None;
                 for k in self.sel.notes().clone() {
                     if let Some(n) = clip.notes.get_mut(k) {
@@ -3435,6 +3462,7 @@ mod note_press_tests {
             };
             let input = egui::RawInput { events, time: Some(k as f64 * 0.06), screen_rect: Some(area), ..Default::default() };
             ctx.run_ui(input, |ui| {
+                app.release_stuck_notes(ui.ctx());
                 let _ = app.piano_roll(ui, area, &mut clip, ClipSel::Slot(t, 0));
             }).drop_without_applying_deltas();
             out.push(app.engine.lock().live.drain(..).map(|e| format!("{}{}", if e.on { "on" } else { "off" }, e.pitch)).collect());
@@ -3884,5 +3912,279 @@ mod unknown_device_drag_tests {
         drop(view);
         let now: Vec<u64> = app.song.tracks[t].devices.iter().map(|d| d.uid).collect();
         assert_eq!(now, vec![uids[0], uids[1], uids[3], uids[2]], "the chorus went to the end");
+    }
+}
+
+/// The clip editors as a person uses them (cycle 14): warp markers, envelopes, grey notes, arrow
+/// keys, the loop brace and what is heard.
+#[cfg(test)]
+mod editor_use_tests {
+    use super::*;
+    use crate::model::{Clip, Note};
+    use crate::testui::Harness;
+
+    fn note(pitch: u8, start: f64, len: f64) -> Note {
+        Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
+    }
+
+    /// `clip` on a new track's Arrangement lane, picked, in the clip editor, drawn twice.
+    fn shown(clip: Clip, tab: u8) -> (App, Harness, usize) {
+        let mut app = App::for_tests();
+        let kind = if clip.is_audio() { TrackKind::Audio } else { TrackKind::Midi };
+        let t = app.song.add_track(kind, 0);
+        let len = clip.length;
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, len, clip)];
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+        app.detail = DetailMode::Clip;
+        app.clip_tab = tab;
+        app.clip_env_target = AutoTarget::Volume;
+        let mut h = Harness::new(1400.0, 500.0);
+        frame(&mut app, &mut h, vec![]);
+        frame(&mut app, &mut h, vec![]);
+        app.finish_edit();
+        (app, h, t)
+    }
+
+    fn frame(app: &mut App, h: &mut Harness, events: Vec<egui::Event>) {
+        h.frame(events, &mut |ui: &mut egui::Ui| {
+            app.release_stuck_notes(ui.ctx());
+            app.detail_view(ui)
+        });
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    fn clip_of(app: &App, t: usize) -> &Clip {
+        &app.song.tracks[t].arrangement[0].clip
+    }
+
+    /// A double-click on a warp marker takes it away, on the sixteenth grid or off it (#1143).
+    #[test]
+    fn a_double_click_takes_a_warp_marker_away() {
+        for beat in [2.0, 1.1] {
+            let mut c = Clip::midi("loop", [90, 90, 90], 4.0);
+            let data = crate::model::AudioData::new(48_000.0, vec![vec![0.1; 96_000]; 2]);
+            c.audio = Some(crate::model::AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(data)) });
+            c.warp = true;
+            c.warp_bpm = 120.0;
+            c.warp_markers = vec![[0.0, 0.0], [beat, beat * 0.5], [3.5, 1.75]];
+            let (mut app, mut h, t) = shown(c, 0);
+            let at = h.rect_of(Id::new(("warpmk", 1usize))).expect("the marker").center();
+            for _ in 0..2 {
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+                frame(&mut app, &mut h, vec![button(at, true)]);
+                frame(&mut app, &mut h, vec![button(at, false)]);
+            }
+            let left: Vec<f64> = clip_of(&app, t).warp_markers.iter().map(|m| m[0]).collect();
+            assert_eq!(left, [0.0, 3.5], "the marker at {beat}");
+            // (elsewhere a double-click still adds one; a while later, or it is a third click)
+            for _ in 0..12 {
+                frame(&mut app, &mut h, vec![]);
+            }
+            let bg = h.rect_of(Id::new("warp_bg")).expect("the waveform");
+            let at = egui::pos2(bg.left() + bg.width() * 0.25, bg.center().y);
+            for _ in 0..2 {
+                frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
+                frame(&mut app, &mut h, vec![button(at, true)]);
+                frame(&mut app, &mut h, vec![button(at, false)]);
+            }
+            assert_eq!(clip_of(&app, t).warp_markers.len(), 3);
+        }
+    }
+
+    fn enveloped(values: &[f32], unlinked: f64) -> Clip {
+        let mut c = Clip::midi("e", [90, 90, 90], (values.len() - 1) as f64);
+        let points = values.iter().enumerate().map(|(k, v)| AutoPoint { beat: k as f64, value: *v, curve: 0.0 }).collect();
+        c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points, unlinked }];
+        c
+    }
+
+    /// Alt let go in the middle of bending a line: the line stays what is bent, and the point
+    /// dragged last stays where it is (#1144).
+    #[test]
+    fn letting_go_of_alt_while_bending_moves_no_point() {
+        let (mut app, mut h, t) = shown(enveloped(&[0.5, 0.5, 0.2, 0.8, 0.2], 0.0), 1);
+        let area = h.rect_of(Id::new("cenv_area")).expect("the envelope");
+        let at = |beat: f32, v: f32| egui::pos2(area.left() + area.width() * beat / 4.0, area.bottom() - v * area.height());
+        let drag = |app: &mut App, h: &mut Harness, from: egui::Pos2, to: egui::Pos2, alt: (bool, bool)| {
+            h.mods.alt = alt.0;
+            frame(app, h, vec![egui::Event::PointerMoved(from)]);
+            frame(app, h, vec![button(from, true)]);
+            // (the drag starts where the pointer is once it has moved far enough: still near)
+            frame(app, h, vec![egui::Event::PointerMoved(from + vec2(0.0, if to.y < from.y { -6.5 } else { 6.5 }))]);
+            frame(app, h, vec![egui::Event::PointerMoved(from.lerp(to, 0.5))]);
+            h.mods.alt = alt.1;
+            frame(app, h, vec![egui::Event::PointerMoved(to)]);
+            frame(app, h, vec![button(to, false)]);
+            h.mods.alt = false;
+            frame(app, h, vec![]);
+        };
+        // point 1 dragged first
+        drag(&mut app, &mut h, at(1.0, 0.5), at(1.0, 0.7), (false, false));
+        let before = clip_of(&app, t).envelopes[0].points.clone();
+        assert!((before[1].value - 0.7).abs() < 0.02, "point 1 moved: {before:?}");
+        // then the line between points 2 and 3 bent, Alt let go first
+        drag(&mut app, &mut h, at(2.5, 0.9), at(2.5, 0.5), (true, false));
+        let after = &clip_of(&app, t).envelopes[0].points;
+        assert!(after[2].curve.abs() > 0.1, "the line is bent: {after:?}");
+        for (a, b) in after.iter().zip(&before) {
+            assert_eq!((a.beat, a.value), (b.beat, b.value), "no point moved: {after:?}");
+        }
+    }
+
+    /// The playhead over an envelope with a loop of its own runs round that loop (#1145).
+    #[test]
+    fn an_unlinked_envelopes_playhead_runs_in_its_own_loop() {
+        let mut c = enveloped(&[0.5, 0.5, 0.5, 0.5, 0.5], 4.0);
+        c.length = 16.0;
+        let (mut app, h, t) = shown(c, 1);
+        app.rv.playing = true;
+        app.rv.beat = 9.0;
+        let area = h.rect_of(Id::new("cenv_area")).expect("the envelope");
+        let mut clip = clip_of(&app, t).clone();
+        let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1400.0, 500.0));
+        // (drawn in a place of its own: its area is asked for again there)
+        let ctx = egui::Context::default();
+        let mut at = None;
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(whole), ..Default::default() }, |ui| {
+                let _ = app.clip_envelopes(ui, whole, &mut clip, ClipSel::Arr(t, 0));
+                at = ui.ctx().read_response(Id::new("cenv_area")).map(|r| r.rect);
+            });
+            out.textures_delta.clear();
+            if let Some(a) = at {
+                let x = a.left() + a.width() / 4.0;
+                let white = crate::theme::g(255);
+                let lines: Vec<f32> = out
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::LineSegment { points, stroke } if stroke.color == white && points[0].x == points[1].x => Some(points[0].x),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(lines.iter().any(|l| (l - x).abs() < 1.0), "beat 9 is beat 1 of its third time round: {lines:?}, wanted {x}");
+            }
+        }
+        assert!(at.is_some() && area.width() > 0.0);
+    }
+
+    /// Arrow keys move the picked notes together: at the edge none is left behind, so the way
+    /// back brings the phrase back (#1147); a press that moves nothing is no edit (#1166).
+    #[test]
+    fn arrow_keys_keep_a_phrases_shape() {
+        let mut c = Clip::midi("n", [90, 90, 90], 8.0);
+        c.notes = vec![note(120, 0.5, 1.0), note(125, 1.5, 0.5)];
+        let (mut app, mut h, t) = shown(c, 0);
+        app.pr_grid = 1.0;
+        app.pr_focus = true;
+        app.sel.set_notes(vec![0, 1]);
+        let key = |app: &mut App, h: &mut Harness, key: egui::Key, shift: bool| {
+            h.mods.shift = shift;
+            let modifiers = h.mods;
+            app.pr_focus = true;
+            frame(app, h, vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]);
+            frame(app, h, vec![egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers }]);
+            app.finish_edit();
+        };
+        let at = |app: &App| clip_of(app, t).notes.iter().map(|n| (n.pitch, n.start, n.len)).collect::<Vec<_>>();
+        key(&mut app, &mut h, egui::Key::ArrowLeft, false);
+        assert_eq!(at(&app), [(120, 0.0, 1.0), (125, 1.0, 0.5)], "half a beat for both");
+        let steps = app.undo_steps().0;
+        key(&mut app, &mut h, egui::Key::ArrowLeft, false);
+        key(&mut app, &mut h, egui::Key::ArrowUp, true);
+        assert_eq!((at(&app), app.undo_steps().0), (vec![(120, 0.0, 1.0), (125, 1.0, 0.5)], steps), "no room: no edit");
+        key(&mut app, &mut h, egui::Key::ArrowUp, false);
+        key(&mut app, &mut h, egui::Key::ArrowUp, false);
+        key(&mut app, &mut h, egui::Key::ArrowUp, false);
+        assert_eq!(at(&app).iter().map(|n| n.0).collect::<Vec<_>>(), [122, 127], "the chord keeps its shape");
+    }
+
+    /// With two clips picked, a click on the piano keys at the height of the other clip's long
+    /// note keeps the editor where it is; one on the note in the grid goes to its clip (#1146).
+    #[test]
+    fn only_a_click_in_the_grid_goes_to_the_other_clip() {
+        let mut c = Clip::midi("mine", [90, 90, 90], 8.0);
+        c.notes = vec![note(60, 0.0, 1.0)];
+        let (mut app, mut h, t) = shown(c, 0);
+        let mut o = Clip::midi("other", [90, 90, 90], 8.0);
+        o.notes = (40..80).map(|p| note(p, 0.0, 8.0)).collect();
+        let u = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
+        app.song.tracks[u].arrangement = vec![ArrClip::new(0.0, 8.0, o)];
+        app.changed();
+        app.finish_edit();
+        // (scrolled, so the grey notes start left of the grid)
+        app.pr_zoom = 4.0;
+        app.pr_scroll = 2.0;
+        app.sel.set_multi(vec![(t, 0), (u, 0)]);
+        frame(&mut app, &mut h, vec![]);
+        frame(&mut app, &mut h, vec![]);
+        app.pr_scroll = 2.0;
+        frame(&mut app, &mut h, vec![]);
+        let grid = h.rect_of(Id::new("pr_bg")).expect("the grid");
+        let click = |app: &mut App, h: &mut Harness, at: egui::Pos2| {
+            frame(app, h, vec![egui::Event::PointerMoved(at)]);
+            frame(app, h, vec![button(at, true)]);
+            frame(app, h, vec![button(at, false)]);
+            frame(app, h, vec![]);
+        };
+        for dx in [5.0, 20.0, 40.0] {
+            click(&mut app, &mut h, egui::pos2(grid.left() - dx, grid.center().y));
+            assert_eq!(app.sel.clip(), Some(ClipSel::Arr(t, 0)), "{dx} left of the grid");
+        }
+        click(&mut app, &mut h, grid.center());
+        assert_eq!(app.sel.clip(), Some(ClipSel::Arr(u, 0)), "in the grid");
+    }
+
+    /// A note heard from the note editor ends when the mouse is let go, whatever is shown by
+    /// then (#1150).
+    #[test]
+    fn a_heard_note_ends_when_the_editor_is_gone() {
+        let mut app = App::for_tests();
+        let ctx = egui::Context::default();
+        let run = |app: &mut App, time: f64, events: Vec<egui::Event>| {
+            ctx.run_ui(egui::RawInput { events, time: Some(time), focused: true, ..Default::default() }, |ui| app.release_stuck_notes(ui.ctx())).drop_without_applying_deltas();
+            let evs: Vec<(u8, bool)> = app.engine.lock().live.drain(..).map(|e| (e.pitch, e.on)).collect();
+            evs
+        };
+        let at = pos2(5.0, 5.0);
+        run(&mut app, 0.0, vec![egui::Event::PointerMoved(at)]);
+        run(&mut app, 0.1, vec![button(at, true)]);
+        app.pr_audition = Some((7, 64, 0.1));
+        app.pr_audition_held = true;
+        assert!(run(&mut app, 1.0, vec![]).is_empty(), "held: it sounds on");
+        assert_eq!(run(&mut app, 1.1, vec![button(at, false)]), [(64, false)]);
+        assert!(app.pr_audition.is_none() && !app.pr_audition_held);
+        // one that isn't held: a quarter second
+        app.pr_audition = Some((7, 65, 2.0));
+        assert!(run(&mut app, 2.1, vec![]).is_empty());
+        assert_eq!(run(&mut app, 2.4, vec![]), [(65, false)]);
+    }
+
+    /// Pressing on the clip's loop brace and holding still is no edit; moving it is (#1166).
+    #[test]
+    fn a_loop_brace_held_still_is_no_edit() {
+        let mut c = Clip::midi("n", [90, 90, 90], 8.0);
+        c.loop_start = 2.0;
+        c.length = 4.0;
+        let (mut app, mut h, t) = shown(c, 0);
+        app.pr_grid = 1.0;
+        let brace = h.rect_of(Id::new("pr_loop_m")).expect("the brace").center();
+        let changes = app.changes;
+        frame(&mut app, &mut h, vec![egui::Event::PointerMoved(brace)]);
+        frame(&mut app, &mut h, vec![button(brace, true)]);
+        // (less than half a grid step)
+        frame(&mut app, &mut h, vec![egui::Event::PointerMoved(brace + vec2(8.0, 0.0))]);
+        frame(&mut app, &mut h, vec![egui::Event::PointerMoved(brace + vec2(9.0, 0.0))]);
+        app.finish_edit();
+        assert_eq!((app.changes, clip_of(&app, t).loop_start), (changes, 2.0));
+        frame(&mut app, &mut h, vec![egui::Event::PointerMoved(brace + vec2(400.0, 0.0))]);
+        frame(&mut app, &mut h, vec![button(brace + vec2(400.0, 0.0), false)]);
+        app.finish_edit();
+        assert!(clip_of(&app, t).loop_start > 2.0 && app.changes > changes, "a real move is one");
     }
 }

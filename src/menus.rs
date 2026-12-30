@@ -402,10 +402,12 @@ impl App {
             self.redo();
         }
         ui.separator();
-        if item(ui, "Cut", &crate::commands::keys("edit.cut"), has_clip) {
+        // (a picked device or picked tracks are copied too - #1155)
+        let can_copy = has_clip || self.sel.device().is_some() || (track_sel && self.tracks_picked());
+        if item(ui, "Cut", &crate::commands::keys("edit.cut"), can_copy) {
             self.copy(true);
         }
-        if item(ui, "Copy", &crate::commands::keys("edit.copy"), has_clip) {
+        if item(ui, "Copy", &crate::commands::keys("edit.copy"), can_copy) {
             self.copy(false);
         }
         if item(ui, "Paste", &crate::commands::keys("edit.paste"), self.clipboard.is_some()) {

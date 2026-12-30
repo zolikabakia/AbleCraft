@@ -84,10 +84,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Also mark the `midi_to` target, the tracks whose `midi_from` is the soloed track, and where their sound goes.
 
-### - [ ] 1128. After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected (Medium)
+### - [x] 1128. After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. The time selection remembers every track in it by id and keeps the most of them still side by side; #925's fix remembered only its two ends.
+- **To verify:** `selkeep::tests::a_time_selection_never_grows_over_other_tracks`
 
 `src/selkeep.rs:179`: `keep_arr_sel` remembers only the first and last track by id and rebuilds the range between their new places. A track inserted between them is taken in the same way. Example: Select bars 1-4 on tracks 1 and 2, then drag track 1 to the end of an 8-track Set. The selection now runs from the new place of track 2 to that of track 1, which is all 8 tracks. Delete or Consolidate then hits clips on six tracks the person never picked, the harm #925 was meant to stop.
 
@@ -192,10 +194,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Compare the settled tempo with the tempo in force (pass it to `feed`), or clear `self.tempo` whenever the tempo is changed elsewhere or an estimate is dropped.
 
-### - [ ] 1138. The Navigate menu's Previous and Next can select a track that isn't shown (Low)
+### - [x] 1138. The Navigate menu's Previous and Next can select a track that isn't shown (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-30 13:26 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
+- **Fixed:** 2026-12-30 15:18 UTC. Next and Previous step through the tracks that show (`visible_tracks`).
+- **To verify:** `app::picked_things_tests::next_and_previous_pick_only_tracks_that_show`
 
 `src/actions.rs:212`: `select_neighbor_track` steps through every track index and doesn't skip the members of a folded group, unlike the Shift picks, which use `visible_tracks`. Example: A folded group holds tracks 3 to 6 and the group track is selected. Choosing Next selects hidden track 3, so no name plate shows as selected. Solo, Arm, Rename or a pasted device then works on a track the person can't see.
 

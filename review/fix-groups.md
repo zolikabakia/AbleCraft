@@ -301,33 +301,33 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Act on exactly what is picked and paste where the mark is.
 
-- #1128 (Medium): After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected
-- #1138 (Low): The Navigate menu's Previous and Next can select a track that isn't shown
-- #1142 (Medium): Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste
-- #1148 (Medium): Delete can remove a locator picked earlier instead of the track or device picked since
-- #1149 (Medium): A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline
-- #1152 (Medium): Pasted notes ignore the insert mark set in the note editor
-- #1153 (Medium): A clip pasted into the Arrangement can land away from the insert marker
-- #1154 (Medium): Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight
-- #1155 (Medium): The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title
-- #1157 (Medium): Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker
-- #1158 (Low): A pasted clip can play with another groove than the one it was copied with
-- #1164 (Medium): With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked
-- #1176 (Medium): A Rename dialog left open while a Set finishes loading renames something in the new Set
+- #1128 (Medium - fixed, not yet verified): After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected
+- #1138 (Low - fixed, not yet verified): The Navigate menu's Previous and Next can select a track that isn't shown
+- #1142 (Medium - fixed, not yet verified): Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste
+- #1148 (Medium - fixed, not yet verified): Delete can remove a locator picked earlier instead of the track or device picked since
+- #1149 (Medium - fixed, not yet verified): A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline
+- #1152 (Medium - fixed, not yet verified): Pasted notes ignore the insert mark set in the note editor
+- #1153 (Medium - fixed, not yet verified): A clip pasted into the Arrangement can land away from the insert marker
+- #1154 (Medium - fixed, not yet verified): Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight
+- #1155 (Medium - fixed, not yet verified): The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title
+- #1157 (Medium - fixed, not yet verified): Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker
+- #1158 (Low - fixed, not yet verified): A pasted clip can play with another groove than the one it was copied with
+- #1164 (Medium - fixed, not yet verified): With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked
+- #1176 (Medium - fixed, not yet verified): A Rename dialog left open while a Set finishes loading renames something in the new Set
 
 ## 85. Note, envelope and marker editing (6 Medium, 3 Low)
 
 **Shared fix:** Handles win over backgrounds, drags keep their mode, nothing counts as an edit unless it changed.
 
-- #1143 (Medium): Double-clicking a warp marker does not remove it, although its hint says it does
-- #1144 (Medium): Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer
-- #1145 (Low): The playhead over an unlinked clip envelope shows the wrong place
-- #1146 (Medium): With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip
-- #1147 (Medium): Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it
-- #1150 (Medium): A note being heard from the note editor can sound without end when the editor goes away
-- #1151 (Medium): Capture MIDI loses the notes that are still held when it is pressed
-- #1163 (Low): Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked
-- #1166 (Low): Actions that change nothing still add an undo step, mark the Set modified and clear Redo
+- #1143 (Medium - fixed, not yet verified): Double-clicking a warp marker does not remove it, although its hint says it does
+- #1144 (Medium - fixed, not yet verified): Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer
+- #1145 (Low - fixed, not yet verified): The playhead over an unlinked clip envelope shows the wrong place
+- #1146 (Medium - fixed, not yet verified): With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip
+- #1147 (Medium - fixed, not yet verified): Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it
+- #1150 (Medium - fixed, not yet verified): A note being heard from the note editor can sound without end when the editor goes away
+- #1151 (Medium - fixed, not yet verified): Capture MIDI loses the notes that are still held when it is pressed
+- #1163 (Low - fixed, not yet verified): Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked
+- #1166 (Low - fixed, not yet verified): Actions that change nothing still add an undo step, mark the Set modified and clear Redo
 
 ## 86. Script editor (3 Medium, 3 Low)
 

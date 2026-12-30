@@ -1080,21 +1080,27 @@ impl App {
                     self.drag = None;
                 }
                 Drag::LoopMove { grab } if down => {
-                    self.song.loop_start = snap(pointer_beat - grab).max(0.0);
-                    self.changed();
+                    // (each only when it moved: held still, or moved by less than a grid step,
+                    // it made an undo step and took Redo away - #1166)
+                    if crate::model::moved(&mut self.song.loop_start, snap(pointer_beat - grab).max(0.0)) {
+                        self.changed();
+                    }
                 }
                 Drag::LoopStart if down => {
                     let end = self.song.loop_start + self.song.loop_len;
                     // (`min`/`max`, not `clamp`: a loop shorter than a grid step can't panic)
                     let ns = snap(pointer_beat).min(end - grid.min(end)).max(0.0);
-                    self.song.loop_start = ns;
-                    self.song.loop_len = end - ns;
-                    self.changed();
+                    if crate::model::moved(&mut self.song.loop_start, ns) {
+                        self.song.loop_len = end - ns;
+                        self.changed();
+                    }
                 }
                 Drag::LoopEnd if down => {
                     let ne = snap(pointer_beat).max(self.song.loop_start + grid);
-                    self.song.loop_len = ne - self.song.loop_start;
-                    self.changed();
+                    let len = ne - self.song.loop_start;
+                    if crate::model::moved(&mut self.song.loop_len, len) {
+                        self.changed();
+                    }
                 }
                 Drag::AutoPoint { tr, li, idx, area } if down => {
                     if let Some(p) = hover {
@@ -2440,9 +2446,15 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 self.add_auto_point(tr, target, snap(x2b(pos.x)).max(0.0), y2v(pos.y));
             }
         self.hint(&lresp, "Automation Lane", "Double-click to drop a point; drag points to shape the movement; double-click a point to remove it. Alt+drag a line between two points to bend it into a curve; Alt+double-click straightens it. Right-click for more options.");
+        // (where it was right-clicked: the pointer is on the menu's row by the time it is
+        // clicked - #1163)
+        let menu_id = Id::new(("autolane_at", uid));
+        if let Some(pos) = lresp.interact_pointer_pos().filter(|_| lresp.secondary_clicked()) {
+            ui.ctx().data_mut(|d| d.insert_temp(menu_id, pos));
+        }
         egui::Popup::context_menu(&lresp).style(crate::menus::dark_menu).show(|ui| {
             if ui.button("Add Point Here").clicked() {
-                if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+                if let Some(pos) = ui.ctx().data(|d| d.get_temp::<egui::Pos2>(menu_id)) {
                     self.add_auto_point(tr, target, snap(x2b(pos.x)).max(0.0), y2v(pos.y));
                 }
                 ui.close();
@@ -3658,6 +3670,66 @@ mod menu_delete_tests {
         assert!((free - 1.4).abs() < 1e-3, "Snap off: the point is where it was put ({free})");
         let snapped = beat_of_new_point(true);
         assert!((snapped - 1.4).abs() > 0.01 && (snapped / 0.0625 - (snapped / 0.0625).round()).abs() < 1e-9, "Snap on: on a grid line ({snapped})");
+    }
+
+    /// Add Point Here puts the point where the lane was right-clicked, not under the menu's row
+    /// (#1163).
+    #[test]
+    fn add_point_here_is_where_the_right_click_was() {
+        let (mut app, mut h) = arrange();
+        let a = app.song.add_track(TrackKind::Midi, 0);
+        let uid = app.song.tracks[a].uid;
+        app.auto_show.insert(uid);
+        app.arr_snap = false;
+        app.finish_edit();
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        drop(view);
+        let lane = lane_of(&app, a);
+        let auto = h.rect_of(egui::Id::new(("autolane", uid))).expect("the automation lane");
+        let at = egui::pos2(x_of(&app, lane, 3.3), auto.center().y);
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.click(at, true, &mut view);
+        assert!(h.click_label("Add Point Here", &mut view), "the menu opened");
+        drop(view);
+        let pts: Vec<f64> = app.song.tracks[a].auto.iter().flat_map(|l| l.points.iter().map(|p| p.beat)).collect();
+        assert!(pts.iter().any(|b| (b - 3.3).abs() < 0.05), "at beat 3.3: {pts:?}");
+    }
+
+    /// The Arrangement's loop brace pressed and moved by less than a grid step is no edit (#1166).
+    #[test]
+    fn the_loop_brace_held_still_is_no_edit() {
+        let (mut app, mut h) = arrange();
+        app.song.add_track(TrackKind::Midi, 0);
+        app.song.loop_start = 4.0;
+        app.song.loop_len = 8.0;
+        app.finish_edit();
+        app.arr_snap = true;
+        let changes = app.changes;
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        drop(view);
+        for d in [Drag::LoopMove { grab: 0.0 }, Drag::LoopStart, Drag::LoopEnd] {
+            let lane = lane_of(&app, 0).left();
+            let beat = if matches!(d, Drag::LoopEnd) { 12.0 } else { 4.0 };
+            let at = egui::pos2(lane + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom + 1.0, 40.0);
+            let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![press(true)], &mut view);
+            drop(view);
+            app.drag = Some(d);
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            drop(view);
+            app.drag = None;
+            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+            h.frame(vec![press(false)], &mut view);
+        }
+        app.finish_edit();
+        assert_eq!((app.changes, app.song.loop_start, app.song.loop_len), (changes, 4.0, 8.0));
     }
 
     /// A double-click on a track's lower edge in the Arrangement puts it back at its usual

@@ -2944,6 +2944,17 @@ impl Song {
         out
     }
 
+    /// The tracks of `picks` that aren't inside another picked group (a group stands for its
+    /// tracks), in the Set's order.
+    pub fn outermost(&self, picks: &[usize]) -> Vec<usize> {
+        let mut v: Vec<usize> = picks.iter().copied().filter(|&i| i < self.tracks.len()).collect();
+        v.sort_unstable();
+        v.dedup();
+        let groups: Vec<u64> = v.iter().filter(|&&i| self.tracks[i].is_group).map(|&i| self.tracks[i].uid).collect();
+        v.retain(|&i| !self.ancestors(i).iter().any(|g| groups.contains(g)));
+        v
+    }
+
     /// Track `i` with everything inside it when it is a group (in their order): what Cut, Copy
     /// and Duplicate take of a group.
     pub fn track_block(&self, i: usize) -> Vec<Track> {
@@ -3855,6 +3866,34 @@ pub type ChunkTrack = (u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>);
 /// One take lane's part of a `TimeChunk`: its clips and comped ranges (relative to the start).
 pub type ChunkTake = (Vec<ArrClip>, Vec<(f64, f64)>);
 
+/// Puts `v` in `x`; whether that changed it. A drag asks this every frame: held still, it is no
+/// edit - no undo step, Redo kept (#978, #1166).
+pub fn moved(x: &mut f64, v: f64) -> bool {
+    let differs = (*x - v).abs() > 1e-9;
+    if differs {
+        *x = v;
+    }
+    differs
+}
+
+/// How long `c` plays from its start marker, once through: a clip that doesn't loop goes on to
+/// its End marker (`clip_end`), whatever its loop length says.
+pub fn once_len(c: &Clip) -> f64 {
+    if c.looping {
+        return c.length;
+    }
+    let le = c.length.max(0.0625);
+    clip_end(c) - c.start_marker.clamp(0.0, le - 0.0625)
+}
+
+impl TimeChunk {
+    /// Every clip in it, take lanes and frozen tracks' kept ones too.
+    pub fn clips_mut(&mut self) -> impl Iterator<Item = &mut ArrClip> {
+        let lanes = self.tracks.iter_mut().chain(self.frozen.iter_mut()).flat_map(|t| t.1.iter_mut());
+        lanes.chain(self.takes.iter_mut().flat_map(|t| t.1.iter_mut()).flat_map(|l| l.0.iter_mut()))
+    }
+}
+
 /// A range of the arrangement taken out (or copied) of every track, for Paste Time.
 #[derive(Clone, Debug)]
 pub struct TimeChunk {
@@ -3921,6 +3960,20 @@ pub fn ranges_with(ranges: &[(f64, f64)], a: f64, b: f64) -> Vec<(f64, f64)> {
 }
 
 impl Track {
+    /// Runs `f` on every clip the track holds: its slots, its lane, its take lanes, and what a
+    /// frozen track keeps for Unfreeze.
+    pub fn each_clip_mut(&mut self, f: &mut dyn FnMut(&mut Clip)) {
+        for c in self.slots.iter_mut().flatten() {
+            f(c);
+        }
+        for a in self.arrangement.iter_mut().chain(self.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
+            f(&mut a.clip);
+        }
+        if let Some(z) = self.frozen.as_deref_mut() {
+            z.each_clip_mut(f);
+        }
+    }
+
     /// Gives every clip on the track a new id (`Clip::id`): for a copy of a track, whose
     /// clips are new clips.
     pub fn fresh_clip_ids(&mut self) {

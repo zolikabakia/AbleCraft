@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1014 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 131 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 153 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 58 | Nothing to verify yet |
+| Open, not fixed (here) | 36 | Nothing to verify yet |
 | Numbered findings | 1204 | 1014 fully verified (84 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-30 the list holds 14 High, 103 Medium and 73 Low findings
-and 0 Info: 58 open, 1 fixed in part and 131 fixed and not yet verified
+and 0 Info: 36 open, 1 fixed in part and 153 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -332,31 +332,31 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1084 | Interface | Medium | During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it) | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1142 | Interface | Medium | Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste | Open | 2026-12-30 13:26 |  |  |
-| 1143 | Interface | Medium | Double-clicking a warp marker does not remove it, although its hint says it does | Open | 2026-12-30 13:26 |  |  |
-| 1144 | Interface | Medium | Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer | Open | 2026-12-30 13:26 |  |  |
-| 1146 | Interface | Medium | With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip | Open | 2026-12-30 13:26 |  |  |
-| 1147 | Interface | Medium | Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it | Open | 2026-12-30 13:26 |  |  |
-| 1148 | Interface | Medium | Delete can remove a locator picked earlier instead of the track or device picked since | Open | 2026-12-30 13:26 |  |  |
-| 1149 | Interface | Medium | A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline | Open | 2026-12-30 13:26 |  |  |
-| 1150 | Interface | Medium | A note being heard from the note editor can sound without end when the editor goes away | Open | 2026-12-30 13:26 |  |  |
-| 1151 | Interface | Medium | Capture MIDI loses the notes that are still held when it is pressed | Open | 2026-12-30 13:26 |  |  |
-| 1152 | Interface | Medium | Pasted notes ignore the insert mark set in the note editor | Open | 2026-12-30 13:26 |  |  |
-| 1153 | Interface | Medium | A clip pasted into the Arrangement can land away from the insert marker | Open | 2026-12-30 13:26 |  |  |
-| 1154 | Interface | Medium | Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight | Open | 2026-12-30 13:26 |  |  |
-| 1155 | Interface | Medium | The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title | Open | 2026-12-30 13:26 |  |  |
+| 1142 | Interface | Medium | Cutting several picked Arrangement clips with Ctrl+X removes them all but keeps only one to paste | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1143 | Interface | Medium | Double-clicking a warp marker does not remove it, although its hint says it does | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1144 | Interface | Medium | Letting go of Alt before the mouse button while bending a clip envelope makes an unrelated point jump to the pointer | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1146 | Interface | Medium | With several Arrangement clips picked, a click outside the notes, or on the open clip's own note, can switch the editor to another clip | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1147 | Interface | Medium | Moving several notes with the arrow keys flattens a chord or phrase at the edge of the range, and moving back does not restore it | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1148 | Interface | Medium | Delete can remove a locator picked earlier instead of the track or device picked since | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1149 | Interface | Medium | A sample dropped in the empty band under the Arrangement's tracks makes a new track, but its clip goes into a Session slot instead of onto the timeline | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1150 | Interface | Medium | A note being heard from the note editor can sound without end when the editor goes away | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1151 | Interface | Medium | Capture MIDI loses the notes that are still held when it is pressed | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1152 | Interface | Medium | Pasted notes ignore the insert mark set in the note editor | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1153 | Interface | Medium | A clip pasted into the Arrangement can land away from the insert marker | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1154 | Interface | Medium | Pasting a clip in the Session View with a track title picked puts it into the Arrangement, out of sight | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1155 | Interface | Medium | The Copy, Cut and Duplicate shortcuts shown in the device and track menus do not work on a picked device or track title | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1156 | Interface | Medium | Bounce to New Track gives a clip at the wrong speed when the Set's tempo changes over time | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
-| 1157 | Interface | Medium | Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker | Open | 2026-12-30 13:26 |  |  |
+| 1157 | Interface | Medium | Copy to Arrangement gives a clip that does not loop the wrong length when it has an End marker | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1160 | Interface | Medium | A script that ends while the person is holding a drag replaces the Set under that drag | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
 | 1161 | Interface | Medium | In a script, a command run after a tool edit can act on a different clip or track from the one selected | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
 | 1162 | Interface | Medium | Paste Bounced Audio of a trimmed or split Arrangement clip pastes the whole source clip | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
-| 1164 | Interface | Medium | With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked | Open | 2026-12-30 13:26 |  |  |
+| 1164 | Interface | Medium | With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1168 | Interface | Medium | When a script ends, the person's view and selection jump back to where they were when it started | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1169 | Interface | Medium | What a script did is judged by how many messages it collected, not by whether the Set changed | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1170 | Interface | Medium | Ctrl+C, Ctrl+X and Ctrl+V do nothing in the popped-out Script window | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1171 | Interface | Medium | Output that contains line breaks breaks the Script window's output list | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1174 | Interface | Medium | Unsaved script text is thrown away without a question | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
-| 1176 | Interface | Medium | A Rename dialog left open while a Set finishes loading renames something in the new Set | Open | 2026-12-30 13:32 |  |  |
+| 1176 | Interface | Medium | A Rename dialog left open while a Set finishes loading renames something in the new Set | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:18 |  |
 | 1177 | Interface | Medium | Extract Chain puts its new track in the wrong place when groups are involved | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 15:01 |  |
 | 1178 | Interface | Medium | Presets, grooves, tunings and Sets in a folder added to the browser can't be loaded | Open | 2026-12-30 13:32 |  |  |
 | 1179 | Interface | Medium | The browser's All section hides samples that share a file name | Open | 2026-12-30 13:32 |  |  |
@@ -365,12 +365,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1145 | Interface | Low | The playhead over an unlinked clip envelope shows the wrong place | Open | 2026-12-30 13:26 |  |  |
-| 1158 | Interface | Low | A pasted clip can play with another groove than the one it was copied with | Open | 2026-12-30 13:26 |  |  |
+| 1145 | Interface | Low | The playhead over an unlinked clip envelope shows the wrong place | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
+| 1158 | Interface | Low | A pasted clip can play with another groove than the one it was copied with | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1159 | Interface | Low | A script's time edit (Insert, Delete or Paste Time) can be undone on frozen tracks when the script is applied | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:04 |  |
-| 1163 | Interface | Low | Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked | Open | 2026-12-30 13:26 |  |  |
+| 1163 | Interface | Low | Add Point Here on an automation lane puts the point under the menu item instead of where the person right-clicked | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1165 | Interface | Low | Save as Default Track on a frozen track saves an empty audio track as the default | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 14:30 |  |
-| 1166 | Interface | Low | Actions that change nothing still add an undo step, mark the Set modified and clear Redo | Open | 2026-12-30 13:26 |  |  |
+| 1166 | Interface | Low | Actions that change nothing still add an undo step, mark the Set modified and clear Redo | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1172 | Interface | Low | The error message pops up on the wrong line | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1173 | Interface | Low | The red error mark stays at its old line number after the script is changed, so it points at innocent code | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
 | 1175 | Interface | Low | Some scripts listed in the Saved menu can't be opened, or open a different file | Fixed, not yet verified | 2026-12-30 13:32 | 2026-12-30 14:04 |  |
@@ -446,7 +446,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1125 | Song model and editing | Medium | A deactivated note still bends the notes that are playing | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1126 | Song model and editing | Medium | A duplicated or pasted group with a frozen track in it keeps that track's sidechain on the original group's tracks | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1127 | Song model and editing | Medium | Soloing a MIDI track that plays another track's instrument gives silence | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
-| 1128 | Song model and editing | Medium | After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected | Open | 2026-12-30 13:26 |  |  |
+| 1128 | Song model and editing | Medium | After an end track of an Arrangement time selection is moved, the selection grows over tracks that were never selected | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1133 | Song model and editing | Medium | Slice to New MIDI Track cuts the wrong stretch of an unwarped Arrangement clip when the Set has a tempo lane | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1134 | Song model and editing | Medium | Recording audio while a tempo lane plays trims and places the take wrongly | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1136 | Song model and editing | Medium | A Set slower than 60 or faster than 240 BPM changes speed as soon as it gets a tempo lane | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
@@ -457,7 +457,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1131 | Song model and editing | Low | Consolidate squeezes a note's expression curves when the note is cut at the loop's turn or the clip's end | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1132 | Song model and editing | Low | Ungrouping a rack that is switched off turns its effects on without a word | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
 | 1135 | Song model and editing | Low | A warped Multi Sampler zone can take its tempo from a folder's name instead of the sample's | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:01 |  |
-| 1138 | Song model and editing | Low | The Navigate menu's Previous and Next can select a track that isn't shown | Open | 2026-12-30 13:26 |  |  |
+| 1138 | Song model and editing | Low | The Navigate menu's Previous and Next can select a track that isn't shown | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 15:18 |  |
 | 1194 | Tools and check scripts | Low | The MCP check can still hang for good when AbleCraft stops answering | Open | 2026-12-30 13:36 |  |  |
 | 1195 | Code quality | Low | Two doc comments from the latest fixes sit on the wrong item. single.rs:524-526 describes read_handover (line 533, now without a doc) but sits on the test-only static READ_BEGAN added for #1035; transform.rs:638-639 describes generators_stop_at_their_limits (line 664, now without a doc) but sits on chop_and_ornament_stop_at_the_limit added for #1040 | Open | 2026-12-30 13:36 |  |  |
 | 1196 | Code quality | Low | with_includes repeats parse's #define reading, its limits and its longest-name-first order | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 14:30 |  |
