@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -209,6 +209,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 - **Status:** Fixed, not yet verified
 - **Validation 2026-12-30 (separate reviewer), unproven:** Right by reading; the named marks are really held after `mark_running` and CI built the setup. The test still passes when `main` no longer calls `mark_running` (src/main.rs:354), as it calls it itself, and no uninstall was run: needs the 1188 try-out in docs/TRY-OUTS.md, and a check that `main` calls it.
+- **Validation 2026-12-30 (separate reviewer), unproven:** Test `packaging_tests::the_uninstaller_asks_for_a_running_ablecraft_to_be_closed` now fails when `main` no longer calls `mark_running` first, so that gap is closed. No uninstall was run: needs the 1188 try-out in docs/TRY-OUTS.md (uninstall while AbleCraft is open).
 - **Found:** 2026-12-30 13:36 UTC, commit `0d6b2dbd` (Cycle 14 medium review)
 - **Fixed:** 2026-12-30 15:01 UTC. The program holds a named mark while it runs, and the uninstaller asks for it to be closed while the mark is there. 2026-12-30 16:56 UTC: The test also checks that `main` itself holds the names, as the first thing it does.
 - **To verify:** `packaging_tests::the_uninstaller_asks_for_a_running_ablecraft_to_be_closed` (docs/TRY-OUTS.md for the installed copy)

@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(42).md`](../ISSUES(42).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -27,14 +27,3 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
-
-### - [x] 1205. A new test fails on every Windows checkout with CRLF line endings, so the Windows CI job is red and no release is made (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-30 16:37 UTC, commit `6a67209f` (Validation of cycle 14)
-- **Fixed:** 2026-12-30 16:56 UTC. The tests that look for text in repository files read them through one helper, `test_dir::repo_text`, which gives Unix line endings whatever the checkout has (the packaging tests in src/main.rs and the source check in src/cycleblend.rs).
-- **To verify:** `packaging_tests::a_rebuilt_release_gets_its_latest_mark` in a checkout with CRLF line endings (`git worktree add` on Windows with `core.autocrlf`), and the Windows CI job
-
-`src/main.rs:1039`: The test `packaging_tests::a_rebuilt_release_gets_its_latest_mark` fails in every Windows checkout with core.autocrlf on: it looks for "tools/release.sh\n" in build.yml, which has CRLF there. Seen failing in a fresh worktree of 6a67209f; the main folder passes only because its copy of build.yml has LF. Example: The tests job runs on windows-latest, where git normally checks text out with CRLF. The assertion added in 5ab010ed fails there, the Windows job is red and no release is made. (The GitHub run itself was not looked at.)
-
-**Fix:** Read the file with .replace("\r\n", "\n"), as line 794 does, or add `*.yml text eol=lf` to .gitattributes.

@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(53).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(42).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 1156 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 1168 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 33 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 7 | Nothing to verify yet |
-| Numbered findings | 1209 | 1156 fully verified (95 %) |
+| Open, not fixed (here) | 8 | Nothing to verify yet |
+| Numbered findings | 1210 | 1168 fully verified (96 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-30 the list holds 8 High, 22 Medium and 23 Low findings
-and 0 Info: 8 open, 3 fixed in part and 42 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-30 the list holds 5 High, 15 Medium and 22 Low findings
+and 0 Info: 8 open, 1 fixed in part and 33 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -279,27 +279,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1046 | Audio engine | High | Freeze loses a hosted plug-in's unsaved patch, and renders don't use it | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
-| 1048 | Audio engine | Medium | Freezing, bouncing or consolidating a track assigned to crossfader A or B makes it 3 dB quieter | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1063 | Audio engine | Low | Exporting a loop range puts synced LFOs in the wrong phase | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1066 | Audio engine | Low | CC Control, MPE Control and MIDI Monitor do nothing inside a rack | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1075 | Security and network | Medium | A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1076 | Security and network | Medium | A script call with a misspelt or missing setting is accepted, and `set_clip_notes` then erases the clip's notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1080 | Security and network | Medium | On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 1081 | MIDI | Medium | A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it) | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
-| 1084 | Interface | Medium | During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it) | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1164 | Interface | Medium | With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked | Fixed, not yet verified | 2026-12-30 13:26 | 2026-12-30 16:56 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -307,7 +297,6 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1206 | Interface | Low | The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end | Open | 2026-12-30 16:37 |  |  |
 | 1207 | Interface | Low | An assistant's edit lets go of the locator the person picked | Open | 2026-12-30 16:37 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1205 | Tests and startup | High | A new test fails on every Windows checkout with CRLF line endings, so the Windows CI job is red and no release is made | Fixed, not yet verified | 2026-12-30 16:37 | 2026-12-30 16:56 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
@@ -329,20 +318,20 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
-| 1090 | Files | High | Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound | Fixed, not yet verified | 2026-12-30 13:17 | 2026-12-30 16:56 |  |
 | 1208 | Files | Low | Extract Groove misses a hit exactly at the start of the clip | Open | 2026-12-30 16:37 |  |  |
+| 1210 | Files | Low | A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids | Open | 2026-12-30 17:36 |  |  |
 | 1209 | Code quality | Low | A doc line about Audio Quantize sits on another test | Open | 2026-12-30 16:37 |  |  |
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (7)
-- [Security and network](review/security-and-network.md) (4)
-- [MIDI](review/midi.md) (5)
-- [Interface](review/interface.md) (11)
+- [Audio engine](review/audio-engine.md) (3)
+- [Security and network](review/security-and-network.md) (1)
+- [MIDI](review/midi.md) (4)
+- [Interface](review/interface.md) (9)
 - [Files](review/files.md) (2)
 - [Instruments and effects](review/instruments-and-effects.md) (1)
 - [Song model and editing](review/song-model-and-editing.md) (0)
-- [Tests and startup](review/tests-and-startup.md) (3)
+- [Tests and startup](review/tests-and-startup.md) (2)
 - [Build and release](review/build-and-release.md) (16)
 - [CI](review/ci.md) (3)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)

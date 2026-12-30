@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(53).md`](../ISSUES(53).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(42).md`](../ISSUES(42).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-30 16:37 UTC: every finding of `ISSUES(53).md` in its group.
+As of 2026-12-30 17:36 UTC: every finding of `ISSUES(42).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -98,14 +98,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1045 (Low - fixed, not yet verified): a Script window where the person and the AI write and run the same scripts
 
-## 65. Renders for freeze, bounce, export and consolidate (1 High, 1 Medium, 1 Low)
-
-**Shared fix:** A render takes the live state in (plug-in patches, crossfader, tempo place) and leaves out whatever playback applies again (crossfader, split pan, sends, solo).
-
-- #1046 (High - fixed, not yet verified): Freeze loses a hosted plug-in's unsaved patch, and renders don't use it
-- #1048 (Medium - fixed, not yet verified): Freezing, bouncing or consolidating a track assigned to crossfader A or B makes it 3 dB quieter
-- #1063 (Low - fixed, not yet verified): Exporting a loop range puts synced LFOs in the wrong phase
-
 ## 70. Audio devices that go away or change (2 Medium)
 
 **Shared fix:** A lost or invalid stream, in or out, is opened again.
@@ -113,48 +105,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #220 (Medium - fixed, not yet verified): After the output device changes rate, recording runs at the wrong speed again
 - #1052 (Medium - fixed, not yet verified): Sound card input never comes back after its device is unplugged
 
-## 68. Notes and controllers in the engine (1 Low)
-
-**Shared fix:** Every note that starts gets its end on every path, and controller state follows the devices.
-
-- #1066 (Low - fixed, not yet verified): CC Control, MPE Control and MIDI Monitor do nothing inside a rack
-
-## 72. Scripts: limits and isolation (1 Medium)
-
-**Shared fix:** A run is bounded in memory, stack and time, touches none of the live state, and applies only to the Set and selection it started from.
-
-- #1075 (Medium - fixed, not yet verified): A trial run of a script can change the person's state, although it needs only the Read only level and is never asked about
-
-## 73. Tool arguments (1 Medium)
-
-**Shared fix:** One argument check on every path; unknown names and modes are refused.
-
-- #1076 (Medium - fixed, not yet verified): A script call with a misspelt or missing setting is accepted, and `set_clip_notes` then erases the clip's notes
-
-## 74. Network Sync and assistant connection (1 Medium)
-
-**Shared fix:** State kept beside a connection is reset with it; one helper names the program.
-
-- #1080 (Medium - fixed, not yet verified): On Linux, the assistant setup copied from Settings > MCP stops working when AbleCraft runs from its AppImage
-
-## 75. Frozen tracks (1 Medium)
-
-**Shared fix:** One rule for arming, recording and saving a frozen track.
-
-- #1081 (Medium - fixed, not yet verified): A Mackie Control's Rec button can arm a frozen track or a group, which the on-screen buttons and the Arm shortcut don't allow (#616 and #672 don't cover it)
-
-## 76. Plug-in hosting (2 Medium)
+## 76. Plug-in hosting (1 Medium)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
-- #1084 (Medium - fixed, not yet verified): During Rescan, a loaded VST3 plug-in from a Set made on another system still reads as missing and its controls stop working (#912's fix doesn't cover it)
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 
-## 79. Files keep everything and say what is missing (1 High)
+## 79. Files keep everything and say what is missing (1 Low)
 
 **Shared fix:** Save the whole device or refuse; report what was left out.
 
-- #1090 (High - fixed, not yet verified): Save Preset on a Multi Sampler, drum kit, rack or hosted plug-in says it saved, but the file lacks what makes the sound
+- #1210 (Low): A rack preset saved between the first #1090 fix and 2ba86ae7 still loads with its old Set's sidechain and modulator ids
 
 ## 80. Audio to notes, grooves and tempo lanes (1 Low)
 
@@ -162,19 +123,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1208 (Low): Extract Groove misses a hit exactly at the start of the clip
 
-## 84. Selection, clipboard and paste (1 Medium, 2 Low)
+## 84. Selection, clipboard and paste (2 Low)
 
 **Shared fix:** Act on exactly what is picked and paste where the mark is.
 
-- #1164 (Medium - fixed, not yet verified): With several tracks picked, Delete, Cut, Copy and Duplicate in the track menu act only on the one right-clicked, although right-clicking keeps them all picked
 - #1206 (Low): The note editor's insert mark stays when another clip is shown, so pasted notes can land past a shorter clip's end
 - #1207 (Low): An assistant's edit lets go of the locator the person picked
-
-## 88. Checks that measure or pass on nothing (1 High)
-
-**Shared fix:** A check that has nothing to compare or play fails or says so.
-
-- #1205 (High - fixed, not yet verified): A new test fails on every Windows checkout with CRLF line endings, so the Windows CI job is red and no release is made
 
 ## 89. Release publishing (1 Low)
 
