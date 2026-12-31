@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1520 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 10 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 9 | Nothing to verify yet |
 | Numbered findings | 1577 | 1520 fully verified (96 %) |
 
 Separately:
@@ -297,7 +297,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
 | 1572 | Interface | Medium | Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 1573 | Interface | Medium | Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped | Open | 2026-12-31 11:40 |  |  |
-| 1574 | Interface | Medium | The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) | Open | 2026-12-31 11:40 |  |  |
+| 1574 | Interface | Medium | The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -332,7 +332,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
-| 1536 | Files | Medium | Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard | Fixed in part | 2026-12-31 08:29 | 2026-12-31 10:27 |  |
+| 1536 | Files | Medium | Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 12:20 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1577 | Code quality | Low | Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571) | Open | 2026-12-31 11:40 |  |  |

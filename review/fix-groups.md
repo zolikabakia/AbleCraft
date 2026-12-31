@@ -153,7 +153,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Use the clip as it is heard.
 
-- #1536 (Medium - fixed in part): Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard
+- #1536 (Medium - fixed, not yet verified): Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard
 
 ## 81. Filters, gain and tuning in devices (1 High)
 
@@ -171,7 +171,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
 
-- #1574 (Medium): The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle)
+- #1574 (Medium - fixed, not yet verified): The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle)
 
 ## 104. Export from the command line (2 Medium, 1 Low)
 

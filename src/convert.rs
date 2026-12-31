@@ -183,15 +183,20 @@ impl App {
     /// The clip `sel` names, for an analysis of what it plays.
     pub(crate) fn clip_source(&self, sel: ClipSel) -> Option<Source> {
         let groove = |c: &Clip| c.groove.filter(|_| c.is_audio() && c.warp);
+        // (what is made keeps in step with the groove's pattern)
+        let in_step = |c: &Clip, region: crate::model::PlayedRegion| {
+            let pattern = groove(c).and_then(|g| self.song.groove_pool.get(g)).map_or(0.0, |p| p.groove.grid * p.groove.timing.len() as f64);
+            region.in_step(pattern)
+        };
         Some(match sel {
             ClipSel::Slot(ti, s) => {
                 let c = self.song.tracks.get(ti)?.slots.get(s)?.as_ref()?;
-                let region = crate::model::played_region(c, None);
+                let region = in_step(c, crate::model::played_region(c, None));
                 Source { ti, clip: crate::editops::as_heard(&self.song, c, None), slot: Some(s), arr_start: None, arr_len: 0.0, region, groove: groove(c) }
             }
             ClipSel::Arr(ti, k) => {
                 let a = self.song.tracks.get(ti)?.arrangement.get(k)?;
-                let region = crate::model::played_region(&a.clip, Some((a.offset, a.len)));
+                let region = in_step(&a.clip, crate::model::played_region(&a.clip, Some((a.offset, a.len))));
                 Source { ti, clip: crate::editops::as_heard(&self.song, &a.clip, Some((a.start, a.offset))), slot: None, arr_start: Some(a.start), arr_len: a.len, region, groove: groove(&a.clip) }
             }
         })
@@ -294,10 +299,10 @@ impl App {
         t.name = format!("{} {label}", src.clip.name);
         // (in the place of the default MIDI track's instrument, if it has one: never two)
         let _ = t.put_device(dev, None, &[]);
-        let mut midi = Clip::midi(&format!("{} {label}", src.clip.name), src.clip.color, b1 - b0);
+        let mut midi = Clip::midi(&format!("{} {label}", src.clip.name), src.clip.color, src.region.beats());
         src.region.shape(&mut midi);
         let n = notes.len();
-        midi.notes = notes;
+        midi.notes = notes.into_iter().map(|n| Note { start: n.start + src.region.lead, ..n }).collect();
         midi.groove = src.groove;
         if let Some(s) = src.slot {
             if t.slots.len() <= s {
@@ -510,6 +515,87 @@ mod tests {
                 assert!((crate::model::ungroove(audio, n.start) - hit).abs() < 0.03, "warped {warp}, sliced {slice}: the note at {} is not at the hit of beat {hit}", n.start);
             }
             assert_eq!((notes[1].start - 0.5).abs() > 0.05, warp, "{}", notes[1].start);
+        }
+    }
+
+    /// When notes begin and hits are heard over the first `beats` that `c` plays, placed at `offset` for
+    /// `len` beats or in a slot: each hit of `of` where the clip's own grooved timing has it.
+    fn heard_at(c: &Clip, offset: f64, beats: f64, of: &[f64]) -> Vec<f64> {
+        let steps = 2_000;
+        let (mut v, mut was) = (vec![], None);
+        for i in 0..=(beats * steps as f64) as usize {
+            let at = i as f64 / steps as f64;
+            let place = crate::model::clip_pos(c, offset + at);
+            let place = if c.is_audio() { crate::model::ungroove(c, place) } else { place };
+            if of.iter().any(|h| was.is_some_and(|w: f64| w < *h - 1e-9 && place >= *h - 1e-9 && place - w < 0.1) || (was.is_none() && (place - h).abs() < 1e-6)) {
+                v.push((at * 100.0).round() / 100.0);
+            }
+            was = Some(place);
+        }
+        v
+    }
+
+    /// So do those of a clip whose play or loop begins inside the groove's pattern, in a slot and in the
+    /// Arrangement: they were moved the wrong way round, the straight ones late and the late ones not
+    /// (#1536).
+    #[test]
+    fn a_groove_keeps_its_step_from_inside_its_pattern() {
+        let dir = crate::test_dir::TestDir::new("convert-1536b");
+        let mut x = vec![0.0f32; (SR * 2.0) as usize];
+        for k in 0..8 {
+            for i in 0..4_000 {
+                x[(SR * 0.25) as usize * k + i] = (std::f32::consts::TAU * 60.0 * i as f32 / SR).sin() * 0.9 * (1.0 - i as f32 / 4_000.0);
+            }
+        }
+        // (where its play begins, where its loop does if it loops, and placed from there)
+        for (from, loops, placed) in [(0.5, Some(0.5), false), (0.5, None, false), (0.0, Some(0.5), false), (1.5, Some(0.5), false), (0.5, None, true), (0.5, Some(0.0), true), (1.0, Some(1.0), false), (0.0, Some(0.0), false)] {
+            for slice in [false, true] {
+                let what = format!("from {from}, loop {loops:?}, placed {placed}, sliced {slice}");
+                let mut app = holding(x.clone(), 120.0, 4.0, true);
+                app.path = Some(dir.join("Set.ablecraft"));
+                app.song.groove_pool = vec![crate::model::PoolGroove::new(crate::model::swing_groove("Swing", 0.5, 66.0))];
+                let c = app.song.tracks[0].slots[0].as_mut().unwrap();
+                (c.groove, c.looping) = (Some(0), loops.is_some());
+                c.loop_start = loops.unwrap_or(0.0);
+                c.start_marker = if placed { 0.0 } else { from };
+                let c = c.clone();
+                if placed {
+                    let mut a = ArrClip::new(8.0, 2.0, c);
+                    a.offset = from;
+                    app.song.tracks[0].slots[0] = None;
+                    app.song.tracks[0].arrangement = vec![a];
+                    app.view = crate::app::View::Arrange;
+                    app.sel.set_clip(Some(ClipSel::Arr(0, 0)));
+                }
+                app.changed();
+                app.finish_edit();
+                if slice {
+                    app.slice_to_new_midi_track(crate::editops::SLICE_BY.iter().position(|s| s.1 == 0.5).expect("eighths"));
+                } else {
+                    app.convert_to_midi("drums");
+                }
+                let heard = crate::model::grooved(&app.song);
+                let midi = heard.tracks.iter().find(|t| t.kind == TrackKind::Midi && !(t.arrangement.is_empty() && t.slots.iter().all(Option::is_none))).unwrap_or_else(|| panic!("{what}: {}", app.status));
+                let audio = heard.tracks.iter().find(|t| t.kind == TrackKind::Audio).unwrap();
+                let hits: Vec<f64> = (0..8).map(|k| k as f64 * 0.5).collect();
+                let (of_audio, of_midi, beats) = if placed {
+                    let (a, m) = (&audio.arrangement[0], &midi.arrangement[0]);
+                    assert_eq!(m.start, a.start, "{what}");
+                    ((&a.clip, a.offset), (&m.clip, m.offset), 1.9)
+                } else {
+                    ((audio.slots[0].as_ref().unwrap(), 0.0), (midi.slots[0].as_ref().unwrap(), 0.0), if loops.is_some() { 7.4 } else { 3.4 })
+                };
+                let sound = heard_at(of_audio.0, of_audio.1, beats, &hits);
+                let starts: Vec<f64> = of_midi.0.notes.iter().map(|n| n.start).collect();
+                let notes = heard_at(of_midi.0, of_midi.1, beats, &starts);
+                assert!(sound.len() >= 3, "{what}: {sound:?}");
+                // (a note at the very first beat stands for the hit before it, cut into; a hit less than
+                // the hair Convert places it by is the same)
+                for s in &sound {
+                    assert!(notes.iter().any(|n| (n - s).abs() < 0.03), "{what}: heard at {sound:?}, the notes at {notes:?}");
+                }
+                assert!(notes.len() <= sound.len() + 2, "{what}: heard at {sound:?}, the notes at {notes:?}");
+            }
         }
     }
 

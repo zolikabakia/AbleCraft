@@ -769,7 +769,7 @@ impl App {
         if tune != 0.0 {
             kit.pad_mix = vec![crate::model::PadMix { tune, ..Default::default() }; crate::fx::KIT_PADS];
         }
-        let mut midi = Clip::midi(&clip.name, clip.color, b1 - b0);
+        let mut midi = Clip::midi(&clip.name, clip.color, region.beats());
         region.shape(&mut midi);
         midi.groove = groove;
         let mut lost = 0usize;
@@ -800,7 +800,7 @@ impl App {
             };
             let pad = crate::fx::KIT_FIRST_SHOWN as usize + k;
             kit.pads[pad] = Some(AudioRef { path, data: Some(audio) });
-            midi.notes.push(Note { pitch: pad as u8, start: sb, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+            midi.notes.push(Note { pitch: pad as u8, start: sb + region.lead, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         if midi.notes.is_empty() {
             self.notify("No slices could be made");

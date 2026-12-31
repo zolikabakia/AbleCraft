@@ -131,10 +131,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Merge `x.silent` into `all.silent` in the same way (each once), and test it.
 
-### - [ ] 1574. The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) (Medium)
+### - [x] 1574. The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
+- **Fixed:** 2026-12-31 12:20 UTC. A grid step, of a note value or of bars, ends at the next signature change
+- **To verify:** `model::time_tests::grid_lines_end_on_a_signature_change`
 
 `src/model.rs:2477`: Example: 2/4 with a change to 5/4 at beat 12.5, grid 1/4: the line after beat 12 is given as 13, not 12.5, and after 16.5 (change at 17) as 17.5. A clip or the marker moved there lands beside the bar line drawn.
 

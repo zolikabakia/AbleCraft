@@ -2091,6 +2091,9 @@ pub struct PlayedRegion {
     pub to: f64,
     pub play_at: f64,
     pub loop_at: Option<f64>,
+    /// How many beats the made clip has before `from`, for a groove that counts from the clip's start
+    /// (`in_step`); what is made of `from..to` lies that much later in it.
+    pub lead: f64,
 }
 
 /// The part of `c` that plays: in a Session slot (`placed` None), or placed in the Arrangement
@@ -2111,23 +2114,40 @@ pub fn played_region(c: &Clip, placed: Option<(f64, f64)>) -> PlayedRegion {
     };
     let from = if looped { b0.min(ls) } else { b0 };
     let to = if looped { end } else { played_to }.max(from + 0.25);
-    PlayedRegion { from, to, play_at: b0 - from, loop_at: looped.then_some(ls - from) }
+    PlayedRegion { from, to, play_at: b0 - from, loop_at: looped.then_some(ls - from), lead: 0.0 }
 }
 
 impl PlayedRegion {
-    /// Makes `midi` (a clip `to - from` long) play from where the region's play begins and loop
+    /// The made clip begins a whole number of `pattern`s (beats; a groove's) into the one it comes
+    /// from, at `from` or before it: its groove moves each note as the one it comes from moves its
+    /// sound. Counted from a play or loop beginning inside the pattern, it did so the wrong way round
+    /// (#1536).
+    pub fn in_step(mut self, pattern: f64) -> Self {
+        if pattern > 1e-6 {
+            let lead = self.from.rem_euclid(pattern);
+            self.lead = if lead < 1e-6 || pattern - lead < 1e-6 { 0.0 } else { lead };
+        }
+        self
+    }
+
+    /// How long the made clip is (beats).
+    pub fn beats(&self) -> f64 {
+        self.to - self.from + self.lead
+    }
+
+    /// Makes `midi` (a clip `beats` long) play from where the region's play begins and loop
     /// where it loops (not at all when it doesn't).
     pub fn shape(&self, midi: &mut Clip) {
-        let last = (self.to - self.from - 0.0625).max(0.0);
+        let last = (self.beats() - 0.0625).max(0.0);
         match self.loop_at {
             Some(ls) => {
                 midi.looping = true;
-                midi.loop_start = ls.clamp(0.0, last);
-                midi.start_marker = self.play_at.clamp(0.0, last);
+                midi.loop_start = (ls + self.lead).clamp(0.0, last);
+                midi.start_marker = (self.play_at + self.lead).clamp(0.0, last);
             }
             None => {
                 midi.looping = false;
-                midi.start_marker = 0.0;
+                midi.start_marker = self.lead;
             }
         }
     }
@@ -2476,17 +2496,23 @@ impl GridLines {
     /// The lines at or before `beat`, and after it.
     fn around(&self, beat: f64) -> (f64, f64) {
         let bar = |b: f64| bar_at(self.bar, &self.sigs, b);
-        let (idx, start, len) = bar(beat.max(0.0));
+        let (idx, start, _) = bar(beat.max(0.0));
+        // (a bar ends at the latest where the signature changes: the lines ran on past the change,
+        // beside the bar line drawn there - #1574)
+        let ends = |b: f64| {
+            let (_, start, len) = bar(b);
+            self.sigs.iter().map(|c| c.beat).filter(|c| *c > b + 1e-9).fold(start + len, f64::min)
+        };
         let Some(n) = self.bars else {
             let a = start + ((beat.max(0.0) - start) / self.grid + 1e-9).floor() * self.grid;
-            return (a, (a + self.grid).min(start + len));
+            return (a, (a + self.grid).min(ends(beat.max(0.0))));
         };
         // (a grid of 1, 2, 4... bars, whatever their length: every nth bar from the first)
         let mut a = start;
         for _ in 0..idx.rem_euclid(n) {
             a = bar((a - 1e-6).max(0.0)).1;
         }
-        let end = (0..n).fold(a, |b, _| b + bar(b).2);
+        let end = (0..n).fold(a, |b, _| ends(b));
         (a, end)
     }
 
@@ -5450,6 +5476,35 @@ mod time_tests {
         assert!(clip_end(&c) > clip_start(&c), "an End before the Start: the start gives way");
         c.looping = true;
         assert_eq!(clip_end(&c), 8.0);
+    }
+
+    /// The grid's lines end on a time signature change that cuts a bar short, and go on from it, for note
+    /// values and for bars: they ran on past it, beside the bar line drawn (#1574).
+    #[test]
+    fn grid_lines_end_on_a_signature_change() {
+        let mut s = Song::empty();
+        (s.sig_num, s.sig_den) = (2, 4);
+        s.sig_changes = vec![SigChange { beat: 12.5, num: 5, den: 4 }, SigChange { beat: 17.0, num: 2, den: 4 }];
+        let walk = |grid: f64, from: f64, to: f64| {
+            let (g, mut b, mut on) = (s.grid_lines(grid), from, vec![]);
+            while b < to {
+                b = g.step(b, true);
+                on.push(b);
+            }
+            let mut back = vec![b];
+            while b > from {
+                b = g.step(b, false);
+                back.push(b);
+            }
+            back.reverse();
+            assert_eq!(back[1..], on[..], "grid {grid}: the same lines back");
+            on
+        };
+        assert_eq!(walk(1.0, 11.0, 19.0), [12.0, 12.5, 13.5, 14.5, 15.5, 16.5, 17.0, 18.0, 19.0]);
+        assert_eq!(walk(2.0, 10.0, 19.0), [12.0, 12.5, 17.0, 19.0], "bars");
+        assert_eq!(walk(4.0, 8.0, 23.0), [12.0, 17.0, 21.0, 25.0], "every second bar line");
+        let g = s.grid_lines(1.0);
+        assert_eq!((g.nearest(12.4), g.ceil(12.1), g.ceil(16.6), g.at(12.7)), (12.5, 12.5, 17.0, 12.5));
     }
 
     #[test]
