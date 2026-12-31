@@ -426,3 +426,26 @@ fn recorded_clips_follow_the_bar_lines() {
     let (clips, _, notes) = play(7, 8, 1.0, 8.25, 9.25, None);
     assert_eq!((clips[0].0, notes[0].1), (7.5, 8.5));
 }
+
+/// A note recorded past the End of an Arrangement clip that doesn't loop is heard: the clip ends at
+/// the bar line after it, whatever its loop's length; one before the End leaves it (#1466).
+#[test]
+fn a_note_recorded_past_the_end_marker_is_heard() {
+    let dir = crate::test_dir::TestDir::new("end-1466");
+    for (length, beat, end) in [(8.0, 6.0, 8.0), (16.0, 6.0, 8.0), (4.0, 9.0, 12.0), (8.0, 2.0, 4.0)] {
+        let (mut app, m, _) = recording(&dir, beat);
+        let mut c = Clip::midi("c", [0, 0, 0], length);
+        (c.looping, c.end_marker) = (false, 4.0);
+        app.song.tracks[m].arrangement = vec![ArrClip::new(0.0, 12.0, c)];
+        app.finish_edit();
+        key(&mut app, 60, true);
+        at(&mut app, beat + 0.5);
+        key(&mut app, 60, false);
+        let a = &app.song.tracks[m].arrangement[0];
+        assert_eq!(a.clip.notes.len(), 1, "{}", app.status);
+        assert_eq!((crate::model::clip_end(&a.clip), a.clip.length, a.len), (end, length.max(end), 12.0), "a note at {beat}");
+        let heard = crate::editops::arr_clip_notes(a);
+        assert_eq!(heard.len(), 1, "a note at {beat}: {heard:?}");
+        assert!((heard[0].start - beat).abs() < 1e-6);
+    }
+}

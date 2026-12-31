@@ -360,3 +360,53 @@ fn a_last_short_step_is_passed_over() {
     h.drag(e, e - egui::vec2(160.0, 0.0), &mut view);
     assert_eq!((app.song.loop_start, app.song.loop_len), (5.5, 0.625));
 }
+
+/// An audio clip's waveform in the Arrangement is what it plays, in the track's lane and in a take
+/// lane: past the loop's end from the loop's start again, from its offset and its Start marker, and
+/// nothing after its End (#1379).
+#[test]
+fn a_waveform_is_drawn_as_it_plays() {
+    // (loop start, start marker, end marker, looping, offset, length)
+    let cases = [(4.0, 0.0, 0.0, true, 0.0, 16.0), (2.0, 3.0, 0.0, true, 0.0, 14.0), (4.0, 0.0, 0.0, true, 5.0, 12.0), (0.0, 2.0, 6.0, false, 1.0, 8.0), (0.0, 0.0, 0.0, true, 3.0, 12.0)];
+    for (loop_start, start_marker, end_marker, looping, offset, len) in cases {
+        for take in [false, true] {
+            let mut app = new_app();
+            app.view = View::Arrange;
+            let i = app.song.add_track(TrackKind::Audio, 1);
+            let mut c = Clip::midi("a", [200, 40, 40], 8.0);
+            // (beat k at the level 0.1 (k + 1))
+            let x: Vec<f32> = (0..32_000).map(|n| 0.1 * (n / 4_000 + 1) as f32 * if n % 2 == 0 { 1.0 } else { -1.0 }).collect();
+            c.audio = Some(AudioRef { path: "x.wav".into(), data: Some(Arc::new(AudioData::new(8_000.0, vec![x]))) });
+            c.gain_db = 0.0;
+            (c.loop_start, c.start_marker, c.end_marker, c.looping) = (loop_start, start_marker, end_marker, looping);
+            let placed = ArrClip { offset, ..ArrClip::new(0.0, len, c.clone()) };
+            if take {
+                let k = app.song.tracks[i].new_take_lane();
+                app.song.tracks[i].takes[k].clips = vec![placed];
+            } else {
+                app.song.tracks[i].arrangement = vec![placed];
+            }
+            app.finish_edit();
+            (app.arr_zoom, app.arr_scroll) = (40.0, 0.0);
+            let mut h = Harness::new(1400.0, 700.0);
+            for _ in 0..2 {
+                h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+            }
+            let left = h.rect_of(egui::Id::new("time_ruler")).expect("the ruler").left();
+            // each beat's level as it plays, and as drawn (the waveform's upright lines, one a pixel)
+            let beats: Vec<(f64, f32)> = (0..len as usize)
+                .map(|b| {
+                    let x = left + (b as f32 + 0.5) * 40.0;
+                    let drawn = h.lines.iter().filter(|(l, _)| l[0].x == l[1].x && (l[0].x - x).abs() < 4.0).map(|(l, _)| (l[1].y - l[0].y).abs()).fold(0.0f32, f32::max);
+                    let p = crate::model::clip_pos(&c, offset + b as f64);
+                    (if p < crate::model::clip_end(&c) { p + 1.0 } else { 0.0 }, drawn)
+                })
+                .collect();
+            for a in &beats {
+                for b in beats.iter().filter(|b| a.0 > b.0) {
+                    assert!(a.1 > b.1 + 0.2, "loop from {loop_start} ({looping}), start {start_marker}, end {end_marker}, offset {offset}, take lane {take}: {a:?} above {b:?} in {beats:?}");
+                }
+            }
+        }
+    }
+}

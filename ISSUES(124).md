@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 82 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 56 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 67 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -279,20 +279,20 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1422 | Audio engine | High | On a card opened as 24-bit (the formats added for #1335), a sample at +1.0 is sent out as full negative scale, a loud crack | Open | 2026-12-31 04:05 |  |  |
-| 1423 | Audio engine | High | Freeze or Bounce Track in Place turns a deactivated session clip into silence, and Bounce then replaces the original with it | Open | 2026-12-31 04:05 |  |  |
+| 1422 | Audio engine | High | On a card opened as 24-bit (the formats added for #1335), a sample at +1.0 is sent out as full negative scale, a loud crack | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1423 | Audio engine | High | Freeze or Bounce Track in Place turns a deactivated session clip into silence, and Bounce then replaces the original with it | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
-| 1420 | Audio engine | Medium | The follow action "Any" is not random: with 2, 4, 5, 8 or 10 clips on a track it picks the clip that is already playing, every time | Open | 2026-12-31 04:05 |  |  |
-| 1421 | Audio engine | Medium | A note still hangs when the key zone of a MIDI effect rack's chain is edited while the key is held, so the fix for #1065 does not work in the app | Open | 2026-12-31 04:05 |  |  |
-| 1424 | Audio engine | Medium | Freezing or bouncing a session clip that doesn't loop cuts it off when its End marker lies past its loop end | Open | 2026-12-31 04:05 |  |  |
-| 1425 | Audio engine | Medium | A hosted instrument inside a rack keeps its note sounding for good when the rack is switched off while the note is held | Open | 2026-12-31 04:05 |  |  |
-| 1426 | Audio engine | Medium | In a 5.1 Set, a track that takes its sound from Main or Resampling gets nothing from tracks with a Surround Panner | Open | 2026-12-31 04:05 |  |  |
-| 1427 | Audio engine | Medium | A group's exported stem plays the tracks inside it that are muted in the Set | Open | 2026-12-31 04:05 |  |  |
-| 1416 | Audio engine | Low | In a 5.1 Set, Bounce to New Track and Paste Bounced Audio put the clip on a track without the Surround Panner, so it comes from the front pair | Open | 2026-12-31 03:53 |  |  |
+| 1420 | Audio engine | Medium | The follow action "Any" is not random: with 2, 4, 5, 8 or 10 clips on a track it picks the clip that is already playing, every time | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1421 | Audio engine | Medium | A note still hangs when the key zone of a MIDI effect rack's chain is edited while the key is held, so the fix for #1065 does not work in the app | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1424 | Audio engine | Medium | Freezing or bouncing a session clip that doesn't loop cuts it off when its End marker lies past its loop end | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1425 | Audio engine | Medium | A hosted instrument inside a rack keeps its note sounding for good when the rack is switched off while the note is held | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1426 | Audio engine | Medium | In a 5.1 Set, a track that takes its sound from Main or Resampling gets nothing from tracks with a Surround Panner | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1427 | Audio engine | Medium | A group's exported stem plays the tracks inside it that are muted in the Set | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
+| 1416 | Audio engine | Low | In a 5.1 Set, Bounce to New Track and Paste Bounced Audio put the clip on a track without the Surround Panner, so it comes from the front pair | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 04:49 |  |
 | 1428 | Security and network | High | A script can crash AbleCraft, and unsaved work is lost | Open | 2026-12-31 04:04 |  |  |
 | 1429 | Security and network | Medium | An assistant's `select` with only a scene doesn't really pick the scene | Open | 2026-12-31 04:04 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
@@ -302,17 +302,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1467 | Interface | High | Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input | Open | 2026-12-31 04:26 |  |  |
+| 1467 | Interface | High | Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1379 | Interface | Medium | An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays | Fixed in part | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
-| 1465 | Interface | Medium | A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement | Open | 2026-12-31 04:26 |  |  |
-| 1466 | Interface | Medium | Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard | Open | 2026-12-31 04:26 |  |  |
+| 1379 | Interface | Medium | An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 04:49 |  |
+| 1465 | Interface | Medium | A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
+| 1466 | Interface | Medium | Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
 | 1468 | Interface | Medium | With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped | Open | 2026-12-31 04:26 |  |  |
 | 1469 | Interface | Medium | A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack | Open | 2026-12-31 04:26 |  |  |
 | 1470 | Interface | Medium | Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo | Open | 2026-12-31 04:26 |  |  |
-| 1471 | Interface | Medium | Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze | Open | 2026-12-31 04:26 |  |  |
+| 1471 | Interface | Medium | Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
 | 1474 | Interface | Medium | A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does | Open | 2026-12-31 04:26 |  |  |
 | 1475 | Interface | Medium | Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything | Open | 2026-12-31 04:31 |  |  |
 | 1476 | Interface | Medium | With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played | Open | 2026-12-31 04:31 |  |  |
@@ -321,7 +321,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1479 | Interface | Medium | In the light themes, what a script prints is almost invisible in the Script window | Open | 2026-12-31 04:31 |  |  |
 | 1481 | Interface | Medium | Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along | Open | 2026-12-31 04:31 |  |  |
 | 1483 | Interface | Medium | Humanize can silence notes at the edges of a clip | Open | 2026-12-31 04:31 |  |  |
-| 1484 | Interface | Medium | With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length | Open | 2026-12-31 04:31 |  |  |
+| 1484 | Interface | Medium | With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 04:49 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -329,7 +329,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1414 | Interface | Low | Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane | Open | 2026-12-31 03:53 |  |  |
 | 1415 | Interface | Low | The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way) | Open | 2026-12-31 03:53 |  |  |
 | 1419 | Interface | Low | Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs | Open | 2026-12-31 03:53 |  |  |
-| 1472 | Interface | Low | Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied | Open | 2026-12-31 04:26 |  |  |
+| 1472 | Interface | Low | Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
 | 1473 | Interface | Low | A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached | Open | 2026-12-31 04:26 |  |  |
 | 1480 | Interface | Low | In the light themes, the warning that a rack's plug-in is missing can hardly be read | Open | 2026-12-31 04:31 |  |  |
 | 1482 | Interface | Low | Pressing the crossfader's handle moves it towards B at once | Open | 2026-12-31 04:31 |  |  |

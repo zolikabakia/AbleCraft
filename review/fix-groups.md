@@ -110,7 +110,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1052 (Medium - fixed, not yet verified): Sound card input never comes back after its device is unplugged
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
-- #1422 (High): On a card opened as 24-bit (the formats added for #1335), a sample at +1.0 is sent out as full negative scale, a loud crack
+- #1422 (High - fixed, not yet verified): On a card opened as 24-bit (the formats added for #1335), a sample at +1.0 is sent out as full negative scale, a loud crack
 
 ## 76. Plug-in hosting (1 Medium, 1 Low)
 
@@ -130,7 +130,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
 
-- #1379 (Medium - fixed in part): An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays
+- #1379 (Medium - fixed, not yet verified): An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays
 - #1414 (Low): Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane
 - #1415 (Low): The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way)
 - #1473 (Low): A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached
@@ -139,14 +139,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1416 (Low): In a 5.1 Set, Bounce to New Track and Paste Bounced Audio put the clip on a track without the Surround Panner, so it comes from the front pair
-- #1423 (High): Freeze or Bounce Track in Place turns a deactivated session clip into silence, and Bounce then replaces the original with it
-- #1424 (Medium): Freezing or bouncing a session clip that doesn't loop cuts it off when its End marker lies past its loop end
-- #1426 (Medium): In a 5.1 Set, a track that takes its sound from Main or Resampling gets nothing from tracks with a Surround Panner
-- #1427 (Medium): A group's exported stem plays the tracks inside it that are muted in the Set
-- #1467 (High): Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input
-- #1471 (Medium): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
-- #1472 (Low): Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied
+- #1416 (Low - fixed, not yet verified): In a 5.1 Set, Bounce to New Track and Paste Bounced Audio put the clip on a track without the Surround Panner, so it comes from the front pair
+- #1423 (High - fixed, not yet verified): Freeze or Bounce Track in Place turns a deactivated session clip into silence, and Bounce then replaces the original with it
+- #1424 (Medium - fixed, not yet verified): Freezing or bouncing a session clip that doesn't loop cuts it off when its End marker lies past its loop end
+- #1426 (Medium - fixed, not yet verified): In a 5.1 Set, a track that takes its sound from Main or Resampling gets nothing from tracks with a Surround Panner
+- #1427 (Medium - fixed, not yet verified): A group's exported stem plays the tracks inside it that are muted in the Set
+- #1467 (High - fixed, not yet verified): Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input
+- #1471 (Medium - fixed, not yet verified): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
+- #1472 (Low - fixed, not yet verified): Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied
 
 ## 90. Copies and stranded comments (6 Low)
 
@@ -170,14 +170,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Launches, stops and Set changes finish what is running first.
 
-- #1420 (Medium): The follow action "Any" is not random: with 2, 4, 5, 8 or 10 clips on a track it picks the clip that is already playing, every time
+- #1420 (Medium - fixed, not yet verified): The follow action "Any" is not random: with 2, 4, 5, 8 or 10 clips on a track it picks the clip that is already playing, every time
 
 ## 68. Notes and controllers in the engine (2 Medium, 1 Low)
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1421 (Medium): A note still hangs when the key zone of a MIDI effect rack's chain is edited while the key is held, so the fix for #1065 does not work in the app
-- #1425 (Medium): A hosted instrument inside a rack keeps its note sounding for good when the rack is switched off while the note is held
+- #1421 (Medium - fixed, not yet verified): A note still hangs when the key zone of a MIDI effect rack's chain is edited while the key is held, so the fix for #1065 does not work in the app
+- #1425 (Medium - fixed, not yet verified): A hosted instrument inside a rack keeps its note sounding for good when the rack is switched off while the note is held
 - #1451 (Low): The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123)
 
 ## 72. Scripts: limits and isolation (1 High)
@@ -259,9 +259,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1445 (Medium): The Quantize note tool can silence notes near the end of a clip
 - #1454 (Medium): A Groove Pool groove can silence a clip's last or first note on every loop pass
 - #1462 (Low): Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop
-- #1465 (Medium): A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement
+- #1465 (Medium - fixed, not yet verified): A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement
 - #1483 (Medium): Humanize can silence notes at the edges of a clip
-- #1484 (Medium): With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length
+- #1484 (Medium - fixed, not yet verified): With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length
 
 ## 82. Voices, tails and state in devices (3 Medium, 1 Low)
 
@@ -298,7 +298,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1466 (Medium): Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard
+- #1466 (Medium - fixed, not yet verified): Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard
 - #1470 (Medium): Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo
 
 ## 69. MIDI clock, metronome and position (1 Medium)

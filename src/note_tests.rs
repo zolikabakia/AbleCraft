@@ -440,3 +440,97 @@ fn a_silent_midi_chain_sends_no_controllers() {
         assert!(heard(&s).contains(&[0xB0, 1, 90]), "solo: {solo}");
     }
 }
+
+/// A key held while its MIDI effect rack's chain is edited comes up all the same: its key zone
+/// moved off the note, the chain moved in the rack, or one put before it - each edit handed to
+/// the engine as the app does (#1421).
+#[test]
+fn an_edited_rack_chain_still_lets_its_notes_end() {
+    type Edit = fn(&mut Vec<Chain>);
+    let edits: [(&str, Edit); 3] = [
+        ("the zone", |c| c[0].key_lo = 60),
+        ("the zone, one put before it", |c| {
+            c[0].key_lo = 60;
+            c.insert(0, Chain { key_lo: 100, ..c[1].clone() });
+            c[0].devices[0].uid = 9_001;
+        }),
+        ("the zone, moved down", |c| {
+            c[0].key_lo = 60;
+            c.swap(0, 1);
+        }),
+    ];
+    for (what, edit) in edits {
+        let mut s = set(1);
+        let mut rack = s.device("rack").unwrap();
+        let chain = |s: &mut Song, lo: u8, hi: u8| Chain { devices: vec![s.device("midi_pitch").unwrap()], key_lo: lo, key_hi: hi, ..Default::default() };
+        rack.chains = vec![chain(&mut s, 48, 72), chain(&mut s, 100, 110)];
+        // (the other chain's Pitch an octave up: a note-off let through there is told apart)
+        rack.chains[1].devices[0].params[0] = 12.0;
+        s.tracks[0].devices.insert(0, rack);
+        s.fix();
+        let mut rt = Rt::new(&s, SR);
+        let uid = s.tracks[0].uid;
+        let ear = listen(&mut rt, &s, 0);
+        // (without an id: by its id a note ends whichever chain its note-off came through)
+        let key = |rt: &mut Rt, on| rt.live.push(LiveEv { track: uid, on, pitch: 50, vel: 100, id: 0 });
+        key(&mut rt, true);
+        blocks(&mut rt, 4);
+        assert_eq!(told(&ear), [(true, 50)], "{what}");
+        edit(&mut s.tracks[0].devices[0].chains);
+        rt.sync(&s);
+        key(&mut rt, false);
+        blocks(&mut rt, 4);
+        assert_eq!(told(&ear), [(false, 50)], "{what}: the key came up");
+    }
+}
+
+/// A hosted instrument in a rack lets go of a held note when it stops running - the rack or the
+/// device switched off, its chain muted or left out by another's Solo - as its note-off won't
+/// reach it (#1425).
+#[test]
+fn a_hosted_instrument_in_a_rack_lets_go_when_it_stops() {
+    /// Counts the notes it holds.
+    struct Holds(Arc<std::sync::atomic::AtomicI32>);
+    impl Plugin for Holds {
+        stub_basics!(&crate::inst::DUO_INFO);
+        fn reset(&mut self) {}
+        fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+        fn note_on(&mut self, _: usize, _: u8, _: u8) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        fn all_notes_off(&mut self) {
+            self.0.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    type Edit = fn(&mut crate::model::Device);
+    let edits: [(&str, Edit); 5] = [
+        ("rack off", |r| r.on = false),
+        ("device off", |r| r.chains[0].devices[0].on = false),
+        ("chain muted", |r| r.chains[0].mute = true),
+        ("another chain's Solo", |r| r.chains[1].solo = true),
+        ("still on", |r| r.chains[0].vol_db = -3.0),
+    ];
+    crate::plugins::stand_in::register();
+    for (what, edit) in edits {
+        let mut s = set(1);
+        let mut rack = s.device("rack").unwrap();
+        let mut synth = s.device("duo_synth").unwrap();
+        synth.kind = crate::plugins::stand_in::ID.into();
+        rack.chains = vec![Chain { devices: vec![synth], ..Default::default() }, Chain::default()];
+        s.tracks[0].devices = vec![rack];
+        s.fix();
+        let mut rt = Rt::new(&s, SR);
+        let uid = s.tracks[0].uid;
+        let held = Arc::new(std::sync::atomic::AtomicI32::new(0));
+        let rack = &mut rt.tracks.get_mut(&uid).unwrap().devs[0];
+        rack.instrument = true;
+        let d = &mut rack.chains[0].devs[0];
+        (d.plugin, d.instrument) = (Box::new(Holds(held.clone())), true);
+        rt.live.push(LiveEv { track: uid, on: true, pitch: 50, vel: 100, id: 5 });
+        blocks(&mut rt, 4);
+        assert_eq!(held.load(std::sync::atomic::Ordering::Relaxed), 1, "{what}: the note is on");
+        edit(&mut s.tracks[0].devices[0]);
+        rt.sync(&s);
+        assert_eq!(held.load(std::sync::atomic::Ordering::Relaxed), i32::from(what == "still on"), "{what}");
+    }
+}

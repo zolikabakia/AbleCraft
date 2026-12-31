@@ -3028,9 +3028,12 @@ fn clip_stops_at(clip: &Clip, started_at: f64) -> f64 {
     if clip.looping {
         return f64::INFINITY;
     }
-    started_at + crate::model::clip_end(clip) - clip.start_marker.clamp(0.0, (clip.length - 0.0625).max(0.0))
+    started_at + crate::model::once_len(clip)
 }
 
+/// The slot a clip's follow action goes to. `seed` picks among the clips of Any and Other: a well
+/// mixed number (`mix32`) - made of the beat, which is whole, it was the same clip every time
+/// (#1420).
 fn follow_slot(track: &Track, current: usize, action: FollowAction, seed: u64) -> Option<usize> {
     // the clips a follow action can go to: deactivated ones are skipped, as they'd play
     // silence (#600); counted in place, no lists made on the audio thread
@@ -4532,7 +4535,7 @@ impl Rt {
                             let pending = if clip.follow_action == FollowAction::Stop {
                                 Pending::Stop
                             } else {
-                                follow_slot(t, ps.slot, clip.follow_action, (ps.started_at * 1000.0) as u64 + ps.slot as u64)
+                                follow_slot(t, ps.slot, clip.follow_action, mix32(ps.started_at.to_bits() ^ ps.slot as u64) as u64)
                                     .map(Pending::Launch).unwrap_or(Pending::Stop)
                             };
                             tr.queued = Some((pending, follow_at));
@@ -5061,10 +5064,6 @@ impl Rt {
                 self.master_peak[0] = self.master_peak[0].max(l.abs());
                 self.master_peak[1] = self.master_peak[1].max(r.abs());
             }
-            // kept for tracks recording or listening to Main (Resampling)
-            for c in 0..2 {
-                self.prev_master[c][..n].copy_from_slice(&self.master_buf[c][..n]);
-            }
             if song.surround {
                 // the panned tracks don't go through Main's (stereo) devices: they wait as long
                 // as those take, and play at Main's volume
@@ -5076,6 +5075,16 @@ impl Rt {
                 for c in self.sur_buf.iter_mut() {
                     for v in c[..n].iter_mut() {
                         *v *= g;
+                    }
+                }
+            }
+            // kept for tracks recording or listening to Main (Resampling): in a 5.1 Set with the
+            // panned tracks folded down into it (#1426)
+            for c in 0..2 {
+                self.prev_master[c][..n].copy_from_slice(&self.master_buf[c][..n]);
+                if song.surround {
+                    for (i, v) in self.prev_master[c][..n].iter_mut().enumerate() {
+                        *v += self.sur_buf[c][i] + fold_down(&self.sur_buf, c, i);
                     }
                 }
             }
@@ -5194,15 +5203,11 @@ impl Rt {
         if song.surround {
             // Main's two channels (and the click, the preview) are the front left and right; the
             // stereo output gets the six folded down (centre and surrounds at -3 dB)
-            const H: f32 = std::f32::consts::FRAC_1_SQRT_2;
             for i in 0..n {
-                let l = self.sur_buf[0][i] + self.master_buf[0][i];
-                let r = self.sur_buf[1][i] + self.master_buf[1][i];
-                self.sur_buf[0][i] = l;
-                self.sur_buf[1][i] = r;
-                let (c, ls, rs) = (self.sur_buf[2][i], self.sur_buf[4][i], self.sur_buf[5][i]);
-                self.master_buf[0][i] = l + H * (c + ls);
-                self.master_buf[1][i] = r + H * (c + rs);
+                for c in 0..2 {
+                    self.sur_buf[c][i] += self.master_buf[c][i];
+                    self.master_buf[c][i] = self.sur_buf[c][i] + fold_down(&self.sur_buf, c, i);
+                }
                 self.master_peak[0] = self.master_peak[0].max(self.master_buf[0][i].abs());
                 self.master_peak[1] = self.master_peak[1].max(self.master_buf[1][i].abs());
             }
@@ -5231,6 +5236,12 @@ impl Rt {
             self.clock += span;
         }
     }
+}
+
+/// What side `c` (0 left, 1 right) of a stereo output gets of the centre and the surround channels of
+/// the six in `six`, at frame `i`: -3 dB of each.
+fn fold_down(six: &[Vec<f32>], c: usize, i: usize) -> f32 {
+    std::f32::consts::FRAC_1_SQRT_2 * (six[2][i] + six[4 + c][i])
 }
 
 /// The mixer's balance pan (centre 0 dB, the far side fading to silence): craft-libs' pan law
@@ -5555,7 +5566,7 @@ fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64
     // a clip that doesn't loop plays up to its End marker
     let l = if clip.looping { clip.length.max(0.0625) } else { crate::model::clip_end(clip) };
     // the first pass runs from the start marker to the loop end (or the clip's end)
-    let st = clip.start_marker.clamp(0.0, l - 0.0625);
+    let st = crate::model::clip_start(clip);
     let first = l - st;
     let lo = t0.max(reg_s);
     let mut hi = t1.min(reg_e);
@@ -6037,6 +6048,13 @@ macro_rules! with_format {
     };
 }
 
+/// `v` in the sound card's format `T`, held to what every format has: the largest 24-bit number is
+/// just under 1, and 1 itself came out as the smallest one, a loud crack (#1422).
+fn card_sample<T: cpal::Sample + cpal::FromSample<f32>>(v: f32) -> T {
+    const TOP: f32 = 8_388_607.0 / 8_388_608.0;
+    <T as cpal::Sample>::from_sample(v.clamp(-1.0, TOP))
+}
+
 /// The sound card formats played and recorded, the best first (as `with_format` has them; what
 /// is left of the sound system's are 64-bit whole numbers and DSD).
 const FORMATS: [cpal::SampleFormat; 10] = {
@@ -6125,8 +6143,33 @@ fn send_notes_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, por
     }
 }
 
-/// A chain's running form, its devices taken from `pool` - the rack's old devices from all its
-/// chains - by id, so a chain deleted or moved before it doesn't make its devices new (#207).
+/// The running form of `chains`, taking over what `olds` - the rack's chains as they ran - have in
+/// hand. The devices are found by id among all of them, so a chain deleted or moved doesn't make
+/// the ones after it new, their state and tails lost (#207). Each chain goes on with the Delay
+/// Compensation line (#736) and the held notes (a key zone edited while a key was down left its
+/// note hanging - #1421) of the chain that had one of its devices, or else - an empty chain, or one
+/// whose devices were all replaced - of the one that was in its place.
+fn chains_rt(olds: Vec<ChainRt>, chains: &[Chain], sr: f32, offline: bool) -> Vec<ChainRt> {
+    let mut pool: Vec<DevRt> = vec![];
+    let mut hands = vec![];
+    for c in olds {
+        hands.push(Some((c.devs.iter().map(|d| d.uid).collect::<Vec<_>>(), c.lag, c.lag_pos, c.let_in)));
+        pool.extend(c.devs);
+    }
+    let mut out: Vec<ChainRt> = chains.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
+    put_aside(pool);
+    let same = |ch: &Chain, uids: &[u64]| ch.devices.iter().any(|d| uids.contains(&d.uid));
+    let was: Vec<Option<usize>> = chains.iter().map(|ch| hands.iter().position(|h| h.as_ref().is_some_and(|h| same(ch, &h.0)))).collect();
+    for (k, c) in out.iter_mut().enumerate() {
+        let from = was[k].or_else(|| Some(k).filter(|k| !was.contains(&Some(*k))));
+        if let Some((_, lag, lag_pos, let_in)) = from.and_then(|i| hands.get_mut(i)).and_then(Option::take) {
+            (c.lag, c.lag_pos, c.let_in) = (lag, lag_pos, let_in);
+        }
+    }
+    out
+}
+
+/// A chain's running form, its devices taken from `pool` (`chains_rt`).
 fn chain_rt(pool: &mut Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainRt {
     ChainRt {
         evs: Vec::with_capacity(256),
@@ -6372,21 +6415,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                 }
                 // (a drum kit keeps its pads' own effects as chains too, one per pad)
                 if d.is_rack() || d.kind == "drum_kit" {
-                    let old_chains = std::mem::take(&mut dr.chains);
-                    let mut lags: Vec<(Vec<Vec<f32>>, usize)> = vec![];
-                    // (every old chain's devices in one pool, found by id: matched chain by
-                    // chain by place, a chain deleted or moved made the later chains' devices
-                    // again - created, prepared, their state and tails lost - #207)
-                    let mut pool: Vec<DevRt> = vec![];
-                    for c in old_chains {
-                        lags.push((c.lag, c.lag_pos));
-                        pool.extend(c.devs);
-                    }
-                    dr.chains = d.chains.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
-                    put_aside(pool);
-                    for (c, l) in dr.chains.iter_mut().zip(lags) {
-                        (c.lag, c.lag_pos) = l;
-                    }
+                    dr.chains = chains_rt(std::mem::take(&mut dr.chains), &d.chains, sr, offline);
                     if d.is_rack() {
                         // (each map pointed at the running device by its id: one that can't load
                         // here - a plug-in not installed - is left out of the running chain, and
@@ -6406,20 +6435,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                 }
                 // a drum kit's own return chains
                 if d.kind == "drum_kit" {
-                    // (with their Delay Compensation lines, as the chains above: made new, each
-                    // line started silent again and the return lost its wait's worth of sound on
-                    // every sync - crackling while anything was edited - #736)
-                    let mut pool: Vec<DevRt> = vec![];
-                    let mut lags: Vec<(Vec<Vec<f32>>, usize)> = vec![];
-                    for c in std::mem::take(&mut dr.returns) {
-                        lags.push((c.lag, c.lag_pos));
-                        pool.extend(c.devs);
-                    }
-                    dr.returns = d.kit_returns.iter().map(|ch| chain_rt(&mut pool, ch, sr, offline)).collect();
-                    put_aside(pool);
-                    for (c, l) in dr.returns.iter_mut().zip(lags) {
-                        (c.lag, c.lag_pos) = l;
-                    }
+                    dr.returns = chains_rt(std::mem::take(&mut dr.returns), &d.kit_returns, sr, offline);
                 }
                 out.push(dr);
             }
@@ -7050,6 +7066,12 @@ impl ChainRt {
 fn silence_stopped(devs: &mut [DevRt], here: bool) {
     for d in devs {
         let runs = here && d.on;
+        // (a hosted plug-in keeps what it holds - its reset would be heard as a gap in some - but
+        // the keys down go up: their note-offs don't reach it while it doesn't run, and the notes
+        // went on when it ran again - #1425)
+        if d.ran && !runs && crate::plugins::is_hosted(&d.kind) {
+            d.notes_off();
+        }
         if d.ran && !runs && !d.faulted && d.kind != "looper" && !crate::plugins::is_hosted(&d.kind) && !crate::fx::is_midi_fx(&d.kind) && !crate::fx::is_modulator(&d.kind) && d.plugin.param("freeze").is_none_or(|v| v < 0.5) {
             let p = &mut d.plugin;
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.reset())).is_err() {
@@ -7252,7 +7274,7 @@ fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bpf: f
         return;
     }
     let l = if clip.looping { clip.length.max(0.0625) } else { crate::model::clip_end(clip) };
-    let st = clip.start_marker.clamp(0.0, l - 0.0625);
+    let st = crate::model::clip_start(clip);
     let first = l - st;
     let local = t0 - origin;
     if local < 0.0 || (!clip.looping && local >= first) {
@@ -7898,7 +7920,7 @@ impl Engine {
                                 }
                                 v
                             };
-                            *smp = T::from_sample(v);
+                            *smp = card_sample(v);
                         }
                     }
                 },
@@ -8147,7 +8169,8 @@ fn take_rendered(rt: &Rt, n: usize, skip: &mut Option<usize>, data: &mut Vec<f32
 
 /// One stem: the Set with only track `ti` heard - with the groups it plays through, or, for a
 /// group, the tracks inside it - at its own level and pan, without the returns or the Main
-/// track's devices.
+/// track's devices. A group sounds as it does in the Set: what is muted inside it stays muted
+/// (#1427). A muted track's own stem has its sound, muted or not.
 pub fn stem_song(song: &Song, ti: usize) -> Song {
     let mut s = song.clone();
     let Some(uid) = song.tracks.get(ti).map(|t| t.uid) else { return s };
@@ -8155,7 +8178,7 @@ pub fn stem_song(song: &Song, ti: usize) -> Song {
     for k in 0..s.tracks.len() {
         let keep = k == ti || anc.contains(&s.tracks[k].uid) || song.ancestors(k).contains(&uid);
         let o = &mut s.tracks[k];
-        o.mute = !keep;
+        o.mute = !keep || (song.ancestors(k).contains(&uid) && o.mute);
         o.solo = false;
         o.arm = false;
     }
@@ -8266,7 +8289,7 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
 /// Start marker to the loop's end once, then the loop.
 pub fn session_loop(clip: &Clip) -> (f64, f64) {
     let len = clip.length.max(0.0625);
-    let start = clip.start_marker.clamp(0.0, len - 0.0625);
+    let start = crate::model::clip_start(clip);
     let ls = clip.loop_start.clamp(0.0, len - 0.0625);
     (if (start - ls).abs() < 1e-9 { 0.0 } else { len - start }, len - ls)
 }
@@ -8285,9 +8308,13 @@ pub fn render_session_clip(song: &Song, ti: usize, slot: usize, sr: u32) -> Resu
         n.vel = launched_vel(n.vel, clip.launch_velocity);
         n.vel_dev = (n.vel_dev as i32 * (100 + clip.launch_velocity as i32) / 100).clamp(-127, 127) as i8;
     }
+    // (what it plays when it is switched on: a deactivated one came out silent, its sound gone for
+    // good after Bounce - #1423)
+    clip.active = true;
     let looping = clip.looping;
     let (intro, pass) = session_loop(&clip);
-    let len = if looping { intro + pass } else { clip.length.max(0.0625) };
+    // (to its End marker, which can lie past its loop - #1424)
+    let len = if looping { intro + pass } else { crate::model::once_len(&clip) };
     let mut s = song.clone();
     {
         let o = &mut s.tracks[ti];

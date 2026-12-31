@@ -56,6 +56,7 @@ recordings, renders, slices and consolidations go into `Samples/...` beside the 
   - The format you used last is picked next time.
 - **Tracks**: the Main mix alone, or **Main mix and each track** - a folder gets Main plus one
   file per track, all the same length so they line up (a track plays with the groups it goes
-  through; returns and Main's devices are left out).
+  through; returns and Main's devices are left out). A track that is muted has its sound in its own
+  file; a group's file leaves out the tracks muted inside it, as you hear the group.
 
 **Export MIDI Clip** (a clip's right-click menu) writes a `.mid` file.

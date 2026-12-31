@@ -1053,3 +1053,131 @@ fn low_cut_switches_without_a_click() {
         assert!(v[v.len() - 64..].iter().all(|x| x.abs() < 0.01), "on: it is gone");
     }
 }
+
+/// Any and Other pick at random: over some bars each clip they can go to follows each other one
+/// - Any the one playing too, Other never (#1420).
+#[test]
+fn any_and_other_go_to_every_clip() {
+    for (action, n) in [(FollowAction::Any, 4), (FollowAction::Any, 2), (FollowAction::Other, 3), (FollowAction::Other, 5)] {
+        let mut s = Song::empty();
+        s.tempo = 960.0;
+        s.scenes.resize(n, s.scenes[0].clone());
+        let t = s.add_track(TrackKind::Midi, 0);
+        s.fix();
+        for slot in 0..n {
+            let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+            (c.looping, c.follow_action) = (true, action);
+            s.tracks[t].slots[slot] = Some(c);
+        }
+        s.fix();
+        let uid = s.tracks[t].uid;
+        let mut rt = Rt::new_offline(&s, 8_000.0);
+        rt.play();
+        rt.launch(uid, 0);
+        // (a bar is 2,000 frames)
+        rt.render(1_000);
+        let mut went = std::collections::BTreeSet::new();
+        let mut last = rt.tracks[&uid].playing.expect("the first clip").slot;
+        for _ in 0..150 {
+            rt.render(2_000);
+            let now = rt.tracks[&uid].playing.expect("a clip plays").slot;
+            went.insert((last, now));
+            last = now;
+        }
+        let all = if action == FollowAction::Any { n * n } else { n * (n - 1) };
+        assert_eq!(went.len(), all, "{action:?} with {n} clips: {went:?}");
+        assert!(action == FollowAction::Any || went.iter().all(|(a, b)| a != b), "{went:?}");
+    }
+}
+
+/// Every sound card format gets a sample at full scale and past it as its largest number, on the
+/// side it is on: in 24 bits +1 came out as the smallest one (#1422).
+#[test]
+fn full_scale_stays_on_its_side_in_every_format() {
+    assert_eq!((card_sample::<cpal::I24>(1.0).inner(), card_sample::<cpal::I24>(1.7).inner()), (0x7F_FFFF, 0x7F_FFFF));
+    assert_eq!((card_sample::<cpal::I24>(-1.0).inner(), card_sample::<cpal::I24>(-3.0).inner()), (-0x80_0000, -0x80_0000));
+    assert_eq!((card_sample::<cpal::U24>(1.0).inner(), card_sample::<cpal::U24>(-1.0).inner()), (0xFF_FFFF, 0));
+    fn both<T: cpal::Sample + cpal::FromSample<f32>>() -> [f32; 4]
+    where
+        f32: cpal::FromSample<T>,
+    {
+        [1.0, 2.5, -1.0, -2.5].map(|v| <f32 as cpal::Sample>::from_sample(card_sample::<T>(v)))
+    }
+    for f in FORMATS {
+        let v: [f32; 4] = with_format!(f, T => both::<T>(), _ => unreachable!());
+        assert!(v[0] > 0.98 && v[1] > 0.98 && v[2] < -0.98 && v[3] < -0.98, "{f:?}: {v:?}");
+        assert!(v.iter().all(|v| v.abs() <= 1.0), "{f:?}: {v:?}");
+    }
+    // (and what goes to the card goes through it)
+    let engine = crate::test_dir::repo_text("src/engine.rs").expect("the engine");
+    assert!(engine.contains(concat!("*smp = card_", "sample(v);")));
+}
+
+/// In a 5.1 Set a track monitoring Main (or Resampling) gets the tracks with a Surround Panner too,
+/// as the stereo fold-down has them (#1426).
+#[test]
+fn resampling_hears_the_surround_tracks() {
+    for from in ["Resampling", "Main"] {
+        for (x, y) in [(-94.0, -34.0), (0.0, 100.0)] {
+            let mut s = steady(2);
+            s.surround = true;
+            for t in &mut s.tracks {
+                t.slots.iter_mut().for_each(|c| *c = None);
+                t.sends.iter_mut().for_each(|v| *v = 0.0);
+            }
+            let clip = steady(1).tracks[0].slots[0].clone().unwrap();
+            s.tracks[0].arrangement = vec![ArrClip::new(0.0, 16.0, clip)];
+            let mut pan = s.device("surround_panner").unwrap();
+            pan.set("x", x);
+            pan.set("y", y);
+            s.tracks[0].devices = vec![pan];
+            s.master.volume_db = -6.0;
+            // (the monitoring track out of a pair of its own, not into Main again)
+            (s.tracks[1].input, s.tracks[1].monitor) = (from.into(), 0);
+            (s.tracks[1].output, s.tracks[1].out_ch) = (EXT_OUT.into(), 1);
+            s.fix();
+            let mut rt = Rt::new(&s, SR);
+            rt.play();
+            let heard = out(&mut rt, 24_000).last().unwrap().abs();
+            let took = rt.ext_out[rt.ext_out.len() - EXT_CH + 2].abs();
+            assert!(heard > 0.02, "{from}, {x} {y}: it plays");
+            assert!((took - heard).abs() < 0.002, "{from}, {x} {y}: heard {took} of {heard}");
+        }
+    }
+}
+
+/// A group's stem has what the group plays: a track muted inside it, or a whole group in it, stays
+/// out; a muted track's own stem has its sound (#1427).
+#[test]
+fn a_groups_stem_keeps_its_mutes() {
+    let mut s = steady(3);
+    let clip = s.tracks[0].slots[0].clone().unwrap();
+    for t in &mut s.tracks {
+        t.arrangement = vec![ArrClip::new(0.0, 4.0, clip.clone())];
+    }
+    let uids: Vec<u64> = s.tracks.iter().map(|t| t.uid).collect();
+    let g = s.group_tracks(&[0, 1, 2]).unwrap();
+    let guid = s.tracks[g].uid;
+    let at = |s: &Song, u: u64| s.tracks.iter().position(|t| t.uid == u).unwrap();
+    let inner = [at(&s, uids[1]), at(&s, uids[2])];
+    let inner = s.group_tracks(&inner).unwrap();
+    s.fix();
+    let level = |s: &Song, of: usize| {
+        let mut rt = Rt::new_offline(&stem_song(s, of), SR);
+        rt.back_to_arrangement();
+        rt.play();
+        let v = out(&mut rt, 9_600);
+        v[v.len() - 1].abs()
+    };
+    let group = at(&s, guid);
+    let one = level(&s, at(&s, uids[0]));
+    assert!(one > 0.1 && (level(&s, group) - 3.0 * one).abs() < 0.01, "all three: {} of {one}", level(&s, group));
+    let mut m = s.clone();
+    let k = at(&m, uids[0]);
+    m.tracks[k].mute = true;
+    assert!((level(&m, group) - 2.0 * one).abs() < 0.01, "without the muted one: {}", level(&m, group));
+    assert!((level(&m, k) - one).abs() < 0.01, "its own stem: {}", level(&m, k));
+    let mut m = s.clone();
+    m.tracks[inner].mute = true;
+    assert!((level(&m, group) - one).abs() < 0.01, "without the muted group: {}", level(&m, group));
+}

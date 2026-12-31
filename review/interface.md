@@ -111,13 +111,13 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
+### - [x] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2026-12-31 (separate reviewer), partial:** The code is right for notes, seams and waveforms, but the named test `app::bars_tests::an_arrangement_clip_is_drawn_as_it_plays` covers notes and seams only: with the audio half of the fix taken out (`heard` in `draw_clip_body_at`, src/arrange.rs:127, wrapping at the clip's whole length again) it still passes. A temporary test of the waveform (level per beat against `clip_pos`, clip lane and take lane) passes with the fix and fails without it. To finish: add that test to src/bars_tests.rs; it is ready in C:/Users/BKSN/AppData/Local/Temp/claude/s/340494432355/scratchpad/A16/probe.rs.
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. A clip in the Arrangement or a take lane is drawn through `clip_pos` and `ClipPasses` (its passes, worked out the same way), its seams where a pass ends; a clip without Loop is drawn to its End. The clip editors keep drawing the clip's own timeline
-- **To verify:** `bars_tests::an_arrangement_clip_is_drawn_as_it_plays` (loop start, start and end markers, offset, both kinds of lane, compared with `clip_pos`)
+- **Fixed:** 2026-12-31 01:04 UTC. A clip in the Arrangement or a take lane is drawn through `clip_pos` and `ClipPasses` (its passes, worked out the same way), its seams where a pass ends; a clip without Loop is drawn to its End. The clip editors keep drawing the clip's own timeline 2026-12-31 04:49 UTC: The checker's test of the waveform is in
+- **To verify:** `bars_tests::an_arrangement_clip_is_drawn_as_it_plays` (notes, seams) and `bars_tests::a_waveform_is_drawn_as_it_plays` (audio, in both kinds of lane)
 
 `src/arrange.rs:128`: `draw_clip_body_at` (also used for take lanes) repeats the picture from beat 0 every `length` beats, and the loop seam lines (line 684) do the same and ignore the clip's offset, while the engine plays through `clip_pos`. Example: An 8-beat clip has its loop start at beat 4 and lies 16 beats long in the Arrangement. It plays beats 0-8, then 4-8 and 4-8 again, but the lane shows 0-8 twice with one seam at beat 8. The notes under the playhead are not the ones heard, and cuts made by eye land in the wrong place.
 
@@ -150,28 +150,34 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** For a hosted plug-in, compare and take over fresh.state too, and load it into the running plug-in; or name in the message that only the controls went back.
 
-### - [ ] 1465. A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement (Medium)
+### - [x] 1465. A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 04:49 UTC. The drag counts from the Start marker
+- **To verify:** `time_selection_tests::a_resized_clip_plays_to_its_blocks_end` (the edge dragged with the mouse; with a split's offset and an End marker too)
 
 `src/arrange.rs:1092`: The resize sets the clip's length to `ac.offset + nl` and leaves out the start marker, although playback begins at that marker. Example: Loop off, Start marker at beat 2, right edge dragged so the clip is 8 beats long. The clip's length becomes 8, playback runs from beat 2 to beat 8, and the last 2 beats of the block are silent.
 
 **Fix:** Pass `start marker + ac.offset + nl` to `set_clip_len`, as `record_into` does.
 
-### - [ ] 1466. Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard (Medium)
+### - [x] 1466. Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 04:49 UTC. The clip is made longer when the note passes `clip_end`, its End marker with it, its loop's length never shorter
+- **To verify:** `recording_tests::a_note_recorded_past_the_end_marker_is_heard` (played on a key)
 
 `src/app.rs:245`: `record_into` only grows the clip when the note passes `length`, while playback stops at the End marker (`clip_end`). Example: Clip 8 beats long, Loop off, End marker at beat 4. Record a note at beat 6: it passes the `start + len > length` check without growing anything, and the clip still stops at beat 4 on playback.
 
 **Fix:** Compare with `clip_end(&a.clip)` and move the End marker to take in the new note.
 
-### - [ ] 1467. Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input (High)
+### - [x] 1467. Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 04:49 UTC. A MIDI track that becomes an audio track by Freeze or Bounce gets Monitor Auto; Unfreeze puts its own back. An audio track keeps its Monitor
+- **To verify:** `picks_tests::a_rendered_midi_track_opens_no_input`
 
 `src/app.rs:6185`: The track becomes an audio track with an empty input (Ext. In) and keeps `monitor == 0`, so `audio_input_tick` opens the input and the engine mixes it into the track. Example: MIDI track, input All Ins, Monitor In, a microphone connected. Freeze Track: the live microphone is heard through the frozen track, with possible feedback.
 
@@ -204,19 +210,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** For notes played while the transport ran, use the song beats already kept in `capture_buf`, or convert with the playing tempo.
 
-### - [ ] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
+### - [x] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 04:49 UTC. Unfreeze (now `Track::unfreeze`) keeps the Surround Panner's settings and lanes as they are, and one taken off stays off
+- **To verify:** `picks_tests::a_panner_moved_while_frozen_stays_moved`
 
 `src/app.rs:6605`: The panner stays live and editable on a frozen track, but `unfreeze_track` puts back all the old devices and all the old device automation. Example: 5.1 Set, freeze a track with a Surround Panner, move the panner to the rear and hear it there, then unfreeze. The panner jumps back to where it was before the freeze.
 
 **Fix:** Carry the kept panner's settings and lanes over to the restored panner.
 
-### - [ ] 1472. Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied (Low)
+### - [x] 1472. Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 04:49 UTC. A clip copied before the freeze is rendered through the frozen track's kept original; one copied from the frozen track as it is. After Flatten a MIDI clip is refused, with the reason
+- **To verify:** `picks_tests::a_copied_clip_is_bounced_through_the_devices_it_had`
 
 `src/app.rs:6341`: The clip is rendered through the track as it is now: an audio track without its instrument. Example: Copy a MIDI clip, freeze its track, pick an audio track and choose Paste Bounced Audio. An empty-sounding audio clip is pasted with no message.
 
@@ -321,10 +331,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep a note that was inside the played part inside it (between loop start or 0 and the clip's end).
 
-### - [ ] 1484. With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length (Medium)
+### - [x] 1484. With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 04:49 UTC. One `model::clip_start` beside `clip_end`, before it: used by the engine, the clip panel, the note editor, Consolidate, Convert, MIDI export, recording and the assistant's tools, which each worked it out from the loop's length. Start is limited by the End in both editors and in Set Start
+- **To verify:** `clippanel::start_marker_tests::start_stays_before_the_end_and_can_pass_the_loop` (dragged, Set, and rendered)
 
 `src/clippanel.rs:425`: Dragging Start and Set Start (line 406) limit it by `nc.length` only, not by the clip's own End marker, which may be earlier or later. Example: Loop off, length 16 beats, End at beat 4: drag Start to beat 8. `clip_end` then gives Start + 1/16 beat, so the launched clip stops almost at once. With End at beat 32, Set Start while the clip plays at beat 24 puts Start at 15.75 instead.
 

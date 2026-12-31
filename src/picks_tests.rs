@@ -578,3 +578,218 @@ fn autosave_says_when_its_folder_is_gone() {
     app.autosave_tick(1.0e6);
     assert!(app.toast.as_ref().is_some_and(|t| t.0.starts_with("Autosave failed")), "{:?}", app.toast);
 }
+
+/// The loudness of clip `c`'s sound `beats` in, at the rate it was rendered at (120 BPM).
+fn level_at(c: &Clip, beats: f64) -> f32 {
+    let a = c.audio.as_ref().expect("audio").data.clone().expect("loaded");
+    let k = (beats * 0.5 * a.sr as f64) as usize;
+    a.ch()[0][k.saturating_sub(200)..(k + 200).min(a.frames())].iter().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+/// Freeze and Bounce in Place render a deactivated clip with its sound, and it stays switched off
+/// (#1423); a session clip that doesn't loop is rendered to its End marker, before its loop's end
+/// or past it (#1424).
+#[test]
+fn a_render_has_the_whole_clip_on_or_off() {
+    let dir = crate::test_dir::TestDir::new("whole-1423");
+    for keep in [true, false] {
+        for (active, start, end) in [(false, 0.0, 0.0), (true, 0.0, 8.0), (true, 1.0, 2.0), (true, 6.0, 8.0)] {
+            let mut app = app();
+            app.path = Some(dir.join("Set.ablecraft"));
+            let mut c = clip("one", 8.0, true);
+            (c.length, c.looping, c.active, c.start_marker, c.end_marker) = (4.0, false, active, start, end);
+            app.song.tracks[1].slots[0] = Some(c.clone());
+            app.song.tracks[1].arrangement.clear();
+            app.changed();
+            app.finish_edit();
+            app.freeze_track(1, keep);
+            app.finish_edit();
+            let what = format!("keep {keep}, {start} to {end}: {}", app.status);
+            let got = app.song.tracks[1].slots[0].clone().expect("the render");
+            assert_eq!(got.active, active, "{what}");
+            let plays = crate::model::once_len(&c);
+            assert!((plays - if end > 0.0 { end - start } else { 4.0 }).abs() < 1e-9, "{what}");
+            assert!(level_at(&got, 0.5) > 0.4 && level_at(&got, plays - 0.2) > 0.4, "{what}: sound to its end");
+            assert!(level_at(&got, plays + 0.3) < 0.01, "{what}: and no further");
+        }
+    }
+    // the same clip off in the Arrangement, bounced to a new track
+    let mut app = app();
+    app.path = Some(dir.join("Set.ablecraft"));
+    app.view = View::Arrange;
+    app.song.tracks[1].arrangement[0].clip.active = false;
+    app.changed();
+    app.finish_edit();
+    app.sel.set_clip(Some(ClipSel::Arr(1, 0)));
+    app.bounce_to_new_track();
+    let c = &app.song.tracks[2].arrangement[0].clip;
+    assert!(!c.active && level_at(c, 4.0) > 0.4, "{}", app.status);
+}
+
+/// A MIDI track with Monitor on In is no open microphone once it is frozen or bounced; Unfreeze
+/// puts its Monitor back, an audio track's stays (#1467).
+#[test]
+fn a_rendered_midi_track_opens_no_input() {
+    let dir = crate::test_dir::TestDir::new("monitor-1467");
+    for keep in [true, false] {
+        for track in [0, 1] {
+            let mut app = app();
+            app.path = Some(dir.join("Set.ablecraft"));
+            let synth = app.song.device("duo_synth").unwrap();
+            app.song.tracks[0].devices = vec![synth];
+            app.song.tracks[track].monitor = 0;
+            app.changed();
+            app.finish_edit();
+            app.freeze_track(track, keep);
+            app.finish_edit();
+            assert_eq!(app.song.tracks[track].kind, TrackKind::Audio, "{}", app.status);
+            // (what the sound card brings in, as the engine mixes it)
+            let mut rt = crate::engine::Rt::new(&app.song, 48_000.0);
+            rt.input_fifo = Some(Arc::new(crate::engine::InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
+            rt.render(512);
+            let heard = rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.01;
+            assert_eq!(heard, track == 1, "track {track}, keep {keep}");
+            if keep {
+                app.unfreeze_track(track);
+                assert_eq!(app.song.tracks[track].monitor, 0, "track {track}: as before");
+            }
+        }
+    }
+}
+
+/// What is done to a Surround Panner while its track is frozen stays after Unfreeze: its settings,
+/// its automation, and taking it off; the other devices come back as they were (#1471).
+#[test]
+fn a_panner_moved_while_frozen_stays_moved() {
+    let dir = crate::test_dir::TestDir::new("panner-1471");
+    for off in [false, true] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.song.surround = true;
+        let pan = app.song.device("surround_panner").unwrap();
+        let mut gain = app.song.device("gain").unwrap();
+        gain.set("gain", -3.0);
+        let lane = |dev: u64, value: f32| AutoLane { target: AutoTarget::Device { dev, param: 0 }, points: vec![AutoPoint { beat: 0.0, value, curve: 0.0 }], unlinked: 0.0 };
+        app.song.tracks[1].auto = vec![lane(gain.uid, 0.3), lane(pan.uid, 0.2)];
+        app.song.tracks[1].devices = vec![gain.clone(), pan.clone()];
+        app.changed();
+        app.finish_edit();
+        app.freeze_track(1, true);
+        app.finish_edit();
+        let t = &mut app.song.tracks[1];
+        assert_eq!(t.devices.len(), 1, "{}", app.status);
+        if off {
+            t.devices.clear();
+        } else {
+            t.devices[0].set("y", -80.0);
+            t.auto.iter_mut().find(|l| l.target == lane(pan.uid, 0.0).target).expect("its lane").points[0].value = 0.9;
+        }
+        app.changed();
+        app.finish_edit();
+        app.unfreeze_track(1);
+        let t = &app.song.tracks[1];
+        assert_eq!(t.devices[0], gain);
+        assert!(t.auto.contains(&lane(gain.uid, 0.3)));
+        if off {
+            assert_eq!(t.devices.len(), 1, "taken off for good");
+        } else {
+            assert_eq!(t.devices[1].get("y"), Some(-80.0));
+            assert!(t.auto.contains(&lane(pan.uid, 0.9)) && t.auto.len() == 2, "{:?}", t.auto);
+        }
+    }
+}
+
+/// Paste Bounced Audio plays a clip copied before its track was frozen through the devices it had,
+/// a clip of the freeze itself as it is, and a MIDI clip whose track is audio for good not at all
+/// - and says so (#1472).
+#[test]
+fn a_copied_clip_is_bounced_through_the_devices_it_had() {
+    let dir = crate::test_dir::TestDir::new("paste-1472");
+    for (arrangement, flatten) in [(false, false), (true, false), (true, true)] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let synth = app.song.device("duo_synth").unwrap();
+        app.song.tracks[0].devices = vec![synth];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, clip("notes", 4.0, false))];
+        app.view = if arrangement { View::Arrange } else { View::Session };
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(if arrangement { ClipSel::Arr(0, 0) } else { ClipSel::Slot(0, 0) }));
+        app.copy(false);
+        app.freeze_track(0, true);
+        if flatten {
+            app.flatten_track(0);
+        }
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(1));
+        let paste = |app: &mut App| {
+            app.sel.set_clip(None);
+            app.song.tracks[1].arrangement.clear();
+            app.sel.set_track(TrackRef::Track(1));
+            app.song.tracks[1].slots.iter_mut().for_each(|s| *s = None);
+            app.set_position(0.0);
+            run(app, "edit.paste_bounced");
+            let t = &app.song.tracks[1];
+            if arrangement { t.arrangement.first().map(|a| a.clip.clone()) } else { t.slots.iter().flatten().next().cloned() }
+        };
+        let got = paste(&mut app);
+        if flatten {
+            assert!(got.is_none() && app.status.contains("no instrument"), "{}", app.status);
+            continue;
+        }
+        let got = got.unwrap_or_else(|| panic!("arrangement {arrangement}: {}", app.status));
+        let loud = level_at(&got, 0.2);
+        assert!(loud > 0.02, "arrangement {arrangement}: {loud}");
+        // the frozen clip, copied from the frozen track: once through the devices, not twice
+        let quiet = app.song.device("gain").map(|mut d| {
+            d.set("gain", -12.0);
+            d
+        });
+        app.song.tracks[0].frozen.as_mut().unwrap().devices.extend(quiet);
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(Some(if arrangement { ClipSel::Arr(0, 0) } else { ClipSel::Slot(0, 0) }));
+        app.copy(false);
+        let again = paste(&mut app).expect("pasted");
+        assert!((level_at(&again, 0.2) - loud).abs() < loud * 0.1, "arrangement {arrangement}: {} for {loud}", level_at(&again, 0.2));
+    }
+}
+
+/// Bounce to New Track gives the new track a copy of the clip's Surround Panner, moved as it was by
+/// its automation or the clip's envelope; Paste Bounced Audio says it stayed behind (#1416).
+#[test]
+fn a_bounce_keeps_its_place_in_the_room() {
+    let dir = crate::test_dir::TestDir::new("room-1416");
+    for envelope in [false, true] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        (app.view, app.song.surround) = (View::Arrange, true);
+        let mut pan = app.song.device("surround_panner").unwrap();
+        pan.set("y", -80.0);
+        let lane = AutoLane { target: AutoTarget::Device { dev: pan.uid, param: 1 }, points: vec![AutoPoint { beat: 1.0, value: 0.1, curve: 0.0 }], unlinked: 0.0 };
+        if envelope {
+            app.song.tracks[1].arrangement[0].clip.envelopes = vec![lane.clone()];
+        } else {
+            app.song.tracks[1].auto = vec![lane.clone()];
+        }
+        let gain = app.song.device("gain").unwrap();
+        app.song.tracks[1].devices = vec![gain, pan.clone()];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(1, 0)));
+        app.copy(false);
+        app.bounce_to_new_track();
+        app.finish_edit();
+        let new = &app.song.tracks[2];
+        assert_eq!(new.devices.len(), 1, "{}", app.status);
+        let d = &new.devices[0];
+        assert!(d.kind == "surround_panner" && d.uid != pan.uid && d.get("y") == Some(-80.0));
+        let lanes = if envelope { &new.arrangement[0].clip.envelopes } else { &new.auto };
+        assert_eq!(lanes.len(), 1, "envelope {envelope}");
+        assert_eq!(lanes[0].target, AutoTarget::Device { dev: d.uid, param: 1 }, "it moves the copy");
+        assert!((lanes[0].value_at(2.0) - 0.1).abs() < 1e-6);
+        app.song.tracks[1].arrangement.clear();
+        app.sel.set_track(TrackRef::Track(1));
+        app.paste_bounced_audio();
+        assert!(app.status.contains("without the Surround Panner"), "{}", app.status);
+    }
+}

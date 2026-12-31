@@ -1088,9 +1088,11 @@ impl App {
                         if (ac.len - nl).abs() > 1e-9 {
                             ac.len = nl;
                             if !ac.clip.looping && ac.clip.audio.is_none() {
-                                // (a split's right piece starts part-way in: its clip runs on
-                                // from there - #617)
-                                crate::model::set_clip_len(&mut ac.clip, ac.offset + nl);
+                                // (its play begins at its Start marker - without it the last
+                                // beats were silent, #1465 - and a split's right piece part-way
+                                // in: its clip runs on from there - #617)
+                                let from = crate::model::clip_start(&ac.clip) + ac.offset;
+                                crate::model::set_clip_len(&mut ac.clip, from + nl);
                             }
                             self.changed();
                         }
@@ -4766,6 +4768,27 @@ mod time_selection_tests {
         let end = lane[0].0 + lane[0].1;
         assert!(end > 8.5, "a reaches past c's start: {lane:?}");
         assert!(lane.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0 + 1e-9), "no clips over each other: {lane:?}");
+    }
+
+    /// A clip that doesn't loop, its right edge dragged, plays to the end of its block from its Start
+    /// marker too, and a split's right piece from where it starts (#1465).
+    #[test]
+    fn a_resized_clip_plays_to_its_blocks_end() {
+        for (start, offset, end) in [(2.0, 0.0, 0.0), (2.0, 1.0, 0.0), (1.5, 0.0, 4.0), (0.0, 0.0, 0.0)] {
+            let mut s = set_up();
+            let a = &mut s.0.song.tracks[0].arrangement[0];
+            (a.clip.looping, a.clip.start_marker, a.clip.end_marker, a.offset) = (false, start, end, offset);
+            a.clip.notes = vec![crate::model::Note { pitch: 60, start: start + offset + 6.5, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+            s.0.finish_edit();
+            run(&mut s, vec![]);
+            let edge = at(&s, 0, 4.0, false) - egui::vec2(2.0, 0.0);
+            let to = at(&s, 0, 7.0, false) - egui::vec2(2.0, 0.0);
+            drag(&mut s, edge, to);
+            let a = &s.0.song.tracks[0].arrangement[0];
+            assert_eq!(a.len, 7.0, "{}", s.0.status);
+            assert_eq!(crate::model::once_len(&a.clip) - a.offset, 7.0, "start {start}, offset {offset}: it plays as long as its block");
+            assert_eq!(crate::editops::arr_clip_notes(a).iter().map(|n| n.start).collect::<Vec<_>>(), [6.5], "start {start}, offset {offset}: the note near the end is heard");
+        }
     }
 
     #[test]

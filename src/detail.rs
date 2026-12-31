@@ -2069,7 +2069,7 @@ impl App {
         }
         // the start marker: a small flag on the ruler's upper half showing where launching
         // the clip begins playback; drag it along the ruler
-        let st0 = clip.start_marker.clamp(0.0, (clip.length - 0.0625).max(0.0));
+        let st0 = crate::model::clip_start(clip);
         let sx = b2x(st0);
         if sx >= ruler.left() - 1.0 && sx <= ruler.right() {
             let ty = ruler.top() + 1.0;
@@ -2083,7 +2083,8 @@ impl App {
             }
             self.hint(&r_st, "Start Marker", "Where the clip starts playing when it is launched. Drag along the ruler (Shift: off the grid); the clip panel's Start follows.");
             if let Some(pp) = r_st.interact_pointer_pos().filter(|_| r_st.dragged()) {
-                let to = snapb(x2b(pp.x)).clamp(0.0, (clip.length - pg.min(clip.length * 0.5)).max(0.0));
+                let end = crate::model::clip_end(clip);
+                let to = snapb(x2b(pp.x)).clamp(0.0, (end - pg.min(end * 0.5)).max(0.0));
                 changed |= crate::model::moved(&mut clip.start_marker, to);
             }
         }
@@ -2102,7 +2103,7 @@ impl App {
                 }
                 self.hint(&r_en, "End Marker", "Where the clip stops playing while Loop is off. Drag along the ruler (Shift: off the grid); the clip panel's End follows.");
                 if let Some(pp) = r_en.interact_pointer_pos().filter(|_| r_en.dragged()) {
-                    let to = snapb(x2b(pp.x)).max(clip.start_marker + pg.min(1.0));
+                    let to = snapb(x2b(pp.x)).max(st0 + pg.min(1.0));
                     changed |= crate::model::moved(&mut clip.end_marker, to);
                 }
             }

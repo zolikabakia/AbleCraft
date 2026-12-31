@@ -74,8 +74,7 @@ pub fn write(clip: &crate::model::Clip, tempo: f64) -> Result<Vec<u8>, String> {
     // (what the clip plays: from its start marker to its end - the loop's end for a looping
     // clip - the file starting where playback does; a deactivated note doesn't play, so it isn't
     // written - #651; a note's chance and velocity range vary only its playing, so it is)
-    let le = clip.length.max(0.0625);
-    let st = clip.start_marker.clamp(0.0, le - 0.0625);
+    let st = crate::model::clip_start(clip);
     let end_at = crate::model::clip_end(clip);
     for n in clip.notes.iter().filter(|n| !n.off && n.start >= st - 1e-9 && n.start < end_at - 1e-9) {
         let start = tick(n.start - st);

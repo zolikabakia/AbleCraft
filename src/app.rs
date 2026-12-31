@@ -234,18 +234,23 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bars: &crate::model::Gr
     // round the loop for a looping clip - as playback reads it)
     let el = beat0 - a.start + a.offset;
     let l = a.clip.length.max(0.25);
-    let st = a.clip.start_marker.clamp(0.0, l - 0.0625);
+    let st = crate::model::clip_start(&a.clip);
     let ls = a.clip.loop_start.clamp(0.0, l - 0.0625);
     let start = if a.clip.looping && el >= l - st {
         ls + (el - (l - st)).rem_euclid((l - ls).max(0.0625))
     } else {
         st + el
     };
-    if !a.clip.looping && start + len > a.clip.length {
-        // (to the bar line after the note)
-        crate::model::set_clip_len(&mut a.clip, st + a.offset + bars.ceil(beat0 + len) - a.start);
+    if !a.clip.looping && start + len > crate::model::clip_end(&a.clip) {
+        // (to the bar line after the note; its End marker with it, or the note is never heard -
+        // #1466 - and never shorter than it was)
+        let end = st + a.offset + bars.ceil(beat0 + len) - a.start;
+        a.clip.length = a.clip.length.max(end);
+        if a.clip.end_marker > 0.0 {
+            a.clip.end_marker = end;
+        }
         // (grown no further than the next clip on the lane - #538)
-        a.len = a.len.max(a.clip.length - st - a.offset).min((next - a.start).max(a.len));
+        a.len = a.len.max(end - st - a.offset).min((next - a.start).max(a.len));
     }
     a.clip.notes.push(Note { pitch, start, len, vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
 }
@@ -5200,10 +5205,10 @@ impl App {
     /// Makes `devices`, just copied from the open Set to go into it, a copy of its own: with the
     /// patches its hosted plug-ins have now, and new ids. A command that copies devices within
     /// the Set does it here or with `own_track` (Duplicate Chain gave new ids alone, and an old
-    /// patch - #1266).
-    pub(crate) fn own_devices(&mut self, devices: &mut [Device]) {
+    /// patch - #1266). Gives the old and new ids, for the lanes that follow them.
+    pub(crate) fn own_devices(&mut self, devices: &mut [Device]) -> Vec<(u64, u64)> {
         self.take_patches(devices.iter_mut());
-        self.song.renew_device_ids(devices);
+        self.song.renew_device_ids(devices)
     }
 
     /// As `own_devices`, for a whole track: every device a new id - inside racks too - with the
@@ -6121,6 +6126,11 @@ impl App {
             } else {
                 tt.drop_takes();
             }
+            // (a MIDI track's Monitor In is for the keyboard: on the audio track it is now, it played
+            // the sound card's input - #1467, as `add_item` found; Unfreeze puts it back)
+            if tt.kind != TrackKind::Audio {
+                tt.monitor = 1;
+            }
             tt.kind = TrackKind::Audio;
             // (no Arm button is shown on it any more to switch it off, and what it recorded was
             // lost - #1140)
@@ -6135,12 +6145,30 @@ impl App {
         self.changed();
     }
 
-    /// Renders `clip` through track `ti`'s devices (alone, full level) into a WAV in the bounce
-    /// folder and returns it as an audio clip with the clip's name, colour and launch settings.
-    pub fn bounce_clip(&mut self, ti: usize, clip: &Clip) -> Result<Clip, String> {
+    /// The Set to render `clip` of track `ti` in. On a track frozen since the clip was copied, the
+    /// devices it was heard through are in the kept original (its own were gone, and a MIDI clip
+    /// came out silent - #1472); a clip of the freeze itself has been through them already.
+    fn bounce_song(&mut self, ti: usize, clip: &Clip) -> Result<Song, String> {
         self.keep_hosted_states();
         let mut s = self.song.clone();
         let t = s.tracks.get_mut(ti).ok_or("No such track")?;
+        let is_render = clip.audio.as_ref().is_some_and(|a| {
+            t.arrangement.iter().map(|x| &x.clip).chain(t.slots.iter().flatten()).any(|c| c.audio.as_ref().is_some_and(|b| b.path == a.path))
+        });
+        if t.frozen.is_some() && !is_render {
+            t.unfreeze();
+        }
+        if t.kind == TrackKind::Audio && !clip.is_audio() {
+            return Err(format!("{} is an audio track now, with no instrument to play the copied MIDI clip", t.name));
+        }
+        Ok(s)
+    }
+
+    /// Renders `clip` through track `ti`'s devices (alone, full level) into a WAV in the bounce
+    /// folder and returns it as an audio clip with the clip's name, colour and launch settings.
+    pub fn bounce_clip(&mut self, ti: usize, clip: &Clip) -> Result<Clip, String> {
+        let mut s = self.bounce_song(ti, clip)?;
+        let t = &mut s.tracks[ti];
         if t.slots.is_empty() {
             t.slots.push(None);
         }
@@ -6153,10 +6181,11 @@ impl App {
     /// Renders arrangement piece `a` of track `ti` as it plays there - from its offset (a split
     /// or trimmed piece), with its fades - and returns it as an audio clip (#783).
     pub fn bounce_piece(&mut self, ti: usize, a: &ArrClip) -> Result<Clip, String> {
-        self.keep_hosted_states();
-        let mut s = self.song.clone();
-        let t = s.tracks.get_mut(ti).ok_or("No such track")?;
+        let mut s = self.bounce_song(ti, &a.clip)?;
+        let t = &mut s.tracks[ti];
         t.arrangement = vec![ArrClip { start: 0.0, ..a.clone() }];
+        // (what it plays when it is switched on, as a session clip's render - #1423)
+        t.arrangement[0].clip.active = true;
         // (like a session clip's bounce: the piece alone, without the arrangement's automation)
         t.auto.clear();
         // (at the tempos it plays at where it is, not those of the song's start - #1156)
@@ -6294,6 +6323,20 @@ impl App {
         };
         let src = &self.song.tracks[ti];
         let (color, name, group) = (src.color, src.name.clone(), src.group);
+        // (a Surround Panner isn't in the render: a copy of it places the bounce in the room, moved
+        // as it was there - without it the clip came from the front pair - #1416)
+        let mut panners: Vec<Device> = src.devices.iter().filter(|d| d.kind == "surround_panner").cloned().collect();
+        let theirs = |target| matches!(target, AutoTarget::Device { dev, .. } if panners.iter().any(|d| d.uid == dev));
+        let mut lanes: Vec<AutoLane> = src.auto.iter().filter(|l| theirs(l.target)).cloned().collect();
+        let mut bounced = bounced;
+        let over = match &at {
+            Ok(a) => ArrClip { start: 0.0, ..a.clone() },
+            Err(_) => ArrClip::new(0.0, bounced.length, clip.clone()),
+        };
+        bounced.envelopes = src.heard_envelopes(&[over], 0.0, bounced.length, theirs);
+        let map = self.own_devices(&mut panners);
+        crate::model::remap_lanes(&mut lanes, &map);
+        crate::model::remap_lanes(&mut bounced.envelopes, &map);
         let ni = self.song.add_track(TrackKind::Audio, ti + 1);
         self.sel.track_inserted(ni);
         {
@@ -6301,6 +6344,8 @@ impl App {
             nt.color = color;
             nt.name = format!("{name} Bounce");
             nt.group = group;
+            nt.devices = panners;
+            nt.auto.extend(lanes);
         }
         self.song.fix();
         match at {
@@ -6350,6 +6395,10 @@ impl App {
         let keep = self.clipboard.replace(bounced);
         self.paste();
         self.clipboard = keep;
+        // (the track it lands on places it in the room, not the one it came from - #1416)
+        if self.song.surround && self.song.tracks[ti].devices.iter().any(|d| d.kind == "surround_panner" && d.on) {
+            self.notify(&format!("{} - without the Surround Panner of {}", self.status, self.song.tracks[ti].name));
+        }
     }
 
     /// Group Tracks (Ctrl+G): the selected track goes into a new group track put just before it
@@ -6594,21 +6643,10 @@ impl App {
 
     /// Unfreeze Track: the track goes back to how it was before freezing.
     pub fn unfreeze_track(&mut self, ti: usize) {
-        if let Some(tt) = self.song.tracks.get_mut(ti)
-            && let Some(orig) = tt.frozen.take() {
-                // (only what freezing replaced comes back - the kind, the devices, the clips and
-                // the devices' automation; the name, colour, group, routing, mixer and its
-                // automation, changed while frozen, stay as they are now)
-                let orig = *orig;
-                tt.kind = orig.kind;
-                tt.devices = orig.devices;
-                tt.arrangement = orig.arrangement;
-                tt.slots = orig.slots;
-                tt.auto.retain(|l| !matches!(l.target, AutoTarget::Device { .. }));
-                tt.auto.extend(orig.auto.into_iter().filter(|l| matches!(l.target, AutoTarget::Device { .. })));
-                self.song.fix();
-                self.changed();
-            }
+        if self.song.tracks.get_mut(ti).is_some_and(Track::unfreeze) {
+            self.song.fix();
+            self.changed();
+        }
     }
 
     /// Flatten: a frozen track keeps its rendered audio for good.

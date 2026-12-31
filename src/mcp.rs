@@ -790,7 +790,7 @@ impl Studio {
                         let start = me.start;
                         let room = (last - start).max(0.25 * bar);
                         // (what it plays from its Start marker and where it is placed in it, to its end)
-                        let len = if me.clip.looping { long } else { (crate::model::clip_end(&me.clip) - me.clip.start_marker - me.offset).max(0.25 * bar) }.min(room);
+                        let len = if me.clip.looping { long } else { (crate::model::once_len(&me.clip) - me.offset).max(0.25 * bar) }.min(room);
                         me.len = len;
                         let (removed, cut) = covered(arrv, start, start + len);
                         t.put_clip(me);

@@ -1982,9 +1982,7 @@ impl KeyMapping {
 /// that doesn't loop just goes on.
 pub fn clip_pos(c: &Clip, el: f64) -> f64 {
     let le = c.length.max(0.0625);
-    // playing begins at the start marker
-    let st = c.start_marker.clamp(0.0, le - 0.0625);
-    let p = st + el.max(0.0);
+    let p = clip_start(c) + el.max(0.0);
     if !c.looping {
         return p;
     }
@@ -2050,7 +2048,7 @@ pub fn played_region(c: &Clip, placed: Option<(f64, f64)>) -> PlayedRegion {
     // (where its play begins; and whether it plays round its loop)
     let (b0, looped, played_to) = match placed {
         // (to its End when it doesn't loop: past it is audio never heard - #118)
-        None => (c.start_marker.clamp(0.0, (end - 0.0625).max(0.0)), c.looping, end),
+        None => (clip_start(c), c.looping, end),
         // (one pass of what it plays, from where its play begins; a looping clip placed longer
         // than one pass converts its whole loop - #118, #829)
         Some((offset, len)) => {
@@ -2507,8 +2505,7 @@ pub fn duplicate_loop(c: &mut Clip) {
     let (a, e) = if c.looping {
         (c.loop_start.clamp(0.0, l), l)
     } else {
-        let e = clip_end(c);
-        (c.start_marker.clamp(0.0, e), e)
+        (clip_start(c), clip_end(c))
     };
     let span = e - a;
     if span <= 1e-9 {
@@ -2606,15 +2603,16 @@ pub fn set_clip_len(c: &mut Clip, len: f64) {
     }
 }
 
-/// Where a clip that doesn't loop stops: its End marker (or the loop end when it has none),
-/// always a little after the start marker. A looping clip's region ends at the loop end.
+/// Where what a clip plays ends: at the loop's end, or - for one that doesn't loop - at its End
+/// marker, when it has one. That can lie before the loop's end or past it.
 pub fn clip_end(c: &Clip) -> f64 {
-    let le = c.length.max(0.0625);
-    if c.looping || c.end_marker <= 0.0 {
-        return le;
-    }
-    let st = c.start_marker.clamp(0.0, le - 0.0625);
-    c.end_marker.max(st + 0.0625)
+    if c.looping || c.end_marker <= 0.0 { c.length.max(0.0625) } else { c.end_marker.max(0.0625) }
+}
+
+/// Where a clip's play begins: at its Start marker, held a little before `clip_end` - so past the
+/// loop's length in a clip that doesn't loop and ends later than that (#1484).
+pub fn clip_start(c: &Clip) -> f64 {
+    c.start_marker.clamp(0.0, clip_end(c) - 0.0625)
 }
 
 /// Whether a control is a knob (so a mapping's Min and Max mean something).
@@ -4206,8 +4204,7 @@ pub fn once_len(c: &Clip) -> f64 {
     if c.looping {
         return c.length;
     }
-    let le = c.length.max(0.0625);
-    clip_end(c) - c.start_marker.clamp(0.0, le - 0.0625)
+    clip_end(c) - clip_start(c)
 }
 
 impl TimeChunk {
@@ -4315,6 +4312,36 @@ impl Track {
         self.takes.push(TakeLane { name: format!("Take {n}"), ..Default::default() });
         self.show_takes = true;
         self.takes.len() - 1
+    }
+
+    /// A frozen track as it was before: the kind, the clips, the devices and their automation that
+    /// freezing replaced come back; what was changed since - the name, colour, group, routing,
+    /// mixer and its automation - stays. So does what was done to its Surround Panners, which went
+    /// on working while it was frozen (#1337): their settings and automation, and one taken off
+    /// (#1471). False when it isn't frozen.
+    pub fn unfreeze(&mut self) -> bool {
+        let Some(orig) = self.frozen.take() else { return false };
+        let orig = *orig;
+        if self.kind != orig.kind {
+            // (its render, an audio clip, had Monitor put to Auto: `App::freeze_track` - #1467)
+            self.monitor = orig.monitor;
+        }
+        self.kind = orig.kind;
+        let live = std::mem::replace(&mut self.devices, orig.devices);
+        let panner = |d: &Device| d.kind == "surround_panner";
+        self.devices.retain(|d| !panner(d) || live.iter().any(|l| l.uid == d.uid));
+        for d in self.devices.iter_mut().filter(|d| panner(d)) {
+            if let Some(l) = live.iter().find(|l| l.uid == d.uid) {
+                *d = l.clone();
+            }
+        }
+        self.arrangement = orig.arrangement;
+        self.slots = orig.slots;
+        let panners: Vec<u64> = self.devices.iter().filter(|d| panner(d)).map(|d| d.uid).collect();
+        let kept = |l: &AutoLane| matches!(l.target, AutoTarget::Device { dev, .. } if panners.contains(&dev));
+        self.auto.retain(|l| kept(l) || !matches!(l.target, AutoTarget::Device { .. }));
+        self.auto.extend(orig.auto.into_iter().filter(|l| matches!(l.target, AutoTarget::Device { .. }) && !kept(l)));
+        true
     }
 
     /// The take lanes go: the track's clips are now a render of what was comped, for good, and a
@@ -5084,7 +5111,7 @@ mod time_tests {
         c.end_marker = 12.0;
         assert_eq!(clip_end(&c), 12.0);
         c.end_marker = 1.0;
-        assert!(clip_end(&c) > c.start_marker);
+        assert!(clip_end(&c) > clip_start(&c), "an End before the Start: the start gives way");
         c.looping = true;
         assert_eq!(clip_end(&c), 8.0);
     }

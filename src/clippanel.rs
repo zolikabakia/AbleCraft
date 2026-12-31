@@ -402,20 +402,20 @@ impl App {
             self.hint(&set_s, "Set Start", "While the clip plays, puts its Start marker where it is now.");
             self.hint(&set_e, "Set End", "While the clip plays, puts its End (the loop end with Loop on) where it is now.");
             if let (true, Some(b)) = (set_s.clicked(), ph) {
-                nc.start_marker = b.clamp(0.0, (nc.length - 0.25).max(0.0));
+                nc.start_marker = b.clamp(0.0, (crate::model::clip_end(nc) - 0.25).max(0.0));
                 *changed = true;
             }
             if let (true, Some(b)) = (set_e.clicked(), ph) {
                 if nc.looping {
                     nc.length = b.max(nc.loop_start + 0.25);
                 } else {
-                    nc.end_marker = b.max(nc.start_marker + 0.25);
+                    nc.end_marker = b.max(crate::model::clip_start(nc) + 0.25);
                 }
                 *changed = true;
             }
             y += 15.0;
             // Start: where playback begins when the clip is launched (bar . beat . sixteenth)
-            let st0 = nc.start_marker.clamp(0.0, (nc.length - 0.0625).max(0.0));
+            let st0 = crate::model::clip_start(nc);
             let st_text = {
                 // (in whole sixteenths, as the bar counter shows them: never a fifth one)
                 let (b, bt, six) = crate::widgets::bbs_parts(st0, bar);
@@ -424,7 +424,7 @@ impl App {
             let (sresp, ss) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_start"), &st_text, 6.0);
             if ss != 0 {
                 let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
-                nc.start_marker = (st0 + ss as f64 * step).clamp(0.0, (nc.length - 0.25).max(0.0));
+                nc.start_marker = (st0 + ss as f64 * step).clamp(0.0, (crate::model::clip_end(nc) - 0.25).max(0.0));
                 *changed = true;
             }
             if sresp.double_clicked() {
@@ -444,7 +444,7 @@ impl App {
                 if nc.looping {
                     nc.length = (nc.length + es as f64 * step).max(nc.loop_start + 0.25).max(bar * 0.25);
                 } else {
-                    nc.end_marker = (end + es as f64 * step).max(nc.start_marker + 0.25);
+                    nc.end_marker = (end + es as f64 * step).max(st0 + 0.25);
                 }
                 *changed = true;
             }
@@ -1545,6 +1545,62 @@ mod stretch_tests {
             }
             assert_eq!((now.start, now.len, a[0].offset), (9.0, 7.0, 0.0), "{what}: its place in the Arrangement stays, and the other piece");
         }
+    }
+}
+
+/// Start and End with Loop off: Start stays before the clip's End, and can go past the loop's length
+/// when the End lies there - dragged, or with Set Start while it plays (#1484).
+#[cfg(test)]
+mod start_marker_tests {
+    use crate::app::App;
+    use crate::model::{Clip, TrackKind, clip_end, clip_start, once_len};
+
+    fn with(length: f64, end: f64, looping: bool) -> (App, usize) {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("c", [0, 0, 0], length);
+        (c.looping, c.end_marker) = (looping, end);
+        app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 64.0, c)];
+        app.song.fix();
+        (app, t)
+    }
+
+    #[test]
+    fn start_stays_before_the_end_and_can_pass_the_loop() {
+        // (dragged up far: a bar for each 6 points)
+        for (length, end, looping, most) in [(16.0, 4.0, false, 3.75), (4.0, 32.0, false, 31.75), (16.0, 0.0, false, 15.75), (8.0, 32.0, true, 7.75)] {
+            let (mut app, t) = with(length, end, looping);
+            let mut h = crate::testui::shown_clip(&mut app, t, 0);
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            let at = h.rect_of(egui::Id::new("cp_start")).expect("Start").center();
+            h.drag(at, at - egui::vec2(0.0, 90.0), &mut view);
+            drop(view);
+            let c = &app.song.tracks[t].arrangement[0].clip;
+            assert_eq!((clip_start(c), c.start_marker), (most, most), "length {length}, end {end}, loop {looping}");
+            assert_eq!(once_len(c), if looping { length } else { clip_end(c) - most });
+        }
+        // Set Start at beat 24, with the End at 32
+        let (mut app, t) = with(16.0, 32.0, false);
+        app.rv.playing = true;
+        app.rv.beat = 24.0;
+        let mut h = crate::testui::shown_clip(&mut app, t, 0);
+        let at = h.rect_of(egui::Id::new("cp_set_start")).expect("Set").center();
+        h.click(at, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        let a = &app.song.tracks[t].arrangement[0];
+        assert_eq!(a.clip.start_marker, 24.0);
+        // and the engine plays from there to the End: the note at 25 is one beat in
+        let mut a = a.clone();
+        a.clip.notes = vec![crate::model::Note { pitch: 60, start: 25.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        assert_eq!(crate::editops::arr_clip_notes(&a)[0].start, 1.0);
+        app.song.tempo = 120.0;
+        let synth = app.song.device("duo_synth").unwrap();
+        app.song.tracks[t].devices = vec![synth];
+        app.song.tracks[t].arrangement = vec![a];
+        app.song.fix();
+        let (data, _) = crate::engine::render_track(&app.song, t, 8_000).unwrap();
+        let peak = |from: usize, to: usize| data[from * 2..to * 2].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak(0, 3_900) < 1e-4 && peak(4_000, 8_000) > 0.01, "silent for a beat, then the note");
     }
 }
 

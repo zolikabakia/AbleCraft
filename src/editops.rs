@@ -94,7 +94,7 @@ struct LoopGeometry {
 
 fn loop_geometry(c: &Clip) -> LoopGeometry {
     let le = c.length.max(0.0625);
-    let st = c.start_marker.clamp(0.0, le - 0.0625);
+    let st = crate::model::clip_start(c);
     let ls = c.loop_start.clamp(0.0, le - 0.0625);
     let span = (le - ls).max(0.0625);
     let first_end = if c.looping { le } else { clip_end(c) };
