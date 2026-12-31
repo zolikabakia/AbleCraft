@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 83 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 92 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 52 | Nothing to verify yet |
+| Open, not fixed (here) | 43 | Nothing to verify yet |
 | Numbered findings | 1413 | 1277 fully verified (90 %) |
 
 Separately:
@@ -301,9 +301,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1340 | Security and network | Medium | An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
 | 1341 | Security and network | Medium | After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
 | 1342 | Security and network | Medium | set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
-| 1388 | Security and network | Medium | A damaged or hostile Set file can send huge pitch bends to per-note instruments | Open | 2026-12-31 00:46 |  |  |
-| 1389 | Security and network | Medium | `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send | Open | 2026-12-31 00:46 |  |  |
-| 1390 | Security and network | Medium | Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it | Open | 2026-12-31 00:46 |  |  |
+| 1388 | Security and network | Medium | A damaged or hostile Set file can send huge pitch bends to per-note instruments | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
+| 1389 | Security and network | Medium | `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
+| 1390 | Security and network | Medium | Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
@@ -394,16 +394,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1355 | Files | Low | Some SFZ instruments sound a pedal noise on every key | Open | 2026-12-31 00:34 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Open | 2026-12-31 00:34 |  |  |
 | 1359 | Files | Low | A sample chosen in a Load dialog can land in another Set's device | Open | 2026-12-31 00:34 |  |  |
-| 1369 | Song model and editing | Medium | Chop repeats a note's whole pitch bend, slide or pressure curve in every part instead of cutting it up | Open | 2026-12-31 00:34 |  |  |
-| 1384 | Song model and editing | Medium | Cutting an Arrangement clip less than a sixteenth of a beat from its edge leaves two clips playing over each other | Open | 2026-12-31 00:46 |  |  |
-| 1386 | Song model and editing | Medium | A MIDI track sent to an external port whose name has a hyphen can also play into one of the Set's own tracks | Open | 2026-12-31 00:46 |  |  |
-| 1387 | Song model and editing | Medium | Splitting a note exactly on a step in its expression gives the right half the wrong curve | Open | 2026-12-31 00:46 |  |  |
-| 1391 | Song model and editing | Medium | Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so | Open | 2026-12-31 00:46 |  |  |
+| 1369 | Song model and editing | Medium | Chop repeats a note's whole pitch bend, slide or pressure curve in every part instead of cutting it up | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 01:56 |  |
+| 1384 | Song model and editing | Medium | Cutting an Arrangement clip less than a sixteenth of a beat from its edge leaves two clips playing over each other | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
+| 1386 | Song model and editing | Medium | A MIDI track sent to an external port whose name has a hyphen can also play into one of the Set's own tracks | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
+| 1387 | Song model and editing | Medium | Splitting a note exactly on a step in its expression gives the right half the wrong curve | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
+| 1391 | Song model and editing | Medium | Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
 | 1385 | Song model and editing | Low | The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:25 |  |
 | 1392 | Song model and editing | Low | Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:25 |  |
 | 1398 | Tools and check scripts | Medium | When a GitHub build fails on a compile error, the "Errors" annotation leaves out the error itself and its file and line | Open | 2026-12-31 00:56 |  |  |
 | 1401 | Code quality | Low | The doc comment on port() describes the struct Out below it | Open | 2026-12-31 00:54 |  |  |
-| 1402 | Code quality | Low | In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632) | Open | 2026-12-31 00:54 |  |  |
+| 1402 | Code quality | Low | In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632) | Fixed, not yet verified | 2026-12-31 00:54 | 2026-12-31 01:56 |  |
 | 1403 | Code quality | Low | The new volume_norm (825) and pan_norm (830) give names to formulas that are still written out elsewhere | Open | 2026-12-31 00:54 |  |  |
 | 1404 | Code quality | Low | keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042) | Fixed, not yet verified | 2026-12-31 00:54 | 2026-12-31 01:48 |  |
 | 1405 | Code quality | Low | The Auto Pan display works out the bar length at the playhead from sig_at (733 and 735: `num as f64 * 4.0 / den.max(1) as f64`), although Song::bar_info (model.rs:3361) already returns the length of the bar a beat falls in, with the same 1e-9 tolerance at a signature change | Open | 2026-12-31 00:54 |  |  |

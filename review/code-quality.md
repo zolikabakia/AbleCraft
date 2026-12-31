@@ -12,10 +12,12 @@ progress and the Work list of every finding are in [`ISSUES(136).md`](../ISSUES(
 
 **Fix:** Move the line above `struct Out` (before its #[derive]) and give port() its own, e.g. '/// Connects a MIDI port named "Synth A"; what is sent to it.'
 
-### - [ ] 1402. In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632) (Low)
+### - [x] 1402. In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:54 UTC, commit `f6caacae` (Cycle 16 duplicate and filler check)
+- **Fixed:** 2026-12-31 01:56 UTC. The loop calls `held32`, now one function for `sanitize` and `Expr::tidy`
+- **To verify:** the whole suite (`sanitize`'s tests)
 
 `src/model.rs:3605`: The fallback is 0.0 in both. Example: Two copies of the non-finite/clamp/mark-changed rule in one function; a change to one misses the other.
 

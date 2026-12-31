@@ -603,6 +603,20 @@ pub(crate) fn safe_file_name(s: &str) -> String {
 /// A command's closing message with what went wrong on the way: the errors after it, or - when
 /// nothing came of it (`none`) because of them - in its place. (Each error had a message of its
 /// own, which the closing one replaced before it was drawn - #1259.)
+/// The largest MIDI file read (one is a few hundred KB; the whole of a huge file named .mid was
+/// read on the window's thread - #1390).
+const MIDI_LIMIT: u64 = 64 << 20;
+
+/// `said`, and the frozen tracks it says nothing of, by name: their sound is a render, and what
+/// they hold comes back when they are unfrozen, so nothing is put in them (#1391).
+fn with_frozen(said: &str, frozen: &[String]) -> String {
+    match frozen {
+        [] => said.to_string(),
+        [one] => format!("{said}. {one} is frozen and was left out: unfreeze it to have it in"),
+        many => format!("{said}. {} are frozen and were left out: unfreeze them to have them in", many.join(", ")),
+    }
+}
+
 fn with_errors(said: &str, none: bool, failed: &[String]) -> String {
     match failed {
         [] => said.to_string(),
@@ -621,8 +635,12 @@ impl App {
         // (the clips made first: the scene is added only when there is something to put in it)
         let mut made = vec![];
         let mut failed = vec![];
+        let mut frozen = vec![];
         for ti in 0..self.song.tracks.len() {
             let t = &self.song.tracks[ti];
+            if t.frozen.is_some() && t.heard_audio(at, len).next().is_some() {
+                frozen.push(t.name.clone());
+            }
             if t.is_group || t.frozen.is_some() {
                 continue;
             }
@@ -638,7 +656,7 @@ impl App {
         }
         let n = made.len();
         if n == 0 {
-            self.notify(&with_errors("Nothing plays in that time: no scene was added", true, &failed));
+            self.notify(&with_errors(&with_frozen(if frozen.is_empty() { "Nothing plays in that time: no scene was added" } else { "Nothing else plays in that time: no scene was added" }, &frozen), true, &failed));
             return;
         }
         self.song.scenes.push(Scene::new(format!("{}", s + 1)));
@@ -654,7 +672,7 @@ impl App {
             self.song.tracks[ti].slots[s] = Some(c);
         }
         self.song.fix();
-        self.notify(&with_errors(&format!("Scene {} holds {n} clip{} from the arrangement", s + 1, if n == 1 { "" } else { "s" }), false, &failed));
+        self.notify(&with_errors(&with_frozen(&format!("Scene {} holds {n} clip{} from the arrangement", s + 1, if n == 1 { "" } else { "s" }), &frozen), false, &failed));
         self.changed();
     }
 
@@ -956,8 +974,12 @@ impl App {
         let mut joined = Vec::new();
         // (the Groove Pool, for MIDI clips whose grooves differ - #667)
         let (pool, amount) = (self.song.groove_pool.clone(), self.song.groove_amount);
+        let mut frozen = vec![];
         for ti in tracks {
             let Some(t) = self.song.tracks.get(ti) else { continue };
+            if t.frozen.is_some() && t.heard_audio(at, len).next().is_some() {
+                frozen.push(t.name.clone());
+            }
             if t.is_group || t.frozen.is_some() {
                 continue;
             }
@@ -977,10 +999,10 @@ impl App {
         }
         if done > 0 {
             self.sel.set_clip(joined.iter().find_map(|&ti| self.song.tracks[ti].arrangement.iter().position(|c| (c.start - at).abs() < 1e-9 && (c.len - len).abs() < 1e-9).map(|k| ClipSel::Arr(ti, k))));
-            self.notify(&with_errors(&format!("Consolidated {done} track{}", if done == 1 { "" } else { "s" }), false, &failed));
+            self.notify(&with_errors(&with_frozen(&format!("Consolidated {done} track{}", if done == 1 { "" } else { "s" }), &frozen), false, &failed));
             self.changed();
         } else {
-            self.notify(&with_errors("No clips there to consolidate", true, &failed));
+            self.notify(&with_errors(&with_frozen("No clips there to consolidate", &frozen), true, &failed));
         }
     }
 
@@ -1065,10 +1087,10 @@ impl App {
     /// or in the first scene's slot (Session View). The file's tempo is offered, not forced.
     pub fn import_midi_path(&mut self, path: &std::path::Path) {
         self.outside_edit = true;
-        let data = match std::fs::read(path) {
+        let data = match crate::files::read_bytes_limited(path, MIDI_LIMIT, "too big to be a MIDI file") {
             Ok(d) => d,
             Err(e) => {
-                self.notify(&format!("{}: {e}", path.display()));
+                self.notify(&e);
                 return;
             }
         };

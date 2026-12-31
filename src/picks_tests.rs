@@ -10,12 +10,12 @@ type Way = (&'static str, fn(&mut App));
 /// Something done to the program, by name.
 type Act<'a> = (&'a str, &'a dyn Fn(&mut App));
 
-fn note(pitch: u8, start: f64, len: f64) -> Note {
+pub(super) fn note(pitch: u8, start: f64, len: f64) -> Note {
     Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
 }
 
 /// A clip of notes, or of `beats` beats of a steady 0.5 at 120 BPM.
-fn clip(name: &str, beats: f64, audio: bool) -> Clip {
+pub(super) fn clip(name: &str, beats: f64, audio: bool) -> Clip {
     let mut c = Clip::midi(name, [200, 90, 40], beats);
     if audio {
         c.audio = Some(AudioRef { path: "steady.wav".into(), data: Some(Arc::new(AudioData::new(48_000.0, vec![vec![0.5; (beats * 24_000.0) as usize]]))) });
@@ -27,7 +27,7 @@ fn clip(name: &str, beats: f64, audio: bool) -> Clip {
 }
 
 /// A MIDI track with a clip in its first slot, an audio track with one in the Arrangement.
-fn app() -> App {
+pub(super) fn app() -> App {
     let mut app = App::for_tests();
     app.song = Song::empty();
     app.song.tempo = 120.0;
@@ -42,7 +42,7 @@ fn app() -> App {
     app
 }
 
-fn run(app: &mut App, id: &str) {
+pub(super) fn run(app: &mut App, id: &str) {
     app.run_command(&egui::Context::default(), id);
 }
 

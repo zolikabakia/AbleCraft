@@ -230,7 +230,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1347 (Medium): A Sampler with many samples opens from a Live Set as one sample stretched over the whole keyboard, and nothing says so
 - #1348 (Medium): A Live drum rack's pad levels are lost: a pad's own chain volume, pan, mute and solo aren't read
 - #1358 (Medium): A Live single-device preset (.adv) may never load
-- #1391 (Medium): Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so
+- #1391 (Medium - fixed, not yet verified): Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so
 
 ## 79. Files keep everything and say what is missing (1 High, 3 Medium, 3 Low)
 
@@ -241,7 +241,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1353 (Medium): "Save as Default Preset" on a hosted plug-in can't work on Windows
 - #1354 (Low): An older device preset whose sample is on a network path loses that path for good
 - #1359 (Low): A sample chosen in a Load dialog can land in another Set's device
-- #1390 (Medium): Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it
+- #1390 (Medium - fixed, not yet verified): Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it
 - #1396 (Medium): `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0
 
 ## 80. Audio to notes, grooves and tempo lanes (2 Medium, 1 Low)
@@ -250,7 +250,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1350 (Medium): Stem separation puts half of a wide, steady sound into Drums
 - #1351 (Low): Convert Melody or Harmony writes the wrong pitches for a clip in Repitch warp mode
-- #1369 (Medium): Chop repeats a note's whole pitch bend, slide or pressure curve in every part instead of cutting it up
+- #1369 (Medium - fixed, not yet verified): Chop repeats a note's whole pitch bend, slide or pressure curve in every part instead of cutting it up
 
 ## 78. SFZ and SoundFont playback rules (1 Low)
 
@@ -286,16 +286,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
-- #1384 (Medium): Cutting an Arrangement clip less than a sixteenth of a beat from its edge leaves two clips playing over each other
-- #1386 (Medium): A MIDI track sent to an external port whose name has a hyphen can also play into one of the Set's own tracks
-- #1388 (Medium): A damaged or hostile Set file can send huge pitch bends to per-note instruments
-- #1389 (Medium): `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send
+- #1384 (Medium - fixed, not yet verified): Cutting an Arrangement clip less than a sixteenth of a beat from its edge leaves two clips playing over each other
+- #1386 (Medium - fixed, not yet verified): A MIDI track sent to an external port whose name has a hyphen can also play into one of the Set's own tracks
+- #1388 (Medium - fixed, not yet verified): A damaged or hostile Set file can send huge pitch bends to per-note instruments
+- #1389 (Medium - fixed, not yet verified): `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send
 
 ## 85. Note, envelope and marker editing (2 Medium)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
-- #1387 (Medium): Splitting a note exactly on a step in its expression gives the right half the wrong curve
+- #1387 (Medium - fixed, not yet verified): Splitting a note exactly on a step in its expression gives the right half the wrong curve
 - #1395 (Medium - fixed, not yet verified): Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are
 
 ## 90. Copies and stranded comments (13 Low)
@@ -303,7 +303,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
 - #1401 (Low): The doc comment on port() describes the struct Out below it
-- #1402 (Low): In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632)
+- #1402 (Low - fixed, not yet verified): In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632)
 - #1403 (Low): The new volume_norm (825) and pan_norm (830) give names to formulas that are still written out elsewhere
 - #1404 (Low - fixed, not yet verified): keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042)
 - #1405 (Low): The Auto Pan display works out the bar length at the playhead from sig_at (733 and 735: `num as f64 * 4.0 / den.max(1) as f64`), although Song::bar_info (model.rs:3361) already returns the length of the bar a beat falls in, with the same 1e-9 tolerance at a signature change

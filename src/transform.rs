@@ -97,7 +97,7 @@ fn strum(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
             let shift = gap * k as f64;
             let note = &mut c.notes[i];
             note.start += shift;
-            note.len = (note.len - shift).max(0.03);
+            note.set_len((note.len - shift).max(0.03));
             n += 1;
         }
     }
@@ -128,9 +128,8 @@ fn chop(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         }
         chopped += 1;
         for k in 0..parts {
-            let mut m = n;
-            m.start = n.start + slot * k as f64;
-            m.len = (slot * gate).max(1.0 / 64.0);
+            // (with its own part of the note's expression: each part played the whole curve - #1369)
+            let mut m = n.part(slot * k as f64, (slot * gate).max(1.0 / 64.0));
             if k % 2 == 1 {
                 m.vel = ((m.vel as f32) * soft).round().clamp(1.0, 127.0) as u8;
             }
@@ -160,7 +159,7 @@ fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         if ends {
             let e = ((end / g).round() * g).max(n.start + g * 0.5);
             let ne = end + (e - end) * amt;
-            n.len = (ne - n.start).max(1.0 / 64.0);
+            n.set_len((ne - n.start).max(1.0 / 64.0));
         }
         // (only the starts: each note keeps its length, as with Quantize - keeping its end left a short
         // note moved later next to nothing - #1252)
@@ -184,7 +183,7 @@ fn glue(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
             if x.pitch != h.pitch || x.start > h.start + h.len + gap + 1e-9 {
                 break;
             }
-            c.notes[head].len = (x.start + x.len).max(h.start + h.len) - h.start;
+            c.notes[head].set_len((x.start + x.len).max(h.start + h.len) - h.start);
             gone.push(idx[j]);
             j += 1;
         }
@@ -208,11 +207,11 @@ fn span(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         let next = starts.get(gi + 1).copied().unwrap_or(end);
         for &i in g {
             let n = &mut c.notes[i];
-            n.len = match mode {
+            n.set_len(match mode {
                 0 => (next - n.start).max(0.03),
                 1 => STEPS.get(v[1] as usize).map(|s| s.1).unwrap_or(0.25),
                 _ => (n.len * v[2] as f64 / 100.0).max(0.03),
-            };
+            });
         }
     }
     format!("Changed the length of {} notes", tgt.len())
@@ -277,7 +276,7 @@ fn recombine(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         let note = &mut c.notes[i];
         match what {
             0 => note.pitch = src.pitch,
-            1 => note.len = src.len,
+            1 => note.set_len(src.len),
             _ => note.vel = src.vel,
         }
     }

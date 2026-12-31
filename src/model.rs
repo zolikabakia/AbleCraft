@@ -201,6 +201,15 @@ pub struct Expr {
     pub pts: [[[f32; 2]; EXPR_PTS]; 3],
 }
 
+/// `v` held between `lo` and `hi`, or `or` when it isn't a number; `changed` when that moved it.
+fn held32(v: &mut f32, lo: f32, hi: f32, or: f32, changed: &mut bool) {
+    let w = if v.is_finite() { v.clamp(lo, hi) } else { or };
+    if w != *v {
+        *v = w;
+        *changed = true;
+    }
+}
+
 /// The three expression lanes.
 pub const EXPR_LANES: [(&str, f32, f32); 3] = [("Pitch", -12.0, 12.0), ("Slide", 0.0, 1.0), ("Pressure", 0.0, 1.0)];
 
@@ -214,6 +223,32 @@ impl Note {
             }
             self.len = len;
         }
+    }
+
+    /// `len` beats long, its expression at its own speed: cut when that is shorter (`cut_to`),
+    /// holding its last value when it is longer (the curve was stretched - #1369).
+    pub fn set_len(&mut self, len: f64) {
+        self.cut_to(len);
+        if len > self.len {
+            let k = (self.len / len) as f32;
+            self.expr.pts.iter_mut().flatten().for_each(|p| p[0] *= k);
+        }
+        self.len = len;
+    }
+
+    /// The part of the note from `from` beats into it, `len` beats long, with the part of its
+    /// expression heard there (#1369).
+    pub fn part(&self, from: f64, len: f64) -> Note {
+        let mut n = *self;
+        if from > 1e-9 {
+            if !self.expr.is_empty() {
+                n.expr = self.expr.split((from / self.len) as f32).1;
+            }
+            n.start += from;
+            n.len = (self.len - from).max(1e-6);
+        }
+        n.set_len(len);
+        n
     }
 }
 
@@ -229,21 +264,27 @@ impl Expr {
     pub fn lane(&self, l: usize) -> &[[f32; 2]] {
         &self.pts[l][..self.count(l)]
     }
-    /// Counts a Set file gave beyond what a lane holds are brought back to it (`load_set`).
-    pub fn tidy(&mut self) {
-        for l in 0..3 {
-            self.n[l] = self.count(l) as u8;
-            // (each point within the note and finite, in order: a file can say anything, and
-            // dragging a point between neighbours out of order would panic)
-            let n = self.n[l] as usize;
+    /// Counts a Set file gave beyond what a lane holds are brought back to it (`Song::sanitize`);
+    /// whether anything was.
+    pub fn tidy(&mut self) -> bool {
+        let mut changed = false;
+        for (l, &(_, lo, hi)) in EXPR_LANES.iter().enumerate() {
+            let n = self.count(l);
+            changed |= n != self.n[l] as usize;
+            self.n[l] = n as u8;
+            // (each point within the note and its lane's range, in order: a file can say anything -
+            // a bend of 1e30 semitones went to the instrument as it was, #1388 - and dragging a
+            // point between neighbours out of order would panic)
             for p in self.pts[l][..n].iter_mut() {
-                p[0] = if p[0].is_finite() { p[0].clamp(0.0, 1.0) } else { 0.0 };
-                if !p[1].is_finite() {
-                    p[1] = 0.0;
-                }
+                held32(&mut p[0], 0.0, 1.0, 0.0, &mut changed);
+                held32(&mut p[1], lo, hi, 0.0, &mut changed);
             }
-            self.pts[l][..n].sort_by(|a, b| a[0].total_cmp(&b[0]));
+            if !self.pts[l][..n].is_sorted_by(|a, b| a[0] <= b[0]) {
+                self.pts[l][..n].sort_by(|a, b| a[0].total_cmp(&b[0]));
+                changed = true;
+            }
         }
+        changed
     }
     /// The expression cut at `f` (0..1 through the note) for a note split there: each half
     /// keeps its own part of every curve, stretched over its own length, with the value at the
@@ -256,17 +297,21 @@ impl Expr {
             if pts.is_empty() {
                 continue;
             }
-            let at = self.value(l, f).unwrap_or(0.0);
+            // (on a step - two points at the cut - the left half ends on the value before it and
+            // the right one starts on the value after: it slid there from the one before - #1387)
+            let on = |p: &&[f32; 2]| (p[0] - f).abs() < 1e-5;
+            let at = pts.iter().find(on).map(|p| p[1]).or_else(|| self.value(l, f)).unwrap_or(0.0);
+            let next = pts.iter().rfind(on).map_or(at, |p| p[1]);
             // (a lane holds EXPR_PTS points and the cut point takes one: when a half has too
             // many, the ones next to the cut go - each half keeps its far end, the curve's own
             // start and end, and the cut value carries the curve on across the gap)
-            let before: Vec<[f32; 2]> = pts.iter().filter(|p| p[0] < f).map(|p| [p[0] / f, p[1]]).collect();
-            let after: Vec<[f32; 2]> = pts.iter().filter(|p| p[0] > f).map(|p| [(p[0] - f) / (1.0 - f), p[1]]).collect();
+            let before: Vec<[f32; 2]> = pts.iter().filter(|p| p[0] < f && !on(p)).map(|p| [p[0] / f, p[1]]).collect();
+            let after: Vec<[f32; 2]> = pts.iter().filter(|p| p[0] > f && !on(p)).map(|p| [(p[0] - f) / (1.0 - f), p[1]]).collect();
             for p in before.iter().take(EXPR_PTS - 1) {
                 a.add(l, p[0], p[1]);
             }
             a.add(l, 1.0, at);
-            b.add(l, 0.0, at);
+            b.add(l, 0.0, next);
             for p in after.iter().skip(after.len().saturating_sub(EXPR_PTS - 1)) {
                 b.add(l, p[0], p[1]);
             }
@@ -3641,13 +3686,6 @@ impl Song {
                 *changed = true;
             }
         }
-        fn held32(v: &mut f32, lo: f32, hi: f32, or: f32, changed: &mut bool) {
-            let w = if v.is_finite() { v.clamp(lo, hi) } else { or };
-            if w != *v {
-                *v = w;
-                *changed = true;
-            }
-        }
         /// One track tidied, and the original a frozen track keeps for Unfreeze the same way
         /// (it was never looked at: Unfreeze brought back whatever the file held - #854).
         fn tidy_track(t: &mut Track, changed: &mut bool) {
@@ -3668,7 +3706,13 @@ impl Song {
             }
             for a in t.arrangement.iter_mut().chain(t.takes.iter_mut().flat_map(|l| l.clips.iter_mut())) {
                 held(&mut a.start, 0.0, MAX_BEATS, 0.0, changed);
-                held(&mut a.len, 1.0 / 16.0, MAX_BEATS, 4.0, changed);
+                // (a piece cut shorter than a sixteenth of a beat stays that short: stretched, it
+                // lay over the one cut from it - #1384)
+                if a.len <= 0.0 {
+                    a.len = 1.0 / 16.0;
+                    *changed = true;
+                }
+                held(&mut a.len, 1e-6, MAX_BEATS, 4.0, changed);
                 // (where it plays from, its fades and their levels: a level of -3 from a file
                 // turned the sound over three times louder - #854)
                 for v in [&mut a.offset, &mut a.fade_in, &mut a.fade_out] {
@@ -3719,6 +3763,9 @@ impl Song {
                         *changed = true;
                     }
                     held32(&mut n.prob, 0.0, 1.0, 1.0, changed);
+                    if n.expr.n != [0; 3] {
+                        *changed |= n.expr.tidy();
+                    }
                 }
             }
             // every device, inside racks at any depth: settings and sample zones within range
@@ -3738,11 +3785,7 @@ impl Song {
                     // (as wide as the importers make them: a SoundFont zone keeps the rest of
                     // an out-of-range root key in its tune, and zones go down to -120 dB)
                     for (v, lo, hi) in [(&mut z.gain_db, -144.0, 24.0), (&mut z.tune, -12_700.0, 12_700.0), (&mut z.pan, -1.0, 1.0), (&mut z.track, -1200.0, 1200.0)] {
-                        let w = if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
-                        if w != *v {
-                            *v = w;
-                            *changed = true;
-                        }
+                        held32(v, lo, hi, 0.0, changed);
                     }
                     // (frame places no sample reaches: one past 2^40 overflowed on its way to
                     // the audio thread, and the wrong part played - #770)
@@ -3761,6 +3804,14 @@ impl Song {
                     for v in &mut m.sends {
                         held32(v, 0.0, 1.0, 0.0, changed);
                     }
+                }
+                // (its macros: how far each mapping goes, and the values kept with a variation)
+                for m in &mut d.macro_maps {
+                    held32(&mut m.lo, 0.0, 1.0, 0.0, changed);
+                    held32(&mut m.hi, 0.0, 1.0, 1.0, changed);
+                }
+                for v in d.macro_vars.iter_mut().flat_map(|m| &mut m.1) {
+                    held32(v, 0.0, 127.0, 0.0, changed);
                 }
                 for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
                     held32(&mut c.vol_db, -70.0, 6.0, 0.0, changed);
@@ -3784,6 +3835,16 @@ impl Song {
         held32(&mut self.xfader, 0.0, 1.0, 0.5, &mut changed);
         for v in self.tuning_cents.iter_mut().chain(&mut self.tuning_scale) {
             held32(v, -MAX_CENTS, MAX_CENTS, 0.0, &mut changed);
+        }
+        // (a knob mapped up to 1e39 of its way gave a volume that is no number, and that reached the
+        // mix - #1389)
+        let ranges = self.key_maps.iter_mut().map(|m| (&mut m.lo, &mut m.hi)).chain(self.midi_maps.iter_mut().map(|m| (&mut m.lo, &mut m.hi)));
+        for (lo, hi) in ranges {
+            for (v, or) in [(lo, 0.0), (hi, 1.0)] {
+                if let Some(v) = v {
+                    held32(v, 0.0, 1.0, or, &mut changed);
+                }
+            }
         }
         for t in self.scenes.iter_mut().filter_map(|s| s.tempo.as_mut()) {
             held(t, *TEMPO.start(), *TEMPO.end(), 120.0, &mut changed);
@@ -6092,8 +6153,9 @@ impl RoutePlan {
     }
 }
 
-/// Finds a track from its In/Out tag; when the number no longer matches (tracks were moved),
-/// the name alone decides.
+/// Finds a track from its In/Out tag ("3-Bass"); when the number no longer matches (tracks were
+/// moved), the name alone decides. What isn't a number and a name is no track's: a MIDI port called
+/// "USB-MIDI" played into the track "1 MIDI" (#1386).
 fn track_by_tag(song: &Song, tag: &str) -> Option<usize> {
     if tag.is_empty() {
         return None;
@@ -6101,7 +6163,10 @@ fn track_by_tag(song: &Song, tag: &str) -> Option<usize> {
     if let Some(i) = song.tracks.iter().enumerate().position(|(i, t)| track_tag(i, t) == tag) {
         return Some(i);
     }
-    let name = tag.split_once('-').map(|(_, n)| n).unwrap_or(tag);
+    let (number, name) = tag.split_once('-')?;
+    if number.parse::<usize>().is_err() {
+        return None;
+    }
     song.tracks.iter().position(|t| t.name.split_once(' ').map(|(_, rest)| rest).unwrap_or(&t.name) == name)
 }
 

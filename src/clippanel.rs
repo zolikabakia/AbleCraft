@@ -949,7 +949,7 @@ impl App {
             egui::Popup::menu(&gresp).style(crate::menus::themed_popup).show(|ui| self.grid_menu_items(ui));
             if sl.clicked() {
                 for &i in &tgt {
-                    nc.notes[i].len = self.pr_grid;
+                    nc.notes[i].set_len(self.pr_grid);
                 }
                 *changed = true;
             }
@@ -999,7 +999,7 @@ impl App {
                 for &i in &tgt {
                     let s = nc.notes[i].start;
                     let next = starts.iter().copied().find(|x| *x > s + 1e-6).unwrap_or(end);
-                    nc.notes[i].len = (next - s).max(0.0625);
+                    nc.notes[i].set_len((next - s).max(0.0625));
                 }
                 *changed = true;
             }
@@ -1437,7 +1437,9 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
         }
         for i in 0..count {
             let (p, v, src) = if style == 3 { seq[(rnd(&mut st) * seq.len() as f64) as usize % seq.len()] } else { seq[i % seq.len()] };
-            keep.push(Note { pitch: p, start: start + i as f64 * rate, len: (rate * gate).max(0.03), vel: v, ..src });
+            // (with the part of its expression heard there: every step played the whole curve - #1369)
+            let part = src.part(i as f64 * rate, (rate * gate).max(0.03));
+            keep.push(Note { pitch: p, start: start + i as f64 * rate, vel: v, ..part });
             made += 1;
         }
     }
@@ -1711,7 +1713,7 @@ mod arp_tests {
         c.notes.push(src);
         arpeggiate(&mut c, &[0], 0, 1, 12, 0.25, 0.5);
         assert!(c.notes.len() >= 4);
-        assert!(c.notes.iter().all(|x| x.prob == 0.5 && x.vel_dev == 20 && x.expr.n == src.expr.n && x.expr.pts[1][0] == src.expr.pts[1][0]));
+        assert!(c.notes.iter().all(|x| x.prob == 0.5 && x.vel_dev == 20 && [0.0, 0.5, 1.0].iter().all(|&t| x.expr.value(1, t) == Some(0.7)) && x.expr.n[0] == 0 && x.expr.n[2] == 0));
     }
 
     /// Arpeggiate on a note a billion beats long stops at the tools' limit (#169), and on a clip

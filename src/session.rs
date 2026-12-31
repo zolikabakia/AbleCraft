@@ -2580,9 +2580,7 @@ pub fn crop_notes(c: &mut Clip) {
     let len = c.length.max(0.0625);
     c.notes.retain(|n| n.start < len - 1e-9 && n.start >= 0.0);
     for n in &mut c.notes {
-        if n.start + n.len > len {
-            n.len = len - n.start;
-        }
+        n.cut_to(len - n.start);
     }
 }
 

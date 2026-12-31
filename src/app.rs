@@ -8717,12 +8717,6 @@ fn open_gate_wait(p: &std::path::Path) {
 pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, String> {
     let text = crate::files::read_text_limited(p, limit).map_err(|e| format!("Could not open {e}"))?;
     let mut s = serde_json::from_str::<Song>(&text).map_err(|e| format!("Not an AbleCraft set: {e}"))?.opened();
-    // (an expression lane can hold 8 points; a file saying more is held to that)
-    for c in s.tracks.iter_mut().flat_map(crate::model::Track::clips_mut) {
-        for n in &mut c.notes {
-            n.expr.tidy();
-        }
-    }
     s.sanitize();
     old_bar_quant(&mut s);
     // (ids past 2^52 can only come from a damaged or hand-made file: the next ones handed out
@@ -9461,6 +9455,9 @@ mod bars_tests;
 #[cfg(test)]
 #[path = "picks_tests.rs"]
 mod picks_tests;
+#[cfg(test)]
+#[path = "limits_tests.rs"]
+mod limits_tests;
 #[cfg(test)]
 #[path = "patch_tests.rs"]
 mod patch_tests;

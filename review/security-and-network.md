@@ -52,28 +52,34 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** Report Song::scale_name() in both places.
 
-### - [ ] 1388. A damaged or hostile Set file can send huge pitch bends to per-note instruments (Medium)
+### - [x] 1388. A damaged or hostile Set file can send huge pitch bends to per-note instruments (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:56 UTC. `Expr::tidy` holds each value to its lane's range, and `sanitize` calls it for every note of every clip, those a frozen track keeps included (it was called for `load_set` only)
+- **To verify:** `limits_tests::a_files_curves_and_mappings_are_held_to_their_ranges`
 
 `src/model.rs:233`: `Expr::tidy` only replaces non-finite values and never holds them to the ranges in `EXPR_LANES` (pitch ±12, slide and pressure 0..1). The shared MIDI path clamps, but `expressions_at` passes the raw value to `note_expression_id`. `load_set_from` also tidies only `clips_mut`, so a frozen track's kept clips are never tidied. Example: A Set file has a note with a pitch point of 1e30 on a Duo Synth or Grain track. `tidy` keeps it because it is finite, and the voice is handed a bend of 1e30 semitones. If the voice doesn't limit it, 2^(bend/12) is infinite and its phase becomes NaN.
 
 **Fix:** Clamp each value to its lane's range in `tidy`, and call it through `each_clip_mut`. Check whether each per-note instrument limits the bend itself.
 
-### - [ ] 1389. `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send (Medium)
+### - [x] 1389. `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:56 UTC. `sanitize` holds Min and Max of key, MIDI and rack macro mappings to 0..1, and macro variations to 0..127. The finding's own number can't come in: a Set file with 1e39 is refused ("number out of range"). But -3e38 to 3e38 is taken, and that span is infinite, with the same result
+- **To verify:** `limits_tests::a_files_curves_and_mappings_are_held_to_their_ranges` (a Set file with -3e38 to 3e38; the key pressed twice, the knob at 0)
 
 `src/model.rs:3631`: `lo` and `hi` are f32, and a JSON value such as 1e39 loads as infinity. The mapping code computes `lo + (hi - lo) * val`, and the `clamp(0.0, 1.0)` after it keeps NaN. Example: A Set file maps CC 7 to a track's Volume with "hi": 1e39. Turning the knob to 0 gives 0 + inf * 0 = NaN, so `volume_db` is NaN. The engine gets the Set before the full check at commit, so NaN reaches the mix.
 
 **Fix:** Hold `lo` and `hi` of `key_maps` and `midi_maps` to 0..1 in `sanitize` (and the rack `macro_maps` ranges with them).
 
-### - [ ] 1390. Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it (Medium)
+### - [x] 1390. Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:56 UTC. Read with `read_bytes_limited`, up to 64 MB
+- **To verify:** `limits_tests::a_huge_midi_file_is_not_read`
 
 `src/editops.rs:1060`: `import_midi_path` uses a plain `std::fs::read`; Sets, presets, SFZ and SF2 files all have a size limit. Example: Someone drops or picks a multi-gigabyte file that is named, or renamed, `song.mid`. The window freezes while the whole file is read, and AbleCraft can run out of memory and lose unsaved work. It should have been refused as too big.
 
