@@ -1937,6 +1937,23 @@ mod edge_tests {
         assert_eq!(starts(&app, t).len(), 3, "a grace note for beat 5 alone: {:?}", starts(&app, t));
     }
 
+    /// Duplicate Loop's button: the clip sounds as it did. A note held past the loop's end was cut
+    /// there on every pass, but rang on over the second half (#1462).
+    #[test]
+    fn duplicate_loop_leaves_the_sound_as_it_was() {
+        let (mut app, t) = with(true, &[(62, 4.0, 0.5), (60, 7.5, 2.0)]);
+        let heard = |app: &App| {
+            let mut v: Vec<(u8, i64, i64)> = crate::editops::arr_clip_notes(&app.song.tracks[t].arrangement[0]).iter().map(|n| (n.pitch, (n.start * 1000.0).round() as i64, (n.len * 1000.0).round() as i64)).collect();
+            v.sort_by_key(|n| (n.1, n.0));
+            v
+        };
+        let before = heard(&app);
+        assert_eq!(before[1], (60, 7500, 500), "cut at the loop's end");
+        click(&mut app, t, Id::new("cp_dupl"));
+        assert_eq!(clip(&app, t).length, 12.0);
+        assert_eq!(heard(&app), before);
+    }
+
     /// Stacks writes a chord a bar: the bar of the clip's own signature, else of the one in force
     /// where it lies (#1448).
     #[test]
@@ -1991,7 +2008,7 @@ mod edge_tests {
             app.song.tracks[t].arrangement[0].clip.groove = Some(0);
             click(&mut app, t, Id::new("cp_commit"));
             let s = starts(&app, t);
-            assert!(s.iter().all(|s| (4.0..8.0).contains(s)), "{s:?}");
+            assert!(clip(&app, t).notes.iter().all(|n| (4.0..8.0).contains(&n.start)), "{s:?}");
             moved |= s[0] != 4.0;
         }
         assert!(moved, "Random moved some");
@@ -2006,7 +2023,8 @@ mod edge_tests {
             click(&mut app, t, Id::new("cp_hum"));
             let s = starts(&app, t);
             let from = if looping { 4.0 } else { 0.0 };
-            assert!(s.iter().all(|s| (from..8.0).contains(s)), "loop {looping}: {s:?}");
+            // (not `s`, rounded: 7.9996 is in the clip)
+            assert!(clip(&app, t).notes.iter().all(|n| (from..8.0).contains(&n.start)), "loop {looping}: {s:?}");
             assert!(s.iter().any(|s| ![4.0, 7.99].contains(s)), "it moved them");
         }
         let (mut app, t) = with(false, &[(60, 0.0, 0.5), (62, 7.0, 3.0)]);

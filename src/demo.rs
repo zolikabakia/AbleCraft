@@ -457,6 +457,9 @@ pub fn arrangement_seconds(s: &Song) -> f64 {
 /// `ablecraft --make-demo DIR`: writes the Showcase as a Set file (its loop in DIR/Samples).
 pub fn write_showcase(dir: &Path) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // (the whole path: a folder as typed is another one for AbleCraft started somewhere else, and
+    // the Set opened without its loop - #1463)
+    let dir = &std::path::absolute(dir).map_err(|e| e.to_string())?;
     let song = showcase_song(&dir.join("Samples"));
     let path = dir.join("AbleCraft Feature Showcase.ablecraft");
     let text = serde_json::to_string(&song).map_err(|e| e.to_string())?;

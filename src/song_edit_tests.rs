@@ -1,0 +1,354 @@
+//! Tests of edits of the whole song: Consolidate and Slice, Paste Time after the Set changed since
+//! Copy, the tracks' numbered names, and what a damaged Set file or a Set written elsewhere opens as.
+
+use super::picks_tests::{app, clip, note, run};
+use super::*;
+use crate::model::{AutoLane, AutoPoint, AutoTarget, MAX_BEATS, SigChange, TakeLane};
+use crate::testui::Harness;
+
+fn lane(target: AutoTarget, pts: &[(f64, f32)]) -> AutoLane {
+    AutoLane { target, points: pts.iter().map(|p| AutoPoint { beat: p.0, value: p.1, curve: 0.0 }).collect(), unlinked: 0.0 }
+}
+
+/// Consolidate draws the envelope of a loop no binary fraction gives (triplets) as it was heard: at
+/// some of the wraps it took the loop's end value and stayed there (#1455) - and that of an
+/// envelope with such a length of its own.
+#[test]
+fn consolidate_draws_a_triplet_loops_envelope() {
+    let third = 4.0 / 3.0;
+    for unlinked in [false, true] {
+        let mut app = app();
+        app.view = View::Arrange;
+        let mut c = clip("triplet", if unlinked { 4.0 } else { third }, false);
+        c.looping = true;
+        c.notes = vec![note(60, 0.0, 0.25)];
+        let mut env = lane(AutoTarget::Pan, &[(0.0, 0.0), (third, 1.0)]);
+        env.unlinked = if unlinked { third } else { 0.0 };
+        c.envelopes = vec![env];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 48.0, c)];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(0, 0)));
+        run(&mut app, "edit.consolidate");
+        let c = &app.song.tracks[0].arrangement[0].clip;
+        assert_eq!(c.length, 48.0, "{}", app.status);
+        for k in 0..36 {
+            for part in [0.02, 0.5, 0.98] {
+                let v = c.envelopes[0].value_at((k as f64 + part) * third);
+                assert!((v - part as f32).abs() < 0.01, "unlinked {unlinked}, pass {k}, {part} through it: {v}");
+            }
+        }
+    }
+}
+
+/// Slice to New MIDI Track plays from where the clip starts and on every pass from where it loops:
+/// a slice begins at each (#1456).
+#[test]
+fn slices_begin_where_the_clip_starts_and_loops() {
+    let dir = crate::test_dir::TestDir::new("slice-1456");
+    for (start, looped) in [(0.0, 2.0), (1.0, 6.0), (5.0, 0.0)] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.view = View::Session;
+        let mut c = clip("loop", 8.0, true);
+        // (each beat its own level)
+        let x: Vec<f32> = (0..8 * 24_000).map(|i| (i / 24_000 + 1) as f32 / 10.0).collect();
+        c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![x])));
+        (c.looping, c.loop_start, c.start_marker) = (true, looped, start);
+        app.song.tracks[1].slots[0] = Some(c);
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(1, 0)));
+        app.slice_to_new_midi_track(crate::editops::SLICE_BY.iter().position(|s| s.0 == "1 Bar").unwrap());
+        let t = app.song.tracks.iter().find(|t| t.devices.iter().any(|d| d.kind == "drum_kit")).unwrap_or_else(|| panic!("{}", app.status));
+        let m = t.slots[0].as_ref().unwrap();
+        // (the region begins at the earlier of the two)
+        let from = start.min(looped);
+        for at in [start, looped] {
+            let n = m.notes.iter().find(|n| (n.start - (at - from)).abs() < 1e-6).unwrap_or_else(|| panic!("start {start}, loop {looped}: a slice at {at}: {:?}", m.notes));
+            let pad = t.devices[0].pads[n.pitch as usize].as_ref().and_then(|p| p.data.clone()).unwrap();
+            assert!((pad.ch()[0][100] - (at as f32 + 1.0) / 10.0).abs() < 1e-3, "the sound from beat {at}");
+        }
+        assert!((m.loop_start - (looped - from)).abs() < 1e-6 && (m.start_marker - (start - from)).abs() < 1e-6);
+        assert!(m.notes.windows(2).all(|n| (n[0].start + n[0].len - n[1].start).abs() < 1e-6), "one after the other: {:?}", m.notes);
+    }
+}
+
+/// The Set `made` with beats 0-4 copied by Copy Time, changed by `then`, and Paste Time at beat 16.
+fn pasted(made: &dyn Fn(&mut App), then: &dyn Fn(&mut App)) -> App {
+    let mut app = app();
+    app.view = View::Arrange;
+    made(&mut app);
+    app.changed();
+    app.finish_edit();
+    app.arr_sel = Some((0.0, 4.0, 0, 1));
+    app.time_edit("copy");
+    app.arr_sel = None;
+    then(&mut app);
+    app.finish_edit();
+    app.start_marker = 16.0;
+    run(&mut app, "edit.paste_time");
+    app.finish_edit();
+    app
+}
+
+/// Paste Time of a range copied before its track was frozen and flattened: the audio track it is now
+/// gets the mixer's automation, none of the MIDI clips, takes or lanes of the synth it had (#1457);
+/// unfrozen instead, it gets them all.
+#[test]
+fn paste_time_on_a_track_flattened_since() {
+    let dir = crate::test_dir::TestDir::new("flattened-1457");
+    for flatten in [true, false] {
+        let app = pasted(
+            &|app| {
+                app.path = Some(dir.join("Set.ablecraft"));
+                let synth = app.song.device("subtractive_synth").unwrap();
+                let t = &mut app.song.tracks[0];
+                t.auto = vec![lane(AutoTarget::Device { dev: synth.uid, param: 0 }, &[(1.0, 0.2), (3.0, 0.8)]), lane(AutoTarget::Volume, &[(1.0, 0.3), (3.0, 0.6)])];
+                t.devices.push(synth);
+                t.arrangement = vec![ArrClip::new(0.0, 4.0, clip("notes", 4.0, false))];
+                t.takes = vec![TakeLane { name: "Take 1".into(), clips: t.arrangement.clone(), ..Default::default() }];
+            },
+            &|app| {
+                app.sel.set_track(TrackRef::Track(0));
+                run(app, "edit.freeze_track");
+                assert!(app.song.tracks[0].frozen.is_some(), "{}", app.status);
+                if flatten {
+                    app.flatten_track(0);
+                } else {
+                    run(app, "edit.freeze_track");
+                }
+                // (a lane of takes made since, for the pasted ones to land in)
+                if flatten {
+                    app.song.tracks[0].takes = vec![TakeLane { name: "Take 1".into(), ..Default::default() }];
+                    app.changed();
+                }
+            },
+        );
+        let t = &app.song.tracks[0];
+        assert_eq!(t.kind, if flatten { TrackKind::Audio } else { TrackKind::Midi });
+        let late = |c: &&ArrClip| c.start >= 16.0;
+        assert_eq!(t.arrangement.iter().filter(late).count(), if flatten { 0 } else { 1 }, "flattened {flatten}: the clips");
+        assert_eq!(t.takes.iter().flat_map(|l| &l.clips).filter(late).count(), if flatten { 0 } else { 1 }, "flattened {flatten}: the takes");
+        let has = |target: &dyn Fn(AutoTarget) -> bool| t.auto.iter().any(|l| target(l.target) && l.points.iter().any(|p| p.beat >= 17.0));
+        assert_eq!(has(&|x| matches!(x, AutoTarget::Device { .. })), !flatten, "flattened {flatten}: the synth's lane");
+        assert!(has(&|x| x == AutoTarget::Volume), "the fader's");
+    }
+}
+
+/// A return deleted between Copy Time and Paste Time takes its sends' automation with it, and the
+/// other returns' stays theirs - the lanes' and the clips' envelopes (#1458).
+#[test]
+fn paste_time_finds_the_return_again() {
+    let app = pasted(
+        &|app| {
+            app.song.returns.clear();
+            for t in &mut app.song.tracks {
+                t.sends.clear();
+            }
+            app.song.add_return();
+            app.song.add_return();
+            app.song.fix();
+            let both = |a: f32, b: f32| vec![lane(AutoTarget::Send(0), &[(1.0, a), (3.0, a)]), lane(AutoTarget::Send(1), &[(1.0, b), (3.0, b)])];
+            app.song.tracks[1].auto = both(0.2, 0.7);
+            app.song.tracks[1].arrangement[0].clip.envelopes = both(0.3, 0.6);
+        },
+        &|app| app.delete_track(TrackRef::Return(0)),
+    );
+    let t = &app.song.tracks[1];
+    assert_eq!(app.song.returns.len(), 1);
+    let sends = |v: &[AutoLane]| v.iter().filter(|l| matches!(l.target, AutoTarget::Send(_))).map(|l| (l.target, l.value_at(18.0))).collect::<Vec<_>>();
+    assert_eq!(sends(&t.auto), [(AutoTarget::Send(0), 0.7)], "return B's lane alone");
+    let c = t.arrangement.iter().find(|c| c.start == 16.0).expect("the pasted clip");
+    assert_eq!(sends(&c.clip.envelopes), [(AutoTarget::Send(0), 0.6)], "and its envelope");
+}
+
+/// A device deleted between Copy Time and Paste Time gets no lane or envelope back: it would move
+/// nothing, or whatever has its id later. One grouped into a rack since keeps them (#1459).
+#[test]
+fn paste_time_brings_no_lane_of_a_device_that_is_gone() {
+    for grouped in [false, true] {
+        let app = pasted(
+            &|app| {
+                let gain = app.song.device("gain").unwrap();
+                let moved = lane(AutoTarget::Device { dev: gain.uid, param: 0 }, &[(1.0, 0.2), (3.0, 0.8)]);
+                app.song.tracks[1].devices = vec![gain];
+                app.song.tracks[1].auto = vec![moved.clone()];
+                app.song.tracks[1].arrangement[0].clip.envelopes = vec![moved.clone()];
+                app.song.tracks[1].takes = vec![TakeLane { name: "Take 1".into(), clips: app.song.tracks[1].arrangement.clone(), ..Default::default() }];
+            },
+            &|app| {
+                app.sel.set_track(TrackRef::Track(1));
+                app.sel.set_clip(None);
+                if grouped {
+                    let mut rack = app.song.device("rack").unwrap();
+                    rack.chains = vec![crate::model::Chain { devices: std::mem::take(&mut app.song.tracks[1].devices), ..Default::default() }];
+                    app.song.tracks[1].devices = vec![rack];
+                    app.changed();
+                } else {
+                    (app.show_detail, app.detail) = (true, DetailMode::Devices);
+                    app.sel.set_device(Some(0));
+                    app.delete_selected();
+                    assert!(app.song.tracks[1].devices.is_empty(), "{}", app.status);
+                }
+            },
+        );
+        let t = &app.song.tracks[1];
+        let of_device = |v: &[AutoLane]| v.iter().filter(|l| matches!(l.target, AutoTarget::Device { .. })).count();
+        let n = usize::from(grouped);
+        assert_eq!(of_device(&t.auto), n, "grouped {grouped}: the lane");
+        let late: Vec<&ArrClip> = t.arrangement.iter().chain(t.takes.iter().flat_map(|l| &l.clips)).filter(|c| c.start == 16.0).collect();
+        assert_eq!(late.len(), 2, "the clip and its take");
+        assert!(late.iter().all(|c| of_device(&c.clip.envelopes) == n), "grouped {grouped}: the envelopes");
+    }
+}
+
+/// A Set file, changed by `damage`, opened.
+fn damaged(dir: &std::path::Path, song: Song, damage: &dyn Fn(&mut serde_json::Value)) -> App {
+    let mut v = serde_json::to_value(&song).unwrap();
+    damage(&mut v);
+    let p = dir.join("damaged.ablecraft");
+    std::fs::write(&p, v.to_string()).unwrap();
+    let mut app = App::for_tests();
+    app.open_path_now(&p);
+    app.finish_edit();
+    assert_eq!(app.song.tracks.len(), song.tracks.len(), "{}", app.status);
+    app
+}
+
+/// A damaged Set's locators, signature changes and automation far out of any song are brought back
+/// into it: Next Locator put the playhead at beat 1e300 (#1460).
+#[test]
+fn a_damaged_sets_beats_stay_in_the_song() {
+    let dir = crate::test_dir::TestDir::new("beats-1460");
+    let mut s = app().song.clone();
+    s.locators = vec![crate::model::Locator { beat: 4.0, name: "far".into() }];
+    s.sig_changes = vec![SigChange { beat: 4.0, num: 3, den: 4 }, SigChange { beat: 7.0, num: 5, den: 4 }];
+    s.tracks[0].auto = vec![lane(AutoTarget::Volume, &[(0.0, 0.5), (4.0, 0.6)])];
+    let mut app = damaged(&dir, s, &|v| {
+        v["locators"][0]["beat"] = 1e300.into();
+        v["sig_changes"][0]["beat"] = 1e299.into();
+        v["sig_changes"][1]["beat"] = 1e300.into();
+        v["tracks"][0]["auto"][0]["points"][1]["beat"] = 1e300.into();
+    });
+    app.jump_locator(1);
+    assert!(app.start_marker > 0.0 && app.start_marker <= MAX_BEATS, "{}", app.start_marker);
+    assert!(app.song.sig_changes.iter().all(|c| c.beat <= MAX_BEATS), "{:?}", app.song.sig_changes.iter().map(|c| c.beat).collect::<Vec<_>>());
+    assert!(app.song.bar_of(app.start_marker) <= MAX_BEATS);
+    assert!(app.song.tracks[0].auto[0].points.iter().all(|p| p.beat <= MAX_BEATS));
+}
+
+/// A damaged Set's drum kit with a sample past the 128th pad: every chain the Chain Mixer shows can
+/// be soloed (it ended the program - #1464).
+#[test]
+fn a_damaged_kits_chain_mixer_works() {
+    let dir = crate::test_dir::TestDir::new("pads-1464");
+    let mut s = app().song.clone();
+    let mut kit = s.device("drum_kit").unwrap();
+    kit.pads = vec![None; 200];
+    kit.pads_by_note = true;
+    for i in [40, 150] {
+        kit.pads[i] = Some(AudioRef { path: "hit.wav".into(), data: None });
+    }
+    s.tracks[0].devices = vec![kit];
+    s.tracks[0].chains_open = true;
+    let mut app = damaged(&dir, s, &|_| {});
+    app.view = View::Session;
+    let uid = app.song.tracks[0].uid;
+    let shown = app.session_cols(&[0]).len() - 1;
+    let mut h = Harness::new(1400.0, 900.0);
+    for k in 0..shown {
+        h.click_id(egui::Id::new(("chainsolo", uid, k)), false, &mut |ui: &mut egui::Ui| app.session_view(ui));
+    }
+    assert_eq!(shown, 1, "the pad there is");
+    assert!(app.song.tracks[0].devices[0].pad_mix[40].solo);
+}
+
+/// Tracks named by their place keep the number of the place they have, whatever puts tracks in, takes
+/// them out or moves them, and no two get one name (#1461).
+#[test]
+fn numbered_names_follow_every_move() {
+    let mut app = App::for_tests();
+    app.song = Song::empty();
+    for (i, k) in [TrackKind::Midi, TrackKind::Midi, TrackKind::Audio, TrackKind::Audio].into_iter().enumerate() {
+        app.song.add_track(k, i);
+    }
+    app.song.fix();
+    let names = |app: &App| app.song.tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&app), ["1 MIDI", "2 MIDI", "3 Audio", "4 Audio"]);
+    // group the first two (Ctrl+G), and put an audio track in after the second
+    app.sel.set_track(TrackRef::Track(0));
+    app.sel_more = vec![app.song.tracks[1].uid];
+    run(&mut app, "edit.group");
+    assert_eq!(names(&app), ["1 Group", "2 MIDI", "3 MIDI", "4 Audio", "5 Audio"]);
+    app.sel.set_track(TrackRef::Track(2));
+    app.sel_more.clear();
+    run(&mut app, "create.audio_track");
+    assert_eq!(names(&app), ["1 Group", "2 MIDI", "3 MIDI", "4 Audio", "5 Audio", "6 Audio"]);
+    let steps: [super::picks_tests::Act; 9] = [
+        ("Duplicate Track", &|a| a.duplicate_track(1)),
+        ("a track dragged", &|a| a.move_track(6, 0)),
+        ("a track out of the group", &|a| {
+            let i = a.song.tracks.iter().position(|t| t.group.is_some()).unwrap();
+            a.set_track_group(i, None);
+        }),
+        ("Ungroup", &|a| {
+            a.sel.set_track(TrackRef::Track(a.song.tracks.iter().position(|t| t.is_group).unwrap()));
+            run(a, "edit.ungroup");
+        }),
+        ("Delete Track", &|a| a.delete_track(TrackRef::Track(0))),
+        ("another group", &|a| {
+            a.sel.set_track(TrackRef::Track(1));
+            a.sel_more = vec![a.song.tracks[2].uid];
+            run(a, "edit.group");
+        }),
+        ("the group duplicated", &|a| a.duplicate_track(a.song.tracks.iter().position(|t| t.is_group).unwrap())),
+        ("the group deleted", &|a| a.delete_track(TrackRef::Track(a.song.tracks.iter().position(|t| t.is_group).unwrap()))),
+        ("Copy and Paste of a track", &|a| {
+            a.sel.set_track(TrackRef::Track(0));
+            a.copy_tracks(&[0], false);
+            a.paste();
+        }),
+    ];
+    for (what, step) in steps {
+        let was: Vec<u64> = app.song.tracks.iter().map(|t| t.uid).collect();
+        step(&mut app);
+        app.finish_edit();
+        assert_ne!(app.song.tracks.iter().map(|t| t.uid).collect::<Vec<_>>(), was, "{what}: {}", app.status);
+        // (a copy is named for its original: "2 MIDI Copy")
+        for (i, t) in app.song.tracks.iter().enumerate().filter(|(_, t)| was.contains(&t.uid) && !t.name.ends_with(" Copy")) {
+            assert!(t.name.starts_with(&format!("{} ", i + 1)), "{what}: {:?}", names(&app));
+        }
+        // (a pasted track keeps the name it was copied with)
+        let mut n: Vec<&str> = app.song.tracks.iter().filter(|t| was.contains(&t.uid)).map(|t| t.name.as_str()).collect();
+        n.sort();
+        let all = n.len();
+        n.dedup();
+        assert_eq!(n.len(), all, "{what}: {:?}", names(&app));
+    }
+}
+
+/// The Set `--make-demo` writes in a folder named from where it was started opens with its loop
+/// from anywhere. (This test program run again in a folder of its own.)
+#[test]
+fn the_written_showcase_finds_its_loop() {
+    const INSIDE: &str = "ABLECRAFT_TEST_MAKE_DEMO";
+    // (not "demo": AbleCraft's own folder, where the tests run, has one with that loop)
+    if std::env::var_os(INSIDE).is_some() {
+        crate::demo::write_showcase(std::path::Path::new("made-1463")).unwrap();
+        return;
+    }
+    let dir = crate::test_dir::TestDir::new("showcase-1463");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "app::song_edit_tests::the_written_showcase_finds_its_loop"])
+        .env(INSIDE, "1")
+        .current_dir(&*dir)
+        .output()
+        .expect("the tests run again");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let set = std::fs::read_dir(dir.join("made-1463")).unwrap().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "ablecraft")).expect("the Set");
+    let mut app = App::for_tests();
+    app.open_path_now(&set);
+    let loops: Vec<bool> = app.song.tracks.iter().flat_map(|t| t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip))).filter_map(|c| c.audio.as_ref()).map(|a| a.data.is_some()).collect();
+    assert!(!loops.is_empty() && loops.iter().all(|l| *l), "{loops:?}: {}", app.status);
+}

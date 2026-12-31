@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 84 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 94 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 39 | Nothing to verify yet |
+| Open, not fixed (here) | 29 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -393,16 +393,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1492 | Code quality | Low | The doc comment 'A middle-button drag never reaches the widgets ... and the pan sees how far the pointer went while it was down' (914-915) stands on the helper ev() (916), which only wraps an event in a RawInput | Open | 2026-12-31 04:36 |  |  |
 | 1445 | Song model and editing | Medium | The Quantize note tool can silence notes near the end of a clip | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:14 |  |
 | 1454 | Song model and editing | Medium | A Groove Pool groove can silence a clip's last or first note on every loop pass | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:14 |  |
-| 1455 | Song model and editing | Medium | Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths | Open | 2026-12-31 04:26 |  |  |
-| 1456 | Song model and editing | Medium | Slice to New MIDI Track can leave silence at the start of play and on every loop pass | Open | 2026-12-31 04:26 |  |  |
-| 1457 | Song model and editing | Medium | Paste Time puts MIDI clips on an audio track when the range was copied before the track was frozen and then flattened | Open | 2026-12-31 04:26 |  |  |
-| 1458 | Song model and editing | Medium | Paste Time can automate the wrong return's send | Open | 2026-12-31 04:26 |  |  |
-| 1464 | Song model and editing | Medium | A damaged Set with more than 128 pads in a drum kit can crash AbleCraft from the Chain Mixer | Open | 2026-12-31 04:26 |  |  |
-| 1459 | Song model and editing | Low | Paste Time makes automation lanes for devices that are no longer on the track | Open | 2026-12-31 04:26 |  |  |
-| 1460 | Song model and editing | Low | A damaged Set file can hold locators, time signature changes and automation points at any finite beat | Open | 2026-12-31 04:26 |  |  |
-| 1461 | Song model and editing | Low | Grouping tracks leaves the numbered names after it out of step, and a later insert can give two tracks the same name | Open | 2026-12-31 04:26 |  |  |
-| 1462 | Song model and editing | Low | Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop | Open | 2026-12-31 04:26 |  |  |
-| 1463 | Song model and editing | Low | The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder | Open | 2026-12-31 04:26 |  |  |
+| 1455 | Song model and editing | Medium | Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1456 | Song model and editing | Medium | Slice to New MIDI Track can leave silence at the start of play and on every loop pass | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1457 | Song model and editing | Medium | Paste Time puts MIDI clips on an audio track when the range was copied before the track was frozen and then flattened | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1458 | Song model and editing | Medium | Paste Time can automate the wrong return's send | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1464 | Song model and editing | Medium | A damaged Set with more than 128 pads in a drum kit can crash AbleCraft from the Chain Mixer | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1459 | Song model and editing | Low | Paste Time makes automation lanes for devices that are no longer on the track | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1460 | Song model and editing | Low | A damaged Set file can hold locators, time signature changes and automation points at any finite beat | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1461 | Song model and editing | Low | Grouping tracks leaves the numbered names after it out of step, and a later insert can give two tracks the same name | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1462 | Song model and editing | Low | Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
+| 1463 | Song model and editing | Low | The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |
 
 ## Findings in full, by category
 

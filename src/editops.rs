@@ -265,13 +265,16 @@ impl Track {
                     pts.extend(of_track(p0, p1));
                     continue;
                 };
-                let mut put = |t: f64, own: Option<f32>| {
+                // (`local`: the lane's own beat there, where it is known - at a wrap or a point -:
+                // worked out from the time, rounding put it just before the loop's end for a loop
+                // no binary fraction gives, and the point got the end's value - #1455)
+                let mut put = |t: f64, own: Option<f32>, local: Option<f64>| {
                     let el = t + at - c.start + c.offset;
-                    let local = lane.beat_in_clip(crate::model::clip_pos(&c.clip, el), el);
+                    let local = local.unwrap_or_else(|| lane.beat_in_clip(crate::model::clip_pos(&c.clip, el), el));
                     pts.push((AutoPoint { beat: t, value: own.unwrap_or_else(|| lane.value_at(local)), curve: 0.0 }, Some((p0, lane, local))));
                 };
-                put(p0, None);
-                put(p1 - EPS, None);
+                put(p0, None, None);
+                put(p1 - EPS, None, None);
                 if lane.unlinked > 0.0 {
                     // its points and either side of each of its own wraps, where they are heard
                     let u = lane.unlinked.max(0.0625);
@@ -285,12 +288,12 @@ impl Track {
                         for p in lane.points.iter().filter(|p| p.beat < u) {
                             let t = base + p.beat;
                             if t > p0 && t < p1 - EPS {
-                                put(t, Some(p.value));
+                                put(t, Some(p.value), Some(p.beat));
                             }
                         }
                         if base > p0 + EPS {
-                            put(base - EPS, None);
-                            put(base, None);
+                            put(base - EPS, None, None);
+                            put(base, None, Some(0.0));
                         }
                         k += 1.0;
                         passes += 1;
@@ -302,13 +305,13 @@ impl Track {
                     for t in arr_point_times(c, p.beat) {
                         let t = c.start + t - at;
                         if t > p0 && t < p1 - EPS {
-                            put(t, Some(p.value));
+                            put(t, Some(p.value), Some(p.beat));
                         }
                     }
                 }
                 // either side of each loop wrap
                 if c.clip.looping {
-                    let LoopGeometry { le, st, span, .. } = loop_geometry(&c.clip);
+                    let LoopGeometry { le, st, ls, span, .. } = loop_geometry(&c.clip);
                     // (from the first pass heard - #834)
                     let mut el = first_heard_pass(le - st, span, c.offset);
                     let mut passes = 0;
@@ -318,8 +321,8 @@ impl Track {
                             break;
                         }
                         if t > p0 + EPS {
-                            put(t - EPS, None);
-                            put(t, None);
+                            put(t - EPS, None, None);
+                            put(t, None, Some(ls));
                         }
                         el += span;
                         passes += 1;
@@ -730,6 +733,14 @@ impl App {
             // #614)
             onset_frames(data.ch(), sr, f0, f1).into_iter().map(|f| (beat_of_secs(&clip, f as f64 / sr as f64, tempo) - b0).max(0.0)).collect()
         };
+        // (and where the clip starts to play and where it loops from: the slice they lie in began
+        // before them, so its note was never played there, and the sound up to the next was missing
+        // from every pass - #1456)
+        for at in [Some(region.play_at), region.loop_at].into_iter().flatten().filter(|at| (0.0..b1 - b0).contains(at)) {
+            starts.retain(|s| (s - at).abs() > 1e-3);
+            starts.push(at);
+        }
+        starts.sort_by(f64::total_cmp);
         let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
         starts.truncate(room);
         let dir = self.render_dir("Sliced");

@@ -1155,11 +1155,16 @@ impl Track {
         find_device_deep(&self.devices, uid)
     }
 
+    /// The track as Unfreeze would bring it back: itself, when it isn't frozen.
+    pub fn original(&self) -> &Track {
+        self.frozen.as_deref().unwrap_or(self)
+    }
+
     /// Whether this is a MIDI track (frozen or not: a frozen MIDI track plays its render as an
     /// audio track, but its clips are MIDI clips) that isn't a group - the kind of track Insert
     /// MIDI Clip goes to; whether it may take one now is `App::no_clips_here`'s (#852).
     pub fn takes_midi_clips(&self) -> bool {
-        self.frozen.as_deref().map_or(self.kind, |f| f.kind) == TrackKind::Midi && !self.is_group
+        self.original().kind == TrackKind::Midi && !self.is_group
     }
 
     /// The lane drawing on `target`, if this track has one.
@@ -2514,8 +2519,14 @@ pub fn duplicate_loop(c: &mut Clip) {
     // its notes again right after it, and what lay after it moved on by as much - past the End
     // it stays unheard
     let copy: Vec<Note> = c.notes.iter().filter(|n| n.start >= a && n.start < e).map(|n| Note { start: n.start + span, ..*n }).collect();
-    for n in c.notes.iter_mut().filter(|n| n.start >= e) {
-        n.start += span;
+    for n in c.notes.iter_mut() {
+        if n.start >= e {
+            n.start += span;
+        } else {
+            // (one held past the end was cut there on each pass: it rang on over the second half -
+            // #1462)
+            n.cut_to(e - n.start);
+        }
     }
     c.notes.extend(copy);
     c.length = l.max(e) + span;
@@ -3327,6 +3338,10 @@ impl Song {
     /// the tracks inside pointing at their copied group, the first one in group `root_group`.
     /// Returns how many tracks went in.
     pub fn insert_track_block(&mut self, at: usize, block: Vec<Track>, root_group: Option<u64>) -> usize {
+        self.moving_tracks(|s| s.insert_block_there(at, block, root_group))
+    }
+
+    fn insert_block_there(&mut self, at: usize, block: Vec<Track>, root_group: Option<u64>) -> usize {
         let map: Vec<(u64, u64)> = block.iter().map(|t| (t.uid, self.uid())).collect();
         let to = |u: u64| map.iter().find(|m| m.0 == u).map(|m| m.1);
         let n = block.len();
@@ -3361,6 +3376,10 @@ impl Song {
     /// joins the group `onto` sits in, so groups stay whole runs. False when nothing moves (onto
     /// a track inside the moved group, or the same place).
     pub fn move_track_block(&mut self, from: usize, onto: usize) -> bool {
+        self.moving_tracks(|s| s.move_block_there(from, onto))
+    }
+
+    fn move_block_there(&mut self, from: usize, onto: usize) -> bool {
         let n = self.tracks.len();
         if from >= n || onto >= n || from == onto {
             return false;
@@ -3438,6 +3457,10 @@ impl Song {
     /// group track, put where the first of them was, the rest following it in their order. When
     /// they all sat in the same group, the new group goes inside that one. Returns its index.
     pub fn group_tracks(&mut self, sel: &[usize]) -> Option<usize> {
+        self.moving_tracks(|s| s.group_these(sel))
+    }
+
+    fn group_these(&mut self, sel: &[usize]) -> Option<usize> {
         let mut sel: Vec<usize> = sel.iter().copied().filter(|&i| i < self.tracks.len()).collect();
         sel.sort_unstable();
         sel.dedup();
@@ -3469,8 +3492,7 @@ impl Song {
         let color = self.tracks[top[0]].color;
         let first = moving[0];
         let uid = self.uid();
-        let n = self.tracks.iter().filter(|o| o.is_group).count() + 1;
-        let mut g = Track::new(uid, &format!("{n} Group"), TrackKind::Audio, color);
+        let mut g = Track::new(uid, "", TrackKind::Audio, color);
         g.is_group = true;
         g.monitor = 0;
         g.input = "No Input".into();
@@ -3490,6 +3512,9 @@ impl Song {
             None => first,
         }
         .min(self.tracks.len());
+        // (named for its place, as every new track is: counted by the groups, two could end up
+        // with one name - #1461)
+        g.name = format!("{} Group", at + 1);
         self.tracks.insert(at, g);
         for (k, t) in moved.into_iter().enumerate() {
             self.tracks.insert(at + 1 + k, t);
@@ -3500,6 +3525,10 @@ impl Song {
 
     /// Ungroup: group track `gi` goes; what was inside it moves up into the group it sat in.
     pub fn ungroup(&mut self, gi: usize) -> bool {
+        self.moving_tracks(|s| s.ungroup_there(gi))
+    }
+
+    fn ungroup_there(&mut self, gi: usize) -> bool {
         let Some((uid, parent)) = self.tracks.get(gi).filter(|t| t.is_group).map(|t| (t.uid, t.group)) else { return false };
         for t in &mut self.tracks {
             if t.group == Some(uid) {
@@ -3515,6 +3544,10 @@ impl Song {
     /// it out with None. It moves to the end of the group it joins (or just after the group it
     /// leaves). A group can't go inside itself or one of its own groups. Returns its new index.
     pub fn set_group(&mut self, ti: usize, gid: Option<u64>) -> Option<usize> {
+        self.moving_tracks(|s| s.set_group_there(ti, gid))
+    }
+
+    fn set_group_there(&mut self, ti: usize, gid: Option<u64>) -> Option<usize> {
         let t = self.tracks.get(ti)?;
         let (uid, old, is_group) = (t.uid, t.group, t.is_group);
         if old == gid {
@@ -3725,6 +3758,9 @@ impl Song {
                 // (a value is a share of its control's range: a Volume point of 1000 from a file
                 // was 75,930 dB, an infinite level - #1124)
                 for p in &mut l.points {
+                    if p.beat.is_finite() {
+                        held(&mut p.beat, 0.0, MAX_BEATS, 0.0, changed);
+                    }
                     if p.value.is_finite() {
                         held32(&mut p.value, 0.0, 1.0, 0.0, changed);
                     }
@@ -3856,6 +3892,12 @@ impl Song {
                         }
                     }
                 }
+                // (a kit has a pad for each note: one past them was shown in the Chain Mixer, and
+                // moving its fader ended the program - #1464)
+                let n = d.pads.len() + d.pad_mix.len();
+                d.pads.truncate(crate::fx::KIT_PADS);
+                d.pad_mix.truncate(crate::fx::KIT_PADS);
+                *changed |= d.pads.len() + d.pad_mix.len() != n;
                 // (the pads' and chains' own levels - #1124)
                 for m in &mut d.pad_mix {
                     held32(&mut m.vol, -70.0, 12.0, 0.0, changed);
@@ -3887,6 +3929,11 @@ impl Song {
         }
         // the Set's own values: its loop, cue level, tunings, scene tempos and grooves (#1124)
         held(&mut self.loop_start, 0.0, MAX_BEATS, 0.0, &mut changed);
+        // (a locator at beat 1e300 put the playhead where a block's length no longer moves it, and
+        // signature changes there ran the bar count over - #1460)
+        for beat in self.locators.iter_mut().map(|l| &mut l.beat).chain(self.sig_changes.iter_mut().map(|c| &mut c.beat)) {
+            held(beat, 0.0, MAX_BEATS, 0.0, &mut changed);
+        }
         // (the engine counts a launch's bars one by one: 4e12 beats from a file stopped the sound
         // and then the window - #1254)
         held(&mut self.quant, 0.0, MAX_QUANT, 4.0, &mut changed);
@@ -3998,21 +4045,35 @@ impl Song {
     }
 
     pub fn add_track(&mut self, kind: TrackKind, at: usize) -> usize {
+        self.moving_tracks(|s| s.add_track_there(kind, at))
+    }
+
+    /// Does `edit`, which puts in, takes out or moves tracks, and has the tracks still named by
+    /// their number ("4 Audio" in the fourth place) named by the place they have after it. (Only a
+    /// new or a deleted track did: grouping left the numbers behind, and a later track could get
+    /// a name already there - #1461.)
+    pub fn moving_tracks<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+        let numbered: Vec<(u64, usize)> = self.tracks.iter().enumerate().filter(|(i, t)| t.name.starts_with(&format!("{} ", i + 1))).map(|(i, t)| (t.uid, i)).collect();
+        let r = edit(self);
+        for (i, t) in self.tracks.iter_mut().enumerate() {
+            if let Some(&(_, was)) = numbered.iter().find(|n| n.0 == t.uid).filter(|n| n.1 != i)
+                && let Some(rest) = t.name.strip_prefix(&format!("{} ", was + 1))
+            {
+                t.name = format!("{} {rest}", i + 1);
+            }
+        }
+        r
+    }
+
+    fn add_track_there(&mut self, kind: TrackKind, at: usize) -> usize {
         let uid = self.uid();
         let color = CLIP_COLORS[((uid % CLIP_COLORS.len() as u64) as usize * 5) % CLIP_COLORS.len()];
         let at = at.min(self.tracks.len());
-        // the new track is named for the place it lands in, and tracks still named by their
-        // number move up one (like the original: names follow the track's position)
+        // the new track is named for the place it lands in
         let name = match kind {
             TrackKind::Audio => format!("{} Audio", at + 1),
             _ => format!("{} MIDI", at + 1),
         };
-        for (i, t) in self.tracks.iter_mut().enumerate().skip(at) {
-            let prefix = format!("{} ", i + 1);
-            if t.name.starts_with(&prefix) {
-                t.name = format!("{} {}", i + 2, &t.name[prefix.len()..]);
-            }
-        }
         let t = Track::new(uid, &name, kind, color);
         self.tracks.insert(at, t);
         self.fix();
@@ -4270,6 +4331,34 @@ pub fn once_len(c: &Clip) -> f64 {
 }
 
 impl TimeChunk {
+    /// Whether track `t` (its original, when it is frozen) is of the kind it was when it was copied.
+    fn of_its_kind(&self, t: &Track) -> bool {
+        self.from.iter().find(|f| f.0 == t.uid).is_none_or(|f| f.1 == t.original().kind)
+    }
+
+    /// Its Send lanes, the clips' too, by the numbers `returns` (their ids now) have; those of a
+    /// return that is gone go with it (#1458).
+    fn sends_to(&mut self, returns: &[u64]) {
+        let was = std::mem::take(&mut self.returns);
+        if was != returns {
+            let still = |target: &mut AutoTarget| match target {
+                AutoTarget::Send(i) => {
+                    let now = was.get(*i).and_then(|u| returns.iter().position(|r| r == u));
+                    *i = now.unwrap_or(*i);
+                    now.is_some()
+                }
+                _ => true,
+            };
+            for t in self.tracks.iter_mut().chain(self.frozen.iter_mut()) {
+                t.2.retain_mut(|l| still(&mut l.0));
+            }
+            for c in self.clips_mut() {
+                c.clip.envelopes.retain_mut(|l| still(&mut l.target));
+            }
+        }
+        self.returns = returns.to_vec();
+    }
+
     /// Every clip in it, take lanes and frozen tracks' kept ones too.
     pub fn clips_mut(&mut self) -> impl Iterator<Item = &mut ArrClip> {
         let lanes = self.tracks.iter_mut().chain(self.frozen.iter_mut()).flat_map(|t| t.1.iter_mut());
@@ -4286,10 +4375,12 @@ pub struct TimeChunk {
     pub tracks: Vec<ChunkTrack>,
     /// The frozen tracks' kept originals' part, by their track's uid (#749)
     pub frozen: Vec<ChunkTrack>,
-    /// Each of those kept originals' kind and device ids, by track uid: at paste time a track
-    /// with them was Unfrozen, one without them (Flatten keeps the render) still plays its
-    /// render (#1042)
-    pub frozen_from: Vec<(u64, TrackKind, Vec<u64>)>,
+    /// Every track's kind and device ids - a frozen one's original's -, by track uid: at paste time
+    /// one copied frozen that has them was Unfrozen, and without them (Flatten keeps the render)
+    /// still plays its render (#1042); one of another kind was flattened since (#1457)
+    pub from: Vec<(u64, TrackKind, Vec<u64>)>,
+    /// The returns' ids, in their order: a Send lane says its return by number (#1458)
+    pub returns: Vec<u64>,
     /// The range's time signature changes and locators (relative to its start)
     pub sigs: Vec<SigChange>,
     /// Each track's take lanes in the range: per lane, its clips and comped ranges (relative to
@@ -4725,19 +4816,31 @@ fn lanes_of(lanes: &[(AutoTarget, Vec<AutoPoint>)], device: bool) -> Vec<(AutoTa
     lanes.iter().filter(|(t, _)| matches!(t, AutoTarget::Device { .. }) == device).cloned().collect()
 }
 
+/// Whether `target` drives something on a track with `devices`: a lane of a device no longer there
+/// moves nothing, and would move whatever got its id later (#1459).
+fn drives(target: AutoTarget, devices: &[Device]) -> bool {
+    !matches!(target, AutoTarget::Device { dev, .. } if find_device_deep(devices, dev).is_none())
+}
+
+/// Clip `c` of a `TimeChunk` as it goes in at `at` on a track with `devices`: a new clip, wherever it
+/// lands - before the original too.
+fn pasted_clip(c: &ArrClip, at: f64, devices: &[Device]) -> ArrClip {
+    let mut c = c.clone();
+    c.start += at;
+    c.clip.id = new_clip_id();
+    c.clip.envelopes.retain(|l| drives(l.target, devices));
+    c
+}
+
 /// A `TimeChunk` piece pasted into track `t` at `at` (up to `end`), into the gap `insert_time`
 /// opened.
 fn paste_piece(t: &mut Track, at: f64, end: f64, piece: &ChunkTrack) {
     let (_, clips, lanes) = piece;
     for c in clips {
-        let mut c = c.clone();
-        c.start += at;
-        // (a pasted clip is a new clip, wherever it lands - before the original too)
-        c.clip.id = new_clip_id();
-        t.arrangement.push(c);
+        t.arrangement.push(pasted_clip(c, at, &t.devices));
     }
     for (target, pts) in lanes {
-        if pts.is_empty() {
+        if pts.is_empty() || !drives(*target, &t.devices) {
             continue;
         }
         let held = target.current_norm(t).unwrap_or(0.5);
@@ -4762,7 +4865,8 @@ impl Song {
         // (and each frozen track's kept original, by its track's id: Copy and Paste Time left it
         // a silent gap, which Unfreeze brought back - #749)
         let frozen = self.all_tracks().filter_map(|t| t.frozen.as_deref().map(|f| piece_of(f, t.uid, a, len))).collect();
-        let frozen_from = self.all_tracks().filter_map(|t| t.frozen.as_deref().map(|f| (t.uid, f.kind, f.devices.iter().map(|d| d.uid).collect()))).collect();
+        let from = self.all_tracks().map(|t| (t.uid, t.original().kind, t.original().devices.iter().map(|d| d.uid).collect())).collect();
+        let returns = self.returns.iter().map(|r| r.uid).collect();
         // (with the signature in force at its start, so it is pasted in that one)
         let (num, den) = self.sig_at(a);
         let mut sigs: Vec<SigChange> = vec![SigChange { beat: 0.0, num, den }];
@@ -4787,7 +4891,7 @@ impl Song {
                 (t.uid, lanes)
             })
             .collect();
-        TimeChunk { len, tracks, frozen, frozen_from, sigs, locators, takes }
+        TimeChunk { len, tracks, frozen, from, returns, sigs, locators, takes }
     }
 
     /// Removes `[a, a+len)` from every track - the returns, the Main track (its tempo lane),
@@ -4841,22 +4945,23 @@ impl Song {
     /// Inserts a copied chunk at `at`, pushing later content right. Automation goes to the lane
     /// that controls the same thing (made when it isn't there), whatever order the lanes are in.
     pub fn paste_time(&mut self, at: f64, chunk: &TimeChunk) {
+        let mut chunk = chunk.clone();
+        chunk.sends_to(&self.returns.iter().map(|r| r.uid).collect::<Vec<_>>());
+        let chunk = &chunk;
         // (the signature in force where it goes comes back after the pasted piece)
         let (num, den) = self.sig_at(at);
         self.insert_time(at, chunk.len);
         let end = at + chunk.len;
         for (uid, lanes) in &chunk.takes {
-            let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid) else { continue };
+            // (flattened since, a MIDI track's takes have nowhere to play - #1457)
+            let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid).filter(|t| chunk.of_its_kind(t)) else { continue };
             for (k, (clips, comped)) in lanes.iter().enumerate() {
                 while t.takes.len() <= k {
                     t.new_take_lane();
                 }
                 let lane = &mut t.takes[k];
                 for c in clips {
-                    let mut c = c.clone();
-                    c.start += at;
-                    c.clip.id = new_clip_id();
-                    lane.clips.push(c);
+                    lane.clips.push(pasted_clip(c, at, &t.devices));
                 }
                 lane.clips.sort_by(|x, y| x.start.total_cmp(&y.start));
                 for &(s, e) in comped {
@@ -4877,7 +4982,7 @@ impl Song {
             // (unfrozen now only if it is the kept original again - its kind and devices; a
             // Flattened track still plays the render, and takes the render's piece - #1042)
             if t.frozen.is_none() && kept.is_some() {
-                let back = chunk.frozen_from.iter().find(|f| f.0 == uid).is_some_and(|(_, kind, devs)| t.kind == *kind && t.devices.iter().map(|d| d.uid).eq(devs.iter().copied()));
+                let back = chunk.from.iter().find(|f| f.0 == uid).is_some_and(|(_, kind, devs)| t.kind == *kind && t.devices.iter().map(|d| d.uid).eq(devs.iter().copied()));
                 if !back {
                     kept = None;
                 }
@@ -4898,6 +5003,9 @@ impl Song {
                     // copied frozen: the original's clips and device lanes, the render's mixer
                     // lanes (drawn while frozen, kept by Unfreeze)
                     Some(k) => paste_piece(t, at, end, &(uid, k.1.clone(), [lanes_of(&k.2, true), lanes_of(&piece.2, false)].concat())),
+                    // copied before it was frozen, and flattened since: its MIDI clips would lie
+                    // silent on the audio track it is now (#1457)
+                    None if !chunk.of_its_kind(t) && !chunk.frozen.iter().any(|f| f.0 == uid) => paste_piece(t, at, end, &(uid, vec![], lanes_of(&piece.2, false))),
                     None => paste_piece(t, at, end, piece),
                 }
             }

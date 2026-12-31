@@ -2958,19 +2958,14 @@ impl App {
                 let mut gone = self.song.descendants(self.song.tracks[i].uid);
                 gone.push(i);
                 gone.sort_unstable();
-                for k in gone.into_iter().rev() {
-                    self.song.tracks.remove(k);
-                }
+                self.song.moving_tracks(|s| {
+                    for k in gone.into_iter().rev() {
+                        s.tracks.remove(k);
+                    }
+                });
             }
             TrackRef::Track(i) if i < self.song.tracks.len() => {
-                self.song.tracks.remove(i);
-                // tracks still named by their number move down one
-                for (j, t) in self.song.tracks.iter_mut().enumerate().skip(i) {
-                    let prefix = format!("{} ", j + 2);
-                    if t.name.starts_with(&prefix) {
-                        t.name = format!("{} {}", j + 1, &t.name[prefix.len()..]);
-                    }
-                }
+                self.song.moving_tracks(|s| s.tracks.remove(i));
             }
             TrackRef::Return(i) if i < self.song.returns.len() => {
                 self.song.remove_return(i);
@@ -3007,7 +3002,7 @@ impl App {
             self.own_track(&mut t);
             t.name = format!("{} Copy", t.name);
             t.fresh_clip_ids();
-            self.song.tracks.insert(i + 1, t);
+            self.song.moving_tracks(|s| s.tracks.insert(i + 1, t));
             self.sel.set_track(TrackRef::Track(i + 1));
             self.changed();
         }
@@ -3116,13 +3111,6 @@ impl App {
         // where each old index went
         let table: Vec<usize> = (0..n).map(|old| self.song.tracks.iter().position(|t| t.uid == uids[old]).unwrap_or(old)).collect();
         let new_of = |old: usize| -> usize { table.get(old).copied().unwrap_or(old) };
-        for (i, t) in self.song.tracks.iter_mut().enumerate() {
-            let old = uids.iter().position(|u| *u == t.uid).unwrap_or(i);
-            let prefix = format!("{} ", old + 1);
-            if old != i && t.name.starts_with(&prefix) {
-                t.name = format!("{} {}", i + 1, &t.name[prefix.len()..]);
-            }
-        }
         if let TrackRef::Track(i) = self.sel.track() {
             self.sel.set_track(TrackRef::Track(new_of(i)));
         }
@@ -4257,7 +4245,7 @@ impl App {
                 });
                 t.group = parent;
                 let name = t.name.clone();
-                self.song.tracks.insert(at, t);
+                self.song.moving_tracks(|s| s.tracks.insert(at, t));
                 self.song.fix();
                 self.sel.set_track(TrackRef::Track(at));
                 self.detail = DetailMode::Devices;
@@ -5857,7 +5845,7 @@ impl App {
                 });
                 t.group = parent;
                 let name = t.name.clone();
-                self.song.tracks.insert(at, t);
+                self.song.moving_tracks(|s| s.tracks.insert(at, t));
                 self.song.fix();
                 self.sel.set_track(TrackRef::Track(at));
                 self.notify(&format!("Pasted {name}"));
@@ -9589,6 +9577,9 @@ mod import_tests;
 #[cfg(test)]
 #[path = "patch_tests.rs"]
 mod patch_tests;
+#[cfg(test)]
+#[path = "song_edit_tests.rs"]
+mod song_edit_tests;
 
 #[cfg(test)]
 mod app_tests {

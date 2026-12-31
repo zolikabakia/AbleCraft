@@ -8,7 +8,7 @@ use crate::testui::Harness;
 /// A command, by name.
 type Way = (&'static str, fn(&mut App));
 /// Something done to the program, by name.
-type Act<'a> = (&'a str, &'a dyn Fn(&mut App));
+pub(super) type Act<'a> = (&'a str, &'a dyn Fn(&mut App));
 
 pub(super) fn note(pitch: u8, start: f64, len: f64) -> Note {
     Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }

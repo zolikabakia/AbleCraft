@@ -227,15 +227,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Use the clip as it is heard.
 
 - #1441 (Low - fixed, not yet verified): Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly
-- #1455 (Medium): Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths
-- #1456 (Medium): Slice to New MIDI Track can leave silence at the start of play and on every loop pass
+- #1455 (Medium - fixed, not yet verified): Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths
+- #1456 (Medium - fixed, not yet verified): Slice to New MIDI Track can leave silence at the start of play and on every loop pass
 
 ## 79. Files keep everything and say what is missing (1 Medium, 2 Low)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
 - #1442 (Low - fixed, not yet verified): Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded
-- #1463 (Low): The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder
+- #1463 (Low - fixed, not yet verified): The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder
 - #1487 (Medium): `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file
 
 ## 98. Musical time in devices and the window kept free (2 Medium)
@@ -258,7 +258,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1445 (Medium - fixed, not yet verified): The Quantize note tool can silence notes near the end of a clip
 - #1454 (Medium - fixed, not yet verified): A Groove Pool groove can silence a clip's last or first note on every loop pass
-- #1462 (Low): Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop
+- #1462 (Low - fixed, not yet verified): Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop
 - #1465 (Medium - fixed, not yet verified): A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement
 - #1483 (Medium - fixed, not yet verified): Humanize can silence notes at the edges of a clip
 - #1484 (Medium - fixed, not yet verified): With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length
@@ -282,17 +282,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Act on exactly what is picked, in the view on screen.
 
-- #1457 (Medium): Paste Time puts MIDI clips on an audio track when the range was copied before the track was frozen and then flattened
-- #1458 (Medium): Paste Time can automate the wrong return's send
-- #1459 (Low): Paste Time makes automation lanes for devices that are no longer on the track
+- #1457 (Medium - fixed, not yet verified): Paste Time puts MIDI clips on an audio track when the range was copied before the track was frozen and then flattened
+- #1458 (Medium - fixed, not yet verified): Paste Time can automate the wrong return's send
+- #1459 (Low - fixed, not yet verified): Paste Time makes automation lanes for devices that are no longer on the track
 
 ## 83. Song model checks and references (1 Medium, 2 Low)
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
-- #1460 (Low): A damaged Set file can hold locators, time signature changes and automation points at any finite beat
-- #1461 (Low): Grouping tracks leaves the numbered names after it out of step, and a later insert can give two tracks the same name
-- #1464 (Medium): A damaged Set with more than 128 pads in a drum kit can crash AbleCraft from the Chain Mixer
+- #1460 (Low - fixed, not yet verified): A damaged Set file can hold locators, time signature changes and automation points at any finite beat
+- #1461 (Low - fixed, not yet verified): Grouping tracks leaves the numbered names after it out of step, and a later insert can give two tracks the same name
+- #1464 (Medium - fixed, not yet verified): A damaged Set with more than 128 pads in a drum kit can crash AbleCraft from the Chain Mixer
 
 ## 91. Recording keeps the take (2 Medium)
 
