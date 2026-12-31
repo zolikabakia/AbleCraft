@@ -267,6 +267,9 @@ pub struct RtView {
     pub playing: bool,
     pub beat: f64,
     pub clock: f64,
+    /// the beat and the session clock of what is heard, when Delay Compensation makes it wait
+    /// (`RtView::heard`)
+    pub heard_at: (f64, f64),
     pub tracks: HashMap<u64, TrackView>,
     pub load: f32,
     /// Delay Compensation's whole wait (samples) and the engine's sample rate
@@ -278,6 +281,14 @@ pub struct RtView {
     pub any_override: bool,
     /// The tempo playing now (it moves with the song's tempo lane).
     pub tempo: f64,
+}
+
+impl RtView {
+    /// The beat and the session clock of what is heard now: what is played or moved to it belongs
+    /// there, not at the transport's own place (`engine::Rt::heard`).
+    pub fn heard(&self) -> (f64, f64) {
+        if self.pdc_total == 0 { (self.beat, self.clock) } else { self.heard_at }
+    }
 }
 
 /// A request made during an edit drag, handled whole once the mouse is released, one per
@@ -6099,7 +6110,8 @@ impl App {
     /// Where a locator set now goes: at the play position, or the insert marker. A count-in before
     /// the song's start is before beat 0, where a locator can't be seen or reached: at 0 (#1473).
     fn locator_beat(&self) -> f64 {
-        if self.rv.playing { self.rv.beat.max(0.0) } else { self.start_marker }
+        // (where it is heard: it is set by ear - #1578)
+        if self.rv.playing { self.rv.heard().0.max(0.0) } else { self.start_marker }
     }
 
     pub fn add_locator(&mut self) {
@@ -8486,6 +8498,7 @@ impl App {
         self.rv.playing = g.playing;
         self.rv.beat = g.beat;
         self.rv.clock = g.clock;
+        self.rv.heard_at = g.heard;
         self.rv.load = g.load;
         // Tempo Follower: the engine moved the tempo - the Set takes it (not as an undo step)
         if let Some(t) = g.followed {

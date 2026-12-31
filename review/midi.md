@@ -43,10 +43,12 @@ progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 1584. Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait (Medium)
+### - [x] 1584. Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2026-12-31 23:38 UTC. What goes to hardware waits with the music: `Out` (src/engine.rs) holds each message back for `pdc.total` frames (less the track's own lead for MIDI To), in room made up front. At Stop, and when the ports change, what still waits is settled at once: notes that haven't begun don't, note-offs and the pedal go out, one Stop and no tick after it. A message never overtakes an earlier one on its channel. The External Instrument is sent its notes at once, as its return is lined up already
+- **To verify:** `engine::wait_tests::hardware_waits_with_the_music` (past a loop's end, a move, a tempo change, Stop and Play), `engine::wait_tests::what_waits_for_the_music_has_its_room`; with real gear: docs/TRY-OUTS.md
 
 `src/engine.rs:4313`: `send_clock` and `send_midi_out` send at the transport's place, while the tracks, the returns and the click all wait `pdc.total` first. Since a negative Track Delay is now part of that total (#1505), the lead can be up to half a second. Example: A drum machine follows AbleCraft's clock and is heard through the same speakers. One track is set to -100 ms Track Delay. Every AbleCraft track and the metronome now sound 100 ms later, but Start and the clock ticks still go out at once, so the drum machine plays 100 ms ahead of everything.
 

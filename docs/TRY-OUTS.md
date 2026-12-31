@@ -18,6 +18,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 1222 | With a drum machine on MIDI clock from AbleCraft, play a click on beat 1 in both, from bar 1 and from bar 5. | Both sound together; the drum machine isn't a clock tick (about 21 ms at 120 BPM) behind. |
 | 1330 | On a MIDI track with MIDI To set to a hardware synth's port, play a chord, hold the sustain pedal and let the keys go; then move the pitch wheel and the mod wheel, and press Stop with the pedal still down. The same through an External Instrument. | The chord rings on with the pedal, the wheels are heard on the synth, and at Stop it is silent. |
 | 1059 | With a drum machine on MIDI clock from AbleCraft, record from bar 1 with a 2-bar count-in. | The drum machine starts at bar 1, not with the count-in. |
+| 1584 | With a drum machine on MIDI clock from AbleCraft and a hardware synth on a track's MIDI To, set another track's Track Delay to -100 ms and play a click on every beat in all of them. | The drum machine, the synth, AbleCraft's own tracks and the metronome sound together. |
 
 ## With a sound card
 
@@ -26,6 +27,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 21 | Arm an audio track with monitoring on, play the Set for a minute while singing or playing into the input. | No crackles or dropouts that weren't there with the input off. |
 | 220 | Record on an audio track, then switch the output device to one at another sample rate (for example 44.1 kHz headphones after a 48 kHz interface) and record again. | The second take plays back at the right speed and pitch. |
 | 1052 | Arm an audio track on a USB microphone, unplug it, plug it in again and record. | The take has the microphone's sound without choosing the input again. |
+| 1506 | Set a track's Track Delay to -100 ms, arm an audio track, press Play, and while it plays press Record just before a beat and clap on that beat. | The clap is in the take, and plays back on the beat. |
 | 1506, 1572 | Put a plug-in with a long latency on one track (a linear-phase EQ or a look-ahead limiter), set another track's Track Delay to -100 ms, turn the metronome on and record handclaps, then a few notes from a MIDI keyboard, to the click. | Both takes play back on the click, as they do in an empty Set. |
 | 1053 | With the output on the system default, play and make other headphones the default in Windows. | The sound moves to them within a few seconds. |
 

@@ -111,10 +111,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1578. Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only) (Low)
+### - [x] 1578. Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 13:24 UTC, commit `8729c07d` (Cycle 18 follow-up validation)
+- **Fixed:** 2026-12-31 23:38 UTC. `write_rides`, `ride_frame` and `timeline_plays` (src/ride.rs) take the place from `RtView::heard`, which the engine publishes beside the transport's own (`Readout::heard`); a locator set while playing (`locator_beat`) too
+- **To verify:** `ride::tests::a_move_is_written_where_it_is_heard`
 
 `src/ride.rs:139`: Example: A track at -100 ms at 120 BPM: a filter opened by ear on beat 5 is written at beat 5.2.
 

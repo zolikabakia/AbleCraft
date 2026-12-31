@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 158 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 154 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,8 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-31 the list holds 9 High, 67 Medium and 124 Low findings
-and 0 Info: 158 open, 2 fixed in part and 40 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-31 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 154 open, 1 fixed in part and 45 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -285,11 +284,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
-| 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed in part | 2026-12-31 08:20 | 2026-12-31 12:20 |  |
+| 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 23:38 |  |
 | 1580 | Audio engine | Medium | A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame | Open | 2026-12-31 20:32 |  |  |
 | 1581 | Audio engine | Medium | Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch | Open | 2026-12-31 20:32 |  |  |
 | 1582 | Audio engine | Medium | MIDI Humanize can silence a looping sustained note shortly after it restarts | Open | 2026-12-31 20:32 |  |  |
-| 1583 | Audio engine | Medium | Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait | Open | 2026-12-31 20:32 |  |  |
+| 1583 | Audio engine | Medium | Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait | Fixed, not yet verified | 2026-12-31 20:32 | 2026-12-31 23:38 |  |
 | 1585 | Audio engine | Medium | Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track | Open | 2026-12-31 20:32 |  |  |
 | 1679 | Audio engine | Low | The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames | Open | 2026-12-31 20:32 |  |  |
 | 1680 | Audio engine | Low | CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track | Open | 2026-12-31 20:32 |  |  |
@@ -305,7 +304,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1690 | Security and network | Low | Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done | Open | 2026-12-31 20:32 |  |  |
 | 1691 | Security and network | Low | A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: " | Open | 2026-12-31 20:32 |  |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 1584 | MIDI | Medium | Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait | Open | 2026-12-31 20:32 |  |  |
+| 1584 | MIDI | Medium | Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait | Fixed, not yet verified | 2026-12-31 20:32 | 2026-12-31 23:38 |  |
 | 1589 | MIDI | Medium | AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port | Open | 2026-12-31 20:32 |  |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
@@ -339,7 +338,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1578 | Interface | Low | Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only) | Open | 2026-12-31 13:24 |  |  |
+| 1578 | Interface | Low | Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only) | Fixed, not yet verified | 2026-12-31 13:24 | 2026-12-31 23:38 |  |
 | 1628 | Interface | Low | The Clip Overview cuts off a clip that plays past its loop length | Open | 2026-12-31 21:03 |  |  |
 | 1629 | Interface | Low | Hiding a filter group from the browser's menu leaves its picked tags active in the count | Open | 2026-12-31 21:03 |  |  |
 | 1630 | Interface | Low | Slicing a long sample merges everything after the 92nd slice into one, without saying so | Open | 2026-12-31 21:03 |  |  |
@@ -394,7 +393,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1591 | Tests and startup | Medium | `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain | Open | 2026-12-31 20:42 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1579 | Tests and startup | Low | No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass | Open | 2026-12-31 13:24 |  |  |
+| 1579 | Tests and startup | Low | No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass | Fixed, not yet verified | 2026-12-31 13:24 | 2026-12-31 23:38 |  |
 | 1652 | Tests and startup | Low | Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0 | Open | 2026-12-31 20:56 |  |  |
 | 1653 | Tests and startup | Low | A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring | Open | 2026-12-31 20:56 |  |  |
 | 1654 | Tests and startup | Low | `ablecraft --screenshot` ends with exit code 0 when no picture was written | Open | 2026-12-31 20:56 |  |  |

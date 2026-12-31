@@ -138,7 +138,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tests share no program-wide state.
 
-- #1579 (Low): No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass
+- #1579 (Low - fixed, not yet verified): No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass
 - #1652 (Low): Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0
 - #1653 (Low): A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring
 - #1655 (Low): Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good
@@ -159,7 +159,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
 
-- #1506 (Medium - fixed in part): With a negative Track Delay in the Set, the metronome runs ahead of the music
+- #1506 (Medium - fixed, not yet verified): With a negative Track Delay in the Set, the metronome runs ahead of the music
 
 ## 96. Live Sets, racks and presets come in whole (5 Medium, 1 Low)
 
@@ -176,7 +176,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1578 (Low): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)
+- #1578 (Low - fixed, not yet verified): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)
 - #1613 (Medium): Recordings that could not be written to disk in one Set stay pending after another Set is opened
 - #1618 (Medium): Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot"
 - #1713 (Low): Capture MIDI loses a note when the same pitch is held on two channels or two keyboards
@@ -201,13 +201,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Work the lags out for every path, kit returns too.
 
-- #1583 (Medium): Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait
+- #1583 (Medium - fixed, not yet verified): Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait
 
 ## 69. MIDI clock, metronome and position (2 Medium, 1 Low)
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
-- #1584 (Medium): Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait
+- #1584 (Medium - fixed, not yet verified): Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait
 - #1589 (Medium): AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port
 - #1679 (Low): The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames
 

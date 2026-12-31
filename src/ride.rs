@@ -27,7 +27,7 @@ pub struct Ride {
     held: bool,
     /// What was written since, in beat order.
     points: Vec<AutoPoint>,
-    /// The playhead at the last frame and the one before, and the transport's clock at the last.
+    /// The place heard at the last frame and the one before, and the transport's clock at the last.
     at: f64,
     prev: f64,
     clock: f64,
@@ -126,7 +126,7 @@ impl App {
     /// Whether the timeline is what track `uid` plays now: its lanes are in force. (A session clip
     /// that took the track over, or a stopped transport, leaves them out.)
     fn timeline_plays(&self, uid: u64) -> bool {
-        self.rv.playing && self.rv.beat >= 0.0 && self.rv.tracks.get(&uid).is_none_or(|v| v.playing.is_none() && !v.arr_off)
+        self.rv.playing && self.rv.heard().0 >= 0.0 && self.rv.tracks.get(&uid).is_none_or(|v| v.playing.is_none() && !v.arr_off)
     }
 
     /// The person moved volumes or pans, `before` as they were: with Automation Arm on and the
@@ -136,7 +136,9 @@ impl App {
         if !self.auto_arm {
             return;
         }
-        let place = (self.rv.beat, self.rv.clock);
+        // (where it is heard, not the transport's own place: with Delay Compensation's wait the move
+        // lay that much late in the lane - #1578)
+        let place = self.rv.heard();
         for &(uid, db, pan) in before {
             if !self.timeline_plays(uid) {
                 continue;
@@ -162,7 +164,7 @@ impl App {
         if self.rides.is_empty() {
             return;
         }
-        let (beat, clock) = (self.rv.beat, self.rv.clock);
+        let (beat, clock) = self.rv.heard();
         for mut r in std::mem::take(&mut self.rides) {
             let plays = self.timeline_plays(r.uid);
             // (the two are read one after the other while the engine plays on: a block apart at most)
@@ -324,6 +326,60 @@ mod tests {
             app.undo();
             let t = app.song.all_tracks().find(|t| t.uid == uid).unwrap();
             assert_eq!((target.current_norm(t), t.auto_lane(target).is_none()), (Some(was), true), "{name}");
+        }
+    }
+
+    /// A control moved to what is heard is written where that is, not where the transport is by then:
+    /// with everything held back 100 ms, moved as beat 2 is heard and let go on beat 3, the lane moves
+    /// from 2 to 3 (#1578); so too round the loop's end. With no wait, at the transport's place.
+    #[test]
+    fn a_move_is_written_where_it_is_heard() {
+        for (delay, looped) in [(0.0, false), (-100.0, false), (-100.0, true)] {
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            app.song.tempo = 120.0;
+            for k in 0..2 {
+                app.song.add_track(TrackKind::Audio, k);
+            }
+            app.song.tracks[1].delay_ms = delay;
+            (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (looped, 0.0, 2.5);
+            app.song.fix();
+            app.finish_edit();
+            app.auto_arm = true;
+            let uid = app.song.tracks[0].uid;
+            app.engine.lock().rebuild_at(48_000.0);
+            app.engine.sync_song(&app.song);
+            app.engine.lock().render(64);
+            app.engine.lock().play();
+            let wait = app.engine.lock().pdc_total / 64;
+            assert_eq!(wait, if delay < 0.0 { 75 } else { 0 });
+            // (a look at the engine every 5 blocks; 375 blocks a beat)
+            let mut moved = 0;
+            for block in (0..1_400 + wait).step_by(5) {
+                app.read_engine(block as f64 * 64.0 / 48_000.0);
+                app.ride_frame();
+                if (750 + wait..1_125 + wait).contains(&block) {
+                    moved += 1;
+                    app.set_mapping_value(MapTarget::Volume(uid), 0.3 + 0.005 * moved as f32);
+                } else if block >= 1_125 + wait && moved > 0 {
+                    app.finish_edit();
+                    app.end_rides();
+                    break;
+                }
+                let mut rt = app.engine.lock();
+                rt.render(320);
+                rt.publish();
+            }
+            let l = lane(&app, uid, AutoTarget::Volume);
+            let what = format!("delay {delay}, looped {looped}: {:?}", l.points);
+            let at: Vec<f64> = l.points.iter().map(|p| p.beat).collect();
+            let near = |b: f64| at.iter().any(|x| (x - b).abs() < 0.03);
+            assert!(near(2.0), "from beat 2: {what}");
+            if looped {
+                assert!(near(2.5) && near(0.5) && !at.iter().any(|b| (0.55..1.95).contains(b)), "to the loop's end, and on to beat 0.5: {what}");
+            } else {
+                assert!(near(3.0) && !at.iter().any(|b| *b < 1.97 || *b > 3.03), "to beat 3: {what}");
+            }
         }
     }
 

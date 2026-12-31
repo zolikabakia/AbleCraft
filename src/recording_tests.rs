@@ -686,6 +686,198 @@ fn takes_land_where_they_were_played() {
     }
 }
 
+/// Record pressed while the song already plays: the take and the notes begin with what was played to
+/// what is heard then, nothing of it lost, however long Delay Compensation's wait - in the middle, just
+/// after Play, a move of the playhead or the loop's wrap, over a change of tempo, and on a track armed
+/// while it records. With no wait the take starts where the transport is, as ever (#1506).
+#[test]
+fn a_take_begun_while_playing_keeps_what_was_played() {
+    // (what comes first, by the transport's block of 64; recording from block; the beat it is heard at,
+    // and the beats of the clicks heard then)
+    type Case = (&'static str, usize, fn(&mut App, usize), usize, f64, &'static [f64]);
+    let cases: [Case; 6] = [
+        ("in the middle", 0, |_, _| {}, 712, 1.9, &[2.0, 3.0, 4.0, 5.0]),
+        ("just after Play", 0, |_, _| {}, 45, 0.0, &[0.0, 1.0, 2.0, 3.0]),
+        ("after a move", 712, |a, _| a.engine.lock().locate(8.0), 757, 8.0, &[8.0, 9.0, 10.0]),
+        ("after the wrap", 0, |a, _| {
+            (a.song.loop_on, a.song.loop_start, a.song.loop_len) = (true, 0.0, 2.0);
+            a.engine.sync_song(&a.song);
+        }, 795, 0.0, &[0.0, 1.0]),
+        ("over a change of tempo", 0, |a, _| {
+            let p = |beat: f64, bpm: f32| crate::model::AutoPoint { beat, value: crate::model::tempo_to_norm(bpm as f64), curve: 0.0 };
+            a.song.master.auto = vec![crate::model::AutoLane { target: crate::model::AutoTarget::Tempo, points: vec![p(0.0, 120.0), p(1.95, 120.0), p(1.95, 90.0)], unlinked: 0.0 }];
+            a.engine.sync_song(&a.song);
+        }, 712, 1.9, &[2.0, 3.0, 4.0]),
+        ("armed while it records", 0, |a, au| a.song.tracks[au].arm = false, 712, 1.9, &[2.0, 3.0, 4.0, 5.0]),
+    ];
+    for (delay, latent) in [(0.0, false), (-100.0, false), (0.0, true)] {
+        for (name, first_at, first, press, begins, clicks) in cases {
+            let what = format!("{name}, delay {delay}, latency {latent}");
+            let dir = crate::test_dir::TestDir::new("rec-1506");
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.song.tempo = 120.0;
+            app.path = Some(dir.join("Set.ablecraft"));
+            (app.prefs.driver_comp_ms, app.prefs.record_quant) = (0.0, 0.0);
+            let (m, a, o) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Audio, 1), app.song.add_track(TrackKind::Audio, 2));
+            for t in [m, a] {
+                app.song.tracks[t].arm = true;
+                app.song.tracks[t].devices.clear();
+                app.song.tracks[t].monitor = 2;
+            }
+            app.song.tracks[m].monitor = 0;
+            app.song.tracks[o].delay_ms = delay;
+            app.song.tracks[o].devices = if latent { vec![app.song.device("spectral_blur").unwrap()] } else { vec![] };
+            app.song.fix();
+            app.finish_edit();
+            app.engine.lock().rebuild_at(48_000.0);
+            app.engine.sync_song(&app.song);
+            if first_at == 0 {
+                first(&mut app, a);
+                app.engine.sync_song(&app.song);
+            }
+            let ring = Arc::new(crate::engine::InputRing::new(4_096));
+            let wait = {
+                let mut rt = app.engine.lock();
+                rt.input_fifo = Some(ring.clone());
+                (rt.metronome, rt.click_div) = (true, 1.0);
+                (rt.rec_on, rt.playing) = (name.starts_with("armed"), false);
+                rt.render(64);
+                rt.play();
+                rt.pdc_total
+            };
+            assert_eq!(wait > 1_000, latent || delay < 0.0, "{what}: everything waits {wait} frames");
+            app.rv.playing = true;
+            // (as much later as the wait: the same place is heard)
+            // (just after Play: before anything is heard)
+            let press = match name {
+                "just after Play" if wait > 0 => 10,
+                n if n.starts_with("just") || n.starts_with("after") => press,
+                _ => press + wait.div_ceil(64),
+            };
+            // (what is heard 45 blocks after a jump: nothing of it yet, or that much of it)
+            let begins = if name.starts_with("after") || wait == 0 && name.starts_with("just") { begins + (45.0 - wait as f64 / 64.0).max(0.0) / 375.0 } else { begins };
+            let mut started = 0.0;
+            let (mut quiet, mut down) = (0, None);
+            let mut held_now = 0.0;
+            for block in 0..press + 1_300 {
+                if block == first_at && block > 0 {
+                    first(&mut app, a);
+                }
+                if block == press {
+                    app.song.tracks[a].arm = true;
+                    app.engine.sync_song(&app.song);
+                    app.record = true;
+                    let mut rt = app.engine.lock();
+                    rt.rec_on = true;
+                    (started, held_now) = (rt.beat, rt.heard().beat);
+                }
+                let hit = {
+                    let mut rt = app.engine.lock();
+                    rt.render(64);
+                    rt.out.chunks(2).for_each(|f| assert!(ring.push([f[0], f[0]])));
+                    rt.out.iter().any(|v| v.abs() > 0.02)
+                };
+                if hit && (quiet > 100 || down.is_none() && quiet == block) {
+                    key(&mut app, 60, true);
+                    down = Some(block);
+                }
+                quiet = if hit { 0 } else { quiet + 1 };
+                if down.is_some_and(|d| block == d + 60) {
+                    key(&mut app, 60, false);
+                }
+            }
+            app.record = false;
+            app.engine.lock().rec_on = false;
+            app.place_running_takes();
+            let c = &app.song.tracks[a].arrangement[0];
+            // (the input's own way in, measured, is taken off as well: under a block or two)
+            assert!((c.start - begins).abs() < 0.03, "{what}: it begins at {}, not {begins}", c.start);
+            if wait == 0 {
+                assert_eq!(c.start, started, "{what}: as before, at the transport's place");
+            } else if !name.starts_with("after") {
+                assert!((c.start - held_now).abs() < 0.03, "{what}: at what is heard, {held_now}: {}", c.start);
+            }
+            let data = c.clip.audio.as_ref().unwrap().data.clone().unwrap();
+            let mut quiet = usize::MAX / 2;
+            let hits: Vec<f64> = data.ch()[0].iter().enumerate().filter_map(|(i, v)| {
+                let first = v.abs() > 0.02 && quiet > 6_000;
+                quiet = if v.abs() > 0.02 { 0 } else { quiet + 1 };
+                first.then_some(crate::model::beat_after(&app.song, c.start, i as f64 / 48_000.0))
+            }).collect();
+            let notes: Vec<f64> = recorded(&app, m).iter().map(|n| n.1).collect();
+            for at in clicks.iter().filter(|at| **at > c.start - 0.03) {
+                assert!(hits.iter().any(|h| (h - at).abs() < 0.008), "{what}: the hit on beat {at} is at none of {hits:?}");
+                assert!(notes.iter().any(|h| (h - at).abs() < 0.008), "{what}: the note on beat {at} is at none of {notes:?}");
+            }
+            assert!(hits.iter().all(|h| (h - h.round()).abs() < 0.008), "{what}: {hits:?}");
+        }
+    }
+}
+
+/// Capture MIDI, and the keys still down when it stops, go by the place that is heard: notes played to
+/// the click are on its beats, with everything held back 100 ms too (#1579).
+#[test]
+fn captured_and_held_notes_lie_where_they_were_played() {
+    for delay in [0.0, -100.0] {
+        for capture in [true, false] {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.song.tempo = 120.0;
+            app.prefs.record_quant = 0.0;
+            let (m, o) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Audio, 1));
+            (app.song.tracks[m].arm, app.song.tracks[m].monitor) = (true, 0);
+            app.song.tracks[o].delay_ms = delay;
+            app.song.fix();
+            app.sel.set_track(TrackRef::Track(m));
+            app.finish_edit();
+            app.engine.lock().rebuild_at(48_000.0);
+            app.engine.sync_song(&app.song);
+            let wait = {
+                let mut rt = app.engine.lock();
+                rt.render(64);
+                rt.play();
+                rt.pdc_total / 64
+            };
+            assert_eq!(wait, if delay < 0.0 { 75 } else { 0 });
+            app.rv.playing = true;
+            app.record = !capture;
+            TEST_IDLE_SECS.with(|t| t.set(Some(3_600.0)));
+            // (heard: a key down on beats 1 and 3 - 375 blocks a beat - the first for half a beat, the
+            // second still down at beat 4.5, when it ends)
+            for block in 0..=(4.5 * 375.0) as usize + wait {
+                TEST_IDLE_SECS.with(|t| t.set(Some(3_600.0 + block as f64 * 64.0 / 48_000.0)));
+                let at = |beat: f64| block == (beat * 375.0) as usize + wait;
+                if at(1.0) || at(3.0) {
+                    key(&mut app, 60, true);
+                } else if at(1.5) {
+                    key(&mut app, 60, false);
+                } else if at(4.5) {
+                    break;
+                }
+                app.engine.lock().render(64);
+            }
+            if capture {
+                app.capture_midi();
+            } else {
+                app.stop();
+            }
+            TEST_IDLE_SECS.with(|t| t.set(None));
+            let what = format!("delay {delay}, captured {capture}: {}", app.status);
+            // (captured: a clip in the first free slot, from the bar the notes began in)
+            let got: Vec<(f64, f64)> = if capture {
+                app.song.tracks[m].slots[0].iter().flat_map(|c| c.notes.iter().map(|n| (n.start, n.len))).collect()
+            } else {
+                recorded(&app, m).iter().map(|n| (n.1, n.2)).collect()
+            };
+            assert_eq!(got.len(), 2, "{what}: {got:?}");
+            for (n, want) in got.iter().zip([(1.0, 0.5), (3.0, 1.5)]) {
+                assert!((n.0 - want.0).abs() < 0.01 && (n.1 - want.1).abs() < 0.01, "{what}: {n:?}, not {want:?}");
+            }
+        }
+    }
+}
+
 /// The wait changing while a take is recorded - a track moved early, and back - leaves what comes after
 /// on its beats too (#1506, #1572).
 #[test]

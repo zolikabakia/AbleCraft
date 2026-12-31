@@ -28,10 +28,12 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 1579. No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass (Low)
+### - [x] 1579. No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 13:24 UTC, commit `8729c07d` (Cycle 18 follow-up validation)
+- **Fixed:** 2026-12-31 23:38 UTC. Test added; the code was right
+- **To verify:** `app::recording_tests::captured_and_held_notes_lie_where_they_were_played` (Capture MIDI, and keys still held at Stop; fails with either put back to the transport's own place)
 
 `src/recording_tests.rs:570`: The code is right. Example: A later change puts one of them back and captured notes lie 100 ms late, unnoticed by the tests.
 
