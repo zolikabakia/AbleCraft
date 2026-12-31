@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(57).md`](../ISSUES(57).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(49).md`](../ISSUES(49).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 12:20 UTC: every finding of `ISSUES(57).md` in its group.
+As of 2026-12-31 13:24 UTC: every finding of `ISSUES(49).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -124,23 +124,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
-## 65. Renders for freeze, bounce, export and consolidate (1 High)
-
-**Shared fix:** A render sounds as the clip or track plays, and says when it fails.
-
-- #1504 (High - fixed, not yet verified): Audio clips jump or crackle when the tempo changes while they play
-
 ## 88. Checks that measure or pass on nothing (1 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
-- #1576 (Low - fixed, not yet verified): Six tests of cycle 18's fixes leave out a part that could break unnoticed
+- #1579 (Low): No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass
 
 ## 101. Track Delay (1 Medium)
 
 **Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
 
-- #1506 (Medium - fixed, not yet verified): With a negative Track Delay in the Set, the metronome runs ahead of the music
+- #1506 (Medium - fixed in part): With a negative Track Delay in the Set, the metronome runs ahead of the music
 
 ## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
 
@@ -149,40 +143,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1530 (Medium): The clip envelopes of an unwarped audio clip may run at the wrong speed
 - #1531 (Low): Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows
 
-## 80. Audio to notes, grooves and tempo lanes (1 Medium)
-
-**Shared fix:** Use the clip as it is heard.
-
-- #1536 (Medium - fixed, not yet verified): Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard
-
-## 81. Filters, gain and tuning in devices (1 High)
-
-**Shared fix:** Account for loop delay and gain.
-
-- #1537 (High - fixed, not yet verified): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
-
-## 91. Recording keeps the take (1 Medium)
+## 91. Recording keeps the take (1 Low)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1572 (Medium - fixed, not yet verified): Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506)
-
-## 94. The time ruler and its tests (1 Medium)
-
-**Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
-
-- #1574 (Medium - fixed, not yet verified): The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle)
-
-## 104. Export from the command line (2 Medium, 1 Low)
-
-**Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
-
-- #1567 (Medium - fixed, not yet verified): `--export` refuses a Set for samples the export would never play
-- #1573 (Medium - fixed, not yet verified): Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped
-- #1575 (Low - fixed, not yet verified): The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's
-
-## 90. Copies and stranded comments (1 Low)
-
-**Shared fix:** One helper for each copy; each comment above what it describes.
-
-- #1577 (Low - fixed, not yet verified): Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571)
+- #1578 (Low): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)

@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -69,23 +69,11 @@ count a busy lock as an input underrun.
 
 **Fix:** Handle `cpal::I24` (and F64 on the input), or choose the best supported format among those handled.
 
-### - [x] 1504. Audio clips jump or crackle when the tempo changes while they play (High)
+### - [ ] 1506. With a negative Track Delay in the Set, the metronome runs ahead of the music (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-31 (separate reviewer), broken:** The jump itself is gone: both named tests fail with the fix out. But the fix brings in a new bug: the kept place in the sound (`aud`) is not cleared when playback stops. Stop at beat 4 at 120 BPM, set 60 BPM, Continue Playback: the clip plays on 2 s too early in its sound (3.0 s instead of 5.0 s), where the code before the fix was right. Fix: clear `aud` of every track in `Rt::stop` (src/engine.rs:3958); tried, it gives 5.0 s and the tempo test still passes. Add a test for it.
-- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:00 UTC. An audio clip's place in its sound is kept from sample to sample and moves on at the tempo of the moment (`AudPos`); where it starts part-way in, the seconds are counted along the tempo lane. Repitch, the grain modes and unwarped clips alike
-- **Fixed again:** 2026-12-31 12:20 UTC. The kept place holds only from one frame to the very next, by number, and Stop forgets it: after a stop, a locate, a loop wrap, a launch (Legato and back too), an outside clock's Continue or a new output rate the place is worked out afresh. Found on the way: Warp switched on while a clip plays left a dip in its sound; its grains begin afresh now
-- **To verify:** `playback_tests::a_changing_tempo_leaves_no_jump_in_an_audio_clip`, `playback_tests::a_clip_cut_after_a_tempo_change_plays_on`; for the rest: `engine::playback_tests::playing_on_after_a_tempo_change_starts_from_the_right_place` (nine ways to stop and go on, warped and not), `engine::playback_tests::an_outside_clock_continues_from_the_right_place`, `engine::playback_tests::warp_switched_on_while_it_plays_is_heard_whole`
-
-`src/engine.rs:7387`: `warped_sample` works out the elapsed seconds as all the clip's beats so far times 60 over the tempo of this moment, as if that tempo had held since the clip began. An unwarped clip's read position therefore jumps, and a warped clip's grain windows change phase at every step of a ramp. Example: An unwarped clip starts at beat 0 and the tempo lane steps from 120 to 121 BPM at beat 100. The read position goes from 50.0 s to 49.59 s, an audible skip back of 0.41 s. On a ramp the recording also changes pitch, though unwarped audio should ignore the tempo. Exports have the same fault.
-
-**Fix:** Work out elapsed seconds over the tempo lane from the clip's start (`secs_between`), or keep a running position per playing clip.
-
-### - [x] 1506. With a negative Track Delay in the Set, the metronome runs ahead of the music (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
 - **Validation 2026-12-31 (separate reviewer), partial:** The click now waits with the music: the named test fails with the wait taken off the click and with no wait at all. But the finding's last point, recordings out of step, is not solved: `place_audio_takes` and `place_slot_take` (src/app.rs:7963, 7882) do not take the wait off a take. With one track at -100 ms, a take played exactly to the click plays back 100 ms after the other tracks; before the fix it landed with them. Fix: count the Delay Compensation total that was in force while recording (`pdc_total`) as part of the take's latency, in both places, and add a test.
+- **Validation 2026-12-31 (separate reviewer), broken:** The click and takes begun with the transport, in a count-in, a punch, a loop or a slot are right (672 cases tried; the tests fail with the wait not taken off, or the click not waiting). But the fix brings in a loss: an audio take begun by pressing Record while the song already plays loses the first stretch that was played, as long as the wait. With a track at -100 ms, Record pressed as beat 1.9 is heard: the take starts at beat 2.10 and the hit played on beat 2 is not in it nor in its file, while the MIDI note of the same moment is recorded; before the fix the hit was kept, only late. Cause: `Take::heard_after` (src/engine.rs:1571) always leaves out the first `pdc.total` frames of the input and the take's start stays the transport's place (src/engine.rs:4946). Fix: when the transport has already played on for at least the wait without a jump, begin the take at the place heard (`Rt::heard().beat`) and leave nothing out (lag set, skip 0); leave out only what lies before the transport's own start, the count-in's end or the slot's launch step. Add this case to `takes_land_where_they_were_played`
 - **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
 - **Fixed:** 2026-12-31 10:00 UTC. The wait for an early track is part of Delay Compensation's total, which the click already waits for (see #1505)
 - **Fixed again:** 2026-12-31 12:20 UTC. A take leaves out as much of its beginning as Delay Compensation makes everything wait while it records (`Take::heard_after`), so it lies where it was played; a wait that changes in the middle moves only what comes after. Notes, the pads and keys held at the start, and Capture MIDI go by the place that is heard (`Rt::heard`). With no wait everything lands as before
@@ -94,14 +82,3 @@ count a busy lock as an input underrun.
 `src/engine.rs:5159`: The other tracks wait for the early one (`delay_samples`), but the click waits only `pdc.total`, which doesn't include that wait. Example: One track is set to -100 ms Track Delay and the metronome is on. Every track at 0 ms plays 100 ms late, while the click plays on time, so all of them sound 100 ms behind the beat and a performer following the click records out of step with what they hear.
 
 **Fix:** Add the Set's Track Delay wait to `click_lag`, and to the line's reserved room.
-
-### - [x] 1575. The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
-- **Fixed:** 2026-12-31 12:20 UTC. A hosted plug-in is named by its own saved name and format (`missing::plugin_label`)
-- **To verify:** `app::picks_tests::stems_say_which_plug_in_is_missing` (its preset is Warm Hall, the message says Gone Verb (CLAP))
-
-`src/engine.rs:8499`: Example: A gone "Gone Synth" with the preset Electro Kit: "Electro Kit on 1 Drums isn't in it: it didn't load here" (tried). Nobody can tell which plug-in to install.
-
-**Fix:** Use `missing::plugin_label` for hosted devices.

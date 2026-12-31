@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 ### - [x] 1356. On Windows, opening a Set from Explorer while the program runs may leave its window behind the others (Low)
 
@@ -36,16 +36,3 @@ progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(5
 **Fix:** Turn an empty `Dir` into '..', after checking an old .als or .adg file.
 
 **Left as it is (2026-12-31):** nothing here can settle it. A Set or preset saved by Live 9 or 10 whose sample lies outside its own folder would: its `RelativePathElement` lines show whether an empty `Dir` means one folder up. Asked for in docs/TRY-OUTS.md.
-
-### - [x] 1536. Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-31 (separate reviewer), partial:** Test `convert::tests::a_grooved_clips_notes_have_its_feel` fails with the groove taken out of Convert or of Slice, and a clip that plays from the start of the groove's pattern is right. One whose play or loop begins inside the pattern (src/convert.rs:301, src/editops.rs:774) gets the groove the wrong way round: eighths with a 66 % swing, loop from beat 0.5 or an Arrangement piece with offset 0.5, are heard at 0.16, 0.5, 1.16, 1.5 and the notes play at 0, 0.66, 1, 1.66. Fix: have the made clip's notes keep the audio clip's own beats (or start on a whole pattern before `region.from`), or write the moved times into the notes when `region.from` is no multiple of the pattern's length
-- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. The new clip gets the groove when the audio was moved by it, that is when the clip is warped. Slice to New MIDI Track had the same mistake. (The groove counts from the new clip's start: a clip that plays from the middle of the groove's pattern is not shifted for it)
-- **Fixed again:** 2026-12-31 12:20 UTC. The made clip begins a whole number of the groove's patterns before the played part (`PlayedRegion::in_step`), so its groove moves the notes as it moves the sound; its Start and loop stand where the sound's do
-- **To verify:** `convert::tests::a_grooved_clips_notes_have_its_feel`; for the rest: `convert::tests::a_groove_keeps_its_step_from_inside_its_pattern` (Convert and Slice; play and loop inside the pattern, in a slot and placed with an offset)
-
-`src/convert.rs:289`: `grooved` shifts the audio only in the engine's copy of the Set. `clip_source` and `as_heard` work on the clip without it, and the new MIDI clip never gets the clip's `groove`. Example: A straight drum loop is warped and plays with a swing groove from the pool. Convert Drums to New MIDI Track gives straight notes, so played together with the loop every off-beat hit flams.
-
-**Fix:** Set `midi.groove = src.clip.groove` when the original clip was warped (`as_heard` switches warp on for unwarped ones, whose audio no groove moves).

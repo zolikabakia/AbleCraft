@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
+progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -111,35 +111,11 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [x] 1572. Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) (Medium)
+### - [ ] 1578. Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only) (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
-- **Fixed:** 2026-12-31 12:20 UTC. With #1506: the wait taken off is all of Delay Compensation's, a latent device's too
-- **To verify:** `app::recording_tests::takes_land_where_they_were_played`; by ear with a real latent plug-in: `docs/TRY-OUTS.md`
+- **Status:** Open
+- **Found:** 2026-12-31 13:24 UTC, commit `8729c07d` (Cycle 18 follow-up validation)
 
-`src/app.rs:7963`: Example: A device with 50 ms latency sits on one track. The click and the music are heard 50 ms late, the performer plays to them, and the take plays back 50 ms after the others.
+`src/ride.rs:139`: Example: A track at -100 ms at 120 BPM: a filter opened by ear on beat 5 is written at beat 5.2.
 
-**Fix:** The same as for #1506, using `pdc_total`.
-
-### - [x] 1573. Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
-- **Fixed:** 2026-12-31 12:20 UTC. What is missing from the parts is put together like what crashed in them, each once
-- **To verify:** `app::picks_tests::stems_say_which_plug_in_is_missing`
-
-`src/app.rs:5688`: Example: A track's plug-in didn't load. Export with stems says "Exported 3 files to ..." and nothing more, while the single mix of the same Set says the plug-in isn't in it (tried).
-
-**Fix:** Merge `x.silent` into `all.silent` in the same way (each once), and test it.
-
-### - [x] 1574. The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
-- **Fixed:** 2026-12-31 12:20 UTC. A grid step, of a note value or of bars, ends at the next signature change
-- **To verify:** `model::time_tests::grid_lines_end_on_a_signature_change`
-
-`src/model.rs:2477`: Example: 2/4 with a change to 5/4 at beat 12.5, grid 1/4: the line after beat 12 is given as 13, not 12.5, and after 16.5 (change at 17) as 17.5. A clip or the marker moved there lands beside the bar line drawn.
-
-**Fix:** End `around`'s step at the next signature change, for note values and for bars.
+**Fix:** Take the place from `Rt::heard` in `write_rides` and `ride_frame`.
