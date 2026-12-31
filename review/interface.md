@@ -111,19 +111,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1320. After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler (Medium)
+### - [x] 1320. After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
+- **Fixed:** 2026-12-31 01:04 UTC. The position and loop start fields read, drag and take typed values in the ruler's bars (`Bars::Place` in controlbar.rs), through one pair of conversions on the Set: `Song::bar_of` (beat to bar) and `Song::bar_beat` (bar to beat), with `Song::bbs` for bar, beat and sixteenth. Looked through every `bar_len()` in src/: the time selection's and a comp's status lines, a locator's Edit title, where an imported MIDI file's clips end in the Arrangement, and how recorded clips grow use them now too; what is left are lengths, the grid's choices, session clips and Network Sync's quantum
+- **To verify:** `bars_tests::the_control_bar_counts_the_rulers_bars` (both fields: shown, typed by part and whole, dragged), `bars_tests::bars_and_beats_turn_into_each_other`
 
 `src/controlbar.rs:343`: Example: 4/4 changes to 3/4 at beat 4. The ruler's bar 3 begins at beat 7, but with the insert marker there the position reads 2. 4. 1, and typing 3 into it goes to beat 8, beside the bar line.
 
 **Fix:** Show and read these two places through Song::bar_info (bar number, start and length), as the ruler does; only the loop's length may go on counting plain bars. Found by reading (lines 674 and 760 pass song.bar_len() to bbs_field), not tried.
 
-### - [ ] 1323. No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart (Low)
+### - [x] 1323. No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
+- **Fixed:** 2026-12-31 01:04 UTC. A test with a signature change that leaves a last step of an eighth of a sixteenth: the step, and the loop's end dragged against its start
+- **To verify:** `bars_tests::a_last_short_step_is_passed_over` (fails with the rule taken out of `GridLines::apart`)
 
 `src/arrange.rs:1`: The bar line tests of #1282 pass with that part taken out. Example: Someone simplifies the rule away; snapping then stops at two places a hair apart and no test tells.
 
@@ -138,10 +142,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Collect the few fields the rows need from a borrow.
 
-### - [ ] 1370. MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in) (High)
+### - [x] 1370. MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in) (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. A key played in the count-in is counted from the count-in's end: let go before it, it isn't recorded; held into the song, it is recorded from there. For session clips and Record switched off with keys down too. A count-in that is stopped or jumped out of is over: it clicked on at the next Play from before its end
+- **To verify:** `bars_tests::notes_in_the_count_in_are_not_recorded`
 
 `src/app.rs:4485`: It happens whenever Count-In is on and keys are played before the count ends. Example: Count-In is 1 bar, a MIDI track is armed and Record is pressed at the song start. Two warm-up notes during the count have negative beats, so `record_into` makes a clip with a negative start, which the repair moves to 0 and the notes sound at the start of the song. At a later marker they land in the bar before it and alter what is there.
 
@@ -192,37 +198,45 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Match the whole default name, a number followed by the kind.
 
-### - [ ] 1376. The count-in has the wrong length and accents when the marker is after a time signature change (Medium)
+### - [x] 1376. The count-in has the wrong length and accents when the marker is after a time signature change (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. The count-in starts whole bars of the song before the marker, each as long as it is there
+- **To verify:** `bars_tests::a_count_in_counts_the_songs_bars` (Record pressed, the clicks and which are high)
 
 `src/app.rs:2719`: `play_with_count_in` multiplies the number of bars by `bar_len()`, which is the bar of the Set's first signature. Example: The Set starts in 4/4 and changes to 3/4 at bar 5. Recording from bar 9 with a 1-bar count-in counts four beats, starting in the middle of a 3/4 bar, so the accented click is not on the beat before the entry.
 
 **Fix:** Step back whole bars from the marker with `bar_info` or the bar lines, in the signature in force there.
 
-### - [ ] 1377. Capture MIDI can put a phrase off the downbeat in a Set with a time signature change (Medium)
+### - [x] 1377. Capture MIDI can put a phrase off the downbeat in a Set with a time signature change (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. A phrase played along with the song begins on the bar line drawn there, its clip in bars of that length. What was kept for it is the place in the song; the engine's own clock was, which runs on when the playhead jumps
+- **To verify:** `bars_tests::capture_begins_on_the_songs_bar` (keys played, also after a jump)
 
 `src/app.rs:2591`: It finds the phrase's bar by dividing by the first signature's bar length. Example: The song goes from 4/4 to 3/4 at beat 4 and plays while a phrase is played starting exactly on the bar line at beat 7. Capture rounds down to beat 4, so the clip begins with three empty beats and its bars do not line up with the song's.
 
 **Fix:** When the notes were played along with the song, take the bar start from `bar_info` at the first note's beat.
 
-### - [ ] 1378. The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation (Medium)
+### - [x] 1378. The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. The ruler's ticks go by the tempo lane, each counted on from the one before
+- **To verify:** `bars_tests::the_time_ruler_follows_the_tempo_lane` (the labels' places, also scrolled)
 
 `src/arrange.rs:1868`: `time_ruler` counts every beat at the Set's base tempo and ignores the tempo lane on Main. Example: The Set is at 120 BPM and its tempo lane drops to 60 from bar 9. The music at bar 17 is reached after 48 seconds, but the ruler shows 0:32 there.
 
 **Fix:** Place and label the ticks with `model::secs_between` and `beat_after`, which follow the lane.
 
-### - [ ] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
+### - [x] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. A clip in the Arrangement or a take lane is drawn through `clip_pos` and `ClipPasses` (its passes, worked out the same way), its seams where a pass ends; a clip without Loop is drawn to its End. The clip editors keep drawing the clip's own timeline
+- **To verify:** `bars_tests::an_arrangement_clip_is_drawn_as_it_plays` (loop start, start and end markers, offset, both kinds of lane, compared with `clip_pos`)
 
 `src/arrange.rs:128`: `draw_clip_body_at` (also used for take lanes) repeats the picture from beat 0 every `length` beats, and the loop seam lines (line 684) do the same and ignore the clip's offset, while the engine plays through `clip_pos`. Example: An 8-beat clip has its loop start at beat 4 and lies 16 beats long in the Arrangement. It plays beats 0-8, then 4-8 and 4-8 again, but the lane shows 0-8 twice with one seam at beat 8. The notes under the playhead are not the ones heard, and cuts made by eye land in the wrong place.
 
@@ -237,10 +251,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** List and look up devices at any depth, as the Arrangement does.
 
-### - [ ] 1381. The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 (Low)
+### - [x] 1381. The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. The pass, the pie and the length come from the same passes; a one-shot counts down what plays of it
+- **To verify:** `bars_tests::the_status_display_counts_the_loop`
 
 `src/session.rs:395`: It divides the elapsed beats by the clip's whole length, although the loop repeats every `length - loop_start`; a one-shot's time left likewise ignores the Start and End markers. Example: An 8-beat clip loops from beat 4 to 8. It repeats every 4 beats, but the pie goes round once in 8 and the pass count drifts further behind with every pass.
 

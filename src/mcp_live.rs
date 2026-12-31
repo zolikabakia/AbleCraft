@@ -814,7 +814,7 @@ fn mcp_dir() -> std::path::PathBuf {
 #[cfg(test)]
 thread_local! {
     /// A test's own folder for the assistant's files, so no test writes in the real one.
-    static TEST_MCP_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    pub(crate) static TEST_MCP_DIR: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A tools/call answer with an error the assistant can read.
@@ -1219,8 +1219,10 @@ impl App {
     /// The live state of the open Set, for live_state and wait_for_change.
     pub fn live_state(&self) -> Value {
         let s = &self.song;
-        let bar = s.bar_len().max(1e-9);
         let (playing, beat) = (self.rv.playing, self.rv.beat);
+        // (as the ruler counts, past time signature changes too - #1341)
+        let (bar, bar_start, _) = s.bar_info(beat);
+        let (num, den) = s.sig_at(beat);
         let db = |v: f32| if v > 1e-6 { (20.0 * (v as f64).log10() * 10.0).round() / 10.0 } else { -120.0 };
         let tracks: Vec<Value> = s
             .tracks
@@ -1258,11 +1260,11 @@ impl App {
             "playing": playing,
             // (bars counted from 0, as every tool's `bar` input and answer; the beat within the
             // bar from 1, as a count-in says it)
-            "bar": (beat / bar).floor(),
-            "beat_in_bar": ((beat % bar) * 100.0).round() / 100.0 + 1.0,
+            "bar": bar,
+            "beat_in_bar": ((beat - bar_start) * 100.0).round() / 100.0 + 1.0,
             "tempo": s.tempo,
-            "signature": format!("{}/{}", s.sig_num, s.sig_den),
-            "loop": {"on": s.loop_on, "start_bar": s.loop_start / bar, "length_bars": s.loop_len / bar},
+            "signature": format!("{num}/{den}"),
+            "loop": {"on": s.loop_on, "start_bar": s.bar_of(s.loop_start), "length_bars": s.bar_of(s.loop_start + s.loop_len) - s.bar_of(s.loop_start)},
             "recording": self.record,
             "selected_track": sel_track,
             "selected_clip": sel_clip,
@@ -1782,11 +1784,8 @@ impl App {
                 self.song = song;
             }
         }
-        // (another Set is coming: what is being recorded belongs to this one, which Ctrl+Z
-        // brings back - #1264)
-        if matches!(calls_in(m).first(), Some((name, _)) if matches!(name.as_str(), "new_set" | "load_demo" | "open_set")) {
-            self.finish_recording();
-        }
+        // (this Set beside the call while something is recorded, in case another takes its place)
+        let recorded_into = self.recording_now().then(|| self.song.clone());
         // the selection by fixed identity, to find it again after the call moved clips about
         let sel_before = self.selection_keys();
         let sv = self.mcp.studio.get_or_insert_with(|| {
@@ -1810,6 +1809,13 @@ impl App {
         let transport = st.transport.take();
         let replaced = std::mem::take(&mut st.replaced);
         if replaced {
+            // (what was being recorded belongs to the Set before, which Ctrl+Z brings back - #1264;
+            // only now that another is in: a file that isn't there ended the recording - #1340)
+            if let Some(before) = recorded_into {
+                let next = std::mem::replace(&mut self.song, before);
+                self.finish_recording();
+                self.song = next;
+            }
             // another Set (new_set, load_demo, open_set): the person's Set is kept as an undo
             // step (Ctrl+Z brings it back), the new one is unsaved and has no file - so Ctrl+S
             // asks where to save it rather than writing it over the person's file, and closing
@@ -1852,8 +1858,7 @@ impl App {
     /// and for a script once it has ended (src/scriptview.rs).
     pub(crate) fn apply_transport(&mut self, play: Option<bool>, bar: Option<f64>) {
         if let Some(b) = bar {
-            let beat = b * self.song.bar_len();
-            self.set_position(beat);
+            self.set_position(self.song.bar_beat(b));
         }
         match play {
             Some(true) if !self.engine.lock().playing => self.play(),

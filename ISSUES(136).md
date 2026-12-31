@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 52 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 96 | Nothing to verify yet |
+| Open, not fixed (here) | 83 | Nothing to verify yet |
 | Numbered findings | 1413 | 1277 fully verified (90 %) |
 
 Separately:
@@ -296,11 +296,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1332 | Audio engine | Low | Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 % | Open | 2026-12-31 00:23 |  |  |
 | 1333 | Audio engine | Low | Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback | Open | 2026-12-31 00:23 |  |  |
 | 1336 | Audio engine | Low | Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop | Open | 2026-12-31 00:23 |  |  |
-| 1338 | Audio engine | Low | A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked | Open | 2026-12-31 00:23 |  |  |
+| 1338 | Audio engine | Low | A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
 | 1339 | Audio engine | Low | Switching Channel EQ's Low Cut on or off can click | Open | 2026-12-31 00:23 |  |  |
-| 1340 | Security and network | Medium | An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read | Open | 2026-12-31 00:23 |  |  |
-| 1341 | Security and network | Medium | After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes | Open | 2026-12-31 00:23 |  |  |
-| 1342 | Security and network | Medium | set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more | Open | 2026-12-31 00:23 |  |  |
+| 1340 | Security and network | Medium | An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
+| 1341 | Security and network | Medium | After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
+| 1342 | Security and network | Medium | set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
 | 1388 | Security and network | Medium | A damaged or hostile Set file can send huge pitch bends to per-note instruments | Open | 2026-12-31 00:46 |  |  |
 | 1389 | Security and network | Medium | `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send | Open | 2026-12-31 00:46 |  |  |
 | 1390 | Security and network | Medium | Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it | Open | 2026-12-31 00:46 |  |  |
@@ -309,21 +309,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1370 | Interface | High | MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in) | Open | 2026-12-31 00:40 |  |  |
+| 1370 | Interface | High | MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in) | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
 | 1371 | Interface | High | Ctrl+X can silently delete notes that are not on screen instead of cutting the picked clip | Open | 2026-12-31 00:40 |  |  |
 | 1394 | Interface | High | Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes | Open | 2026-12-31 00:50 |  |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1320 | Interface | Medium | After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler | Open | 2026-12-31 00:14 |  |  |
+| 1320 | Interface | Medium | After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 01:04 |  |
 | 1372 | Interface | Medium | "Duplicate" in a note's right-click menu duplicates the whole clip, not the picked notes | Open | 2026-12-31 00:40 |  |  |
 | 1373 | Interface | Medium | An Arrangement clip pasted into a Session slot loses its cut: it plays from the clip's beginning and at its full length | Open | 2026-12-31 00:40 |  |  |
 | 1374 | Interface | Medium | After Bounce Track in Place on a MIDI track with take lanes, clicking a take lane can silence part of the track | Open | 2026-12-31 00:40 |  |  |
 | 1375 | Interface | Medium | A track the person named themselves can be renamed when something is dropped on it | Open | 2026-12-31 00:40 |  |  |
-| 1376 | Interface | Medium | The count-in has the wrong length and accents when the marker is after a time signature change | Open | 2026-12-31 00:40 |  |  |
-| 1377 | Interface | Medium | Capture MIDI can put a phrase off the downbeat in a Set with a time signature change | Open | 2026-12-31 00:40 |  |  |
-| 1378 | Interface | Medium | The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation | Open | 2026-12-31 00:40 |  |  |
-| 1379 | Interface | Medium | An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays | Open | 2026-12-31 00:40 |  |  |
+| 1376 | Interface | Medium | The count-in has the wrong length and accents when the marker is after a time signature change | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
+| 1377 | Interface | Medium | Capture MIDI can put a phrase off the downbeat in a Set with a time signature change | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
+| 1378 | Interface | Medium | The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
+| 1379 | Interface | Medium | An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
 | 1380 | Interface | Medium | A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself | Open | 2026-12-31 00:40 |  |  |
 | 1383 | Interface | Medium | Some clip commands change an Arrangement clip that is not on screen while the Session View shows | Open | 2026-12-31 00:40 |  |  |
 | 1393 | Interface | Medium | Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses | Open | 2026-12-31 00:50 |  |  |
@@ -332,9 +332,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1323 | Interface | Low | No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart | Open | 2026-12-31 00:14 |  |  |
+| 1323 | Interface | Low | No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 01:04 |  |
 | 1357 | Interface | Low | Showing a frozen track copies all its devices every frame | Open | 2026-12-31 00:34 |  |  |
-| 1381 | Interface | Low | The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 | Open | 2026-12-31 00:40 |  |  |
+| 1381 | Interface | Low | The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
 | 1382 | Interface | Low | A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo | Open | 2026-12-31 00:40 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1343 | Instruments and effects | Medium | A warped zone loses its attack: the first thing heard is the sample 30 ms in | Open | 2026-12-31 00:34 |  |  |
@@ -411,7 +411,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1407 | Code quality | Low | The new test dropping_several_files_keeps_them_all declares `struct Dropped(PathBuf)` with its egui::DroppedFile impl (13446-13456), line for line the one inside a_dropped_set_asks_before_it_opens (12520-12530) | Open | 2026-12-31 00:54 |  |  |
 | 1408 | Code quality | Low | overflow_tests gained the helpers shown() (940-956) and reach() (963-972), but the older test in the same module still writes both out. a_twelve_chain_rack_lets_the_last_chain_and_device_be_picked builds and draws the same rack on an Audio track in a 1600x300 harness (894-911) and has two click-the-arrow-until-drawn loops. an_extracted_chain_stays_off_or_soloed (new, 862-872) and the new Auto Pan test in devview.rs (794-802) repeat the same 'devices on the track, select it, Devices panel, harness, two frames' set-up | Open | 2026-12-31 00:54 |  |  |
 | 1409 | Code quality | Low | clip() (32-36) and set() (39-51) repeat clip() and set() of engine.rs's cycle14_tests (11207-11211 and 11214-11225): the same note literal, and the same 120 BPM Set with n duo_synth MIDI tracks | Open | 2026-12-31 00:54 |  |  |
-| 1410 | Code quality | Low | The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048 | Open | 2026-12-31 00:54 |  |  |
+| 1410 | Code quality | Low | The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048 | Fixed, not yet verified | 2026-12-31 00:54 | 2026-12-31 01:04 |  |
 | 1411 | Code quality | Low | Three clip panel tests write out the same way of showing an Arrangement clip in a 1500x1400 harness: 1507-1515 (new, #1255), 1642-1650 (new, #1293) and 1684-1692 (new, #1299): finish_edit, sel.set_clip(Arr(t, i)), detail = Clip, show_detail = true, Harness::new(1500.0, 1400.0), then the detail view drawn | Open | 2026-12-31 00:54 |  |  |
 | 1412 | Code quality | Low | Two tests append a smpl chunk to a WAV file and correct its RIFF length with the same lines: 795 and 802-807 (a_wavs_own_loop_is_played) and 859 and 862-867 (new, a_samples_own_root_and_the_key_tracking_are_heard) | Open | 2026-12-31 00:54 |  |  |
 | 1413 | Code quality | Low | One line looks up `crate::fx::info("stereo_utility").unwrap().params[0]` four times to choose the control's other end, after line 265 has looked it up already | Open | 2026-12-31 00:54 |  |  |

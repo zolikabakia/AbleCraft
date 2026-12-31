@@ -823,7 +823,7 @@ mod drum_pad_release_tests {
         h.frame(vec![], &mut view);
         let pad = h.rect_of(egui::Id::new(("pad", d.uid, 0usize))).expect("the first pad");
         let off = pos2(550.0, 350.0);
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         h.frame(vec![egui::Event::PointerMoved(pad.center())], &mut view);
         h.frame(vec![button(pad.center(), true)], &mut view);
         h.frame(vec![egui::Event::PointerMoved(off)], &mut view);

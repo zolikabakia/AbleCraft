@@ -1012,7 +1012,7 @@ mod overflow_tests {
         // a drag up turns it: the control is the device's own
         let mut at = last.center();
         let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        let b = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let b = crate::testui::button;
         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
         h.frame(vec![b(at, true)], &mut view);
         for _ in 0..8 {
@@ -1045,7 +1045,7 @@ mod overflow_tests {
             assert!(h.click_label("Key", &mut view), "{:?}", h.labels());
             let track = h.rect_of(egui::Id::new(("rk_zone", ru, 0usize, 1u8))).expect("the key zone");
             let mut at = egui::pos2(track.left() + track.width() * from / 127.0, track.center().y);
-            let b = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let b = crate::testui::button;
             h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
             h.frame(vec![b(at, true)], &mut view);
             for _ in 0..10 {

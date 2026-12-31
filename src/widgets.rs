@@ -840,9 +840,9 @@ pub fn bbs_parts(beat: f64, bar_len: f64) -> (i64, i64, i64) {
     (t / bar_t, in_bar / PPQ, (in_bar % PPQ) / (PPQ / 4))
 }
 
-/// "bar. beat. sixteenth" from a beat position.
-pub fn fmt_pos(beat: f64, bar_len: f64) -> String {
-    let (bar, bt, six) = bbs_parts(beat, bar_len);
+/// "bar. beat. sixteenth" of a place in the Arrangement, as its ruler counts.
+pub fn fmt_pos(song: &crate::model::Song, beat: f64) -> String {
+    let (bar, bt, six) = song.bbs(beat);
     format!("{}. {}. {}", bar + 1, bt + 1, six + 1)
 }
 
@@ -898,7 +898,7 @@ mod bbs_tests {
         assert_eq!(bbs_parts(3.5, 3.5), (1, 0, 0));
         assert_eq!(bbs_parts(-2.0, 4.0), (0, 0, 0));
         assert_eq!(bbs_parts(f64::NAN, 4.0), (0, 0, 0));
-        assert_eq!(fmt_pos(3.999_999_9, 4.0), "2. 1. 1");
+        assert_eq!(fmt_pos(&crate::model::Song::empty(), 3.999_999_9), "2. 1. 1");
         assert_eq!(crate::controlbar::bbs_text(7.999_999_99, 4.0, true), "2.0.0");
     }
 }
@@ -1062,7 +1062,7 @@ mod short_fader_tests {
             let _ = fader(ui, egui::Id::new("short"), rect, &mut db, [0.0, 0.0], None);
         };
         let at = rect.center();
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
         h.frame(vec![button(at, true)], &mut view);
         for k in 1..=6 {
@@ -1077,7 +1077,7 @@ mod short_fader_tests {
 #[cfg(test)]
 mod drag_or_reset_tests {
     use super::*;
-    use egui::{Event, Id, PointerButton, Sense, pos2};
+    use egui::{Event, Id, Sense, pos2};
 
     /// A field drawn with `drag_or_reset` (as the arrangement's volume field is): a drag moves it
     /// and stops at the end of its range, a double-click puts it back, a drag down lowers it.
@@ -1093,7 +1093,7 @@ mod drag_or_reset_tests {
             }
         };
         let at = r.center();
-        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         h.frame(vec![], &mut view);
         h.frame(vec![Event::PointerMoved(at)], &mut view);
         h.frame(vec![button(at, true)], &mut view);
@@ -1119,7 +1119,7 @@ mod drag_or_reset_tests {
 #[cfg(test)]
 mod drag_step_tests {
     use super::*;
-    use egui::{Event, Id, PointerButton, Sense, pos2};
+    use egui::{Event, Id, Sense, pos2};
     use std::cell::Cell;
 
     /// A whole-step drag (the control bar's, the clip panel's fields, the envelope length): 2.5
@@ -1136,7 +1136,7 @@ mod drag_step_tests {
             steps.set(steps.get() + drag_step_count(ui, &resp, Id::new("step_field_acc"), dy.get(), 6.0));
         };
         let at = r.center();
-        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         // one drag: the pointer goes well past egui's drag threshold first (no move counted),
         // then the frames count `moves` pixels up between them
         let mut drag = |moves: &[f32], h: &mut crate::testui::Harness| {

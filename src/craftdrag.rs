@@ -200,7 +200,7 @@ mod tests {
         let mut view = |ui: &mut egui::Ui| {
             let _ = crate::widgets::knob_at(ui, id, "Track Pan", rect, &mut norm, 0.5, egui::Color32::WHITE, true);
         };
-        let button = |pressed| Event::PointerButton { pos: rect.center(), button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = |pressed| crate::testui::button(rect.center(), pressed);
         h.frame(vec![Event::PointerMoved(rect.center())], &mut view);
         for _ in 0..2 {
             h.frame(vec![button(true)], &mut view);

@@ -19,28 +19,34 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 1340. An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read (Medium)
+### - [x] 1340. An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. The recording ends only once another Set has really taken the open one's place: the take goes into the Set from before the call, which Ctrl+Z brings back. The same for new_set and load_demo, which a wrong argument refuses
+- **To verify:** `recording_tests::a_set_an_assistant_cannot_open_ends_no_recording`
 
 `src/mcp_live.rs:1787`: Example: The person is recording a take, MCP is at Full, and an assistant calls open_set {"path": "typo.ablecraft"}. finish_recording() stops the transport and places the cut-off take. The tool then answers "there is no ...typo.ablecraft". No Set was replaced, but the performance was cut short.
 
 **Fix:** For open_set, load and check the file first, and finish the recording only once the replacement Set is ready.
 
-### - [ ] 1341. After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes (Medium)
+### - [x] 1341. After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. transport, live_state, set_info, add_clip and set_clip_notes count the ruler's bars (`Song::bar_of`, `Song::bar_beat`), scripts with them (the same tools); live_state gives the signature at the playhead and set_info lists where it changes
+- **To verify:** `bars_tests::an_assistants_bars_are_the_rulers`
 
 `src/mcp_live.rs:1855`: It is the same mistake as #1320, whose write-up names only the control bar. Example: A Set in 4/4 changes to 3/4 at beat 4. The ruler's bar index 2 starts at beat 7. transport {"bar": 2} moves to beat 8, and add_clip {"bar": 2} puts the clip at beat 8, one beat off the bar line. With the playhead at beat 7, live_state reports bar 1, beat 4.
 
 **Fix:** Convert between bars and beats through Song::bar_info and an inverse of it, and work out lengths in bars from the signature in force there.
 
-### - [ ] 1342. set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more (Medium)
+### - [x] 1342. set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. set_info and set_tempo_key give the scale's own name, and set_tempo_key takes any scale by it
+- **To verify:** `bars_tests::an_assistant_is_told_the_scale` (every scale, there and back)
 
 `src/mcp.rs:361`: The set_tempo_key reply at line 422 does the same. Example: The person's Set is in D Phrygian. An assistant or script reads set_info, gets key D, scale major, and writes a part with F# and C#, which clashes with the song. set_tempo_key {"tempo": 100} on the same Set also answers "key D major".
 

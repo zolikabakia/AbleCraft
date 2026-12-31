@@ -32,7 +32,7 @@ pub struct LiveNote {
     id: u32,
     routes: Vec<u64>,
 }
-/// A key played, for Capture MIDI: the engine's beat then (None while stopped), the pitch, on or
+/// A key played, for Capture MIDI: where the song was then (None while stopped), the pitch, on or
 /// off, the velocity, and the steady clock in seconds (`App::idle_secs`).
 pub type Played = (Option<f64>, u8, bool, u8, f64);
 
@@ -243,9 +243,7 @@ fn record_into(clips: &mut Vec<ArrClip>, color: [u8; 3], bars: &crate::model::Gr
     };
     if !a.clip.looping && start + len > a.clip.length {
         // (to the bar line after the note)
-        let end = bars.at(beat0 + len - 1e-6);
-        let to = if end < beat0 + len - 1e-6 { bars.step(end, true) } else { end };
-        crate::model::set_clip_len(&mut a.clip, st + a.offset + to - a.start);
+        crate::model::set_clip_len(&mut a.clip, st + a.offset + bars.ceil(beat0 + len) - a.start);
         // (grown no further than the next clip on the lane - #538)
         a.len = a.len.max(a.clip.length - st - a.offset).min((next - a.start).max(a.len));
     }
@@ -2352,7 +2350,7 @@ impl App {
 
     /// Whether something is being recorded that isn't in the Set yet: an audio take, a slot's
     /// take, notes of keys still down.
-    fn recording_now(&self) -> bool {
+    pub(crate) fn recording_now(&self) -> bool {
         let rt = self.engine.lock();
         !rt.slot_rec.is_empty() || !rt.takes.is_empty() || !rt.old_rate_takes.is_empty() || (self.record && rt.playing && !self.rec_notes.is_empty())
     }
@@ -2594,12 +2592,12 @@ impl App {
         // the song kept beside it)
         let tempo = self.song.tempo;
         let beats = |secs: f64| secs * tempo / 60.0;
-        let mut notes: Vec<(Note, f64)> = vec![];
-        let mut open: HashMap<u8, (f64, f64, u8)> = HashMap::new();
+        let mut notes: Vec<(Note, Option<f64>)> = vec![];
+        let mut open: HashMap<u8, (f64, Option<f64>, u8)> = HashMap::new();
         for (t, p, on, v, s) in &buf {
             let s = beats(*s);
             if *on {
-                open.insert(*p, (s, t.unwrap_or(s), *v));
+                open.insert(*p, (s, *t, *v));
             } else if let Some((s0, t0, v0)) = open.remove(p) {
                 notes.push((Note { pitch: *p, start: s0, len: (s - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
             }
@@ -2625,9 +2623,11 @@ impl App {
         };
         // the phrase where its first note was in its bar (on the song's bars when played along),
         // every note after it by the steady clock
+        // (played along, on the bar of the song it began in, as long as bars are there - #1377)
+        let place = place.unwrap_or(first.start);
+        let (t0, bar) = if phrase[0].1.is_some() { let (_, start, len) = self.song.bar_info(place); (start, len) } else { ((place / bar).floor() * bar, bar) };
         let shift = place - first.start;
         let notes: Vec<Note> = phrase.into_iter().map(|(n, _)| Note { start: n.start + shift, ..n }).collect();
-        let t0 = (notes[0].start / bar).floor() * bar;
         let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
         let len = (((end - t0) / bar).ceil().max(1.0)) * bar;
         let ti = match self.sel.track() {
@@ -2713,10 +2713,13 @@ impl App {
 
     /// Starts playback a few bars early with the click on (count-in), recording from the marker.
     pub fn play_with_count_in(&mut self) {
-        let bars = self.prefs.count_in_bars as f64;
         let start = self.start_marker;
+        // (whole bars of the song before the marker, each as long as it is there, so the click's
+        // first beats fall on them - #1376)
+        let (bar, bar_start, _) = self.song.bar_info(start);
+        let from = self.song.bar_beat((bar - self.prefs.count_in_bars as i64) as f64) + (start - bar_start);
         let mut rt = self.engine.lock();
-        rt.beat = start - bars * self.song.bar_len();
+        rt.beat = from;
         rt.count_in_end = Some(start);
         rt.metronome = self.metronome;
         rt.play();
@@ -4472,11 +4475,13 @@ impl App {
             }
         }
         let (clock, beat, playing) = (rt.clock, rt.beat, rt.playing);
+        // (what is left of a count-in: recording begins after it - #1370)
+        let wait = rt.count_in_end.map_or(0.0, |end| (end - beat).max(0.0));
         drop(rt);
         // everything played is remembered for Capture MIDI, even when not recording
         // (and with a steady stamp: the two clocks mixed across a Play or Stop gave a held
         // note thousands of beats, or none - #678)
-        self.capture_buf.push((playing.then_some(clock), pitch, on, vel, self.idle_secs()));
+        self.capture_buf.push((playing.then_some(beat), pitch, on, vel, self.idle_secs()));
         if self.capture_buf.len() > 4000 {
             self.capture_buf.drain(..1000);
         }
@@ -4486,7 +4491,7 @@ impl App {
         if self.record && playing {
             let rec_key = if id != 0 { Some(id) } else { self.rec_notes.iter().find(|(_, v)| v.3 == pitch).map(|(k, _)| *k) };
             if on {
-                self.rec_notes.insert(id, (clock, beat, vel, pitch));
+                self.rec_notes.insert(id, (clock + wait, beat + wait, vel, pitch));
             } else if let Some(note) = rec_key.and_then(|k| self.rec_notes.remove(&k)) {
                 self.record_played(&targets, note, clock);
             }
@@ -4512,10 +4517,11 @@ impl App {
     }
 
     /// A note played on the tracks `heard` (as `rec_notes` holds it) and let go at `clock`: into
-    /// the tracks that record, unless it began outside the punch points.
+    /// the tracks that record, unless it began outside the punch points or was let go again in the
+    /// count-in.
     fn record_played(&mut self, heard: &[u64], (c0, b0, vel, pitch): (f64, f64, u8, u8), clock: f64) {
         let (ls, le) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
-        if (self.punch_in && b0 < ls) || (self.punch_out && b0 >= le) {
+        if clock < c0 || (self.punch_in && b0 < ls) || (self.punch_out && b0 >= le) {
             return;
         }
         // (only armed tracks record - or, while none is, the selected one: a track that
@@ -9373,6 +9379,9 @@ type Way = (&'static str, fn(&mut App));
 #[path = "recording_tests.rs"]
 mod recording_tests;
 #[cfg(test)]
+#[path = "bars_tests.rs"]
+mod bars_tests;
+#[cfg(test)]
 #[path = "patch_tests.rs"]
 mod patch_tests;
 
@@ -9692,7 +9701,7 @@ mod app_tests {
         // (the tempo's whole-number part: its two decimals drag on their own)
         let r = h.rect_of(egui::Id::new("cb_tempo").with("int")).expect("the tempo field");
         let at = r.center();
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         run(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
         run(&mut app, &mut h, vec![button(at, true)]);
         for k in 1..=10 {
@@ -12844,7 +12853,7 @@ mod app_tests {
     #[test]
     fn the_pitch_box_moves_a_note_picked_twice_once() {
         use crate::testui::Harness;
-        use egui::{Event, PointerButton};
+        use egui::Event;
         let mut app = App::for_tests();
         let t = midi_with_clip(&mut app);
         let mut nc = app.song.tracks[t].slots[0].clone().unwrap();
@@ -12859,7 +12868,7 @@ mod app_tests {
         h.frame(vec![], &mut view);
         let r = h.rect_of(egui::Id::new("cp_pitchbox")).expect("the Pitch box");
         let at = r.center();
-        let b = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let b = |pressed, pos| crate::testui::button(pos, pressed);
         h.frame(vec![Event::PointerMoved(at)], &mut view);
         h.frame(vec![b(true, at)], &mut view);
         // up 30 points, a little at a time (a step is 6)
@@ -13026,7 +13035,7 @@ mod app_tests {
             let at = add.center() + egui::vec2(0.0, 40.0);
             egui::DragAndDrop::set_payload(&h.ctx, item);
             h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
-            h.frame(vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }], &mut view);
+            h.frame(vec![crate::testui::button(at, false)], &mut view);
             h.frame(vec![], &mut view);
         };
         drop_in(&mut h, &mut app, &mut nd, BrowserItem::Effect("midi_chord"));
@@ -14339,7 +14348,7 @@ mod command_done_tests {
 #[cfg(test)]
 mod splitter_tests {
     use super::App;
-    use egui::{Event, PointerButton, Rect, pos2, vec2};
+    use egui::{Event, Rect, pos2, vec2};
 
     #[test]
     fn a_splitter_is_named_and_drags() {
@@ -14352,7 +14361,7 @@ mod splitter_tests {
         h.frame(vec![], &mut view);
         assert!(h.find("Browser Width").is_some(), "named: {:?}", h.labels());
         let at = r.center();
-        let b = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let b = crate::testui::button;
         h.frame(vec![Event::PointerMoved(at)], &mut view);
         h.frame(vec![b(at, true)], &mut view);
         for k in 1..=5 {

@@ -171,10 +171,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Set `s.surround = false` in `render_track`, and check that the panner's place is kept for the rendered audio.
 
-### - [ ] 1338. A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked (Low)
+### - [x] 1338. A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:04 UTC. `Song::bar_info` itself counts the bars before the Set's start back from it by its first signature, so the click marks them; the two places in the engine that did this on their own (the transport and the launch step) use it
+- **To verify:** `bars_tests::a_count_in_counts_the_songs_bars` (from bar 1, and a count that begins before it)
 
 `src/engine.rs:4974`: `song.bar_info(b + 1e-7)` holds places before beat 0 to bar 0, so `bar_start` is 0 and never equals a negative `b`. The transport and `next_bars_at` were corrected for negative beats (#1216, #1218), the click was not. Example: Record with a one-bar count-in from bar 1 in 4/4. The clicks at -4, -3, -2 and -1 all use the off-beat pitch, while the same count-in from bar 3 accents its first beat.
 

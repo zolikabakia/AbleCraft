@@ -134,14 +134,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
 
-- #1320 (Medium): After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler
-- #1323 (Low): No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart
-- #1341 (Medium): After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes
-- #1376 (Medium): The count-in has the wrong length and accents when the marker is after a time signature change
-- #1377 (Medium): Capture MIDI can put a phrase off the downbeat in a Set with a time signature change
-- #1378 (Medium): The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation
-- #1379 (Medium): An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays
-- #1381 (Low): The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0
+- #1320 (Medium - fixed, not yet verified): After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler
+- #1323 (Low - fixed, not yet verified): No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart
+- #1341 (Medium - fixed, not yet verified): After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes
+- #1376 (Medium - fixed, not yet verified): The count-in has the wrong length and accents when the marker is after a time signature change
+- #1377 (Medium - fixed, not yet verified): Capture MIDI can put a phrase off the downbeat in a Set with a time signature change
+- #1378 (Medium - fixed, not yet verified): The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation
+- #1379 (Medium - fixed, not yet verified): An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays
+- #1381 (Low - fixed, not yet verified): The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0
 
 ## 95. Tests that fail by chance or only on GitHub (1 High, 1 Low)
 
@@ -197,21 +197,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1333 (Low): Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback
 - #1336 (Low): Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop
-- #1338 (Low): A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked
+- #1338 (Low - fixed, not yet verified): A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked
 
 ## 91. Recording keeps the take (2 High, 1 Medium)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1340 (Medium): An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read
-- #1370 (High): MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in)
+- #1340 (Medium - fixed, not yet verified): An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read
+- #1370 (High - fixed, not yet verified): MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in)
 - #1394 (High): Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes
 
 ## 73. Tool arguments (1 Medium)
 
 **Shared fix:** One argument check on every path, nested values too.
 
-- #1342 (Medium): set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more
+- #1342 (Medium - fixed, not yet verified): set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more
 
 ## 82. Voices, tails and state in devices (2 Medium)
 
@@ -311,7 +311,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1407 (Low): The new test dropping_several_files_keeps_them_all declares `struct Dropped(PathBuf)` with its egui::DroppedFile impl (13446-13456), line for line the one inside a_dropped_set_asks_before_it_opens (12520-12530)
 - #1408 (Low): overflow_tests gained the helpers shown() (940-956) and reach() (963-972), but the older test in the same module still writes both out. a_twelve_chain_rack_lets_the_last_chain_and_device_be_picked builds and draws the same rack on an Audio track in a 1600x300 harness (894-911) and has two click-the-arrow-until-drawn loops. an_extracted_chain_stays_off_or_soloed (new, 862-872) and the new Auto Pan test in devview.rs (794-802) repeat the same 'devices on the track, select it, Devices panel, harness, two frames' set-up
 - #1409 (Low): clip() (32-36) and set() (39-51) repeat clip() and set() of engine.rs's cycle14_tests (11207-11211 and 11214-11225): the same note literal, and the same 120 BPM Set with n duo_synth MIDI tracks
-- #1410 (Low): The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048
+- #1410 (Low - fixed, not yet verified): The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048
 - #1411 (Low): Three clip panel tests write out the same way of showing an Arrangement clip in a 1500x1400 harness: 1507-1515 (new, #1255), 1642-1650 (new, #1293) and 1684-1692 (new, #1299): finish_edit, sel.set_clip(Arr(t, i)), detail = Clip, show_detail = true, Harness::new(1500.0, 1400.0), then the detail view drawn
 - #1412 (Low): Two tests append a smpl chunk to a WAV file and correct its RIFF length with the same lines: 795 and 802-807 (a_wavs_own_loop_is_played) and 859 and 862-867 (new, a_samples_own_root_and_the_key_tracking_are_heard)
 - #1413 (Low): One line looks up `crate::fx::info("stereo_utility").unwrap().params[0]` four times to choose the control's other end, after line 265 has looked it up already

@@ -1595,9 +1595,9 @@ pub struct Rt {
     pub clock_ports: Vec<usize>,
     clock_acc: f64,
     clock_running: bool,
-    click_env: f32,
+    pub(crate) click_env: f32,
     click_phase: f32,
-    click_freq: f32,
+    pub(crate) click_freq: f32,
     /// Follow actions enabled for the whole Set.
     pub follow_actions: bool,
     /// Metronome sound: 0 Classic, 1 Click, 2 Wood.
@@ -2824,16 +2824,9 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
 fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
     let bars = bars.max(1);
     let pos = beat;
-    // (before the Set's start - a count-in, or the wait for other copies - the bar lines are
-    // counted back from it by its first signature: taken as the start itself, a clip launched
-    // there began at once, off the bars for good - #1216)
-    let (mut idx, mut start, mut len) = if pos >= 0.0 {
-        song.bar_info(pos)
-    } else {
-        let len = song.bar_len().max(0.0625);
-        let k = (pos / len + 1e-9).floor();
-        (k as i64, k * len, len)
-    };
+    // (before the Set's start too: taken as the start itself, a clip launched there began at once,
+    // off the bars for good - #1216)
+    let (mut idx, mut start, mut len) = song.bar_info(pos);
     if (start - pos).abs() >= 1e-9 && start < pos {
         idx += 1;
         start += len;
@@ -2843,7 +2836,7 @@ fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
         if idx.rem_euclid(bars) == 0 {
             break;
         }
-        len = song.bar_info((start + 1e-7).max(0.0)).2;
+        len = song.bar_info(start + 1e-7).2;
         idx += 1;
         start += len;
     }
@@ -3698,6 +3691,7 @@ impl Rt {
     /// Moves the arrangement position; while playing, notes already sounding there are chased.
     pub fn locate(&mut self, beat: f64) {
         self.beat = beat;
+        self.count_in_end = None;
         if self.playing {
             self.chase_pending = true;
             // (a session clip plays on from where it is: its notes stay)
@@ -3711,6 +3705,8 @@ impl Rt {
 
     pub fn stop(&mut self) {
         self.playing = false;
+        // (a count-in stopped halfway is over: the next Play from before its end clicked on)
+        self.count_in_end = None;
         for tr in self.tracks.values_mut() {
             tr.held.clear();
             // (the instruments let every note go below: the live notes held and their expression
@@ -4217,14 +4213,8 @@ impl Rt {
             self.trans_secs = if a0 < 0.0 { a0 / bpf / self.sr as f64 } else { crate::model::secs_between(&song, 0.0, a0) };
             self.trans_samples = self.trans_secs * self.sr as f64;
         }
-        // (the bar and the signature in force here, after any signature changes - #1061; before
-        // the Set's start, in a count-in, by its first signature)
-        let (bar, bar_start, _) = if a0 >= 0.0 {
-            song.bar_info(a0)
-        } else {
-            let bar = (a0 / song.bar_len()).floor();
-            (bar as i64, bar * song.bar_len(), song.bar_len())
-        };
+        // (the bar and the signature in force here, after any signature changes - #1061)
+        let (bar, bar_start, _) = song.bar_info(a0);
         let (numerator, denominator) = song.sig_at(a0);
         let transport = Transport {
             playing,

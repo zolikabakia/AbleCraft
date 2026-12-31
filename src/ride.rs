@@ -263,7 +263,7 @@ mod tests {
     }
 
     fn button(at: Pos2, pressed: bool) -> Vec<Event> {
-        vec![Event::PointerMoved(at), Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]
+        vec![Event::PointerMoved(at), crate::testui::button(at, pressed)]
     }
 
     /// Control `id` dragged from beat 4: up in steps to beat 5, held still to beat 7, up again to

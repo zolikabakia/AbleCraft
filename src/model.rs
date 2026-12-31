@@ -1899,6 +1899,43 @@ pub fn clip_pos(c: &Clip, el: f64) -> f64 {
     if p < le { p } else { ls + (p - le).rem_euclid(le - ls) }
 }
 
+/// The stretches of its own timeline a clip plays one after another, from `offset` beats after its
+/// play began: `clip_pos` for a whole pass at a time.
+pub struct ClipPasses {
+    from: f64,
+    loop_start: f64,
+    end: f64,
+    looping: bool,
+}
+
+impl ClipPasses {
+    pub fn new(c: &Clip, offset: f64) -> Self {
+        let end = clip_end(c);
+        ClipPasses { from: clip_pos(c, offset), loop_start: c.loop_start.clamp(0.0, end - 0.0625), end, looping: c.looping }
+    }
+
+    /// How long each round of the loop is.
+    pub fn round(&self) -> f64 {
+        self.end - self.loop_start
+    }
+
+    /// The pass played `el` beats on, from 0 (a clip that doesn't loop has one).
+    pub fn at(&self, el: f64) -> usize {
+        let first = self.end - self.from;
+        if !self.looping || el < first { 0 } else { 1 + ((el - first) / self.round() + 1e-9) as usize }
+    }
+
+    /// Pass `k`: the beats after `offset` it begins, and from where to where in the clip it goes
+    /// (nowhere, when the clip has ended before it).
+    pub fn pass(&self, k: usize) -> (f64, f64, f64) {
+        match k {
+            0 => (0.0, self.from, self.end.max(self.from)),
+            _ if !self.looping => (f64::MAX, self.end, self.end),
+            _ => (self.end - self.from + (k - 1) as f64 * self.round(), self.loop_start, self.end),
+        }
+    }
+}
+
 /// What part of a clip plays, and how a clip made from it (Convert to MIDI, Slice to New MIDI
 /// Track) plays and loops the same way: beats `from..to` of the clip, where in them its play
 /// begins (`play_at`) and its loop starts (`loop_at`, None when it doesn't loop). The one rule for
@@ -2244,6 +2281,20 @@ pub fn clamp_tempo(bpm: f64) -> f64 {
     bpm.clamp(*TEMPO.start(), *TEMPO.end())
 }
 
+/// `Song::bar_beat`: `bar_at` the other way round.
+fn beat_at(first: f64, sigs: &[SigChange], bar: f64) -> f64 {
+    let (mut idx, mut start, mut len) = (0i64, 0.0f64, first.max(0.0625));
+    for c in sigs {
+        let (i, _, _) = bar_at(first, sigs, c.beat);
+        if i as f64 > bar + 1e-9 {
+            // (a signature put in the middle of a bar ends it there)
+            return (start + (bar - idx as f64) * len).min(c.beat);
+        }
+        (idx, start, len) = (i, c.beat, bar_at(first, sigs, c.beat).2);
+    }
+    start + (bar - idx as f64) * len
+}
+
 /// `Song::bar_info`, from the first signature's bar length and the changes after it.
 fn bar_at(first: f64, sigs: &[SigChange], beat: f64) -> (i64, f64, f64) {
     let mut seg_start = 0.0f64;
@@ -2257,7 +2308,10 @@ fn bar_at(first: f64, sigs: &[SigChange], beat: f64) -> (i64, f64, f64) {
         seg_start = c.beat;
         seg_len = (c.num.max(1) as f64 * 4.0 / c.den.max(1) as f64).max(0.0625);
     }
-    let k = ((beat - seg_start) / seg_len + 1e-9).floor().max(0.0);
+    let k = ((beat - seg_start) / seg_len + 1e-9).floor();
+    // (before the Set's start - a count-in, or the wait for other copies - its bars are counted
+    // back from it by its first signature)
+    let k = if beat < 0.0 { k } else { k.max(0.0) };
     (bars + k as i64, seg_start + k * seg_len, seg_len)
 }
 
@@ -2293,6 +2347,11 @@ impl GridLines {
     pub fn nearest(&self, beat: f64) -> f64 {
         let (a, b) = self.around(beat);
         if beat - a < b - beat { a } else { b }
+    }
+
+    /// The line at `beat`, or the first after it (never the song's start).
+    pub fn ceil(&self, beat: f64) -> f64 {
+        self.around((beat - 1e-6).max(0.0)).1
     }
 
     /// The line at `beat`, or the last before it.
@@ -3360,6 +3419,28 @@ impl Song {
     /// bar's first beat, its length in beats).
     pub fn bar_info(&self, beat: f64) -> (i64, f64, f64) {
         bar_at(self.bar_len(), &self.sig_changes, beat)
+    }
+
+    /// `beat` in bars from 0, as the ruler counts them, the time signature changes with it: 2.5 is
+    /// the middle of the third bar.
+    pub fn bar_of(&self, beat: f64) -> f64 {
+        let (idx, start, len) = self.bar_info(beat);
+        idx as f64 + (beat - start) / len
+    }
+
+    /// The beat where bar `bar` (from 0, a part of one too) begins: `bar_of` the other way round.
+    pub fn bar_beat(&self, bar: f64) -> f64 {
+        beat_at(self.bar_len(), &self.sig_changes, bar)
+    }
+
+    /// `beat` as the bar, the beat in it and the sixteenth in that, each from 0, as the ruler counts
+    /// (`widgets::bbs_parts` says how it is rounded).
+    pub fn bbs(&self, beat: f64) -> (i64, i64, i64) {
+        let ticks = craft_midi::PPQ as f64;
+        let beat = if beat.is_finite() { (beat.max(0.0) * ticks).round() / ticks } else { 0.0 };
+        let (bar, start, len) = self.bar_info(beat);
+        let (over, beats, six) = crate::widgets::bbs_parts(beat - start, len);
+        (bar + over, beats, six)
     }
 
     /// The arrangement's grid lines for a grid of `grid` beats, to snap to.

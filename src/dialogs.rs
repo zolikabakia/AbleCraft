@@ -1372,7 +1372,7 @@ mod lock_free_tests {
         h.frame(vec![], &mut view);
         h.frame(vec![], &mut view);
         let at = h.rect_of(egui::Id::new(("cb_nudge", 1i32))).expect("Nudge Up").center();
-        let press = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+        let press = crate::testui::button(at, true);
         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
         h.frame(vec![press], &mut view);
         drop(view);

@@ -1094,7 +1094,8 @@ impl App {
             let ti = self.insert_track(TrackKind::Midi);
             first_new.get_or_insert(ti);
             let end = part.notes.iter().map(|n| n.start + n.len).fold(0.0f64, f64::max);
-            let len = ((end / bar).ceil().max(1.0)) * bar;
+            // (to a bar line: in the Arrangement the ones drawn there)
+            let len = if arrange { self.song.bar_lines().ceil(end) } else { ((end / bar).ceil().max(1.0)) * bar };
             let name = if f.parts.len() == 1 && (part.name.is_empty() || part.name.starts_with("Channel")) { stem.clone() } else { part.name.clone() };
             let t = &mut self.song.tracks[ti];
             if !name.is_empty() {

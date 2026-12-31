@@ -199,7 +199,7 @@ mod tests {
         for k in 1..=5 {
             h.frame(vec![Event::PointerMoved(at + vec2(6.0 * k as f32, 0.0))], &mut view);
         }
-        h.frame(vec![Event::PointerButton { pos: at + vec2(30.0, 0.0), button: PointerButton::Primary, pressed: false, modifiers: Default::default() }], &mut view);
+        h.frame(vec![crate::testui::button(at + vec2(30.0, 0.0), false)], &mut view);
         drop(view);
         assert!(seen.hovered, "{seen:?}");
         assert!(seen.clicks >= 2 && seen.doubles == 1, "two clicks, one double-click: {seen:?}");

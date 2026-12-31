@@ -131,14 +131,52 @@ fn field_focus(ui: &mut egui::Ui, id: Id, resp: &egui::Response) -> (bool, Optio
 /// The most bars a position or length field goes to (four digits fit its first part).
 const MAX_BARS: f64 = 9999.0;
 
-/// A control-bar field's bar, beat and sixteenth for `beat` (counted from 1 for a position, from
-/// 0 for a length): from whole MIDI ticks, as every other display reads them. Its own floors
-/// read 3.9999999 beats as '1.4.4' where the rest read '2.1.1', and typed edits started there
-/// (#730).
-fn field_parts(beat: f64, bl: f64, length: bool) -> [i64; 3] {
-    let off = if length { 0 } else { 1 };
-    let (bars, beats, six) = crate::widgets::bbs_parts(beat, bl);
-    [bars + off, beats + off, six + off]
+/// What a control-bar field counts in: a place in the Arrangement in its bars, as the ruler does past
+/// time signature changes too (#1320), or a length in plain bars of the Set's first signature.
+enum Bars<'a> {
+    Place(&'a crate::model::Song),
+    Length(f64),
+}
+
+impl Bars<'_> {
+    /// The field's bar, beat and sixteenth for `beat` (counted from 1 for a place, from 0 for a
+    /// length): from whole MIDI ticks, as every other display reads them. Its own floors read
+    /// 3.9999999 beats as '1.4.4' where the rest read '2.1.1', and typed edits started there (#730).
+    fn parts(&self, beat: f64) -> [i64; 3] {
+        let ((bars, beats, six), off) = match self {
+            Bars::Place(s) => (s.bbs(beat), 1),
+            Bars::Length(bl) => (crate::widgets::bbs_parts(beat, *bl), 0),
+        };
+        [bars + off, beats + off, six + off]
+    }
+
+    /// The beat those parts stand for: `parts` the other way round.
+    fn beat(&self, [bars, beats, six]: [f64; 3]) -> f64 {
+        match self {
+            Bars::Place(s) => s.bar_beat(bars - 1.0) + beats - 1.0 + (six - 1.0) * 0.25,
+            Bars::Length(bl) => bars * bl + beats + six * 0.25,
+        }
+    }
+
+    /// `beat` moved by `steps` whole bars, as far into its bar as it was (in a shorter bar, at most
+    /// its last sixteenth).
+    fn moved(&self, beat: f64, steps: f64) -> f64 {
+        match self {
+            Bars::Place(s) => {
+                let (bar, start, _) = s.bar_info(beat);
+                let to = s.bar_beat((bar as f64 + steps).max(0.0));
+                to + (beat - start).min(s.bar_info(to).2 - 0.25).max(0.0)
+            }
+            Bars::Length(bl) => beat + steps * bl,
+        }
+    }
+
+    /// A typed "bar.beat.sixteenth", or fewer parts of it, as a beat.
+    fn parse(&self, s: &str) -> Option<f64> {
+        let off = if matches!(self, Bars::Length(_)) { 0.0 } else { 1.0 };
+        let b = self.beat(typed_parts(s, off)?);
+        (b >= 0.0).then_some(b)
+    }
 }
 
 /// A "bar . beat . sixteenth" field whose three numbers change separately, like the original:
@@ -147,11 +185,9 @@ fn field_parts(beat: f64, bl: f64, length: bool) -> [i64; 3] {
 /// `reset` is what a double-click on any part sets (position and loop start: bar 1; loop
 /// length: 4 bars).
 #[allow(clippy::too_many_arguments)]
-fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, bl: f64, length: bool, editable: bool, reset: f64) -> (Option<f64>, Option<egui::Response>) {
+fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, bars: &Bars, editable: bool, reset: f64) -> (Option<f64>, Option<egui::Response>) {
     let b = beat.max(0.0);
-    let off = if length { 0 } else { 1 };
-    let parts = field_parts(b, bl, length);
-    let unit = [bl, 1.0, 0.25];
+    let parts = bars.parts(b);
     let w = r.width() / 3.0;
     let mut out: Option<f64> = None;
     let mut hovered: Option<egui::Response> = None;
@@ -180,9 +216,14 @@ fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, b
             let size = if wide > room { (12.5 * room / wide).max(8.0) } else { 12.5 };
             p.text(pos2(x, r.center().y), Align2::RIGHT_CENTER, text, FontId::proportional(size), FIELD_TXT());
         }
-        let most = MAX_BARS * bl;
+        let most = bars.moved(0.0, MAX_BARS);
         if editable && steps != 0 {
-            out = Some((out.unwrap_or(b) + steps as f64 * unit[k]).clamp(0.0, most));
+            let (from, steps) = (out.unwrap_or(b), steps as f64);
+            out = Some(match k {
+                0 => bars.moved(from, steps),
+                1 => from + steps,
+                _ => from + steps * 0.25,
+            }.clamp(0.0, most));
         }
         // a double-click on any part resets the field (the person's wish; click one part and
         // type, or drag it, as before)
@@ -195,9 +236,8 @@ fn bbs_field(ui: &mut egui::Ui, p: &egui::Painter, id: Id, r: Rect, beat: f64, b
             if let Some(n) = s.trim().parse::<i64>().ok().filter(|n| n.abs() <= 1_000_000) {
                 let mut v = parts;
                 v[k] = n;
-                let nb = (v[0] - off) as f64 * bl + (v[1] - off) as f64 + (v[2] - off) as f64 * 0.25;
-                out = Some(nb.clamp(0.0, most));
-            } else if let Some(nb) = parse_bbs(&s, bl, 1.0, length) {
+                out = Some(bars.beat(v.map(|n| n as f64)).clamp(0.0, most));
+            } else if let Some(nb) = bars.parse(&s) {
                 // a whole position typed into one part still works
                 out = Some(nb.clamp(0.0, most));
             }
@@ -262,17 +302,13 @@ pub fn parse_tempo(s: &str) -> Option<f64> {
     s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(clamp_tempo)
 }
 
-/// Reads "bar.beat.sixteenth" (dots, commas, spaces or colons between; missing parts count as 1)
-/// as a position in beats. `len` makes it a length instead (parts count from 0).
-pub fn parse_bbs(s: &str, bar_len: f64, beat_len: f64, len: bool) -> Option<f64> {
+/// Reads "bar.beat.sixteenth" (dots, commas, spaces or colons between); missing parts are `off`.
+fn typed_parts(s: &str, off: f64) -> Option<[f64; 3]> {
     let parts: Vec<f64> = s.split(['.', ',', ' ', ':']).filter(|p| !p.is_empty()).map(|p| p.trim().parse::<f64>().ok().filter(|v| v.is_finite() && v.abs() <= 1e6)).collect::<Option<_>>()?;
     if parts.is_empty() || parts.len() > 3 {
         return None;
     }
-    let off = if len { 0.0 } else { 1.0 };
-    let g = |i: usize| parts.get(i).copied().unwrap_or(off) - off;
-    let v = g(0) * bar_len + g(1) * beat_len + g(2) * 0.25;
-    (v >= 0.0).then_some(v)
+    Some([0, 1, 2].map(|i| parts.get(i).copied().unwrap_or(off)))
 }
 
 /// A toggle drawn as a small button: orange when on.
@@ -671,7 +707,7 @@ impl App {
         self.hint(&fresp, "Follow", "When on, the timeline and clip editor scroll along so the play position stays in view (Shift+Alt+F).");
         let pf = at2(36.0, 94.0);
         let shown = if self.rv.playing { self.rv.beat } else { self.start_marker };
-        let (pnew, presp) = bbs_field(ui, &p, Id::new("cb_pos"), pf, shown, bl, false, !self.rv.playing, 0.0);
+        let (pnew, presp) = bbs_field(ui, &p, Id::new("cb_pos"), pf, shown, &Bars::Place(&self.song), !self.rv.playing, 0.0);
         if let Some(b) = pnew {
             self.set_position(b);
         }
@@ -757,7 +793,7 @@ impl App {
         self.hint(&sxresp, "Session Record", "Records a new clip into the selected MIDI track's next empty slot (Ctrl+Shift+F9).");
         if !hide_loop {
         let ls = at2(396.0, 94.0);
-        let (lsnew, lsresp) = bbs_field(ui, &p, Id::new("cb_loopstart"), ls, self.song.loop_start, bl, false, true, 0.0);
+        let (lsnew, lsresp) = bbs_field(ui, &p, Id::new("cb_loopstart"), ls, self.song.loop_start, &Bars::Place(&self.song), true, 0.0);
         if let Some(b) = lsnew {
             self.song.loop_start = b;
             self.changed();
@@ -788,7 +824,7 @@ impl App {
         self.map_menu(&poresp);
         self.hint(&poresp, "Punch-Out", "When on, notes played after the loop end are not recorded.");
         let ll = at2(574.0, 94.0);
-        let (llnew, llresp) = bbs_field(ui, &p, Id::new("cb_looplen"), ll, self.song.loop_len, bl, true, true, 4.0 * bl);
+        let (llnew, llresp) = bbs_field(ui, &p, Id::new("cb_looplen"), ll, self.song.loop_len, &Bars::Length(bl), true, 4.0 * bl);
         if let Some(b) = llnew.filter(|b| *b >= 0.25) {
             self.song.loop_len = b;
             self.changed();
@@ -1264,13 +1300,15 @@ mod typing_tests {
     #[test]
     fn typed_positions_and_lengths() {
         // 4/4: a bar is 4 beats
-        assert_eq!(parse_bbs("1.1.1", 4.0, 1.0, false), Some(0.0));
-        assert_eq!(parse_bbs("9.1.1", 4.0, 1.0, false), Some(32.0));
-        assert_eq!(parse_bbs("3,2,3", 4.0, 1.0, false), Some(8.0 + 1.0 + 0.5));
-        assert_eq!(parse_bbs("5", 4.0, 1.0, false), Some(16.0));
-        assert_eq!(parse_bbs("4.0.0", 4.0, 1.0, true), Some(16.0));
-        assert_eq!(parse_bbs("0.2.0", 4.0, 1.0, true), Some(2.0));
-        assert_eq!(parse_bbs("abc", 4.0, 1.0, false), None);
+        let song = crate::model::Song::empty();
+        let (place, length) = (Bars::Place(&song), Bars::Length(4.0));
+        assert_eq!(place.parse("1.1.1"), Some(0.0));
+        assert_eq!(place.parse("9.1.1"), Some(32.0));
+        assert_eq!(place.parse("3,2,3"), Some(8.0 + 1.0 + 0.5));
+        assert_eq!(place.parse("5"), Some(16.0));
+        assert_eq!(length.parse("4.0.0"), Some(16.0));
+        assert_eq!(length.parse("0.2.0"), Some(2.0));
+        assert_eq!(place.parse("abc"), None);
         assert_eq!(bbs_text(32.0 + 1.5, 4.0, false), "9.2.3");
     }
 }
@@ -1288,9 +1326,10 @@ mod typed_value_tests {
         for bad in ["nan", "NaN", "inf", "-inf"] {
             assert_eq!(parse_tempo(bad), None, "{bad}");
         }
-        assert_eq!(parse_bbs("2.1.1", 4.0, 1.0, false), Some(4.0));
+        let song = crate::model::Song::empty();
+        assert_eq!(Bars::Place(&song).parse("2.1.1"), Some(4.0));
         for bad in ["nan", "inf.1.1", "1e300", "99999999999999999999.1.1", "1.1.1e9"] {
-            assert_eq!(parse_bbs(bad, 4.0, 1.0, false), None, "{bad}");
+            assert_eq!(Bars::Place(&song).parse(bad), None, "{bad}");
         }
     }
 
@@ -1298,11 +1337,13 @@ mod typed_value_tests {
     /// displays do: 3.9999999 beats in 4/4 is '2.1.1', not '1.4.4' (#730).
     #[test]
     fn the_fields_read_positions_as_the_other_displays_do() {
-        assert_eq!(field_parts(3.999_999_9, 4.0, false), [2, 1, 1]);
-        assert_eq!(field_parts(3.999_999_9, 4.0, true), [1, 0, 0], "a length");
-        assert_eq!(field_parts(5.25, 4.0, false), [2, 2, 2]);
-        let shown = crate::widgets::fmt_pos(3.999_999_9, 4.0);
-        let [a, b, c] = field_parts(3.999_999_9, 4.0, false);
+        let song = crate::model::Song::empty();
+        let place = Bars::Place(&song);
+        assert_eq!(place.parts(3.999_999_9), [2, 1, 1]);
+        assert_eq!(Bars::Length(4.0).parts(3.999_999_9), [1, 0, 0], "a length");
+        assert_eq!(place.parts(5.25), [2, 2, 2]);
+        let shown = crate::widgets::fmt_pos(&song, 3.999_999_9);
+        let [a, b, c] = place.parts(3.999_999_9);
         assert_eq!(format!("{a}. {b}. {c}"), shown, "the same as the other displays");
     }
 }
@@ -1344,7 +1385,7 @@ mod status_overview_tests {
 #[cfg(test)]
 mod craft_target_tests {
     use crate::app::App;
-    use egui::{Event, PointerButton, vec2};
+    use egui::{Event, vec2};
 
     #[test]
     fn the_control_bars_targets_are_named_and_answer_clicks_and_drags() {
@@ -1364,7 +1405,7 @@ mod craft_target_tests {
         let m = h.find("Metronome").unwrap();
         h.click(m.center(), false, &mut view);
         let t = h.find("Tempo").unwrap().center();
-        let b = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let b = crate::testui::button;
         h.frame(vec![Event::PointerMoved(t)], &mut view);
         h.frame(vec![b(t, true)], &mut view);
         for k in 1..=6 {

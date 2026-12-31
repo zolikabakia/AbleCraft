@@ -785,7 +785,7 @@ mod pad_volume_tests {
             h.frame(vec![], &mut view);
             h.frame(vec![], &mut view);
             let k = h.rect_of(Id::new(("kitknob", d.uid, 0usize, 0usize))).expect("the pad's Volume knob").center();
-            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let button = crate::testui::button;
             h.frame(vec![egui::Event::PointerMoved(k)], &mut view);
             h.frame(vec![button(k, true)], &mut view);
             for s in 1..=6 {

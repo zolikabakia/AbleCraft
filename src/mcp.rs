@@ -332,7 +332,9 @@ impl Studio {
 
     pub(crate) fn info(&self) -> Value {
         let s = &self.song;
-        let bars = s.arrangement_end() / s.bar_len().max(1e-9);
+        // (as the ruler counts them, past time signature changes too - #1341)
+        let bars = s.bar_of(s.arrangement_end());
+        let placed = |a: &ArrClip| (s.bar_of(a.start), s.bar_of(a.start + a.len) - s.bar_of(a.start));
         // (a clip's steady pan: its Pan envelope when that is one level, as set_clip makes it)
         let pan = |c: &Clip| c.envelopes.iter().find(|l| l.target == AutoTarget::Pan).filter(|l| l.points.windows(2).all(|w| (w[0].value - w[1].value).abs() < 1e-6)).and_then(|l| l.points.first()).map(|p| (p.value * 2.0 - 1.0) as f64);
         let tracks: Vec<Value> = s
@@ -349,16 +351,18 @@ impl Studio {
                     "session_clips": t.slots.iter().enumerate().filter_map(|(k, c)| c.as_ref().map(|c| json!({"scene": k, "name": c.name, "bars": crate::model::clip_end(c) / s.bar_len(), "notes": c.notes.len(), "audio": c.is_audio(), "gain_db": c.gain_db, "pan": pan(c)}))).collect::<Vec<_>>(),
                     // (numbered in order on the track, from 0: the `clip` number set_clip_notes and
                     // set_clip take; fades in beats)
-                    "arrangement_clips": t.arrangement.iter().enumerate().map(|(k, a)| json!({"clip": k, "bar": a.start / s.bar_len(), "bars": a.len / s.bar_len(), "name": a.clip.name, "notes": a.clip.notes.len(), "audio": a.clip.is_audio(), "fade_in": a.fade_in, "fade_out": a.fade_out, "gain_db": a.clip.gain_db, "pan": pan(&a.clip)})).collect::<Vec<_>>(),
+                    "arrangement_clips": t.arrangement.iter().enumerate().map(|(k, a)| json!({"clip": k, "bar": placed(a).0, "bars": placed(a).1, "name": a.clip.name, "notes": a.clip.notes.len(), "audio": a.clip.is_audio(), "fade_in": a.fade_in, "fade_out": a.fade_out, "gain_db": a.clip.gain_db, "pan": pan(&a.clip)})).collect::<Vec<_>>(),
                 })
             })
             .collect();
         json!({
             "tempo": s.tempo,
-            // (a bar's length in beats, for the fades and notes given in beats)
+            // (a bar's length in beats, for the fades and notes given in beats; and where in the
+            // Arrangement it changes)
             "beats_per_bar": s.bar_len(),
+            "signature_changes": s.sig_changes.iter().map(|c| json!({"bar": s.bar_of(c.beat), "signature": format!("{}/{}", c.num, c.den), "beats_per_bar": s.bar_info(c.beat).2})).collect::<Vec<_>>(),
             "key": KEYS[(s.key as usize) % 12],
-            "scale": if s.scale == 1 { "minor" } else { "major" },
+            "scale": s.scale_name().to_lowercase(),
             "length_bars": bars,
             // (as it plays, through the Song Tempo lane - #1083)
             "length_seconds": crate::model::secs_between(s, 0.0, s.arrangement_end()),
@@ -412,14 +416,12 @@ impl Studio {
                     s.key = k as _;
                 }
                 if let Some(sc) = text("scale") {
-                    s.scale = match sc.trim().to_ascii_lowercase().as_str() {
-                        "major" => 0,
-                        "minor" => 1,
-                        _ => return Err(format!("{sc}: a scale is major or minor")),
-                    };
+                    // (any scale the Set can have, by the name set_info gives it - #1342)
+                    let k = crate::model::SCALES.iter().position(|x| x.0.eq_ignore_ascii_case(sc.trim()));
+                    s.scale = k.ok_or_else(|| format!("{sc}: a scale is one of {}", crate::model::SCALES.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))? as _;
                     s.scale_on = true;
                 }
-                Ok(format!("Tempo {} BPM, key {} {}.", s.tempo, KEYS[(s.key as usize) % 12], if s.scale == 1 { "minor" } else { "major" }))
+                Ok(format!("Tempo {} BPM, key {} {}.", s.tempo, KEYS[(s.key as usize) % 12], s.scale_name().to_lowercase()))
             }),
             "add_track" => {
                 let kind = if text("kind").as_deref() == Some("audio") { TrackKind::Audio } else { TrackKind::Midi };
@@ -507,8 +509,9 @@ impl Studio {
                 let notes = parse_notes(a)?;
                 let scene = a.get("scene").and_then(Value::as_u64);
                 self.edit(|s| {
-                    let bar = s.bar_len();
-                    let mut c = Clip::midi(&cname, s.tracks[ti].color, bars * bar);
+                    // (in the Arrangement, bars as they are there)
+                    let long = |bars: f64| at_bar.filter(|_| scene.is_none()).map_or(bars * s.bar_len(), |b| s.bar_beat(b.max(0.0) + bars) - s.bar_beat(b.max(0.0)));
+                    let mut c = Clip::midi(&cname, s.tracks[ti].color, long(bars));
                     c.notes = notes;
                     let count = c.notes.len();
                     match (scene, at_bar) {
@@ -523,9 +526,9 @@ impl Studio {
                         }
                         (None, Some(b)) => {
                             let b = b.max(0.0);
-                            let start = b * bar;
+                            let start = s.bar_beat(b);
                             // (it ends by the Arrangement's last bar)
-                            let len = length_bars.unwrap_or(bars).clamp(0.25, (MAX_BAR + 1.0 - b).max(0.25)) * bar;
+                            let len = long(length_bars.unwrap_or(bars).clamp(0.25, (MAX_BAR + 1.0 - b).max(0.25)));
                             // only the time the new clip takes is cleared, as comping does: clips
                             // that reach past it are cut at its edges and keep the rest
                             let (removed, cut) = covered(&s.tracks[ti].arrangement, start, start + len);
@@ -749,7 +752,12 @@ impl Studio {
                 // (held to 256 bars as add_clip does: 1e12 was taken - #495)
                 let bars = f("bars").filter(|b| b.is_finite() && *b >= 0.25).map(|b| b.min(256.0));
                 self.edit(|s| {
-                    let bar = s.bar_len();
+                    // (an Arrangement clip's bars as long as they are where it lies, and the room
+                    // it has there)
+                    let lies = arr.filter(|_| scene.is_none()).and_then(|k| s.tracks[ti].arrangement.get(k)).map(|a| a.start);
+                    let (bar, from) = lies.map_or((s.bar_len(), 0.0), |b| (s.bar_info(b).2, s.bar_of(b)));
+                    let long = bars.map(|b| lies.map_or(b * bar, |at| s.bar_beat(from + b) - at));
+                    let last = s.bar_beat(MAX_BAR + 1.0);
                     let t = &mut s.tracks[ti];
                     let c = match (scene, arr) {
                         (Some(sc), _) => t.slots.get_mut(sc).and_then(|c| c.as_mut()).ok_or(format!("track {ti} has no clip in scene {sc}"))?,
@@ -768,24 +776,24 @@ impl Studio {
                     }
                     c.notes.extend(new);
                     c.notes.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));
-                    if let Some(b) = bars {
-                        crate::model::set_clip_len(c, b * bar);
+                    if let Some(l) = long {
+                        crate::model::set_clip_len(c, l);
                     }
                     let mut said = format!("{} {count} notes in {} ({} in all).", if add { "Added" } else { "Wrote" }, c.name, c.notes.len());
                     // (an Arrangement clip given bars plays them there too: its place in the
                     // Arrangement kept its old length, so notes past it were never heard - #740;
                     // what it then covers is cleared or cut, as add_clip does)
-                    if let (Some(b), None, Some(k)) = (bars, scene, arr) {
+                    if let (Some(long), None, Some(k)) = (long, scene, arr) {
                         let arrv = &mut t.arrangement;
                         let mut me = arrv.remove(k);
                         let start = me.start;
-                        let room = ((MAX_BAR + 1.0) * bar - start).max(0.25 * bar);
+                        let room = (last - start).max(0.25 * bar);
                         // (what it plays from its Start marker and where it is placed in it, to its end)
-                        let len = if me.clip.looping { b * bar } else { (crate::model::clip_end(&me.clip) - me.clip.start_marker - me.offset).max(0.25 * bar) }.min(room);
+                        let len = if me.clip.looping { long } else { (crate::model::clip_end(&me.clip) - me.clip.start_marker - me.offset).max(0.25 * bar) }.min(room);
                         me.len = len;
                         let (removed, cut) = covered(arrv, start, start + len);
                         t.put_clip(me);
-                        said.push_str(&format!(" It plays {} bars in the Arrangement", len / bar));
+                        said.push_str(&format!(" It plays {} bars in the Arrangement", s.bar_of(start + len) - s.bar_of(start)));
                         if removed > 0 {
                             said.push_str(&format!("; replaced {removed} clip{} it now covers", if removed == 1 { "" } else { "s" }));
                         }
@@ -856,7 +864,7 @@ impl Tools for Studio {
             tool("new_set", "New Set", "Replace the Set with an empty one.", object(json!({"tempo": num("BPM")}), &[]), Effect::Replaces),
             tool("load_demo", "Load demo", "Replace the Set with a demo: \"3-minute\" (default) or \"small\".", object(json!({"which": choice("3-minute (default) or small", &["3-minute", "small"])}), &[]), Effect::Replaces),
             tool("open_set", "Open Set", "Replace the Set with a saved one (.ablecraft or a Live Set .als) from the MCP folder.", object(json!({"path": string("the file's name inside the MCP folder (a subfolder may be given: mixes/song.ablecraft)")}), &["path"]), Effect::Replaces),
-            tool("set_tempo_key", "Tempo and key", "Set the tempo, key (C, C#, ... B) and scale (major or minor).", object(json!({"tempo": num("BPM"), "key": string("C, C#, D ... B"), "scale": string("major or minor")}), &[]), Effect::Edits),
+            tool("set_tempo_key", "Tempo and key", "Set the tempo, key (C, C#, ... B) and scale (major, minor, Dorian, ... as set_info names it).", object(json!({"tempo": num("BPM"), "key": string("C, C#, D ... B"), "scale": string("major, minor, or another scale by its name")}), &[]), Effect::Edits),
             tool("add_track", "Add track", "Add a track with an instrument (a preset name such as \"Sub Bass\", or a drum kit) and effects.", object(json!({"name": string("its name"), "kind": choice("midi (default) or audio", &["midi", "audio"]), "sound": string("an instrument or drum kit preset"), "effects": {"type": "array", "items": {"type": "string"}, "description": "effect presets or device kinds"}}), &[]), Effect::Edits),
             tool("add_device", "Add device", "Add an instrument or effect (preset name or device kind) at the end of a track's chain.", object(json!({"track": int("track number"), "device": string("preset name or device kind")}), &["track", "device"]), Effect::Edits),
             tool("set_device_control", "Set a control", "Set one control of a track's device (an error lists the control ids).", object(json!({"track": int("track number"), "device": int("device number on the track, from 0"), "control": string("control id"), "value": num("the value, in the control's own units")}), &["track", "device", "control", "value"]), Effect::Edits),
@@ -1288,7 +1296,7 @@ mod tests {
         st.song.tracks[ft].frozen = Some(Box::new(st.song.tracks[ft].clone()));
         assert!(st.run("add_device", &json!({"track": ft, "device": "Room Reverb"})).unwrap_err().contains("frozen"));
         st.song.tracks.remove(ft);
-        // a scale is major or minor: anything else is refused, not taken as major (#367)
+        // a name that is no scale is refused, not taken as major (#367)
         assert!(st.run("set_tempo_key", &json!({"scale": "aeolian"})).is_err());
         assert!(st.run("set_tempo_key", &json!({"scale": " Minor "})).unwrap().contains("minor"));
         st.run("add_track", &json!({"name": "Keys"})).unwrap();

@@ -1521,7 +1521,7 @@ mod stretch_tests {
                 _ => egui::Id::new("cp_wbpm"),
             };
             let at = h.rect_of(id).unwrap_or_else(|| panic!("{what}: not shown")).center();
-            let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let button = |pressed| crate::testui::button(at, pressed);
             if what == "drag" {
                 h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
                 h.frame(vec![button(true)], &mut view);
@@ -1649,7 +1649,7 @@ mod arp_tests {
             app.sel.set_notes(vec![0, 1, 2]);
             frame(&mut app, &mut h, vec![]);
             let at = h.rect_of(egui::Id::new("cp_pitchbox")).expect("the Pitch box").center();
-            let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let button = crate::testui::button;
             frame(&mut app, &mut h, vec![egui::Event::PointerMoved(at)]);
             frame(&mut app, &mut h, vec![button(at, true)]);
             for k in 1..=6 {
@@ -1762,7 +1762,7 @@ mod arp_tests {
 /// button became a click target, named as an enabled button).
 #[cfg(test)]
 mod greyed_button_tests {
-    use egui::{Event, PointerButton, pos2};
+    use egui::{Event, pos2};
 
     /// Clicks the Set button drawn with `enabled` and returns (clicked, disabled in the tree).
     fn click_set(enabled: bool) -> (bool, bool) {
@@ -1772,7 +1772,7 @@ mod greyed_button_tests {
         let area = egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(300.0, 100.0));
         let (mut clicked, mut disabled) = (false, false);
         let at = pos2(20.0 + 50.0 - 13.0, 10.0 + 7.5);
-        let b = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let b = |pressed| crate::testui::button(at, pressed);
         let frames = [vec![], vec![Event::PointerMoved(at)], vec![b(true)], vec![b(false)], vec![]];
         for (k, events) in frames.into_iter().enumerate() {
             crate::craftui::root_input(&ctx);

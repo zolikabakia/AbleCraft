@@ -280,7 +280,7 @@ mod point_drag_tests {
     }
 
     fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
-        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+        crate::testui::button(pos, pressed)
     }
 
     #[test]

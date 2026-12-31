@@ -92,7 +92,7 @@ pub fn show(ui: &mut egui::Ui, id: egui::Id, clip: Rect, name: &str, frame: Mete
 /// mixer's fader is dragged across its meter).
 #[cfg(test)]
 mod tests {
-    use egui::{Event, PointerButton, Rect, pos2, vec2};
+    use egui::{Event, Rect, pos2, vec2};
 
     #[test]
     fn the_craft_meter_is_named_and_lets_clicks_through() {
@@ -111,7 +111,7 @@ mod tests {
         h.frame(vec![], &mut view);
         assert!(h.find("Output Meter").is_some(), "the meter is named in the tree: {:?}", h.labels());
         let at = r.center();
-        let b = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let b = |pressed| crate::testui::button(at, pressed);
         h.frame(vec![Event::PointerMoved(at)], &mut view);
         h.frame(vec![b(true)], &mut view);
         h.frame(vec![b(false)], &mut view);

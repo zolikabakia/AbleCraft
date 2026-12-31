@@ -442,7 +442,7 @@ mod zone_field_tests {
     fn drag(app: &mut App, ctx: &egui::Context, k: &mut usize, d: &Device, nd: &mut Device, field: usize, dx: f32) {
         let (s, e) = frame(app, ctx, *k, d, nd, vec![]);
         let at = if field == 0 { s.center() } else { e.center() };
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         let steps: Vec<Vec<egui::Event>> = vec![
             vec![egui::Event::PointerMoved(at)],
             vec![button(at, true)],

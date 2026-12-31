@@ -280,6 +280,33 @@ fn a_new_set_starts_with_no_recording() {
     assert_eq!(app.song.tracks[a].arrangement.len(), 1, "the take is in the Set Undo brings back");
 }
 
+/// An assistant's open_set, new_set or load_demo that is refused leaves the recording running:
+/// a file that isn't there, one that is no Set, a wrong argument (#1340). One that opens a Set
+/// ends it, the take kept in the Set before.
+#[test]
+fn a_set_an_assistant_cannot_open_ends_no_recording() {
+    let dir = crate::test_dir::TestDir::new("rec-1340");
+    crate::mcp_live::TEST_MCP_DIR.with(|d| *d.borrow_mut() = Some(dir.to_path_buf()));
+    std::fs::write(dir.join("no-set-1340.ablecraft"), "no Set").unwrap();
+    std::fs::write(dir.join("a-set-1340.ablecraft"), serde_json::to_string(&Song::empty()).unwrap()).unwrap();
+    let ask = |app: &mut App, name: &str, args: serde_json::Value| app.mcp_handle(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})).expect("an answer").to_string();
+    let (mut app, _, a) = recording(&dir, 4.0);
+    app.prefs.mcp_level = 3;
+    take(&mut app, a, None);
+    for (name, args) in [("open_set", serde_json::json!({"path": "typo-1340.ablecraft"})), ("open_set", serde_json::json!({"path": "no-set-1340.ablecraft"})), ("open_set", serde_json::json!({})), ("new_set", serde_json::json!({"tempo": "fast"})), ("load_demo", serde_json::json!({"which": "none"}))] {
+        let r = ask(&mut app, name, args.clone());
+        assert!(r.contains("isError\":true"), "{name} {args}: {r}");
+        let rt = app.engine.lock();
+        assert!(rt.playing && rt.takes.len() == 1 && app.song.tracks[a].arrangement.is_empty(), "{name} {args} ended the recording");
+    }
+    let r = ask(&mut app, "open_set", serde_json::json!({"path": "a-set-1340.ablecraft"}));
+    crate::mcp_live::TEST_MCP_DIR.with(|d| *d.borrow_mut() = None);
+    assert!(!r.contains("\"isError\":true") && app.song.tracks.is_empty() && !app.engine.lock().playing, "{r}");
+    app.finish_edit();
+    app.undo();
+    assert_eq!(app.song.tracks[a].arrangement.len(), 1, "the take is in the Set before");
+}
+
 /// A Set that finishes loading while a recording has begun isn't put in its place (#1264).
 #[test]
 fn a_set_still_loading_does_not_end_a_recording() {

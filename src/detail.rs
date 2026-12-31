@@ -1550,7 +1550,7 @@ impl App {
         p.rect_filled(r, 0.0, crate::theme::g(30));
         let len = clip.length.max(0.25);
         let tempo = self.song.tempo;
-        crate::arrange::draw_clip_body(&p, r.shrink2(vec2(0.0, 10.0)), &Clip { looping: false, ..clip.clone() }, len, tempo, mix(rgb(clip.color), Color32::WHITE, 0.2));
+        crate::arrange::draw_clip_body(&p, r.shrink2(vec2(0.0, 10.0)), clip, len, tempo, mix(rgb(clip.color), Color32::WHITE, 0.2));
         let b2x = |b: f64| r.left() + (b / len) as f32 * r.width();
         let x2b = |x: f32| ((x - r.left()) / r.width()) as f64 * len;
         if clip.warp {
@@ -3469,7 +3469,7 @@ mod note_press_tests {
         let ctx = egui::Context::default();
         let at = egui::pos2(600.0, 300.0);
         let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1200.0, 700.0));
-        let button = |pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = |pressed: bool| crate::testui::button(at, pressed);
         let mut out = vec![];
         for k in 0..frames {
             let events = match k {
@@ -3503,7 +3503,7 @@ mod note_press_tests {
             app.pr_preview = true;
             let ctx = egui::Context::default();
             let at = egui::pos2(x, 300.0);
-            let button = |pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let button = |pressed: bool| crate::testui::button(at, pressed);
             let mut out = vec![];
             for k in 0..up + 4 {
                 let events = match k {
@@ -3690,7 +3690,7 @@ mod envelope_drag_tests {
         // the last point sits a pixel or two past the right edge, at the top: grab it from inside
         let at = pos2(area.right() - 1.0, area.top() + 1.0);
         let to = pos2(area.right() - 1.0, area.center().y);
-        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let press = crate::testui::button;
         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
         h.frame(vec![press(at, true)], &mut view);
         // (the drag starts where the pointer is once it has moved far enough: still near the point)
@@ -3723,7 +3723,7 @@ mod envelope_drag_tests {
         let mut h = Harness::new(1200.0, 400.0);
         let points = |app: &App| app.song.tracks[a].arrangement[0].clip.envelopes[0].points.clone();
         let before = points(&app);
-        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let press = crate::testui::button;
         let click = |app: &mut App, h: &mut Harness, at: egui::Pos2| {
             let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
             h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
@@ -3975,7 +3975,7 @@ mod editor_use_tests {
     }
 
     fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
-        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+        crate::testui::button(pos, pressed)
     }
 
     fn click(app: &mut App, h: &mut Harness, at: egui::Pos2) {

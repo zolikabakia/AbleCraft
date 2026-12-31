@@ -84,10 +84,12 @@ progress and the Work list of every finding are in [`ISSUES(136).md`](../ISSUES(
 
 **Fix:** Make cycle14_tests' two functions pub(super). In note_tests call them, keeping only a small wrapper that sets the track names (and calls fix() again) and one that passes the clip name.
 
-### - [ ] 1410. The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048 (Low)
+### - [x] 1410. The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:54 UTC, commit `f6caacae` (Cycle 16 duplicate and filler check)
+- **Fixed:** 2026-12-31 01:04 UTC. `testui::button` makes the event, in the seven named places and the 34 older ones that wrote the same
+- **To verify:** the whole suite; `grep PointerButton::Primary src` finds only those with keys held
 
 `src/ride.rs:265`: Each is `Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }`, and about 25 older closures in the tests are the same. testui.rs has click() and click_label() but nothing for a press or release alone. #1316 covered only one module's three clicks. Example: Every new drag test brings its own copy; a change in egui's event has to be made in over 30 places.
 

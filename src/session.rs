@@ -369,10 +369,12 @@ impl App {
                 && let Some(c) = self.song.tracks[ti].slots.get(ps.slot).and_then(|c| c.as_ref()) {
                     drew = true;
                     if c.looping {
-                        let len = c.length.max(0.25);
+                        // (from its Start marker once, then round its loop - #1381)
+                        let passes = crate::model::ClipPasses::new(c, 0.0);
                         let el = (self.rv.clock - ps.origin).max(0.0);
-                        let pass = (el / len).floor() as i64 + 1;
-                        let prog = (el / len).fract() as f32;
+                        let k = passes.at(el);
+                        let (at, from, to) = passes.pass(k);
+                        let (pass, prog, len) = (k + 1, ((el - at) / (to - from)).clamp(0.0, 1.0) as f32, passes.round());
                         let cy = stop_top + STOP_H * 0.5;
                         tp.text(pos2(x + cw * 0.35, cy), Align2::CENTER_CENTER, pass.to_string(), small(), num_col);
                         let cc = pos2(x + cw * 0.59, cy);
@@ -400,7 +402,7 @@ impl App {
                         let beats = if (len - len.round()).abs() < 1e-6 { format!("{}", len.round() as i64) } else { format!("{len:.2}") };
                         tp.text(pos2(x + cw * 0.83, cy), Align2::CENTER_CENTER, beats, small(), num_col);
                     } else {
-                        let left = ((c.length - (self.rv.clock - ps.started_at)).max(0.0) * 60.0 / self.song.tempo) as i64;
+                        let left = ((crate::model::once_len(c) - (self.rv.clock - ps.started_at)).max(0.0) * 60.0 / self.song.tempo) as i64;
                         tp.text(pos2(st.left() + 2.0, st.center().y), Align2::LEFT_CENTER, format!("{}:{:02}", left / 60, left % 60), tiny(), TEXT());
                     }
                 }
@@ -2909,7 +2911,7 @@ mod menu_delete_tests {
 #[cfg(test)]
 mod header_drag_tests {
     use super::*;
-    use egui::{Event, PointerButton};
+    use egui::Event;
 
     #[test]
     fn a_dragged_track_lands_where_it_is_let_go() {
@@ -2937,7 +2939,7 @@ mod header_drag_tests {
         assert!(wa < 80.0, "A is narrow: {wa}");
         let from = h.rect_of(Id::new(("thead", a))).expect("A's name").center();
         let to = h.rect_of(Id::new(("thead", c))).expect("C's name").center();
-        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let ev = crate::testui::button;
         h.frame(vec![Event::PointerMoved(from)], &mut view);
         h.frame(vec![ev(from, true)], &mut view);
         for k in 1..=8 {
@@ -2955,7 +2957,7 @@ mod header_drag_tests {
 #[cfg(test)]
 mod mixer_solo_tests {
     use super::*;
-    use egui::{Event, PointerButton};
+    use egui::Event;
 
     #[test]
     fn the_mixers_solo_clears_the_returns_solos() {
@@ -2973,7 +2975,7 @@ mod mixer_solo_tests {
         h.frame(vec![], &mut view);
         h.frame(vec![], &mut view);
         let at = h.rect_of(Id::new(("solo", ua))).expect("the track's Solo in the mixer").center();
-        let ev = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let ev = |pressed| crate::testui::button(at, pressed);
         h.frame(vec![Event::PointerMoved(at)], &mut view);
         h.frame(vec![ev(true)], &mut view);
         h.frame(vec![ev(false)], &mut view);

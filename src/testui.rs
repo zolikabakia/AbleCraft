@@ -3,6 +3,11 @@
 
 use egui::{Event, PointerButton, Rect, pos2, vec2};
 
+/// The primary button pressed or let go at `pos`.
+pub fn button(pos: egui::Pos2, pressed: bool) -> Event {
+    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }
+}
+
 pub struct Harness {
     pub ctx: egui::Context,
     pub area: Rect,
@@ -10,6 +15,11 @@ pub struct Harness {
     nodes: Vec<(String, Rect)>,
     /// Every text painted on the last frame (painter text has no label in the tree).
     pub painted: Vec<String>,
+    /// The same texts, each with where it was painted.
+    pub placed: Vec<(String, Rect)>,
+    /// Every filled rectangle painted on the last frame, and every line.
+    pub rects: Vec<(Rect, egui::Color32)>,
+    pub lines: Vec<([egui::Pos2; 2], egui::Color32)>,
     /// How many shapes the last frame drew.
     pub shapes: usize,
     /// The labels of the widgets shown as picked (selected or toggled on) on the last frame.
@@ -25,7 +35,7 @@ impl Harness {
         // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
         // components - src/craftdrag.rs - which take no press without it)
         crate::craftui::install(&ctx);
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), rects: Vec::new(), lines: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -38,19 +48,15 @@ impl Harness {
         let mut out = self.ctx.run_ui(input, |ui| view(ui));
         out.textures_delta.clear();
         self.nodes.clear();
-        self.painted.clear();
+        self.placed.clear();
+        self.rects.clear();
+        self.lines.clear();
         self.picked.clear();
-        fn texts(s: &egui::Shape, into: &mut Vec<String>) {
-            match s {
-                egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
-                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, into)),
-                _ => {}
-            }
-        }
         self.shapes = out.shapes.len();
         for c in &out.shapes {
-            texts(&c.shape, &mut self.painted);
+            self.take_shape(&c.shape);
         }
+        self.painted = self.placed.iter().map(|p| p.0.clone()).collect();
         if let Some(u) = out.platform_output.accesskit_update {
             for (_, n) in u.nodes {
                 if let Some(l) = n.label().filter(|_| n.is_selected() == Some(true) || n.toggled() == Some(egui::accesskit::Toggled::True)) {
@@ -61,6 +67,27 @@ impl Harness {
                 }
             }
         }
+    }
+
+    fn take_shape(&mut self, s: &egui::Shape) {
+        match s {
+            egui::Shape::Text(t) => self.placed.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Rect(r) => self.rects.push((r.rect, r.fill)),
+            egui::Shape::LineSegment { points, stroke } => self.lines.push((*points, stroke.color)),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| self.take_shape(s)),
+            _ => {}
+        }
+    }
+
+    /// The primary button pressed at `from`, moved to `to` over a few frames, and let go there.
+    pub fn drag(&mut self, from: egui::Pos2, to: egui::Pos2, view: &mut impl FnMut(&mut egui::Ui)) {
+        self.frame(vec![Event::PointerMoved(from)], view);
+        self.frame(vec![button(from, true)], view);
+        for k in 1..=8 {
+            self.frame(vec![Event::PointerMoved(from + (to - from) * (k as f32 / 8.0))], view);
+        }
+        self.frame(vec![button(to, false)], view);
+        self.frame(vec![], view);
     }
 
     /// Where the widget labelled `label` was drawn on the last frame (a menu entry's label ends

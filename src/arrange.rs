@@ -107,15 +107,37 @@ fn arr_sel_col() -> Color32 {
     crate::theme::sel_or(Color32::from_rgb(176, 221, 235))
 }
 
-/// Draws a clip's notes or waveform into `body` (`len` beats starting at clip-local 0).
-pub fn draw_clip_body(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, tempo: f64, ink: Color32) {
-    draw_clip_body_at(p, body, clip, len, 0.0, tempo, ink)
+/// The lines where an Arrangement clip goes round its loop.
+pub(crate) fn seam_colour(clip: [u8; 3]) -> Color32 {
+    shade(rgb(clip), 0.7)
 }
 
-/// Like `draw_clip_body`, starting `offset` beats into the clip (split clips).
+/// Draws a clip's notes or waveform into `body`, as they lie on its own timeline from 0 to `len`
+/// beats (in its editors, whatever part of it plays).
+pub fn draw_clip_body(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, tempo: f64, ink: Color32) {
+    draw_clip_picture(p, body, clip, len, tempo, ink, &|x| Some(x), &[(0.0, 0.0, len)])
+}
+
+/// Draws a clip placed in the Arrangement into `body` as it plays there, for `len` beats from
+/// `offset` beats into it: from its Start marker, then round its loop (#1379: from 0 to its end
+/// over and over, so what lay under the playhead wasn't what was heard).
 pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, offset: f64, tempo: f64, ink: Color32) {
+    let passes = crate::model::ClipPasses::new(clip, offset);
+    let last = crate::model::clip_end(clip);
+    let heard = |b: f64| Some(crate::model::clip_pos(clip, offset + b)).filter(|b| *b < last);
+    // (only the passes on screen, and at most 256: a short loop in a very long clip has millions)
+    let beat = |x: f32| (x - body.left()) as f64 / body.width().max(1.0) as f64 * len;
+    let seen = p.clip_rect().x_range();
+    let shown: Vec<_> = (passes.at(beat(seen.min).clamp(0.0, len))..=passes.at(beat(seen.max).clamp(0.0, len))).take(256).map(|k| passes.pass(k)).collect();
+    draw_clip_picture(p, body, clip, len, tempo, ink, &heard, &shown)
+}
+
+/// The picture of both: `heard` is the clip's beat under a beat of `body` (none: nothing plays
+/// there), `passes` the stretches of the clip drawn - where in `body` it begins, from where to where
+/// in the clip.
+#[allow(clippy::too_many_arguments)]
+fn draw_clip_picture(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, tempo: f64, ink: Color32, heard: &dyn Fn(f64) -> Option<f64>, passes: &[(f64, f64, f64)]) {
     let px_per_beat = body.width() as f64 / len.max(0.001);
-    let l = clip.length.max(0.0625);
     if let Some(data) = clip.audio.as_ref().and_then(|a| a.data.as_ref()) {
         let mid = body.center().y;
         let half = body.height() * 0.45 * wave_zoom();
@@ -124,10 +146,8 @@ pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, o
         let x1 = body.right().min(p.clip_rect().right());
         let mut x = x0;
         while x < x1 {
-            let beat = (x - body.left()) as f64 / px_per_beat + offset;
-            let local = if clip.looping { beat.rem_euclid(l) } else { beat };
-            let frame = (crate::model::audio_secs(clip, local, tempo) * data.sr as f64) as usize;
-            if let Some(&(lo, hi)) = data.peaks.get(frame / PEAK_STEP) {
+            let frame = heard((x - body.left()) as f64 / px_per_beat).map(|b| (crate::model::audio_secs(clip, b, tempo) * data.sr as f64) as usize);
+            if let Some(&(lo, hi)) = frame.and_then(|f| data.peaks.get(f / PEAK_STEP)) {
                 p.line_segment([pos2(x, (mid - hi * half).max(top)), pos2(x, (mid - lo * half + 0.5).min(bot))], Stroke::new(1.0, ink));
             }
             x += 1.0;
@@ -146,16 +166,13 @@ pub fn draw_clip_body_at(p: &egui::Painter, body: Rect, clip: &Clip, len: f64, o
     let hi = clip.notes.iter().map(|n| n.pitch).max().unwrap_or(60) as f32;
     let range = (hi - lo + 1.0).max(8.0);
     let nh = (body.height() / range).clamp(1.5, 5.0);
-    let k0 = if clip.looping { (offset / l).floor() as usize } else { 0 };
-    let reps = if clip.looping { ((len + offset) / l).ceil() as usize } else { 1 };
-    for k in k0..reps.min(k0 + 256) {
-        let base = k as f64 * l - offset;
+    for &(at, from, to) in passes {
         for n in &clip.notes {
-            let s = base + n.start;
-            if s >= len || s < 0.0 || n.start >= l {
+            let s = at + n.start - from;
+            if s >= len || n.start < from - 1e-9 || n.start >= to {
                 continue;
             }
-            let e = (s + n.len.min(l - n.start)).min(len);
+            let e = (s + n.len.min(to - n.start)).min(len);
             let x = body.left() + (s * px_per_beat) as f32;
             let w = (((e - s) * px_per_beat) as f32).max(1.5);
             let y = body.bottom() - 2.0 - ((n.pitch as f32 - lo + 0.5) / range) * (body.height() - 4.0);
@@ -504,7 +521,6 @@ impl App {
             }
 
         let lp = painter.with_clip_rect(lanes_rect.intersect(timeline));
-        let first_bar = (x2b(lanes_left) / bar).floor().max(0.0);
         // lane backgrounds + grid
         for (tr, kind, ly, h) in &lanes {
             let r = Rect::from_min_max(pos2(lanes_left, *ly), pos2(lanes_right, ly + h - 1.0));
@@ -518,7 +534,7 @@ impl App {
             }
         }
         // grid lines from the bar the view starts in; bar lines follow time signature changes
-        let (_, mut b, _) = self.song.bar_info(first_bar.max(0.0) * bar);
+        let (_, mut b, _) = self.song.bar_info(x2b(lanes_left).max(0.0));
         // (a grid of bars is whole bars in every signature - #1282)
         let step = if grid < 1.0 { 1.0 } else if grid >= bar - 1e-9 { f64::INFINITY } else { grid };
         let mut guard = 0;
@@ -684,19 +700,11 @@ impl App {
                 // loop seams
                 // (from the first pass on screen, and at most 512: a short loop in a very long
                 // clip has millions)
-                if ac.clip.looping && ac.clip.length < ac.len {
-                    let step = ac.clip.length.max(0.25);
-                    let vis = ((x2b(lanes_left) - ac.start) / step).floor().max(1.0);
-                    let mut k = vis * step;
-                    let mut drawn = 0;
-                    while k < ac.len - 1e-6 && drawn < 512 {
-                        let x = b2x(ac.start + k);
-                        if x > lanes_right {
-                            break;
-                        }
-                        lp.line_segment([pos2(x, hr.bottom()), pos2(x, r.bottom())], Stroke::new(1.0, shade(col, 0.7)));
-                        k += step;
-                        drawn += 1;
+                if ac.clip.looping {
+                    let passes = crate::model::ClipPasses::new(&ac.clip, ac.offset);
+                    let first = passes.at((x2b(lanes_left) - ac.start).max(0.0)).max(1);
+                    for x in (first..first + 512).map(|k| passes.pass(k).0).take_while(|b| *b < ac.len - 1e-6).map(|b| b2x(ac.start + b)).take_while(|x| *x <= lanes_right) {
+                        lp.line_segment([pos2(x, hr.bottom()), pos2(x, r.bottom())], Stroke::new(1.0, seam_colour(ac.clip.color)));
                     }
                 }
                 // a frozen track's clips are tinted icy blue
@@ -1217,7 +1225,7 @@ impl App {
                     if self.arr_sel != sel {
                         self.arr_sel = sel;
                         self.start_marker = a;
-                        self.status = format!("Time selection: {} to {}", crate::controlbar::bbs_text(a, bar, false), crate::controlbar::bbs_text(b, bar, false));
+                        self.status = format!("Time selection: {} to {}", crate::widgets::fmt_pos(&self.song, a), crate::widgets::fmt_pos(&self.song, b));
                     }
                 }
                 Drag::TimeSel { .. } => {
@@ -1805,7 +1813,7 @@ impl App {
             if let Some((a, b)) = comp
                 && b > a + 1e-6 {
                     self.song.tracks[ti].comp_take(k, a, b);
-                    self.status = format!("{name}: bars {:.0} to {:.0} comped into the track", a / bar + 1.0, b / bar + 1.0);
+                    self.status = format!("{name}: bars {:.0} to {:.0} comped into the track", self.song.bar_of(a) + 1.0, self.song.bar_of(b) + 1.0);
                     self.changed();
                 }
             self.hint(&resp, &name, "A take lane: drag across part of it (or click one of its clips) to put that part into the track's main lane - comping. Its lit parts are the ones the track plays from this take. Right-click to comp it all or delete it.");
@@ -1866,22 +1874,31 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         painter.rect_filled(strip, 0.0, WIN());
         painter.rect_filled(tr_r, 0.0, PANEL());
         painter.line_segment([tr_r.left_top(), tr_r.right_top()], Stroke::new(1.0, crate::theme::g(24)));
-        let spb = 60.0 / self.song.tempo.max(1.0);
-        let px_per_sec = self.arr_zoom as f64 / spb;
+        // (as it plays, through the tempo lane, each tick counted on from the one before; how far
+        // apart they are by the tempo where the view begins - #1378)
+        use crate::model::{beat_after, secs_between, tempo_at};
+        let left = x2b(lanes_left).max(0.0);
+        let px_per_sec = self.arr_zoom as f64 * tempo_at(&self.song, left).unwrap_or(self.song.tempo).max(1.0) / 60.0;
         let step = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0].into_iter().find(|s| s * px_per_sec >= 64.0).unwrap_or(1200.0);
         let tp = painter.with_clip_rect(tr_r);
-        let first = ((x2b(lanes_left) * spb) / step).floor().max(0.0) * step;
-        let mut s = first;
-        while b2x(s / spb) < lanes_right {
-            let x = b2x(s / spb);
+        let gone = secs_between(&self.song, 0.0, left);
+        let mut s = (gone / step).ceil() * step;
+        let mut at = beat_after(&self.song, left, s - gone);
+        // (a tempo lane can bring the ticks closer further on: at most one for two pixels)
+        let mut room = (tr_r.width() / 2.0) as usize;
+        while b2x(at) < lanes_right && room > 0 {
+            room -= 1;
+            let x = b2x(at);
+            let next = beat_after(&self.song, at, step);
             tp.line_segment([pos2(x, tr_r.top() + 2.0), pos2(x, tr_r.top() + 8.0)], Stroke::new(1.0, DIM()));
             // small ticks in between
             for k in 1..5 {
-                let xs = b2x((s + step * k as f64 / 5.0) / spb);
+                let xs = b2x(beat_after(&self.song, at, step * k as f64 / 5.0));
                 tp.line_segment([pos2(xs, tr_r.top() + 2.0), pos2(xs, tr_r.top() + 4.0)], Stroke::new(1.0, crate::theme::g(80)));
             }
             tp.text(pos2(x + 3.0, tr_r.center().y + 1.0), Align2::LEFT_CENTER, fmt_ruler_time(s, self.time_fmt), tiny(), TEXT());
             s += step;
+            at = next;
         }
         let x = b2x(self.start_marker);
         if x >= lanes_left && x <= lanes_right {
@@ -2541,7 +2558,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         let t = self.song.track(tr);
                         t.map(|t| target.format(t, target.denorm(t, q.value).unwrap_or(q.value))).unwrap_or_default()
                     };
-                    let title = format!("{} at {}", name, fmt_pos(q.beat, self.song.bar_len()));
+                    let title = format!("{} at {}", name, fmt_pos(&self.song, q.beat));
                     self.hint(&pres, &title, &format!("{text}. Drag to move; double-click or right-click to delete."));
                 }
             }
@@ -3410,7 +3427,7 @@ mod clip_drag_view_tests {
         let x_of = |beat: f64| la.left() + ((beat - scroll) as f32) * zoom;
         // (by the title: a drag begun in the body selects time - #796)
         let start = egui::pos2(x_of(4.0), la.top() + 8.0);
-        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         k += 1;
         frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
         k += 1;
@@ -3466,7 +3483,7 @@ mod clip_drag_view_tests {
         for s in 1..=6 {
             path.push(egui::pos2(down.x + (x_of(6.0) - x_of(4.0)) * s as f32 / 6.0, down.y));
         }
-        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         k += 1;
         frame(&mut app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
         k += 1;
@@ -3500,7 +3517,7 @@ mod clip_drag_view_tests {
             frame(app, &ctx, k, vec![]);
             let (la, lb) = (lane_of(app, from), lane_of(app, to));
             let start = egui::pos2(la.left() + ((1.0 - app.arr_scroll as f64) as f32) * app.arr_zoom, la.center().y);
-            let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let button = crate::testui::button;
             k += 1;
             frame(app, &ctx, k, vec![egui::Event::PointerMoved(start)]);
             k += 1;
@@ -3565,7 +3582,7 @@ mod clip_drag_view_tests {
         let la = lane_of(&app, a);
         let x_of = |beat: f64| la.left() + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom;
         let start = egui::pos2(x_of(3.0), la.center().y);
-        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = crate::testui::button;
         frame(&mut app, &ctx, 2, vec![egui::Event::PointerMoved(start)]);
         frame(&mut app, &ctx, 3, vec![button(start, true)]);
         for s in 1..=4 {
@@ -3624,7 +3641,7 @@ mod ruler_click_tests {
         let lane = app.drop_zones.iter().find(|(_, t)| matches!(t, crate::app::DropTarget::ArrLane(i, _) if *i == a)).map(|(r, _)| *r).expect("the lane");
         // the beat ruler sits under the overview strip at the top of the view
         let at = egui::pos2(lane.left() + ((10.0 - app.arr_scroll as f64) as f32) * app.arr_zoom, OVERVIEW_H + RULER_H * 0.5);
-        let button = |pressed: bool| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = |pressed: bool| crate::testui::button(at, pressed);
         run(&mut app, 2, vec![egui::Event::PointerMoved(at)]);
         run(&mut app, 3, vec![button(true)]);
         run(&mut app, 4, vec![button(false)]);
@@ -3906,7 +3923,7 @@ mod menu_delete_tests {
         frame(&mut app, vec![]);
         let auto = frame(&mut app, vec![]).expect("the automation lane");
         let lane = lane_of(&app, 0);
-        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let press = crate::testui::button;
         let from = egui::pos2(x_of(&app, lane, 1.0), lane.top() + 6.0);
         let mut to = from;
         frame(&mut app, vec![egui::Event::PointerMoved(from)]);
@@ -4020,7 +4037,7 @@ mod menu_delete_tests {
             h.frame(vec![], &mut view);
             h.frame(vec![], &mut view);
             let mut at = h.rect_of(egui::Id::new(end)).expect("the loop's end").center();
-            let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let press = crate::testui::button;
             h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
             h.frame(vec![press(at, true)], &mut view);
             for _ in 0..9 {
@@ -4065,7 +4082,7 @@ mod menu_delete_tests {
             let lane = lane_of(&app, 0).left();
             let beat = if matches!(d, Drag::LoopEnd) { 12.0 } else { 4.0 };
             let at = egui::pos2(lane + ((beat - app.arr_scroll as f64) as f32) * app.arr_zoom + 1.0, 40.0);
-            let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let press = |pressed| crate::testui::button(at, pressed);
             let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
             h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
             h.frame(vec![press(true)], &mut view);
@@ -4219,7 +4236,7 @@ mod menu_delete_tests {
         let lane = lane_of(&app, 0);
         let at = egui::pos2(x_of(&app, lane, 2.0) + 4.0, OVERVIEW_H + RULER_H + LOOP_H * 0.5);
         let to = at + egui::vec2(app.arr_zoom * 1.5, 0.0);
-        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let press = crate::testui::button;
         let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
         h.frame(vec![press(at, true)], &mut view);
@@ -4346,7 +4363,7 @@ mod arr_edit_tests {
         let ppb = clip.width() / 4.0;
         let from = edge.center();
         let to = pos2(clip.left() + ppb * 7.0, from.y);
-        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let ev = crate::testui::button;
         draw(&mut app, &mut h, vec![Event::PointerMoved(from)]);
         draw(&mut app, &mut h, vec![ev(from, true)]);
         for k in 1..=6 {
@@ -4376,7 +4393,7 @@ mod arr_edit_tests {
         let edge = h.rect_of(Id::new(("arredge", uid, 0usize))).expect("its end");
         let ppb = clip.width() / 4.0;
         let from = edge.center();
-        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let ev = crate::testui::button;
         draw(&mut app, &mut h, vec![Event::PointerMoved(from)]);
         draw(&mut app, &mut h, vec![ev(from, true)]);
         for k in 1..=3 {
@@ -4681,7 +4698,7 @@ mod time_selection_tests {
     }
 
     fn drag(s: &mut S, from: egui::Pos2, to: egui::Pos2) {
-        let ev = |at, pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let ev = crate::testui::button;
         run(s, vec![Event::PointerMoved(from)]);
         run(s, vec![ev(from, true)]);
         for k in 1..=8 {
