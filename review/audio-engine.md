@@ -45,10 +45,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Flag a lost input in the handler, drop `input_stream` in `take_problems` and let the app reopen it.
 
-### - [ ] 1324. Exporting stems while any return is soloed gives silent files (High)
+### - [x] 1324. Exporting stems while any return is soloed gives silent files (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. A stem's Set has the returns' Solo off, and Cue mode with it. Looked at every place a render makes a Set of its own (`render_track`, the bounce and freeze helpers in editops.rs, Export): only this one still had it
+- **To verify:** `picks_tests::stems_are_heard_while_a_return_is_soloed`
 
 `src/engine.rs:7941`: `stem_song` clears Solo on the tracks and mutes the returns, but leaves `r.solo` on, so `Song::solo_heard` still sees a soloed return and turns every track's own output off. `render_track` was fixed for the same thing (#1122), this sibling was not. Example: Solo return A and export with 'Main mix and each track'. In each stem Set `any_ret` is true and `any_track` is false, so `heard` is all false, and `mix_out` runs with `off` set. The returns are muted too, so every track file is silence and the export still reports success.
 
@@ -162,10 +164,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Send Stop to ports leaving the list and Start or Continue to ports joining it, and send Stop directly when the engine is switched off.
 
-### - [ ] 1337. In a 5.1 Set, freezing, bouncing or consolidating a track with a Surround Panner bakes its place in the room into a stereo file (Medium)
+### - [x] 1337. In a 5.1 Set, freezing, bouncing or consolidating a track with a Surround Panner bakes its place in the room into a stereo file (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. A track rendered on its own is rendered outside the room (`surround` off), and Freeze, Bounce Track in Place and Flatten leave its Surround Panner on the track, with the panner's automation and clip envelopes. Found on the way: an envelope with a step (two points on one beat) lost it in what a render keeps (`heard_envelopes`); each point keeps its own value now
+- **To verify:** `picks_tests::a_frozen_track_keeps_its_place_in_the_room` (six channels before and after, with Keep on and off, with automation and with an envelope)
 
 `src/engine.rs:7997`: `render_track` takes the mixer's part out of the render but leaves `s.surround` on, so the panner's gains and the stereo fold-down are rendered in. Example: Main Out is 5.1 and a track is panned to the back of the room, then frozen. The render is the fold-down of its rear channels, with left and right partly mixed and at a lower level. The frozen track, which has no devices, plays that from the front speakers.
 

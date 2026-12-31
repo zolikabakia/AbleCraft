@@ -532,6 +532,13 @@ pub struct AudioRef {
     pub data: Option<Arc<AudioData>>,
 }
 
+/// The same file, with the same audio in memory (its samples aren't looked through).
+impl PartialEq for AudioRef {
+    fn eq(&self, o: &Self) -> bool {
+        self.path == o.path && self.data.as_ref().map(Arc::as_ptr) == o.data.as_ref().map(Arc::as_ptr)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LaunchMode {
     #[default]
@@ -560,7 +567,7 @@ pub enum FollowAction {
     Jump(usize),
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Clip {
     /// Clip envelopes (the clip view's Envelopes tab): drawn on the clip's own timeline (beats
     /// from its start) and looping with it. Volume scales the track's volume (1 = 100%); pan,
@@ -701,7 +708,7 @@ impl Clip {
 
 /// A clip placed on the arrangement timeline. `len` may exceed the clip's loop length
 /// (the clip then repeats) or be shorter (it is cut).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ArrClip {
     pub start: f64,
     pub len: f64,
@@ -732,6 +739,28 @@ impl ArrClip {
     /// `clip` placed at `start` for `len` beats, from its beginning, with no fades.
     pub fn new(start: f64, len: f64, clip: Clip) -> Self {
         Self { start, len, clip, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 }
+    }
+
+    /// The clip as a Session slot plays what is placed here: from where this piece begins in it to
+    /// where the piece ends, a looping clip round that stretch (#1373: the whole clip it was cut
+    /// from played). A piece longer than one pass keeps the clip's loop; its fades stay behind,
+    /// which a slot has none of.
+    pub fn into_session_clip(self) -> Clip {
+        let mut c = self.clip;
+        let (from, end) = (clip_pos(&c, self.offset), clip_end(&c));
+        let to = from + self.len;
+        if self.offset.abs() < 1e-9 && to > end - 1e-9 {
+            return c;
+        }
+        c.start_marker = from;
+        if to < end + 1e-9 {
+            if c.looping {
+                (c.loop_start, c.length) = (from, to);
+            } else {
+                c.end_marker = to;
+            }
+        }
+        c
     }
 
     /// Cuts the clip at `at` (inside it) into two pieces that play exactly as the whole did. A
@@ -784,7 +813,7 @@ pub struct SigChange {
     pub den: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Locator {
     pub beat: f64,
     pub name: String,
@@ -1187,7 +1216,7 @@ impl AutoTarget {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Device {
     pub uid: u64,
     pub kind: String,
@@ -1301,7 +1330,7 @@ impl PluginTag {
 /// One chain of a rack: its devices, its own volume, pan, mute and solo, and its zones - the
 /// notes (key range) and velocities that reach it, and the part of the rack's Chain Selector
 /// (0..127) it plays in, fading in and out over `sel_fade` at the edges.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Chain {
     pub name: String,
     pub devices: Vec<Device>,
@@ -1469,7 +1498,7 @@ pub const MAX_ZONE_FRAME: usize = 1 << 40;
 /// One sample of a Multi Sampler and where it plays: its keys and velocities (inclusive), the
 /// key it sounds at its own pitch, fine tuning (cents), level (dB), pan (-1..1) and whether it
 /// loops while the key is held.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Zone {
     pub sample: AudioRef,
     pub key_lo: u8,
@@ -1640,6 +1669,17 @@ impl Device {
         }
     }
 
+    /// Runs `f` on the device and on every one inside it, as `each_deep`, each with its name after
+    /// `prefix` and the racks it is in ("Rack \u{203A} Filter").
+    pub fn each_named(&self, prefix: &str, f: &mut dyn FnMut(&Device, &str)) {
+        let name = format!("{prefix}{}", self.display_name());
+        f(self, &name);
+        let inside = format!("{name} \u{203A} ");
+        for d in self.chains.iter().chain(&self.kit_returns).flat_map(|c| &c.devices) {
+            d.each_named(&inside, f);
+        }
+    }
+
     /// Takes away what ties the device, and every one inside it, to the Set it is in: the tracks
     /// they listen to, and the controls outside it their modulators move (their ids are other
     /// things in another Set - #1090). A modulator goes on moving the devices inside it.
@@ -1711,7 +1751,7 @@ pub enum TrackKind {
     Master,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Track {
     pub uid: u64,
     /// Its column's width in the Session View (dragged at the right edge of its title bar,
@@ -2853,7 +2893,7 @@ impl Track {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Scene {
     pub name: String,
     #[serde(default)]
@@ -2877,7 +2917,7 @@ impl Scene {
 /// The Main Out menus' name for a 5.1 mix.
 pub const SURROUND_OUT: &str = "5.1 (1-6)";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Song {
     /// Key Map mode's assignments: a computer key and the control it works.
     #[serde(default)]
@@ -2962,6 +3002,12 @@ pub struct Song {
     /// Scale awareness on/off (the purple control-bar toggle).
     #[serde(default = "yes")]
     pub scale_on: bool,
+}
+
+/// Whether a track's name is one it was given with its number ("3 Audio", "2 MIDI"), not one the
+/// person typed ("Room Audio" - #1375).
+pub fn is_default_name(name: &str) -> bool {
+    name.split_once(' ').is_some_and(|(n, kind)| n.parse::<u32>().is_ok() && matches!(kind, "Audio" | "MIDI"))
 }
 
 /// Which track a UI action means.
@@ -4127,7 +4173,7 @@ pub struct TimeChunk {
 
 /// A take lane: one recording pass (or a lane made with Insert Take Lane), its clips on the
 /// track's timeline, and the ranges (beats) currently comped from it into the main lane.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct TakeLane {
     pub name: String,
     #[serde(default)]
@@ -4201,6 +4247,13 @@ impl Track {
         self.takes.push(TakeLane { name: format!("Take {n}"), ..Default::default() });
         self.show_takes = true;
         self.takes.len() - 1
+    }
+
+    /// The take lanes go: the track's clips are now a render of what was comped, for good, and a
+    /// take put among them would play without the devices, or - a MIDI take - not at all (#1374).
+    pub fn drop_takes(&mut self) {
+        self.takes.clear();
+        self.show_takes = false;
     }
 
     /// Comping: `[a, b)` of take lane `lane` goes into the main lane in place of what was

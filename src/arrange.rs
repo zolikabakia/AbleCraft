@@ -2089,8 +2089,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
     /// Delete (the key, the Edit menu, a clip's menu): the notes being edited, else the
     /// Arrangement's time selection, else what is selected.
     pub fn delete_selection(&mut self) {
-        let notes = self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && !self.sel.notes().is_empty();
-        if !notes && self.delete_arr_range() {
+        if !self.notes_in_hand() && self.delete_arr_range() {
             return;
         }
         self.delete_selected();
@@ -2292,7 +2291,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             }
             // every device's controls, those inside racks too (named by their rack)
             for d in &t.devices {
-                device_auto_choices(&mut choices, d, "");
+                d.each_named("", &mut |d, name| device_auto_choices(&mut choices, d, name));
             }
             (
                 t.uid,
@@ -3258,17 +3257,11 @@ pub fn set_wave_zoom(z: f32) {
 
 /// An automation lane's choices for device `d` - each of its controls a lane can be kept by,
 /// the first 256 (`detail::mappable_controls`: past them the one-byte number wrapped round onto
-/// another control - #694) - and those of the devices in its racks' chains, named by the rack.
-fn device_auto_choices(choices: &mut Vec<(AutoTarget, String)>, d: &crate::model::Device, prefix: &str) {
+/// another control - #694). `name`: what to call it.
+fn device_auto_choices(choices: &mut Vec<(AutoTarget, String)>, d: &crate::model::Device, name: &str) {
     if let Some(info) = d.info() {
         for (pi, pinfo) in crate::detail::mappable_controls(info.params) {
-            choices.push((AutoTarget::Device { dev: d.uid, param: pi }, format!("{prefix}{}: {}", d.display_name(), pinfo.name)));
-        }
-    }
-    for c in &d.chains {
-        let p = format!("{prefix}{} \u{203A} ", d.display_name());
-        for cd in &c.devices {
-            device_auto_choices(choices, cd, &p);
+            choices.push((AutoTarget::Device { dev: d.uid, param: pi }, format!("{name}: {}", pinfo.name)));
         }
     }
 }
@@ -3290,7 +3283,7 @@ mod auto_choice_tests {
         let mut d = s.device("stereo_utility").unwrap();
         d.kind = id.into();
         let mut choices = vec![];
-        device_auto_choices(&mut choices, &d, "");
+        device_auto_choices(&mut choices, &d, "Many");
         assert_eq!(choices.len(), 256, "the first 256 controls");
         let mut targets: Vec<AutoTarget> = choices.iter().map(|c| c.0).collect();
         targets.dedup();

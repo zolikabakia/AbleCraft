@@ -187,6 +187,9 @@ impl App {
     }
 
     fn convert_source(&mut self) -> Option<Source> {
+        if self.clip_out_of_sight() {
+            return None;
+        }
         let src = self.clip_source(self.sel.clip()?)?;
         if !src.clip.is_audio() {
             self.notify("Select an audio clip to convert");

@@ -137,8 +137,7 @@ impl App {
             "create.midi_clip" => self.insert_empty_midi_clip(),
             "create.capture_midi" => self.capture_midi(),
             "create.fade" => {
-                let audio = matches!(self.sel.clip(), Some(ClipSel::Arr(ti, ci)) if self.song.tracks.get(ti).and_then(|t| t.arrangement.get(ci)).is_some_and(|a| a.clip.is_audio()));
-                if audio {
+                if self.can_create_fade() {
                     self.create_fade();
                 } else {
                     did = false;
@@ -291,14 +290,14 @@ impl App {
             // (only while working in the note editor with notes picked: else the key is left to
             // the others)
             "notes.toggle_active" => {
-                if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.toggle_notes_active()) {
+                if !(self.notes_in_hand() && self.toggle_notes_active()) {
                     return None;
                 }
             }
             // the selected Session clip's own commands (its right-click menu shows their keys)
             "clip.crop" | "clip.follow_chain" => {
                 // (with no Session clip picked the key is left to the key handler, as before)
-                let Some(ClipSel::Slot(t, s)) = self.sel.clip() else { return None };
+                let Some(ClipSel::Slot(t, s)) = self.shown_clip() else { return None };
                 if id == "clip.crop" {
                     if self.song.tracks.get(t).and_then(|tr| tr.slots.get(s)).and_then(|c| c.as_ref()).is_some_and(|c| c.is_audio()) {
                         return None;

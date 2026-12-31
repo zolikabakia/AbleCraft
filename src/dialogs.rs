@@ -284,7 +284,7 @@ impl App {
         }
     }
 
-    fn prefs_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn prefs_window(&mut self, ctx: &egui::Context) {
         // the page area's width and height (points), the same for every page
         const SETTINGS_PAGE: [f32; 2] = [560.0, 470.0];
         if !self.show_prefs {
@@ -490,9 +490,11 @@ impl App {
                             }
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
-                                if crate::craftdlg::button(ui, if self.engine.is_open() { "Turn audio off" } else { "Turn audio on" }) {
-                                    if self.engine.is_open() {
-                                        self.engine.close();
+                                // (Settings closed the engine alone: a take was lost, and the menu
+                                // still showed it on - #1394)
+                                if crate::craftdlg::button(ui, if self.audio_on { "Turn audio off" } else { "Turn audio on" }) {
+                                    if self.audio_on {
+                                        self.audio_off();
                                     } else {
                                         restart = Some(self.prefs.output_device.clone());
                                     }
@@ -635,7 +637,11 @@ impl App {
                                     changed = true;
                                 }
                             });
-                            ui.label(egui::RichText::new(format!("Autosaves go to {}", crate::prefs::autosave_dir().display())).color(DIM()).size(10.5));
+                            let place = match &self.recovery {
+                                Some(store) => format!("Autosaves go to {}", store.dir().display()),
+                                None => "No folder for autosaves could be opened: nothing is autosaved.".into(),
+                            };
+                            ui.label(egui::RichText::new(place).color(DIM()).size(10.5));
                             changed |= crate::craftdlg::toggle(ui, &mut self.prefs.ask_save_on_close, "Ask to save changes before closing, opening or starting a new set");
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
@@ -933,6 +939,7 @@ impl App {
             open = false;
         }
         if let Some(c) = restart {
+            self.audio_on = true;
             self.engine.restart(c);
             if let Some(e) = self.engine.error.take() {
                 self.notify(&e);

@@ -62,7 +62,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
-- #1375 (Medium): A track the person named themselves can be renamed when something is dropped on it
+- #1375 (Medium - fixed, not yet verified): A track the person named themselves can be renamed when something is dropped on it
 
 ## 1. CI workflows (2 Medium, 2 Low)
 
@@ -154,9 +154,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1324 (High): Exporting stems while any return is soloed gives silent files
-- #1337 (Medium): In a 5.1 Set, freezing, bouncing or consolidating a track with a Surround Panner bakes its place in the room into a stereo file
-- #1374 (Medium): After Bounce Track in Place on a MIDI track with take lanes, clicking a take lane can silence part of the track
+- #1324 (High - fixed, not yet verified): Exporting stems while any return is soloed gives silent files
+- #1337 (Medium - fixed, not yet verified): In a 5.1 Set, freezing, bouncing or consolidating a track with a Surround Panner bakes its place in the room into a stereo file
+- #1374 (Medium - fixed, not yet verified): After Bounce Track in Place on a MIDI track with take lanes, clicking a take lane can silence part of the track
 
 ## 81. Filters, gain and tuning in devices (3 Medium, 1 Low)
 
@@ -205,7 +205,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1340 (Medium - fixed, not yet verified): An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read
 - #1370 (High - fixed, not yet verified): MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in)
-- #1394 (High): Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes
+- #1394 (High - fixed, not yet verified): Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes
 
 ## 73. Tool arguments (1 Medium)
 
@@ -236,7 +236,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
-- #1349 (High): Autosave can be off for a whole run without the user knowing
+- #1349 (High - fixed, not yet verified): Autosave can be off for a whole run without the user knowing
 - #1352 (Low): Many Scala tuning files are refused as not being text
 - #1353 (Medium): "Save as Default Preset" on a hosted plug-in can't work on Windows
 - #1354 (Low): An older device preset whose sample is on a network path loses that path for good
@@ -272,15 +272,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
-- #1371 (High): Ctrl+X can silently delete notes that are not on screen instead of cutting the picked clip
-- #1372 (Medium): "Duplicate" in a note's right-click menu duplicates the whole clip, not the picked notes
-- #1373 (Medium): An Arrangement clip pasted into a Session slot loses its cut: it plays from the clip's beginning and at its full length
-- #1380 (Medium): A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself
-- #1382 (Low): A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo
-- #1383 (Medium): Some clip commands change an Arrangement clip that is not on screen while the Session View shows
-- #1385 (Low): The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars
-- #1392 (Low): Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo
-- #1393 (Medium): Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses
+- #1371 (High - fixed, not yet verified): Ctrl+X can silently delete notes that are not on screen instead of cutting the picked clip
+- #1372 (Medium - fixed, not yet verified): "Duplicate" in a note's right-click menu duplicates the whole clip, not the picked notes
+- #1373 (Medium - fixed, not yet verified): An Arrangement clip pasted into a Session slot loses its cut: it plays from the clip's beginning and at its full length
+- #1380 (Medium - fixed, not yet verified): A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself
+- #1382 (Low - fixed, not yet verified): A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo
+- #1383 (Medium - fixed, not yet verified): Some clip commands change an Arrangement clip that is not on screen while the Session View shows
+- #1385 (Low - fixed, not yet verified): The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars
+- #1392 (Low - fixed, not yet verified): Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo
+- #1393 (Medium - fixed, not yet verified): Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses
 
 ## 83. Song model checks and references (4 Medium)
 
@@ -296,7 +296,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1387 (Medium): Splitting a note exactly on a step in its expression gives the right half the wrong curve
-- #1395 (Medium): Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are
+- #1395 (Medium - fixed, not yet verified): Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are
 
 ## 90. Copies and stranded comments (13 Low)
 

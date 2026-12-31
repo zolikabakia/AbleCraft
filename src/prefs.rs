@@ -376,13 +376,31 @@ pub fn autosave_dir() -> PathBuf {
 /// Linux and macOS (before: a file held open on Windows, `/proc` on Linux, nothing on macOS).
 /// Copies older AbleCraft versions left (`Autosave-<number>.ablecraft`, `Autosave.ablecraft`)
 /// have no note, and are offered like the others once no other AbleCraft is running.
-pub fn open_recovery() -> Option<std::sync::Arc<craft_platform::autosave::RecoveryStore>> {
-    match craft_platform::autosave::RecoveryStore::open(autosave_dir()) {
-        Ok(store) => Some(std::sync::Arc::new(store)),
-        Err(e) => {
-            log::warn!("no autosave folder ({}): {e}", autosave_dir().display());
-            None
-        }
+///
+/// A chosen folder that can't be opened (a drive not plugged in) gives way to AbleCraft's own for
+/// this run; the second value says so, for a notice (#1349: autosave was off, and nothing said it).
+pub fn open_recovery() -> (Option<Recovery>, Option<String>) {
+    open_recovery_in(chosen_dir(2), app_dir().join("Autosave"))
+}
+
+type Recovery = std::sync::Arc<craft_platform::autosave::RecoveryStore>;
+
+pub(crate) fn open_recovery_in(chosen: Option<PathBuf>, own: PathBuf) -> (Option<Recovery>, Option<String>) {
+    let open = |dir: &PathBuf| {
+        craft_platform::autosave::RecoveryStore::open(dir.clone()).map(std::sync::Arc::new).map_err(|e| {
+            log::warn!("no autosave folder ({}): {e}", dir.display());
+            format!("{}: {e}", dir.display())
+        })
+    };
+    let lost = match chosen.as_ref().map(open) {
+        Some(Ok(store)) => return (Some(store), None),
+        Some(Err(e)) => Some(e),
+        None => None,
+    };
+    match (open(&own), lost) {
+        (Ok(store), None) => (Some(store), None),
+        (Ok(store), Some(e)) => (Some(store), Some(format!("The chosen autosave folder couldn't be opened ({e}). Until AbleCraft is started with it there again, autosaves go to {}.", own.display()))),
+        (Err(e), _) => (None, Some(format!("Autosave is off: its folder couldn't be opened ({e}). Save often, or choose another in Settings > File & Folder and start AbleCraft again."))),
     }
 }
 

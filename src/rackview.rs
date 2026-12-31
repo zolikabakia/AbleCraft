@@ -268,8 +268,11 @@ impl App {
                         nhi = v.max(lo);
                     } else {
                         let w = hi - lo;
-                        nlo = (v - off).clamp(0.0, 127.0 - w);
-                        nhi = nlo + w;
+                        // (a velocity zone begins at 1: at the left edge its low end was held
+                        // there and its high end wasn't, so it shrank every frame - #1393)
+                        let first = if mode == 2 { 1.0 } else { 0.0 };
+                        nlo = (v - off).min(127.0 - w).max(first);
+                        nhi = (nlo + w).min(127.0);
                     }
                     let (a, b) = (nlo.round() as u8, nhi.round() as u8);
                     if let Some(c) = chain_k.and_then(|k| nd.chains.get_mut(k)) {
@@ -1031,6 +1034,31 @@ mod overflow_tests {
         drop(view);
         assert!(h.rect_of(knob(0)).is_some(), "the first controls again");
         assert!(rack(&app).chains[0].devices[0].params[n - 1] > dv.params[n - 1], "the last control was turned");
+    }
+
+    /// A velocity zone dragged as a whole against the left edge, and held there, keeps its width; a
+    /// full one stays full (#1393).
+    #[test]
+    fn a_velocity_zone_keeps_its_width_at_the_edge() {
+        for (zone, from, want) in [((40, 80), 60.0, (1, 41)), ((1, 127), 64.0, (1, 127)), ((90, 100), 95.0, (1, 11))] {
+            let (mut app, mut h, ru) = shown(|_, r| {
+                r.chains = vec![Chain { name: "One".into(), vel_lo: zone.0, vel_hi: zone.1, ..Default::default() }];
+            });
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            assert!(h.click_label("Vel", &mut view), "{:?}", h.labels());
+            let track = h.rect_of(egui::Id::new(("rk_zone", ru, 0usize, 2u8))).expect("the velocity zone");
+            let at = egui::pos2(track.left() + track.width() * from / 127.0, track.center().y);
+            let b = crate::testui::button;
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![b(at, true)], &mut view);
+            for k in 0..30 {
+                h.frame(vec![egui::Event::PointerMoved(at - egui::vec2(track.width() + k as f32, 0.0))], &mut view);
+            }
+            h.frame(vec![b(at, false)], &mut view);
+            drop(view);
+            let c = &rack(&app).chains[0];
+            assert_eq!((c.vel_lo, c.vel_hi), want, "{zone:?}");
+        }
     }
 
     /// A zone one key wide opens to the side it is dragged, a zone at 0 too; a wide one moves the

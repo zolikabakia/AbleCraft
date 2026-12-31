@@ -48,10 +48,12 @@ progress and the Work list of every finding are in [`ISSUES(136).md`](../ISSUES(
 
 **Fix:** Read each drum branch's mixer into the pad's mix or chain, or name what is lost in the notes.
 
-### - [ ] 1349. Autosave can be off for a whole run without the user knowing (High)
+### - [x] 1349. Autosave can be off for a whole run without the user knowing (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:34 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. When the chosen folder can't be opened, this run's copies go to AbleCraft's own and a notice at the start says so; with neither, a notice says autosave is off, and saving a copy reports that it failed. Settings shows the folder in use
+- **To verify:** `picks_tests::autosave_says_when_its_folder_is_gone`
 
 `src/prefs.rs:383`: When the autosave folder can't be opened, `open_recovery` only writes a log line and returns None, and the autosave code in `src/app.rs:5256` then reports success with nothing written. Example: The autosave folder chosen in Settings is on an external drive that isn't plugged in. The program starts normally with autosave shown as on, then crashes after two hours of work, and there is no recovery copy.
 

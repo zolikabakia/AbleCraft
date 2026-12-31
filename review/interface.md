@@ -153,46 +153,56 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** In `live_key` and `record_played`, skip notes that begin before `rt.count_in_end`, or clip them to it.
 
-### - [ ] 1371. Ctrl+X can silently delete notes that are not on screen instead of cutting the picked clip (High)
+### - [x] 1371. Ctrl+X can silently delete notes that are not on screen instead of cutting the picked clip (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. Delete, Cut, Copy, Duplicate and the 0 key ask one question, `App::notes_in_hand`: notes are picked, the note editor is shown and has the keys. Paste of notes and the menus' ticks go by the same
+- **To verify:** `picks_tests::cut_takes_notes_only_in_the_note_editor`
 
 `src/app.rs:5596`: `copy` only checks that the detail mode is Clip, while Delete also checks that the panel is shown (`show_detail`) and has the focus (`pr_focus`). Example: Select notes in a clip, close the bottom panel, then press Ctrl+X to cut the selected clip. The clip stays, its selected notes disappear unseen, and Paste gives notes rather than the clip.
 
 **Fix:** Use the same condition as `delete_selected`.
 
-### - [ ] 1372. "Duplicate" in a note's right-click menu duplicates the whole clip, not the picked notes (Medium)
+### - [x] 1372. "Duplicate" in a note's right-click menu duplicates the whole clip, not the picked notes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. With notes in hand Duplicate copies them right after themselves and picks the copies, from the menu, Ctrl+D and the command
+- **To verify:** `picks_tests::duplicate_repeats_the_picked_notes`
 
 `src/detail.rs:2447`: The menu item, and Ctrl+D while editing notes, call `duplicate_selected` (src/app.rs:3705), which never looks at the note selection. Example: Pick four notes in the piano roll, right-click and choose Duplicate. The notes stay as they were, and a copy of the entire clip appears in the next slot (possibly with a new scene) or later in the Arrangement.
 
 **Fix:** When notes are being edited and picked, copy those notes directly after themselves.
 
-### - [ ] 1373. An Arrangement clip pasted into a Session slot loses its cut: it plays from the clip's beginning and at its full length (Medium)
+### - [x] 1373. An Arrangement clip pasted into a Session slot loses its cut: it plays from the clip's beginning and at its full length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. An Arrangement clip pasted into a slot plays the same piece: `ArrClip::into_session_clip` turns its cut into start and end markers (and keeps a looping clip's place in its loop). All three branches that put one in a slot use it
+- **To verify:** `picks_tests::a_piece_pasted_into_a_slot_plays_that_piece` (audio and MIDI, looping or not, cut or not)
 
 `src/app.rs:5822`: The Session branches of `paste` store only the inner clip and drop the Arrangement clip's `offset` and `len`. Example: Split an 8-bar audio clip at bar 5, copy the right half, switch to the Session View and paste it into a slot. The slot plays bars 1 to 8 rather than bars 5 to 8.
 
 **Fix:** Turn the offset and length into the clip's start and end markers when pasting into a slot.
 
-### - [ ] 1374. After Bounce Track in Place on a MIDI track with take lanes, clicking a take lane can silence part of the track (Medium)
+### - [x] 1374. After Bounce Track in Place on a MIDI track with take lanes, clicking a take lane can silence part of the track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. Bounce Track in Place and Flatten let go of the take lanes (`Track::drop_takes`); a freeze keeps them, as Unfreeze brings the clips back
+- **To verify:** `picks_tests::a_rendered_track_lets_go_of_its_takes`
 
 `src/app.rs:6022`: The track becomes audio but its take lanes keep their MIDI clips, and `comp_take` puts one in place of the bounced audio; `flatten_track` (around line 6504) leaves them too. Example: Record two MIDI takes on a track, Bounce Track in Place, then click a clip in the still visible take lane. The bounced audio in that range is replaced by a MIDI clip on an audio track, which makes no sound.
 
 **Fix:** Clear the take lanes, or refuse to comp them, once the bounce or flatten is permanent.
 
-### - [ ] 1375. A track the person named themselves can be renamed when something is dropped on it (Medium)
+### - [x] 1375. A track the person named themselves can be renamed when something is dropped on it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. `model::is_default_name`: a number, then the kind. Both places use it, for clips and for devices
+- **To verify:** `picks_tests::a_track_keeps_a_name_the_person_gave_it`
 
 `src/app.rs:3078`: `name_track_after` treats any name ending in " Audio" or " MIDI" as a default name, and `place_device` (around line 3999) does the same with " MIDI". Example: A track is named "Room Audio". Dropping kick.wav on it renames the track to something like "3 kick"; dropping an instrument on "Drums MIDI" loses that name too.
 
@@ -242,10 +252,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Map beats with `clip_pos` in the picture and place the seams where the loop really wraps.
 
-### - [ ] 1380. A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself (Medium)
+### - [x] 1380. A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. The Envelopes tab's chooser lists and finds devices at any depth, through `Device::each_named`, which the Arrangement's chooser uses too
+- **To verify:** `picks_tests::an_envelope_on_a_device_in_a_rack_can_be_cleared`
 
 `src/detail.rs:1182`: The Envelopes tab's Device chooser and its check at line 1149 look only at the track's own devices, while the engine plays envelopes in rack chains too and the Arrangement's chooser lists them (`device_auto_choices`). Example: Draw a filter cutoff envelope in a clip, then choose Group on that device. The envelope goes on moving the filter, but the Envelopes tab goes back to Clip Volume and no longer offers the device. The only way to stop the envelope is Clear All Envelopes, which takes the clip's others too.
 
@@ -262,46 +274,56 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Work it out from `clip_pos` and the loop span, and use `once_len` for one-shots.
 
-### - [ ] 1382. A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo (Low)
+### - [x] 1382. A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. At the root: a step is made only when the Set differs from the one before (`commit_now` compares them), so nothing that sets what is already set makes one, clears Redo or marks the Set as changed - whatever command it came from, scripts included
+- **To verify:** `picks_tests::an_edit_that_changes_nothing_is_no_step` (a mapped fader, the Monitor button, a tuning, the time signature)
 
 `src/app.rs:7718`: `set_mapping_value_on` always ends in `changed()`. The same mistake is in choosing what is already chosen: the Monitor button (src/arrange.rs:2788), the Track Tuning entries (src/session.rs around 1787 and 1796) and the time signature menu (src/arrange.rs around 1648). Example: Undo two edits, then a controller resends its current fader position, or the lit Monitor button is clicked. Nothing in the Set changes, but Redo is greyed out and the next Ctrl+Z appears to do nothing.
 
 **Fix:** Call `changed()` only when the value differs.
 
-### - [ ] 1383. Some clip commands change an Arrangement clip that is not on screen while the Session View shows (Medium)
+### - [x] 1383. Some clip commands change an Arrangement clip that is not on screen while the Session View shows (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. `App::clip_out_of_sight` guards Split, Bounce to New Track, the 0 key, Create Fade, Quantize, Loop Selection, Rename and Snap to Scale; what the Clip View shows may still be edited. Every use of `selected_clip` in app.rs, actions.rs, editops.rs, convert.rs, command_run.rs and menus.rs was looked at
+- **To verify:** `picks_tests::clip_commands_leave_a_clip_that_is_not_shown` (each command, with the clip shown and not)
 
 `src/app.rs:5865`: Delete, Cut, Copy and Duplicate are guarded by `clip_is_elsewhere`, but `split_at_marker`, `bounce_to_new_track` and the 0 key (activate or deactivate) are not. Example: Select a clip in the Arrangement with the marker inside it, press Tab to go to the Session View, then press Ctrl+E or 0. The hidden Arrangement clip is split or deactivated with nothing visible changing.
 
 **Fix:** Apply the same guard to these commands.
 
-### - [ ] 1393. Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses (Medium)
+### - [x] 1393. Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. The low end stops at 1, the lowest velocity saved, so the zone keeps its width
+- **To verify:** `rackview::overflow_tests::a_velocity_zone_keeps_its_width_at_the_edge` (dragged frame by frame)
 
 `src/rackview.rs:274`: The low end clamps to 0 but is saved as 1 while the high end stays at the width, so the next frame measures a zone one step smaller. Example: Zone 40-80 dragged left past the edge: frame 1 saves 1-40, frame 2 has w = 39 and saves 1-39, then 1-38, and so on. Within a second of holding, the chain answers almost no velocities. Just grabbing a full 1-127 zone and nudging it left also cuts its top.
 
 **Fix:** For the velocity mode clamp the move to 1..=127, or keep the width measured at the grab.
 
-### - [ ] 1394. Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes (High)
+### - [x] 1394. Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. The Settings button goes by the same switch as Options > Audio Engine On and turns it off through the same `audio_off`: the take ends in the Set, playback stops, hardware notes end. Found on the way: the audio came back by itself within three seconds of being turned off, as the screen's watch over a lost output opened it again; it leaves an output alone that was turned off
+- **To verify:** `picks_tests::settings_turn_the_audio_off_as_the_menu_does`
 
 `src/dialogs.rs:495`: The app's own `audio_on` flag also stays true, so the Options menu and the control bar still show the engine as on. Example: While recording, open Settings > Audio and click Turn audio off: the take is not put in the Set as #1261's fix does for the menu command, and external synth notes can hang. Options > Audio Engine On is still ticked, and choosing it turns the closed engine 'off' instead of on, so it takes a second click to get sound.
 
 **Fix:** Call `toggle_audio_engine()` (or a shared on/off function) here, and set `audio_on` when the engine is turned on again.
 
-### - [ ] 1395. Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are (Medium)
+### - [x] 1395. Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. The picked notes are scaled around the first of them
+- **To verify:** `stretching_picked_notes_leaves_them_in_place` in app.rs (x2 and /2, picked and not)
 
 `src/clippanel.rs:933`: Each note's start is multiplied from the clip's beat 0, not from the first selected note. Example: In a 4-bar clip select the notes of bar 3 (beats 8-12) and click x2: they land on beats 16-24, past the clip's end, and are not heard. With /2 they land on beats 4-6, on top of bar 2's notes.
 

@@ -7537,6 +7537,10 @@ impl Engine {
     }
 
     fn open(&mut self) -> Result<(), String> {
+        // (a test that switches the audio on opens no sound card of the computer it runs on)
+        if cfg!(test) {
+            return Err("tests play through no sound card".into());
+        }
         let host = cpal::default_host();
         let (chosen, missing) = match &self.choice {
             Some(name) => pick_device(host.output_devices().map_err(|e| e.to_string())?.map(|d| (d.description().map(|x| x.name().to_string()).unwrap_or_default(), d)), Some(name)),
@@ -7928,9 +7932,13 @@ pub fn stem_song(song: &Song, ti: usize) -> Song {
         }
         at = plan.audio_to.get(k).copied().flatten();
     }
+    // (a soloed return, or cueing, turned every track's own output off: the stems were silence -
+    // #1324, as #1122 in `render_track`)
     for r in &mut s.returns {
+        r.solo = false;
         r.mute = true;
     }
+    s.cue_mode = false;
     s.master.devices.clear();
     s.master.volume_db = 0.0;
     s.master.pan = 0.0;
@@ -7985,6 +7993,9 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
         r.mute = true;
     }
     s.cue_mode = false;
+    // (the plain stereo sound: in a 5.1 Set its Surround Panner's place in the room was in the
+    // render, folded down to two - #1337)
+    s.surround = false;
     s.master.devices.clear();
     s.master.volume_db = 0.0;
     s.master.pan = 0.0;

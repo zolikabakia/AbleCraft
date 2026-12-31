@@ -617,11 +617,15 @@ impl App {
             // frozen track's clips were checked after each of its commands)
             self.outside_edit = true;
             self.time_edit_settle = true;
+            let steps = self.history_pos();
             self.changed();
             self.settle_edits();
             self.commit_now();
             let title = if self.script.name.trim().is_empty() { "Script".to_string() } else { format!("Script: {}", self.script.name.trim()) };
-            self.name_last_step(title);
+            // (a run that left the Set as it was made no step to name)
+            if steps != self.history_pos() {
+                self.name_last_step(title);
+            }
             self.keep_selection();
             self.sel_scene = scene.and_then(|(id, t)| Some((self.song.scenes.iter().position(|s| s.id == id)?, t)));
             // (an assistant's run that ended after its MCP call: its step is the assistant's, so

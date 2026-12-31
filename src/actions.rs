@@ -114,7 +114,7 @@ impl App {
             self.changed();
             return;
         }
-        if let Some(ClipSel::Arr(t, i)) = self.sel.clip()
+        if let Some(ClipSel::Arr(t, i)) = self.shown_clip()
             && let Some(a) = self.song.tracks.get(t).and_then(|tr| tr.arrangement.get(i)) {
                 self.song.loop_start = a.start;
                 self.song.loop_len = a.len;
@@ -131,7 +131,7 @@ impl App {
                 self.renaming = Some((crate::app::Rename::Locator(i), self.song.locators[i].name.clone()));
                 return;
             }
-        if let Some(sel) = self.sel.clip()
+        if let Some(sel) = self.shown_clip()
             && let Some(c) = self.clip_ref(sel) {
                 self.renaming = Some((Rename::Clip(sel), c.name.clone()));
                 return;
@@ -243,13 +243,13 @@ impl App {
         }
     }
 
-    const QUANTS: [f64; 8] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+    const QUANTS: [f64; 9] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
 
     pub fn step_launch_quant(&mut self, dir: i32) {
         let cur = if self.song.quant > 0.0 { self.song.quant } else if self.saved_quant > 0.0 { self.saved_quant } else { 4.0 };
         // (from a value not in the list, the nearest one: a triplet steps from its neighbour)
         let i = Self::QUANTS.iter().enumerate().min_by(|a, b| (a.1.ln() - cur.ln()).abs().total_cmp(&(b.1.ln() - cur.ln()).abs())).map(|(i, _)| i).unwrap_or(5) as i32;
-        self.song.quant = Self::QUANTS[(i + dir).clamp(0, 7) as usize];
+        self.song.quant = Self::QUANTS[(i + dir).clamp(0, Self::QUANTS.len() as i32 - 1) as usize];
         self.changed();
     }
 
@@ -264,24 +264,30 @@ impl App {
     }
 
     pub fn toggle_audio_engine(&mut self) {
-        self.audio_on = !self.audio_on;
         if self.audio_on {
+            self.audio_off();
+        } else {
+            self.audio_on = true;
             self.engine.restart(self.prefs.output_device.clone());
             self.status = "Audio engine on.".into();
-        } else {
-            // (as Stop does it, with the takes put in the Set: it left them open, and the next
-            // recording went into them - #1261)
-            self.finish_recording();
-            self.stop();
-            {
-                let mut rt = self.engine.lock();
-                rt.stop();
-                // (every port and channel: nothing is left sounding with the engine off)
-                rt.release_midi_out(true);
-            }
-            self.engine.close();
-            self.status = "Audio engine off. Turn it back on from Options.".into();
         }
+    }
+
+    /// Switches the audio engine off, from the menu, the control bar or Settings.
+    pub(crate) fn audio_off(&mut self) {
+        self.audio_on = false;
+        // (as Stop does it, with the takes put in the Set: it left them open, and the next
+        // recording went into them - #1261)
+        self.finish_recording();
+        self.stop();
+        {
+            let mut rt = self.engine.lock();
+            rt.stop();
+            // (every port and channel: nothing is left sounding with the engine off)
+            rt.release_midi_out(true);
+        }
+        self.engine.close();
+        self.status = "Audio engine off. Turn it back on from Options.".into();
     }
 
     /// Save Set As Template: a copy of this Set in the User Library's Templates folder, where
@@ -312,6 +318,7 @@ impl App {
         let sel: std::collections::HashSet<usize> = self.sel.notes().iter().copied().collect();
         self.sel.set_notes((0..n).filter(|i| !sel.contains(i)).collect());
         self.detail = crate::app::DetailMode::Clip;
+        self.pr_focus = true;
     }
 
     /// Saves the current Set as the one File > New starts from.

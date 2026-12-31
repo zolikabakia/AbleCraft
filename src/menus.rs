@@ -275,9 +275,9 @@ impl App {
     // ------------------------------------------------------------ menus
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        let has_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).is_some();
+        let has_clip = self.shown_clip().and_then(|c| self.clip_ref(c)).is_some();
         let midi_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| !c.is_audio()).unwrap_or(false);
-        let arr_clip = matches!(self.sel.clip(), Some(ClipSel::Arr(..)));
+        let arr_clip = matches!(self.shown_clip(), Some(ClipSel::Arr(..)));
         let track_sel = matches!(self.sel.track(), TrackRef::Track(_));
         let cfg = egui::containers::menu::MenuConfig::new().style(light_menu);
         let bar_style = |s: &mut egui::Style| {
@@ -418,12 +418,9 @@ impl App {
         }
         let time_sel = self.view == crate::app::View::Arrange && self.arr_sel.is_some_and(|s| s.1 - s.0 > 1e-9);
         if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel || time_sel || self.sel.device().is_some()) {
-            // (the menu bar takes the note editor's focus: with the editor open and notes
-            // selected, the notes go - as Cut does - not the whole clip; else the Arrangement's
-            // time selection, as the Delete key - #798)
-            if !(self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes()) {
-                self.delete_selection();
-            }
+            // (the notes being edited, else the Arrangement's time selection, as the Delete key -
+            // #798)
+            self.delete_selection();
         }
         ui.separator();
         if item(ui, "Select All", &crate::commands::keys("edit.select_all"), midi_clip) {

@@ -239,10 +239,12 @@ impl Track {
             // and the beat it stands for there: the bends are cut from it below)
             let mut pts = vec![];
             // what the track plays from `p0` to `p1`: its lane's value at each end and its points between
+            // (each point with its own value: a step - two points on one beat - was read as one
+            // point, and came out as a ramp, as in the clips below)
             let of_track = |p0: f64, p1: f64| {
-                let own = track_lane.iter().flat_map(|l| l.points.iter()).map(|p| p.beat - at).filter(move |t| *t > p0 && *t < p1 - EPS);
-                let beats: Vec<f64> = [p0, p1 - EPS].into_iter().chain(own).collect();
-                beats.into_iter().map(move |t| (AutoPoint { beat: t, value: neutral(t), curve: 0.0 }, track_lane.map(|l| (p0, l, at + t))))
+                let own = track_lane.iter().flat_map(|l| l.points.iter()).map(|p| (p.beat - at, p.value)).filter(move |p| p.0 > p0 && p.0 < p1 - EPS);
+                let points: Vec<(f64, f32)> = [p0, p1 - EPS].into_iter().map(|t| (t, neutral(t))).chain(own).collect();
+                points.into_iter().map(move |(t, value)| (AutoPoint { beat: t, value, curve: 0.0 }, track_lane.map(|l| (p0, l, at + t))))
             };
             // where no clip plays
             let mut parts: Vec<(f64, f64)> = over.iter().map(|c| (c.start - at, c.start + c.len - at)).collect();
@@ -263,13 +265,13 @@ impl Track {
                     pts.extend(of_track(p0, p1));
                     continue;
                 };
-                let mut put = |t: f64| {
+                let mut put = |t: f64, own: Option<f32>| {
                     let el = t + at - c.start + c.offset;
                     let local = lane.beat_in_clip(crate::model::clip_pos(&c.clip, el), el);
-                    pts.push((AutoPoint { beat: t, value: lane.value_at(local), curve: 0.0 }, Some((p0, lane, local))));
+                    pts.push((AutoPoint { beat: t, value: own.unwrap_or_else(|| lane.value_at(local)), curve: 0.0 }, Some((p0, lane, local))));
                 };
-                put(p0);
-                put(p1 - EPS);
+                put(p0, None);
+                put(p1 - EPS, None);
                 if lane.unlinked > 0.0 {
                     // its points and either side of each of its own wraps, where they are heard
                     let u = lane.unlinked.max(0.0625);
@@ -283,12 +285,12 @@ impl Track {
                         for p in lane.points.iter().filter(|p| p.beat < u) {
                             let t = base + p.beat;
                             if t > p0 && t < p1 - EPS {
-                                put(t);
+                                put(t, Some(p.value));
                             }
                         }
                         if base > p0 + EPS {
-                            put(base - EPS);
-                            put(base);
+                            put(base - EPS, None);
+                            put(base, None);
                         }
                         k += 1.0;
                         passes += 1;
@@ -300,7 +302,7 @@ impl Track {
                     for t in arr_point_times(c, p.beat) {
                         let t = c.start + t - at;
                         if t > p0 && t < p1 - EPS {
-                            put(t);
+                            put(t, Some(p.value));
                         }
                     }
                 }
@@ -316,8 +318,8 @@ impl Track {
                             break;
                         }
                         if t > p0 + EPS {
-                            put(t - EPS);
-                            put(t);
+                            put(t - EPS, None);
+                            put(t, None);
                         }
                         el += span;
                         passes += 1;
@@ -660,6 +662,9 @@ impl App {
     /// every 1/16, 1/8, 1/4 or bar - each on its own pad of a drum kit (from C1 up) on a new
     /// MIDI track, with a MIDI clip that plays them back in order, in the same place.
     pub fn slice_to_new_midi_track(&mut self, by: usize) {
+        if self.clip_out_of_sight() {
+            return;
+        }
         let Some(sel) = self.sel.clip() else {
             self.notify("Select an audio clip to slice");
             return;
@@ -791,6 +796,9 @@ impl App {
     /// clip's own, in the same place and with the same timing (a copy of the clip playing its
     /// stem); the original clip is switched off, so together they sound as it did.
     pub fn separate_stems(&mut self) {
+        if self.clip_out_of_sight() {
+            return;
+        }
         let Some(sel) = self.sel.clip() else {
             self.notify("Select an audio clip to separate");
             return;
@@ -915,7 +923,7 @@ impl App {
             && (b - a).abs() > 1e-6 {
                 return Some((self.arr_sel_tracks(t0, t1), a.min(b).max(0.0), (b - a).abs()));
             }
-        if let Some(ClipSel::Arr(ti, k)) = self.sel.clip() {
+        if let Some(ClipSel::Arr(ti, k)) = self.shown_clip() {
             let c = self.song.tracks.get(ti)?.arrangement.get(k)?;
             return Some((vec![ti], c.start, c.len));
         }
@@ -1223,6 +1231,7 @@ mod tests {
         app.song.tracks[t].arrangement[0].clip.active = false;
         app.finish_edit();
         let (id, scenes) = (app.song.tracks[t].arrangement[0].clip.id, app.song.scenes.len());
+        app.view = View::Arrange;
         app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
         app.consolidate();
         assert_eq!(app.status, "No clips there to consolidate");
@@ -1660,6 +1669,7 @@ mod tests {
         let c = &mut app.song.tracks[t].arrangement[0].clip;
         (c.warp, c.gain_db) = (false, -6.0206);
         let quarters = SLICE_BY.iter().position(|s| s.1 == 1.0).unwrap();
+        app.view = View::Arrange;
         app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
         app.slice_to_new_midi_track(quarters);
         let kit = app.song.tracks[t + 1].devices.iter().find(|d| d.kind == "drum_kit").expect(&app.status);

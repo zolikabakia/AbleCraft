@@ -926,8 +926,10 @@ impl App {
             for (resp, k) in [(&x2, 2.0), (&d2, 0.5)] {
                 if resp.clicked() {
                     let all = self.sel.notes().is_empty();
+                    // (picked notes where they are, from the first of them - #1395)
+                    let from = if all { 0.0 } else { tgt.iter().map(|&i| nc.notes[i].start).fold(f64::MAX, f64::min) };
                     for &i in &tgt {
-                        nc.notes[i].start *= k;
+                        nc.notes[i].start = from + (nc.notes[i].start - from) * k;
                         nc.notes[i].len *= k;
                     }
                     if all {

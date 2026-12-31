@@ -370,6 +370,9 @@ pub struct App {
     /// committed
     unchecked_drag: bool,
     pub modified: bool,
+    /// `modified` as it was before the edit going on now (`commit_now` puts it back when that
+    /// edit changed nothing).
+    was_modified: bool,
     pub engine: Engine,
     pub rv: RtView,
     pub view: View,
@@ -890,7 +893,7 @@ impl App {
         // autosave is not a crash)
         // (craft-libs' recovery store: each run holds a file lock in the autosave folder, so a
         // copy whose run is gone is told from a running copy's on every system)
-        let recovery = if screenshot.is_none() { crate::prefs::open_recovery() } else { None };
+        let (recovery, no_folder) = if screenshot.is_none() { crate::prefs::open_recovery() } else { (None, None) };
         let recover = match (&recovery, open.is_none()) {
             (Some(store), true) => store.leftovers().into_iter().find(|e| e.meta.extension.eq_ignore_ascii_case("ablecraft")),
             _ => None,
@@ -924,6 +927,7 @@ impl App {
             outside_edit: false,
             unchecked_drag: false,
             modified: false,
+            was_modified: false,
             engine,
             rv: RtView::default(),
             view: if arrange { View::Arrange } else { View::Session },
@@ -1741,6 +1745,9 @@ impl App {
             && screenshot_free(&app) {
                 app.set_sample_dir(d);
             }
+        if let Some(why) = no_folder {
+            app.notify(&why);
+        }
         // (favorites kept the older ways get their keys - #861)
         app.migrate_favorites();
         // (the script that was in the Script window, not saved, when AbleCraft closed)
@@ -1803,6 +1810,9 @@ impl App {
         self.engine.sync_song(&self.song);
         self.engine_synced_frame = self.frame_count;
         self.dirty = false;
+        if !self.pending_commit {
+            self.was_modified = self.modified;
+        }
         self.pending_commit = true;
         self.modified = true;
         self.edit_gen += 1;
@@ -1927,6 +1937,15 @@ impl App {
             if std::mem::take(&mut self.unchecked_drag) && self.song.sanitize() {
                 self.engine.sync_song(&self.song);
             }
+            // (an edit that left the Set as it was is none, whatever made it: a control set to what
+            // it already was, the lit choice clicked again. Each had to look for itself, and new
+            // ones didn't: Redo went, and the next Undo did nothing - #1166, #1382, #1392)
+            if self.song == self.committed {
+                self.pending_commit = false;
+                self.controller_pending = false;
+                self.modified = self.was_modified;
+                return;
+            }
             // (the saved state was among the steps that could be redone: this new step lets go
             // of them, so it can't be reached again)
             if self.saved_pos.is_some_and(|p| p > self.history_pos()) {
@@ -1994,6 +2013,7 @@ impl App {
     /// place in the history is the state saved any more.
     pub fn changed_outside_history(&mut self) {
         self.modified = true;
+        self.was_modified = true;
         self.saved_pos = None;
     }
 
@@ -2073,7 +2093,7 @@ impl App {
     }
 
     /// Where in the history the Set is: steps let go plus steps kept.
-    fn history_pos(&self) -> usize {
+    pub(crate) fn history_pos(&self) -> usize {
         self.undo_dropped + self.undo.len()
     }
 
@@ -2732,6 +2752,9 @@ impl App {
 
     /// Moves selected (or all) notes of the selected MIDI clip onto the song's scale.
     pub fn snap_notes_to_scale(&mut self) {
+        if self.clip_out_of_sight() {
+            return;
+        }
         let sel = self.sel.notes().clone();
         let Some(c) = self.sel.clip() else { return };
         // (the key and scale only: not a copy of the whole Set - #66)
@@ -3077,7 +3100,7 @@ impl App {
     /// ("3 Audio", "2 MIDI"), the way the original names a track after what lands on it.
     pub fn name_track_after(&mut self, ti: usize, what: &str) {
         if let Some(t) = self.song.tracks.get_mut(ti)
-            && (t.name.ends_with(" Audio") || t.name.ends_with(" MIDI")) {
+            && crate::model::is_default_name(&t.name) {
                 t.name = format!("{} {what}", ti + 1);
             }
     }
@@ -3452,21 +3475,57 @@ impl App {
         true
     }
 
+    /// Whether the note editor is what is being worked in - shown, and the last place clicked - with
+    /// notes picked: Delete, Cut, Copy, Duplicate and 0 then mean those notes, not the clip. (Cut
+    /// and Copy asked less than Delete did, and took the notes of an editor that was closed -
+    /// #1371.)
+    pub(crate) fn notes_in_hand(&self) -> bool {
+        self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && !self.sel.notes().is_empty()
+    }
+
+    /// Puts `notes` into the clip `sel`, `at` beats later, and picks them.
+    fn put_notes(&mut self, sel: ClipSel, notes: &[Note], at: f64) {
+        if let Some(c) = self.clip_mut(sel) {
+            let base = c.notes.len();
+            c.notes.extend(notes.iter().map(|n| Note { start: n.start + at, ..*n }));
+            self.sel.set_notes((base..base + notes.len()).collect());
+        }
+        self.changed();
+    }
+
+    /// Duplicate in the note editor: the picked notes again, right after themselves.
+    fn duplicate_notes(&mut self) {
+        let Some(sel) = self.sel.clip() else { return };
+        let Some(c) = self.clip_ref(sel) else { return };
+        let notes: Vec<Note> = self.sel.notes().iter().filter_map(|&i| c.notes.get(i).copied()).collect();
+        let from = notes.iter().map(|n| n.start).fold(f64::MAX, f64::min);
+        let to = notes.iter().map(|n| n.start + n.len).fold(f64::MIN, f64::max);
+        if !notes.is_empty() {
+            self.put_notes(sel, &notes, to - from);
+        }
+    }
+
     /// The picked clip while the view that shows it is up. A pick outlives a switch between the
     /// Session View and the Arrangement, and Delete, Cut, Copy, Duplicate and Import Audio took a
     /// clip that wasn't on screen (#1270; #816 had this for Delete and Cut in the Arrangement
-    /// only).
+    /// only; #1383: Split, Bounce, Loop, Consolidate, Create Fade, Crop, Rename and 0).
     pub fn shown_clip(&self) -> Option<ClipSel> {
         self.sel.clip().filter(|c| matches!(c, ClipSel::Slot(..)) == (self.view == View::Session))
     }
 
     /// Whether the picked clip is in the other view, saying so when it is.
-    fn clip_is_elsewhere(&mut self) -> bool {
+    pub(crate) fn clip_is_elsewhere(&mut self) -> bool {
         let there = self.sel.clip().is_some() && self.shown_clip().is_none();
         if there {
             self.notify(&format!("The picked clip is in the {}: press Tab to go there, or pick something here.", if self.view == View::Session { "Arrangement" } else { "Session View" }));
         }
         there
+    }
+
+    /// `clip_is_elsewhere` for the commands on what a clip plays (quantize, slice, convert...),
+    /// which the Clip View shows whichever view is up: only a clip not open there is out of sight.
+    pub(crate) fn clip_out_of_sight(&mut self) -> bool {
+        !(self.detail == DetailMode::Clip && self.show_detail) && self.clip_is_elsewhere()
     }
 
     pub fn delete_selected(&mut self) {
@@ -3482,7 +3541,7 @@ impl App {
                 }
         // notes only while working in the note editor (left-over selected notes made Del delete
         // notes instead of the clip just picked in the grid)
-        if self.detail == DetailMode::Clip && self.show_detail && self.pr_focus && self.delete_selected_notes() {
+        if self.notes_in_hand() && self.delete_selected_notes() {
             return;
         }
         let session = self.view == View::Session;
@@ -3706,6 +3765,11 @@ impl App {
     }
 
     pub fn duplicate_selected(&mut self) {
+        // (the notes being edited: the whole clip was duplicated - #1372)
+        if self.notes_in_hand() {
+            self.duplicate_notes();
+            return;
+        }
         if self.clip_is_elsewhere() {
             return;
         }
@@ -4018,7 +4082,8 @@ impl App {
         if instrument {
             // a track still called "N MIDI" takes the instrument's name
             if let TrackRef::Track(ti) = r
-                && tr.name.ends_with(" MIDI") {
+                && tr.kind == TrackKind::Midi
+                && crate::model::is_default_name(&tr.name) {
                     tr.name = format!("{} {}", ti + 1, name);
                 }
             self.status = format!("Loaded {name} on {}", tr.name);
@@ -5259,7 +5324,7 @@ impl App {
 
     /// Writes this run's recovery copy of the Set (with its note: the Set's name and file).
     pub(crate) fn write_autosave(&mut self) -> Result<(), String> {
-        let Some(store) = self.recovery.clone() else { return Ok(()) };
+        let Some(store) = self.recovery.clone() else { return Err("no folder for autosaves could be opened (Settings > File & Folder)".into()) };
         self.autosave_rev += 1;
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
         let meta = craft_platform::autosave::RecoveryMeta { name, original: self.path.clone(), extension: "ablecraft".into(), revision: self.autosave_rev, protected: false };
@@ -5347,7 +5412,8 @@ impl App {
         for p in &problems {
             self.notify(p);
         }
-        let silent = !self.engine.is_open();
+        // (switched off, it stays off until it is switched on: it came back by itself seconds later)
+        let silent = self.audio_on && !self.engine.is_open();
         if silent && (lost || now - self.audio_retry_at >= 3.0) {
             self.audio_retry_at = now;
             let was_lost = lost || self.audio_lost;
@@ -5598,7 +5664,7 @@ impl App {
     // -------------------------------------------------------------- clipboard
 
     pub fn copy(&mut self, cut: bool) {
-        if self.detail == DetailMode::Clip && !self.sel.notes().is_empty()
+        if self.notes_in_hand()
             && let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
                 let mut notes: Vec<Note> = self.sel.notes().iter().filter_map(|i| c.notes.get(*i).copied()).collect();
                 let first = notes.iter().map(|n| n.start).fold(f64::MAX, f64::min);
@@ -5607,8 +5673,6 @@ impl App {
                 }
                 self.notify(&format!("Copied {} notes", notes.len()));
                 self.set_clipboard(Clipboard::Notes(notes));
-                // (the notes themselves - not "whatever is selected": from the menu bar the note
-                // editor has lost the focus, and the whole clip would go)
                 if cut {
                     self.delete_selected_notes();
                 }
@@ -5777,6 +5841,9 @@ impl App {
                 self.changed();
             }
             Clipboard::Notes(notes) => {
+                if self.clip_out_of_sight() {
+                    return;
+                }
                 let Some(sel) = self.sel.clip() else { return };
                 // (notes go only into a MIDI clip: in an audio clip nothing would show or play
                 // them, yet they would be saved)
@@ -5791,16 +5858,17 @@ impl App {
                 } else {
                     self.sel.notes().iter().filter_map(|i| self.clip_ref(sel).and_then(|c| c.notes.get(*i)).map(|n| n.start + n.len)).fold(0.0, f64::max)
                 };
-                if let Some(c) = self.clip_mut(sel) {
-                    let base = c.notes.len();
-                    for n in &notes {
-                        c.notes.push(Note { start: n.start + at, ..*n });
-                    }
-                    self.sel.set_notes((base..base + notes.len()).collect());
-                }
-                self.changed();
+                self.put_notes(sel, &notes, at);
             }
-            Clipboard::Clip(c) | Clipboard::Arr(ArrClip { clip: c, .. }) => {
+            Clipboard::Clip(_) | Clipboard::Arr(_) => {
+                // (into a slot, a piece of the Arrangement is the clip that plays that piece)
+                let session = self.view == View::Session;
+                let c = match cb {
+                    Clipboard::Arr(a) if session => a.into_session_clip(),
+                    Clipboard::Arr(a) => a.clip,
+                    Clipboard::Clip(c) => c,
+                    _ => return,
+                };
                 // (each paste is a clip of its own, not the one copied)
                 let mut c = c;
                 c.id = crate::model::new_clip_id();
@@ -5870,6 +5938,9 @@ impl App {
 
     /// Splits the selected arrangement clip at the insert marker.
     pub fn split_at_marker(&mut self) {
+        if self.clip_is_elsewhere() {
+            return;
+        }
         let Some(ClipSel::Arr(t, i)) = self.sel.clip() else {
             self.notify("Select a clip in the arrangement to split");
             return;
@@ -5956,6 +6027,11 @@ impl App {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         // (every file written, so those left unused are deleted later - #475)
         let written = std::cell::RefCell::new(Vec::new());
+        // (a Surround Panner says where in the room the mixer puts the track, so it goes on doing
+        // that for the rendered audio, moved by its own automation and envelopes: baked in, a
+        // track behind the listener came from the front - #1337)
+        let panners: Vec<Device> = t.devices.iter().filter(|d| d.kind == "surround_panner").cloned().collect();
+        let kept = |target| matches!(target, AutoTarget::Device { dev, .. } if panners.iter().any(|d| d.uid == dev));
         // writes one render and reads it back as an audio clip shaped like `like`
         let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
             let path = dir.join(file).to_string_lossy().to_string();
@@ -5965,7 +6041,7 @@ impl App {
             let audio = AudioRef { path, data: Some(audio) };
             // (the sends its clips' envelopes moved go on moving: the returns aren't in the
             // render - #1049)
-            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, |t| matches!(t, AutoTarget::Send(_)));
+            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, |t| kept(t) || matches!(t, AutoTarget::Send(_)));
             let mut c = match like {
                 // a session clip keeps its name, colour and launch settings; it plays the audio
                 Some(l) => {
@@ -6018,15 +6094,17 @@ impl App {
         if let Some(tt) = self.song.tracks.get_mut(ti) {
             if keep {
                 tt.frozen = Some(Box::new(t.clone()));
+            } else {
+                tt.drop_takes();
             }
             tt.kind = TrackKind::Audio;
             // (no Arm button is shown on it any more to switch it off, and what it recorded was
             // lost - #1140)
             tt.arm = false;
-            tt.devices.clear();
+            tt.devices = panners.clone();
             tt.arrangement = arr;
             tt.slots = slots;
-            tt.auto.retain(|l| !matches!(l.target, AutoTarget::Device { .. }));
+            tt.auto.retain(|l| kept(l.target) || !matches!(l.target, AutoTarget::Device { .. }));
         }
         self.sel.set_clip(None);
         self.notify(&format!("{} {}", if keep { "Froze" } else { "Bounced" }, t.name));
@@ -6162,6 +6240,9 @@ impl App {
     /// becomes audio on a new audio track right after it (same slot, or same place in the
     /// arrangement). The original clip and track stay as they are.
     pub fn bounce_to_new_track(&mut self) {
+        if self.clip_is_elsewhere() {
+            return;
+        }
         let (ti, clip, at) = match self.sel.clip() {
             Some(ClipSel::Slot(t, s)) => match self.clip_ref(ClipSel::Slot(t, s)).cloned() {
                 Some(c) => (t, c, Err(s)),
@@ -6510,13 +6591,14 @@ impl App {
     pub fn flatten_track(&mut self, ti: usize) {
         if let Some(tt) = self.song.tracks.get_mut(ti)
             && tt.frozen.take().is_some() {
+                tt.drop_takes();
                 self.changed();
             }
     }
 
     /// Create Fade: short fades at both ends of the selected arrangement audio clip.
     pub fn create_fade(&mut self) {
-        let Some(ClipSel::Arr(ti, ci)) = self.sel.clip() else { return };
+        let Some(ClipSel::Arr(ti, ci)) = self.shown_clip() else { return };
         let short = (0.004 * self.song.tempo / 60.0).max(1.0 / 16.0);
         if let Some(a) = self.song.tracks.get_mut(ti).and_then(|t| t.arrangement.get_mut(ci))
             && a.clip.is_audio() {
@@ -6558,7 +6640,7 @@ impl App {
 
     /// Whether Create Fade can work now (an arrangement audio clip is selected).
     pub fn can_create_fade(&self) -> bool {
-        matches!(self.sel.clip(), Some(ClipSel::Arr(ti, ci)) if self.song.tracks.get(ti).and_then(|t| t.arrangement.get(ci)).is_some_and(|a| a.clip.is_audio()))
+        matches!(self.shown_clip(), Some(ClipSel::Arr(ti, ci)) if self.song.tracks.get(ti).and_then(|t| t.arrangement.get(ci)).is_some_and(|a| a.clip.is_audio()))
     }
 
     /// The locator at the play position, if there is one (within a hair).
@@ -6589,10 +6671,15 @@ impl App {
         if self.detail == DetailMode::Clip
             && let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
                 self.sel.set_notes((0..c.notes.len()).collect());
+                // (they are what the next Delete, Cut or Copy means: it took the clip)
+                self.pr_focus = true;
             }
     }
 
     pub fn quantize_selected(&mut self) {
+        if self.clip_out_of_sight() {
+            return;
+        }
         let g = self.pr_grid;
         let sel = self.sel.notes().clone();
         // an audio clip: its hits moved onto the grid by warp markers
@@ -8044,7 +8131,9 @@ impl App {
                         // 0: deactivate / activate the selected clip
                         Key::Num0 if self.sel.clip().is_some() => {
                             // (an empty slot picked: nothing to switch, no edit - #1166)
-                            if let Some(c) = self.sel.clip().and_then(|s| self.clip_mut(s)) {
+                            if !self.clip_is_elsewhere()
+                                && let Some(c) = self.sel.clip().and_then(|s| self.clip_mut(s))
+                            {
                                 c.active = !c.active;
                                 self.changed();
                             }
@@ -9382,6 +9471,9 @@ mod recording_tests;
 #[path = "bars_tests.rs"]
 mod bars_tests;
 #[cfg(test)]
+#[path = "picks_tests.rs"]
+mod picks_tests;
+#[cfg(test)]
 #[path = "patch_tests.rs"]
 mod patch_tests;
 
@@ -10098,6 +10190,7 @@ mod app_tests {
             let data = a.clip.audio.as_ref().and_then(|r| r.data.clone()).expect("bounced audio");
             data.ch().iter().flat_map(|ch| ch.iter()).fold(0.0f32, |m, v| m.max(v.abs()))
         };
+        app.view = View::Arrange;
         for (k, loud) in [(0, true), (1, false)] {
             app.sel.set_clip(Some(ClipSel::Arr(t, k)));
             app.bounce_to_new_track();
@@ -10573,6 +10666,7 @@ mod app_tests {
             a.offset = offset;
             app.song.tracks[t].arrangement = vec![a];
             app.finish_edit();
+            app.view = View::Arrange;
             app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
             app.convert_to_midi("drums");
             let nt = app.song.tracks.iter().find(|tr| tr.kind == TrackKind::Midi && !tr.arrangement.is_empty()).expect("the converted track");
@@ -10963,6 +11057,7 @@ mod app_tests {
         // the 2 s loop (4 beats) plays for 16 beats
         app.song.tracks[t].arrangement.push(ArrClip::new(0.0, 16.0, c));
         app.finish_edit();
+        app.view = View::Arrange;
         app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
         app.convert_to_midi("drums");
         let starts: Vec<f64> = app.song.tracks.iter().flat_map(|tr| tr.slots.iter().flatten().cloned().chain(tr.arrangement.iter().map(|a| a.clip.clone()))).filter(|c| !c.is_audio()).flat_map(|c| c.notes.into_iter().map(|n| n.start)).collect();
@@ -10988,6 +11083,7 @@ mod app_tests {
         c.end_marker = 4.0;
         app.song.tracks[t].slots = vec![Some(c.clone())];
         app.finish_edit();
+        app.view = View::Session;
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.slice_to_new_midi_track(3);
         let notes = |app: &App| app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten().filter(|c| !c.is_audio()).map(|c| c.notes.len()).or_else(|| tr.arrangement.iter().find(|a| !a.clip.is_audio()).map(|a| a.clip.notes.len()))).max().unwrap_or(0);
@@ -11001,6 +11097,7 @@ mod app_tests {
         lc.length = 4.0;
         app2.song.tracks[t2].arrangement.push(ArrClip::new(0.0, 12.0, lc));
         app2.finish_edit();
+        app2.view = View::Arrange;
         app2.sel.set_clip(Some(ClipSel::Arr(t2, 0)));
         app2.slice_to_new_midi_track(3);
         let arr_slices = notes(&app2);
@@ -11018,6 +11115,7 @@ mod app_tests {
         ic.loop_start = 2.0;
         app3.song.tracks[t3].arrangement.push(ArrClip::new(0.0, 32.0, ic));
         app3.finish_edit();
+        app3.view = View::Arrange;
         app3.sel.set_clip(Some(ClipSel::Arr(t3, 0)));
         app3.slice_to_new_midi_track(3);
         let m = new_arr(&app3);
@@ -11032,6 +11130,7 @@ mod app_tests {
         bc.end_marker = 0.0;
         app4.song.tracks[t4].arrangement.push(ArrClip::new(8.0, 8.0, bc));
         app4.finish_edit();
+        app4.view = View::Arrange;
         app4.sel.set_clip(Some(ClipSel::Arr(t4, 0)));
         app4.slice_to_new_midi_track(4);
         let starts: Vec<f64> = new_arr(&app4).clip.notes.iter().map(|n| n.start).collect();
@@ -12848,6 +12947,37 @@ mod app_tests {
         assert_eq!(nc.envelopes[0].points.iter().map(|p| p.beat).collect::<Vec<_>>(), vec![4.0, 6.0]);
     }
 
+    /// Stretch x2 and /2 with notes picked stretch them where they are, from the first of them; the
+    /// clip and its other notes stay (#1395).
+    #[test]
+    fn stretching_picked_notes_leaves_them_in_place() {
+        use crate::testui::Harness;
+        for (id, want) in [("cp_x2", [(0.0, 1.0), (8.0, 2.0), (10.0, 2.0), (14.0, 2.0)]), ("cp_d2", [(0.0, 1.0), (8.0, 0.5), (8.5, 0.5), (9.5, 0.5)])] {
+            let mut app = App::for_tests();
+            let t = midi_with_clip(&mut app);
+            app.view = View::Session;
+            let c = app.song.tracks[t].slots[0].as_mut().unwrap();
+            let n = c.notes[0];
+            c.length = 16.0;
+            c.notes = [0.0, 8.0, 9.0, 11.0].map(|start| Note { start, len: 1.0, ..n }).to_vec();
+            app.finish_edit();
+            app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+            app.sel.set_editor(Some(ClipSel::Slot(t, 0)));
+            app.sel.set_notes(vec![2, 1, 3]);
+            (app.detail, app.show_detail) = (DetailMode::Clip, true);
+            let mut h = Harness::new(1500.0, 1400.0);
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let at = h.rect_of(egui::Id::new(id)).expect("the button").center();
+            h.click(at, false, &mut view);
+            drop(view);
+            let c = app.song.tracks[t].slots[0].as_ref().unwrap();
+            assert_eq!(c.notes.iter().map(|n| (n.start, n.len)).collect::<Vec<_>>(), want, "{id}");
+            assert_eq!(c.length, 16.0);
+        }
+    }
+
     /// Dragging the clip panel's Pitch box up moves each picked note by the same semitones, also
     /// when the selection holds a note twice - that one moved two a step (#863).
     #[test]
@@ -13242,7 +13372,7 @@ mod app_tests {
         assert_eq!(app.prefs.threads, many, "and still in use");
     }
 
-    /// Cut with notes selected cuts the notes, not the clip, whatever has the focus (#157);
+    /// Cut with notes selected in the note editor cuts the notes, not the clip (#157);
     /// Snap to Scale that moves no note makes no undo step (#413).
     #[test]
     fn cutting_notes_keeps_the_clip() {
@@ -13257,6 +13387,7 @@ mod app_tests {
         app.finish_edit();
         assert_eq!(app.undo.len(), steps, "no step when no note moved");
         app.sel.set_notes(vec![0]);
+        app.pr_focus = true;
         app.copy(true);
         let c = app.song.tracks[t].slots[0].as_ref().expect("the clip stays");
         assert!(c.notes.is_empty(), "the selected note was cut");
@@ -14884,6 +15015,7 @@ mod picked_things_tests {
         c.notes = vec![Note { pitch: 60, start: 1.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
         app.song.tracks[0].slots[0] = Some(c);
         app.finish_edit();
+        app.view = View::Session;
         app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
         app.pr_grid = 0.25;
         let changes = app.changes;

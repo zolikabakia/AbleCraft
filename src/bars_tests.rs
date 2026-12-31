@@ -34,6 +34,7 @@ fn bars_and_beats_turn_into_each_other() {
     }
     s.sig_changes = vec![SigChange { beat: 6.0, num: 3, den: 4 }];
     assert_eq!([1.0, 2.0, 3.0].map(|b| s.bar_info(s.bar_beat(b)).0), [1, 2, 3], "a signature inside a bar");
+    assert_eq!([1.25, 1.75].map(|b| s.bar_beat(b)), [5.0, 6.0], "a part of a bar cut short ends where the bar does");
     let lines = new_app().song.bar_lines();
     assert_eq!([0.0, 0.1, 4.0, 4.1, 7.0].map(|b| lines.ceil(b)), [4.0, 4.0, 4.0, 7.0, 7.0]);
 }
@@ -99,9 +100,9 @@ fn an_assistants_bars_are_the_rulers() {
     app.prefs.mcp_level = 3;
     call(&mut app, "transport", json!({"action": "stop", "bar": 2}));
     assert_eq!(app.start_marker, 7.0);
-    (app.rv.beat, app.song.loop_start, app.song.loop_len) = (8.0, 7.0, 6.0);
+    (app.rv.beat, app.song.loop_start, app.song.loop_len) = (11.0, 7.0, 6.0);
     let live = app.live_state();
-    assert_eq!((&live["bar"], &live["beat_in_bar"], &live["signature"]), (&json!(2), &json!(2.0), &json!("3/4")), "{live}");
+    assert_eq!((&live["bar"], &live["beat_in_bar"], &live["signature"]), (&json!(3), &json!(2.0), &json!("3/4")), "{live}");
     assert_eq!((&live["loop"]["start_bar"], &live["loop"]["length_bars"]), (&json!(2.0), &json!(2.0)), "{live}");
     call(&mut app, "add_clip", json!({"track": 0, "bar": 2, "bars": 1, "length_bars": 2, "notes": [{"pitch": 60, "start": 0}]}));
     let a = |app: &App| app.song.tracks[0].arrangement.iter().map(|a| (a.start, a.len, a.clip.length)).collect::<Vec<_>>();
@@ -323,11 +324,11 @@ fn the_status_display_counts_the_loop() {
         h.painted.clone()
     };
     let has = |v: &[String], t: &str| v.iter().any(|x| x == t);
-    // 0-8 once, then 4-8 over and over: at beat 13 the third pass
-    let v = shown(&|c| (c.looping, c.loop_start) = (true, 4.0), 13.0);
-    assert!(has(&v, "3") && has(&v, "4"), "{v:?}");
-    let v = shown(&|c| (c.looping, c.loop_start) = (true, 5.0), 15.0);
-    assert!(has(&v, "4") && has(&v, "3"), "the 4th pass, a loop of 3: {v:?}");
+    // 0-8 once, then 4-8 over and over: at beat 101 the 25th pass (numbers no scene shows)
+    let v = shown(&|c| (c.looping, c.loop_start) = (true, 4.0), 101.0);
+    assert!(has(&v, "25") && has(&v, "4"), "{v:?}");
+    let v = shown(&|c| (c.looping, c.loop_start) = (true, 5.0), 102.0);
+    assert!(has(&v, "33") && has(&v, "3"), "the 33rd pass, a loop of 3: {v:?}");
     // a one-shot from 2 to 6: 4 beats, 2 seconds; after one beat 1.5 are left
     let v = shown(&|c| (c.looping, c.start_marker, c.end_marker) = (false, 2.0, 6.0), 1.0);
     assert!(has(&v, "0:01"), "{v:?}");

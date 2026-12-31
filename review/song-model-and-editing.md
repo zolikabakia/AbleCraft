@@ -25,10 +25,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Hold `a.len` to a tiny minimum (or drop slivers), or limit the stretch to the start of the next clip on the lane.
 
-### - [ ] 1385. The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars (Low)
+### - [x] 1385. The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. The steps reach 32 beats (8 Bars), the same choices as the control bar's
+- **To verify:** `picks_tests::quantization_steps_reach_eight_bars`
 
 `src/actions.rs:246`: `QUANTS` ends at 16 beats (4 Bars), while the control bar's `LAUNCH_QUANTS` also offers 32 (8 Bars), so `step_launch_quant` treats 32 as the 16 entry. Example: Set Launch Quantization to 8 Bars and run 'larger quantization': it becomes 4 Bars. From 8 Bars, 'smaller' jumps to 2 Bars and skips 4 Bars. From 4 Bars, 'larger' does nothing except mark an edit.
 
@@ -61,10 +63,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Render a frozen track's audio clips into the scene, or at least name the skipped frozen tracks in the message.
 
-### - [ ] 1392. Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo (Low)
+### - [x] 1392. Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:25 UTC. See #1382: a step that changes nothing isn't made
+- **To verify:** `picks_tests::an_edit_that_changes_nothing_is_no_step` (Ctrl+L twice, with Redo kept)
 
 `src/actions.rs:108`: `loop_selected_clip` calls `changed()` in both branches without checking whether the loop differs, and `commit_now` pushes a step whenever `changed()` was called. #1166 fixed the same fault elsewhere. Example: Loop a selected clip with Ctrl+L, make an edit and undo it, then press Ctrl+L again on the same clip. Nothing in the Set changes, but the undone edit can no longer be redone, the history gains a step called "Change" and the Set is marked modified.
 

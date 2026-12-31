@@ -1146,7 +1146,7 @@ impl App {
         // on a MIDI clip, a send that isn't there - goes back to Clip Volume: picked on one clip,
         // it carried over to the next and its envelope worked on nothing - #679)
         let fits = match self.clip_env_target {
-            AutoTarget::Device { dev, .. } => t.devices.iter().any(|d| d.uid == dev),
+            AutoTarget::Device { dev, .. } => t.device_deep(dev).is_some(),
             AutoTarget::Transpose | AutoTarget::SampleOffset => nc.audio.is_some(),
             AutoTarget::Send(i) => i < t.sends.len(),
             _ => true,
@@ -1159,7 +1159,7 @@ impl App {
             AutoTarget::Device { dev, .. } => Some(dev),
             _ => None,
         };
-        let dev_name = dev_of(target).and_then(|u| t.devices.iter().find(|d| d.uid == u)).map(|d| d.display_name()).unwrap_or_else(|| "Mixer".into());
+        let dev_name = dev_of(target).and_then(|u| t.device_deep(u)).map(|d| d.display_name()).unwrap_or_else(|| "Mixer".into());
         let ctl_name = match target {
             AutoTarget::Volume => "Clip Volume".to_string(),
             other => other.name(&t),
@@ -1179,11 +1179,14 @@ impl App {
                 self.clip_env_target = AutoTarget::Volume;
                 ui.close();
             }
+            // (those in racks too, which the engine plays envelopes on - #1380)
             for d in &t.devices {
-                if d.info().is_some_and(|i| !i.params.is_empty()) && ui.selectable_label(dev_of(target) == Some(d.uid), d.display_name()).clicked() {
-                    self.clip_env_target = AutoTarget::Device { dev: d.uid, param: 0 };
-                    ui.close();
-                }
+                d.each_named("", &mut |d, name| {
+                    if d.info().is_some_and(|i| !i.params.is_empty()) && ui.selectable_label(dev_of(target) == Some(d.uid), name).clicked() {
+                        self.clip_env_target = AutoTarget::Device { dev: d.uid, param: 0 };
+                        ui.close();
+                    }
+                });
             }
         });
         self.hint(&r1, "Device Chooser", "Picks what the envelope works on: the Mixer (clip volume, pan, sends) or one of the track's devices.");
@@ -1204,7 +1207,7 @@ impl App {
                     }
                 }
                 Some(u) => {
-                    if let Some(info) = t.devices.iter().find(|d| d.uid == u).and_then(|d| d.info()) {
+                    if let Some(info) = t.device_deep(u).and_then(|d| d.info()) {
                         for (pi, pinfo) in mappable_controls(info.params) {
                             choices.push((AutoTarget::Device { dev: u, param: pi }, pinfo.name.to_string()));
                         }
