@@ -111,50 +111,20 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [x] 1266. A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied (High)
+### - [ ] 1320. After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-30 (separate reviewer), partial:** Delete, Undo, Copy, Duplicate on device, track and return and the default track are right, and both tests fail with each taken out. But Duplicate Chain in a rack (src/rackview.rs:316-324) copies the chain without `take_patches`: run through the menu, the copy got an old patch ("patch 2") while the original kept "mine". To fix: call `self.take_patches(c.devices.iter_mut())` on the copy before `renew_device_ids`, and add this case to `copies_of_a_plug_in_have_its_patch`.
-- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 19:47 UTC. Before a Set without a running plug-in goes to the engine, its patch goes into every step of the history that has it (`keep_leaving_patches`: every delete, Undo and Redo); Duplicate, the clipboard, Save as Default Track and Save as Default Preset take the patch as it is now (`take_patches`). #1046 and #1090 added the patch to single commands and missed the others; the first part now sits where every edit reaches the engine. 2026-12-30 23:37 UTC: After the validation: Duplicate Chain takes the plug-ins' patches as they are now. A copy made inside a Set goes through one of two functions, `own_devices` (devices, a chain) and `own_track` (a track, a return), which take the patches and give the new ids together; Duplicate on a track, a group and a return use them too. Every other command that copies devices was looked through: Extract Chain, Group, Ungroup and moves keep the running plug-in, and scripts use the same commands
-- **To verify:** `patch_tests::copies_of_a_plug_in_have_its_patch` (through the rack's menu, also with the plug-in in a rack inside the chain, a group's Duplicate, a script), `every_copy_of_devices_is_made_where_the_patch_is_taken` (fails when a new place copies devices by itself)
+- **Status:** Open
+- **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
 
-`src/app.rs:2797`: The Set in memory holds only an old copy of the plug-in's own patch, or none, because only saving a file (in a throwaway copy), Freeze, renders and Save Preset fetch the current one. #1046 and #1090 fixed those cases, but not delete_track, delete_picked_device (3471), duplicate_track (2836), set_clipboard's callers, or Cut and Copy in the device menu (src/detail.rs:641). Example: Load a VST3 synth, choose a patch in its own window that its parameters do not fully describe, then delete the track and press Undo: the new plug-in instance starts from the old or missing state, and the patch is gone. Duplicate Track gives a copy with the wrong sound in the same way.
+`src/controlbar.rs:343`: Example: 4/4 changes to 3/4 at beat 4. The ruler's bar 3 begins at beat 7, but with the insert marker there the position reads 2. 4. 1, and typing 3 into it goes to beat 8, beside the bar line.
 
-**Fix:** Call keep_hosted_states() before a hosted plug-in is removed, duplicated or copied.
+**Fix:** Show and read these two places through Song::bar_info (bar number, start and length), as the ruler does; only the loop's length may go on counting plain bars. Found by reading (lines 674 and 760 pass song.bar_len() to bbs_field), not tried.
 
-### - [x] 1272. Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats (Medium)
+### - [ ] 1323. No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart (Low)
 
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-30 (separate reviewer), partial:** The code is right: run 3 s after the process began, the same steps pass with the fix and fail with stamps in beats again. But the named test, run on its own, still passes with the fix out, because the clock has only just started and scaling a time near 0 changes nothing (src/recording_tests.rs:346; it adds its hour to the stamps by hand). To fix: let the test's clock itself start far from 0, for instance a test-only offset in `idle_secs`, instead of adding to `capture_buf`.
-- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 19:35 UTC. Capture MIDI remembers keys in seconds and turns them into beats once, at the tempo of the moment of capture; keys played while the Set runs keep their beat. 2026-12-30 23:37 UTC: After the validation: the code is as it was; the test's own clock now starts an hour in (`TEST_IDLE_SECS`), so it fails with the fix out also when run on its own, which was tried
-- **To verify:** `cargo test capture_midi_survives_a_tempo_change` alone, with stamps in beats again: it fails
+- **Status:** Open
+- **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
 
-`src/app.rs:2475`: Example: After an hour open, play a phrase and change the tempo from 120 to 119 in the middle: later stamps jump back 60 beats, so Capture gets notes with negative or huge lengths in the wrong order.
+`src/arrange.rs:1`: The bar line tests of #1282 pass with that part taken out. Example: Someone simplifies the rule away; snapping then stops at two places a hair apart and no test tells.
 
-**Fix:** Stamp in seconds and convert to beats once, when capturing.
-
-### - [x] 1282. After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-30 (separate reviewer), partial:** Dragged clips and selections, automation points and the insert marker are right, and the test fails with each taken out. Still beside the bar lines (4/4 to 3/4 at beat 4, 1-bar grid, lines at 4, 7, 10): Shift+Right from 4 selects 4-8, Right moves the selected bar 4-7 to 8-11 (src/app.rs:6795-6822, steps by the plain grid), and a double-click at 7.5 makes a clip at 4 instead of 7 (src/arrange.rs:615, floors to multiples of the grid). To fix: use `grid_lines(g).step(..)` for the selection's edges and start, and the grid line at or before the pointer for the new clip.
-- **Found:** 2026-12-30 19:09 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 20:20 UTC. What is snapped in the Arrangement (clips, selections, markers, loop, automation points, the insert marker by the arrow keys) lands on the grid lines as they are drawn: they start again at every bar line, and a grid of bars follows each signature's bars (`Song::grid_lines`). 2026-12-30 23:37 UTC: After the validation: Shift and the arrow keys on a time selection, the arrow keys moving one, and a double-click making a clip (its start and its length) follow the lines drawn after a time signature change. So do the other places that multiplied a step: Insert Empty MIDI Clip (menu and command), the loop brace's ends when dragged as near each other as they go, a control surface's Rewind and Forward, Add Locator, Copy to Arrangement, and recording into the Arrangement (where a new clip starts, how long it is, how it grows, record quantization)
-- **To verify:** `what_is_put_on_the_timeline_follows_the_bar_lines` (arrange.rs), `recorded_clips_follow_the_bar_lines` (recording_tests.rs); each of the 16 places was taken out on its own and its test failed
-
-`src/arrange.rs:409`: Example: A 4/4 Set changes to 3/4 after one bar, with a 1-bar grid: bar lines are drawn at 4, 7 and 10, but a dragged clip snaps to 4, 8 and 12.
-
-**Fix:** Snap relative to the start of the bar that holds the beat, using song.bar_info, and use the same function in auto_lane_ui (2272).
-
-### - [x] 1286. The Automation Arm button does nothing (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-30 (separate reviewer), partial:** Writing works for tracks, a group, returns and Main, one undo step a move, stopping in a move gives the lane back, nothing goes into the Set's file, and the five tests fail with their parts out. But let go after the lane's last point, the lane does not go on as it was, against the manual and the hint: with one point 0.2 at beat 0, a move from beat 4 to 5.2 left 0.855 for the rest of the song, and the same with a move round a loop (src/ride.rs `Ride::lane`, `next` is None). To fix: when the old lane has points but none after the place, still add `point(self.at, l.value_after(self.at))` for a move that is no jump. Also a move begun less than 1/16 beat before the loop's end counts as a jump at the wrap and is written on past the loop to the next point; pass `looped` so it does not.
-- **Found:** 2026-12-30 19:20 UTC, commit `82bcaf2f` (Cycle 15 medium review)
-- **Fixed:** 2026-12-30 21:52 UTC. New `src/ride.rs`: with Automation Arm on and the timeline playing, a volume or pan moved in the mixer, in a track header, on Main, by a mapped control or a control surface is written into its lane from where the move starts, held still where the hand is still and round the loop; once let go the lane goes on as it was. A move and its points are one undo step. Nothing is written on a track a session clip took over. The button is off when AbleCraft starts now: lit, every level set while listening would be written into the song. The manual says all this (The Window, Arrangement View, Recording) 2026-12-30 23:37 UTC: After the validation: when the control is let go after the lane's last point, the lane's old value is put back at that place and holds to the end of the song. A move held over the loop's end is a move however short its part before the end or after the start, so neither part is written on past the loop. The manual says what a lane without points does and how long a jump holds
-- **To verify:** `ride::tests::a_move_after_the_lanes_last_point_ends_when_it_is_let_go` (with the manual's words), `ride::tests::a_move_round_the_loop_stays_inside_it`
-
-`src/controlbar.rs:718`: Its hint says that with it on, moving a track's volume or pan during playback writes automation points, but clicking only flips `auto_arm`, which no other code reads, and no code records fader moves into a lane. Example: Leave Automation Arm lit (it is on by default), play the arrangement and ride a track's fader. No point is written to its lane, and the moves are not in the song on the next playback.
-
-**Fix:** Write points from the mixer's volume and pan changes while playing with it on, or remove the button and its line in `docs/02-interface.md`.
+**Fix:** Add a case with a signature change that leaves a last step shorter than a sixteenth, and see it fail without the rule.

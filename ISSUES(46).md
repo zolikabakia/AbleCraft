@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 1273 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 39 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 1319 | 1273 fully verified (96 %) |
+| Open, not fixed (here) | 6 | Nothing to verify yet |
+| Numbered findings | 1323 | 1277 fully verified (96 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-30 the list holds 7 High, 19 Medium and 20 Low findings
-and 0 Info: 3 open, 6 fixed in part and 37 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-31 the list holds 7 High, 17 Medium and 22 Low findings
+and 0 Info: 6 open, 1 fixed in part and 39 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -287,20 +287,19 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1266 | Interface | High | A hosted plug-in's sound can be lost or reset when its track or device is deleted and brought back with Undo, or when it is duplicated or copied | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 23:37 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1272 | Interface | Medium | Capture MIDI gets wrong note times when the tempo changes while the transport is stopped. idle_clock multiplies all the time since AbleCraft started by the current tempo, so a small tempo change shifts every later stamp by many beats | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 23:37 |  |
-| 1282 | Interface | Medium | After a time signature change, clips, selections and the loop can snap to places beside the drawn bar lines. snap rounds to multiples of the grid counted from beat 0, while the bar lines (501-512) restart at each signature change | Fixed, not yet verified | 2026-12-30 19:09 | 2026-12-30 23:37 |  |
-| 1286 | Interface | Medium | The Automation Arm button does nothing | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 23:37 |  |
+| 1320 | Interface | Medium | After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler | Open | 2026-12-31 00:14 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
+| 1323 | Interface | Low | No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart | Open | 2026-12-31 00:14 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
+| 1321 | Tests and startup | Low | The test note_copy_drag_tests::a_copy_drag_back_to_its_start_leaves_no_copies failed once in the whole suite with a Linux build running beside it, and could not be made to fail again (two more whole runs, 40 runs alone, 480 runs 40 at a time) | Open | 2026-12-31 00:14 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -320,6 +319,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
+| 1322 | CI | High | The test a_kept_build_spares_vendor_and_never_ablecraft fails on every GitHub test job | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 00:14 |  |
 | 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 23:43 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
@@ -331,12 +331,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Audio engine](review/audio-engine.md) (3)
 - [Security and network](review/security-and-network.md) (1)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (11)
+- [Interface](review/interface.md) (9)
 - [Files](review/files.md) (0)
 - [Instruments and effects](review/instruments-and-effects.md) (1)
 - [Song model and editing](review/song-model-and-editing.md) (0)
-- [Tests and startup](review/tests-and-startup.md) (2)
+- [Tests and startup](review/tests-and-startup.md) (3)
 - [Build and release](review/build-and-release.md) (19)
-- [CI](review/ci.md) (5)
+- [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (0)
 - [Code quality](review/code-quality.md) (0)

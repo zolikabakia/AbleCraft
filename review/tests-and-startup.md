@@ -27,3 +27,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
+
+### - [ ] 1321. The test note_copy_drag_tests::a_copy_drag_back_to_its_start_leaves_no_copies failed once in the whole suite with a Linux build running beside it, and could not be made to fail again (two more whole runs, 40 runs alone, 480 runs 40 at a time) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
+
+`src/detail.rs:3637`: Example: The assertion that 128 notes are left after a Ctrl+drag back to its start fails now and then; on GitHub that would stop a release.
+
+**Fix:** Find what it shares with other tests or the clock, starting with a print of the notes and the drag when it fails. Not caused by the commits checked here as far as reading shows: they do not touch src/detail.rs.

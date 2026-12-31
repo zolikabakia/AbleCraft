@@ -891,7 +891,8 @@ mod packaging_tests {
         };
         let run = |exe: &str, args: &[&str], ci: bool| {
             let mut c = std::process::Command::new(exe);
-            c.args(args).current_dir(d).env("ImageOS", "one").env_remove("GITHUB_ACTIONS");
+            // (GitHub's jobs ask Cargo for colours, whose codes would split the lines looked for here)
+            c.args(args).current_dir(d).env("ImageOS", "one").env("CARGO_TERM_COLOR", "never").env_remove("GITHUB_ACTIONS");
             for v in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "CARGO_INCREMENTAL", "RUSTFLAGS"] {
                 c.env_remove(v);
             }
