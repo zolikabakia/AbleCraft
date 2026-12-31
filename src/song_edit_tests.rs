@@ -41,6 +41,38 @@ fn consolidate_draws_a_triplet_loops_envelope() {
     }
 }
 
+/// A clip with more slices than the kit has pads still gets one where it loops from: cut away with the
+/// rest, every pass of the loop was silent (#1548). What had no pad stays part of the slice before.
+#[test]
+fn more_slices_than_pads_keep_the_loops_start() {
+    let dir = crate::test_dir::TestDir::new("slice-1548");
+    for (start, looped) in [(0.0, 24.0), (28.0, 24.0), (0.0, 0.0)] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.view = View::Session;
+        let mut c = clip("loop", 32.0, true);
+        (c.looping, c.loop_start, c.start_marker) = (true, looped, start);
+        app.song.tracks[1].slots[0] = Some(c);
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(1, 0)));
+        app.slice_to_new_midi_track(crate::editops::SLICE_BY.iter().position(|s| s.1 == if looped > 0.0 && start > 0.0 { 0.125 } else { 0.25 }).unwrap_or_else(|| crate::editops::SLICE_BY.iter().position(|s| s.1 == 0.25).unwrap()));
+        let t = app.song.tracks.iter().find(|t| t.devices.iter().any(|d| d.kind == "drum_kit")).unwrap_or_else(|| panic!("{}", app.status));
+        let m = t.slots[0].as_ref().unwrap();
+        let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
+        let from = start.min(looped);
+        assert!(m.notes.len() <= room);
+        for at in [start - from, looped - from] {
+            assert!(m.notes.iter().any(|n| (n.start - at).abs() < 1e-6), "start {start}, loop {looped}: a slice at {at}: {:?}", m.notes.iter().map(|n| n.start).collect::<Vec<_>>());
+        }
+        let last = m.notes.last().unwrap();
+        assert!((last.start + last.len - (32.0 - from)).abs() < 1e-6 && m.notes.windows(2).all(|n| (n[0].start + n[0].len - n[1].start).abs() < 1e-6), "all of the sound is there");
+        if from == 0.0 {
+            assert_eq!((m.notes.len(), app.status.contains(&format!("{} more slices", 128 - room))), (room, true), "{}", app.status);
+        }
+    }
+}
+
 /// Slice to New MIDI Track plays from where the clip starts and on every pass from where it loops:
 /// a slice begins at each (#1456).
 #[test]

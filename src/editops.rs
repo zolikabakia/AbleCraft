@@ -696,7 +696,7 @@ impl App {
         };
         // (which part plays, when, and how the new clip loops: the one rule Convert to MIDI uses
         // too - `model::played_region`, #272, #524, #932)
-        let Some(crate::convert::Source { ti, clip, slot, arr_start, arr_len, region }) = self.clip_source(sel) else { return };
+        let Some(crate::convert::Source { ti, clip, slot, arr_start, arr_len, region, groove }) = self.clip_source(sel) else { return };
         // (a frozen track's clip is its render, not a part of its own - #781)
         if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
             self.notify("That track is frozen: unfreeze it first to slice its clip");
@@ -745,8 +745,16 @@ impl App {
             starts.push(at);
         }
         starts.sort_by(f64::total_cmp);
+        // (more slices than pads: the last ones stay part of the one before them - but never those
+        // that begin where the clip starts to play and loops from, without which every pass of the
+        // loop was silent - #1548)
         let room = crate::fx::KIT_PADS - crate::fx::KIT_FIRST_SHOWN as usize;
-        starts.truncate(room);
+        let more = starts.len().saturating_sub(room);
+        let kept: Vec<f64> = [Some(region.play_at), region.loop_at].into_iter().flatten().collect();
+        for _ in 0..more {
+            let last = starts.iter().rposition(|s| !kept.contains(s)).unwrap_or(starts.len() - 1);
+            starts.remove(last);
+        }
         let dir = self.render_dir("Sliced");
         let safe = safe_file_name(&clip.name);
         let stamp = self.file_stamp(&dir);
@@ -763,6 +771,7 @@ impl App {
         }
         let mut midi = Clip::midi(&clip.name, clip.color, b1 - b0);
         region.shape(&mut midi);
+        midi.groove = groove;
         let mut lost = 0usize;
         for (k, &sb) in starts.iter().enumerate() {
             let eb = starts.get(k + 1).copied().unwrap_or(b1 - b0);
@@ -819,7 +828,10 @@ impl App {
             t.arrangement.push(ArrClip::new(st, len, midi));
         }
         // (a slice that couldn't be written is said, not left out without a word - #754)
-        let note = if lost > 0 { format!(" ({lost} slice{} couldn't be written and are silent - is the disk full?)", if lost == 1 { "" } else { "s" }) } else { String::new() };
+        let mut note = if lost > 0 { format!(" ({lost} slice{} couldn't be written and are silent - is the disk full?)", if lost == 1 { "" } else { "s" }) } else { String::new() };
+        if more > 0 {
+            note += &format!(" - a kit has {room} pads: {more} more slice{} stayed part of the one before", if more == 1 { "" } else { "s" });
+        }
         self.notify(&format!("Sliced into {n} pads on a new track{note}"));
         self.changed();
     }

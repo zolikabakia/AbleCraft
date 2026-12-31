@@ -171,6 +171,9 @@ pub(crate) struct Source {
     pub arr_len: f64,
     /// Which part plays and how the MIDI clip loops (`model::played_region`, #829, #932)
     pub region: crate::model::PlayedRegion,
+    /// The pool groove the clip's audio plays with: a warped clip's only, as `model::grooved` has it.
+    /// `clip` is without it, so what is made of the clip gets it (#1536).
+    pub groove: Option<usize>,
 }
 
 /// The most audio Convert to MIDI analyses in one go (seconds).
@@ -179,16 +182,17 @@ pub const CONVERT_MAX_SECS: f32 = 300.0;
 impl App {
     /// The clip `sel` names, for an analysis of what it plays.
     pub(crate) fn clip_source(&self, sel: ClipSel) -> Option<Source> {
+        let groove = |c: &Clip| c.groove.filter(|_| c.is_audio() && c.warp);
         Some(match sel {
             ClipSel::Slot(ti, s) => {
                 let c = self.song.tracks.get(ti)?.slots.get(s)?.as_ref()?;
                 let region = crate::model::played_region(c, None);
-                Source { ti, clip: crate::editops::as_heard(&self.song, c, None), slot: Some(s), arr_start: None, arr_len: 0.0, region }
+                Source { ti, clip: crate::editops::as_heard(&self.song, c, None), slot: Some(s), arr_start: None, arr_len: 0.0, region, groove: groove(c) }
             }
             ClipSel::Arr(ti, k) => {
                 let a = self.song.tracks.get(ti)?.arrangement.get(k)?;
                 let region = crate::model::played_region(&a.clip, Some((a.offset, a.len)));
-                Source { ti, clip: crate::editops::as_heard(&self.song, &a.clip, Some((a.start, a.offset))), slot: None, arr_start: Some(a.start), arr_len: a.len, region }
+                Source { ti, clip: crate::editops::as_heard(&self.song, &a.clip, Some((a.start, a.offset))), slot: None, arr_start: Some(a.start), arr_len: a.len, region, groove: groove(&a.clip) }
             }
         })
     }
@@ -294,6 +298,7 @@ impl App {
         src.region.shape(&mut midi);
         let n = notes.len();
         midi.notes = notes;
+        midi.groove = src.groove;
         if let Some(s) = src.slot {
             if t.slots.len() <= s {
                 t.slots.resize(s + 1, None);
@@ -421,6 +426,38 @@ mod tests {
         assert_eq!(hits, vec![36, 42], "{hits:?}");
     }
 
+    /// A Set at `tempo` with one clip of `beats` beats playing the samples `x`, picked; warped, it is
+    /// at the Set's own tempo.
+    fn holding(x: Vec<f32>, tempo: f64, beats: f64, warp: bool) -> App {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        app.song.tempo = tempo;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        app.song.fix();
+        let mut c = Clip::midi("loop", [0, 0, 0], beats);
+        c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
+        if warp {
+            (c.warp, c.warp_bpm) = (true, tempo);
+        }
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app
+    }
+
+    /// The clip on the MIDI track that was made in `song`.
+    fn made_clip(song: &Song) -> &Clip {
+        song.tracks.iter().filter(|t| t.kind == TrackKind::Midi).find_map(|t| t.slots.iter().flatten().next()).expect("the new track's clip")
+    }
+
+    /// What Convert Drums makes of `holding`'s clip.
+    fn drums_of(x: Vec<f32>, tempo: f64, beats: f64, warp: bool) -> Clip {
+        let mut app = holding(x, tempo, beats, warp);
+        app.convert_to_midi("drums");
+        made_clip(&app.song).clone()
+    }
+
     /// Convert Drums on a loop that starts with room noise or a ringing tail makes no note there;
     /// one that starts with a hit, loud or soft, does (#1245).
     #[test]
@@ -432,21 +469,7 @@ mod tests {
             for i in 0..4_000 {
                 x[(SR * 0.5) as usize + i] = (std::f32::consts::TAU * 60.0 * i as f32 / SR).sin() * 0.9 * (1.0 - i as f32 / 4_000.0);
             }
-            let mut app = App::for_tests();
-            app.song = Song::empty();
-            app.song.tempo = 120.0;
-            let t = app.song.add_track(TrackKind::Audio, 0);
-            app.song.fix();
-            let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
-            c.audio = Some(AudioRef { path: "loop.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
-            (c.warp, c.warp_bpm) = (true, 120.0);
-            app.song.tracks[t].slots[0] = Some(c);
-            app.finish_edit();
-            app.sel.set_track(TrackRef::Track(t));
-            app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
-            app.convert_to_midi("drums");
-            let made = app.song.tracks.iter().filter(|t| t.kind == TrackKind::Midi).find_map(|t| t.slots.iter().flatten().next()).expect("the new track's clip");
-            made.notes.iter().map(|n| (n.start * 10.0).round() / 10.0).collect::<Vec<f64>>()
+            drums_of(x, 120.0, 4.0, true).notes.iter().map(|n| (n.start * 10.0).round() / 10.0).collect::<Vec<f64>>()
         };
         assert_eq!(starts(&|_| 0.02), [1.0], "room noise");
         assert_eq!(starts(&|t| 0.12 * (-t * 3.0).exp()), [1.0], "a ringing cymbal tail");
@@ -454,15 +477,46 @@ mod tests {
         assert_eq!(starts(&|t| if t < 0.05 { 0.6 } else { 0.0 }), [0.0, 1.0], "a hit");
     }
 
+    /// Convert and Slice of a warped clip with a pool groove play where the clip is heard: the notes
+    /// were straight, and flammed with it (#1536). An unwarped one's audio no groove moves.
+    #[test]
+    fn a_grooved_clips_notes_have_its_feel() {
+        let dir = crate::test_dir::TestDir::new("convert-1536");
+        // (a hit each eighth at 120 BPM)
+        let mut x = vec![0.0f32; (SR * 2.0) as usize];
+        for k in 0..8 {
+            for i in 0..4_000 {
+                x[(SR * 0.25) as usize * k + i] = (std::f32::consts::TAU * 60.0 * i as f32 / SR).sin() * 0.9 * (1.0 - i as f32 / 4_000.0);
+            }
+        }
+        for (warp, slice) in [(true, false), (true, true), (false, false), (false, true)] {
+            let mut app = holding(x.clone(), 120.0, 4.0, warp);
+            app.path = Some(dir.join("Set.ablecraft"));
+            app.song.groove_pool = vec![crate::model::PoolGroove::new(crate::model::swing_groove("Swing", 0.5, 66.0))];
+            app.song.tracks[0].slots[0].as_mut().unwrap().groove = Some(0);
+            app.changed();
+            app.finish_edit();
+            if slice {
+                app.slice_to_new_midi_track(crate::editops::SLICE_BY.iter().position(|s| s.1 == 0.5).expect("eighths"));
+            } else {
+                app.convert_to_midi("drums");
+            }
+            let heard = crate::model::grooved(&app.song);
+            let audio = heard.tracks.iter().find(|t| t.kind == TrackKind::Audio).and_then(|t| t.slots[0].as_ref()).unwrap();
+            let notes = &made_clip(&heard).notes;
+            assert_eq!(notes.len(), 8, "{}", app.status);
+            for (k, n) in notes.iter().enumerate() {
+                let hit = k as f64 * 0.5;
+                assert!((crate::model::ungroove(audio, n.start) - hit).abs() < 0.03, "warped {warp}, sliced {slice}: the note at {} is not at the hit of beat {hit}", n.start);
+            }
+            assert_eq!((notes[1].start - 0.5).abs() > 0.05, warp, "{}", notes[1].start);
+        }
+    }
+
     /// Quick hits of one drum make notes that end where the next begins (#1441): a sixteenth each, they
     /// ran over it, and the first one's end cut the second.
     #[test]
     fn quick_hits_dont_run_into_each_other() {
-        let mut app = App::for_tests();
-        app.song = Song::empty();
-        app.song.tempo = 60.0;
-        let t = app.song.add_track(TrackKind::Audio, 0);
-        app.song.fix();
         // hi-hats every 1/32 note for a beat (0.125 s at 60 BPM), then one alone a beat later
         let mut rng = crate::dsp_common::Rng(5);
         let mut x = vec![0.0f32; (SR * 3.0) as usize];
@@ -474,14 +528,7 @@ mod tests {
                 last = n;
             }
         }
-        let mut c = Clip::midi("hats", [0, 0, 0], 3.0);
-        c.audio = Some(AudioRef { path: "hats.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
-        app.song.tracks[t].slots[0] = Some(c);
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(t));
-        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
-        app.convert_to_midi("drums");
-        let made = app.song.tracks.iter().filter(|t| t.kind == TrackKind::Midi).find_map(|t| t.slots.iter().flatten().next()).expect("the new track's clip");
+        let made = drums_of(x, 60.0, 3.0, false);
         let hats: Vec<(f64, f64)> = made.notes.iter().filter(|n| n.pitch == 42).map(|n| (n.start, n.len)).collect();
         assert_eq!(hats.len(), 9, "{hats:?}");
         for w in hats.windows(2) {

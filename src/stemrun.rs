@@ -17,6 +17,8 @@ pub struct StemRun {
     name: String,
     clip: u64,
     path: String,
+    /// That file's sound: Collect All and Save meanwhile gives it another path (#1498).
+    data: Arc<AudioData>,
     /// The Set it is of (`App::set_gen`): another one in its place ends it.
     set_gen: u64,
     rx: mpsc::Receiver<StemFiles>,
@@ -128,6 +130,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let (stop, percent) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
         let theirs = (stop.clone(), percent.clone());
+        let ours = data.clone();
         #[cfg(test)]
         let fail = crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow().clone());
         let work = move || {
@@ -141,7 +144,7 @@ impl App {
             self.notify(&format!("Separate Stems couldn't start: {e}"));
             return;
         }
-        self.stem_run = Some(StemRun { name: clip.name.clone(), clip: clip.id, path, set_gen: self.set_gen, rx, stop, percent });
+        self.stem_run = Some(StemRun { name: clip.name.clone(), clip: clip.id, path, data: ours, set_gen: self.set_gen, rx, stop, percent });
         self.notify(&format!("Separating {} into stems: you can go on working (Create > Stop Separating Stems ends it)", clip.name));
     }
 
@@ -195,16 +198,18 @@ impl App {
             slot.or_else(|| t.arrangement.iter().position(|a| a.clip.id == r.clip).map(|k| ClipSel::Arr(ti, k)))
         };
         let at = self.song.tracks.iter().enumerate().find_map(|(ti, t)| here(t, ti));
-        let clip = at.and_then(|at| self.clip_ref(at)).filter(|c| c.audio.as_ref().is_some_and(|a| a.path == r.path)).cloned();
+        let plays = |a: &AudioRef| a.path == r.path || a.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, &r.data));
+        let clip = at.and_then(|at| self.clip_ref(at)).filter(|c| c.audio.as_ref().is_some_and(plays)).cloned();
+        // (a frozen track plays its render: the clip is in its original - #1499)
+        if self.song.tracks.iter().any(|t| t.frozen.as_deref().is_some_and(|f| here(f, 0).is_some())) {
+            self.notify(&format!("The stems of {} weren't put in: its track was frozen meanwhile", r.name));
+            return;
+        }
         let (Some(sel), Some(clip)) = (at, clip) else {
             self.notify(&format!("The stems of {} weren't put in: the clip is no longer there", r.name));
             return;
         };
         let (ClipSel::Slot(ti, _) | ClipSel::Arr(ti, _)) = sel;
-        if self.song.tracks[ti].frozen.is_some() {
-            self.notify(&format!("The stems of {} weren't put in: its track was frozen meanwhile", r.name));
-            return;
-        }
         let place = if let ClipSel::Arr(_, k) = sel { Some(self.song.tracks[ti].arrangement[k].clone()) } else { None };
         // (what the person has picked by now stays picked: the new tracks aren't)
         let (picks, picked) = (self.sel.picks(), self.sel.track());
@@ -337,6 +342,43 @@ mod tests {
         assert!(!app.song.tracks[0].slots[2].as_ref().unwrap().active, "the original is off");
         assert_eq!(app.song.track(app.sel.track()).map(|t| t.uid), Some(midi), "the track picked meanwhile stays picked");
         assert_eq!(files(&dir), 4);
+    }
+
+    /// Collect All and Save while they are made gives the clip's sample another path: the stems come in
+    /// all the same (#1498).
+    #[test]
+    fn stems_come_after_collect_all() {
+        let dir = crate::test_dir::TestDir::new("stems-1498");
+        let home = dir.join("set");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut app = app_with(&home, 4);
+        let outside = dir.join("mix.wav").to_string_lossy().to_string();
+        let a = app.song.tracks[0].slots[0].as_mut().unwrap().audio.as_mut().unwrap();
+        let x: Vec<f32> = a.data.as_ref().unwrap().ch()[0].iter().flat_map(|v| [*v, *v]).collect();
+        crate::engine::write_render(&x, &outside, 8_000).unwrap();
+        a.path = outside.clone();
+        app.changed();
+        app.finish_edit();
+        menu(&mut app, "Separate Stems to New Audio Tracks");
+        assert!(app.stem_run.is_some());
+        assert_eq!(app.collect_all_and_save().map(|c| c.copied), Some(1), "{}", app.status);
+        assert_ne!(app.song.tracks[0].slots[0].as_ref().unwrap().audio.as_ref().unwrap().path, outside);
+        app.wait_for_stems();
+        assert_eq!(app.song.tracks.iter().filter(|t| t.name.starts_with("mix ")).count(), 4, "{}", app.status);
+        assert_eq!(files(&home), 4);
+    }
+
+    /// A track frozen while its clip's stems are made: nothing is put in, and it says why (#1499).
+    #[test]
+    fn stems_of_a_track_frozen_meanwhile_say_so() {
+        let dir = crate::test_dir::TestDir::new("stems-1499");
+        let mut app = app_with(&dir, 4);
+        app.separate_stems();
+        app.freeze_track(0, true);
+        assert!(app.song.tracks[0].frozen.is_some(), "{}", app.status);
+        app.wait_for_stems();
+        assert!(app.status.contains("was frozen meanwhile"), "{}", app.status);
+        assert_eq!((app.song.tracks.len(), files(&dir)), (2, 0));
     }
 
     /// Stopped from the menu, with another Set in its place, or with the clip gone, nothing is put in
