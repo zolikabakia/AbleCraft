@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,3 +42,21 @@ progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(4
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
+
+### - [ ] 1584. Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:4313`: `send_clock` and `send_midi_out` send at the transport's place, while the tracks, the returns and the click all wait `pdc.total` first. Since a negative Track Delay is now part of that total (#1505), the lead can be up to half a second. Example: A drum machine follows AbleCraft's clock and is heard through the same speakers. One track is set to -100 ms Track Delay. Every AbleCraft track and the metronome now sound 100 ms later, but Start and the clock ticks still go out at once, so the drum machine plays 100 ms ahead of everything.
+
+**Fix:** Hold back clock, Start, Song Position and external notes by `pdc.total`. Leave out External Instrument, whose return is already counted as latency.
+
+### - [ ] 1589. AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/midi_in.rs:208`: `ClockFollow::tick` throws away every collected tick when two come less than 2 ms apart, so it never gathers the 25 it needs. Example: A program sends clock at 140 BPM once per 1024-sample audio buffer at 44.1 kHz (23 ms). Ticks are 17.9 ms apart, so some buffers hold two ticks with nearly the same time stamp. Each such pair clears the history, the count never reaches 25, and the Set's tempo stays where it was.
+
+**Fix:** Clear only on a long gap or a time that goes backwards, keep short gaps, and average over the whole span (guarding against a zero span).

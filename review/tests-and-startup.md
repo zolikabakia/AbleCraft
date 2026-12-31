@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -36,3 +36,12 @@ result is returned or logged, and buffered log lines can be lost.
 `src/recording_tests.rs:570`: The code is right. Example: A later change puts one of them back and captured notes lie 100 ms late, unnoticed by the tests.
 
 **Fix:** Add both, with a track at -100 ms, to `takes_land_where_they_were_played`.
+
+### - [ ] 1591. `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/missing.rs:89`: `in_mix` drops switched-off clips and devices but never looks at `mute`, although the engine's `mix_out` gives a muted track no output and no sends. Clips outside the loop also count with `--loop`. Example: A Set has an old idea track muted with its Track Activator, and that track's loop.wav is no longer on disk. `ablecraft --export out.wav Song.ablecraft` ends with 'export failed: the Set uses what isn't here ... sample not found: loop.wav', though the export would be identical without it. This is the same refusal #1567 removed for switched-off clips and devices.
+
+**Fix:** Leave out muted tracks and chains, unless another track's sidechain or input takes its sound from them, and pass the export range so clips outside it are skipped.

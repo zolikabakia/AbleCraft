@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(49).md`](../ISSUES(49).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(75).md`](../ISSUES(75).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 13:24 UTC: every finding of `ISSUES(49).md` in its group.
+As of 2026-12-31 20:42 UTC: every finding of `ISSUES(75).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -111,11 +111,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (1 Medium)
+## 76. Plug-in hosting (2 Medium)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
+- #1587 (Medium): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
 
 ## 89. Release publishing (2 Low)
 
@@ -136,15 +137,120 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1506 (Medium - fixed in part): With a negative Track Delay in the Set, the metronome runs ahead of the music
 
-## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
+## 96. Live Sets, racks and presets come in whole (5 Medium, 1 Low)
 
 **Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
 
 - #1530 (Medium): The clip envelopes of an unwarped audio clip may run at the wrong speed
 - #1531 (Low): Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows
+- #1590 (Medium): A Live Sampler whose zones are split by its sample selector plays every one of those layers at once on each note
+- #1594 (Medium): A Live Simpler in Slice mode comes in as a plain Sampler that plays the whole sample from every key, with nothing said about it
+- #1595 (Medium): A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word
+- #1596 (Medium): A Live Drum Rack's macros are lost without being named, along with their mappings and automation
 
 ## 91. Recording keeps the take (1 Low)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1578 (Low): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)
+
+## 68. Notes and controllers in the engine (2 Medium)
+
+**Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
+
+- #1580 (Medium): A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame
+- #1582 (Medium): MIDI Humanize can silence a looping sustained note shortly after it restarts
+
+## 71. Per-block work and modulation (1 Medium)
+
+**Shared fix:** No allocation per block.
+
+- #1581 (Medium): Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch
+
+## 67. Delay Compensation for keys and cue (1 Medium)
+
+**Shared fix:** Work the lags out for every path, kit returns too.
+
+- #1583 (Medium): Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait
+
+## 69. MIDI clock, metronome and position (2 Medium)
+
+**Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
+
+- #1584 (Medium): Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait
+- #1589 (Medium): AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port
+
+## 66. Session launch, stop and recording state (1 Medium)
+
+**Shared fix:** Launches, stops and Set changes finish what is running first.
+
+- #1585 (Medium): Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track
+
+## 65. Renders for freeze, bounce, export and consolidate (1 High)
+
+**Shared fix:** A render sounds as the clip or track plays, and says when it fails.
+
+- #1586 (High): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
+
+## 74. Network Sync and assistant connection (1 Medium)
+
+**Shared fix:** Compare positions in a unit both sides share.
+
+- #1588 (Medium): With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself
+
+## 104. Export from the command line (1 Medium)
+
+**Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
+
+- #1591 (Medium): `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain
+
+## 79. Files keep everything and say what is missing (3 Medium)
+
+**Shared fix:** Keep the path of what is missing and name what is left out.
+
+- #1592 (Medium): Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so
+- #1593 (Medium): Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings
+- #1600 (Medium): Saving a device preset or an extracted groove fails when the device or clip has a very long name
+
+## 78. SFZ and SoundFont playback rules (1 Medium)
+
+**Shared fix:** Read the opcodes as the format says.
+
+- #1597 (Medium): SFZ regions with a `volume` above 6 dB play too quietly
+
+## 102. MIDI ports on Linux (1 Medium)
+
+**Shared fix:** Own ports are left out and a port is known by its name, not its number.
+
+- #1598 (Medium): On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to
+
+## 80. Audio to notes, grooves and tempo lanes (1 Medium)
+
+**Shared fix:** Use the clip as it is heard.
+
+- #1599 (Medium): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
+
+## 82. Voices, tails and state in devices (1 Medium)
+
+**Shared fix:** Release and level followers behave as their settings say.
+
+- #1601 (Medium): A ringing drum hit is cut dead with a click when Decay is turned or automated down
+
+## 81. Filters, gain and tuning in devices (1 Medium)
+
+**Shared fix:** Account for loop delay and gain.
+
+- #1602 (Medium): The Auto Filter's Comb type can crackle or sound gritty while its frequency moves
+
+## 85. Note, envelope and marker editing (1 Medium)
+
+**Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
+
+- #1603 (Medium): Span's Legato cuts a sounding note short at a switched-off note
+
+## 97. Effects: held sound, tails and stereo (2 Medium)
+
+**Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
+
+- #1604 (Medium): The Bus Compressor holds the sound down after a pause, however long the pause was
+- #1605 (Medium): Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound

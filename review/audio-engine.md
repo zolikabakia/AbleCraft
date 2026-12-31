@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -81,4 +81,60 @@ count a busy lock as an input underrun.
 
 `src/engine.rs:5159`: The other tracks wait for the early one (`delay_samples`), but the click waits only `pdc.total`, which doesn't include that wait. Example: One track is set to -100 ms Track Delay and the metronome is on. Every track at 0 ms plays 100 ms late, while the click plays on time, so all of them sound 100 ms behind the beat and a performer following the click records out of step with what they hear.
 
+Also found by the review of part 1 (`src/engine.rs:4947`): Pressing Record while the song already plays loses the start of an audio take, for as long as Delay Compensation's wait (known as #1506, fixed in part; still present). `Take::heard_after` always leaves out the first `pdc.total` frames, and the take's start stays at the transport's place `a0`. Fix: when the transport has already played on for at least the wait without a jump, start the take at `Rt::heard().beat` and leave nothing out. Leave out only what lies before the transport's start, the count-in's end or the slot's launch step. Example: A track is at -100 ms and the tempo is 120 BPM. Record is pressed as beat 1.9 is heard and a hit is played on the heard beat 2. The first 100 ms of input are thrown away and the take begins at beat 2.1, so the hit is not in the take or its file.
+
 **Fix:** Add the Set's Track Delay wait to `click_lag`, and to the line's reserved room.
+
+### - [ ] 1580. A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:5883`: `emit_notes` ends the earlier copy at the new note's own offset. Events are sorted with note-offs first, so that note-off comes before the note-on it belongs to; `deliver_notes` drops it as unknown and the first note never ends. A note chased in at the block's start (`chase_notes`) has the same problem when another note of its pitch begins there. Example: A MIDI clip has two C3 notes at beats 1.0 and 1.06 and a Groove Pool groove with Quantize at 100 %, so both play at 1.0 (a MIDI file with doubled notes does the same). The block's events become off(A), on(A), on(B). off(A) finds no record and is skipped. Later only B gets a note-off, so A sounds on an instrument that tells notes apart by id until Stop is pressed.
+
+**Fix:** Never move a held note's end to or before its own note-on. Either skip or replace the earlier note when both start on one frame, or put its end at least one frame after its start, and do the same where a launch shortens held notes with `h.1.min(off)` (around line 4829).
+
+### - [ ] 1581. Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:7817`: `warped_sample` reads at `out_secs * pitch`, that is, all the time played so far multiplied by the pitch of this moment. Each change of pitch therefore moves the read place by an amount that grows with the time already played. Turning the clip's Transpose while it plays jumps the same way. Example: An unwarped clip has played for 10 s when its envelope rises by 1 semitone over half a second. The read place moves from 10.0 s to about 11.1 s of audio in 0.5 s, so it plays at more than twice the speed during the ramp. A fall of 1 semitone over the same time reads almost standing still or backwards.
+
+**Fix:** Keep the read place in `AudPos` as a sum of `sample_secs * pitch` per sample, and work it out by integrating the envelope when playing begins somewhere new.
+
+### - [ ] 1582. MIDI Humanize can silence a looping sustained note shortly after it restarts (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:2424`: Each note-on gets its own random delay, and the note-off keeps the delay of the note it ends. When a note runs up to its own next start, the new note-on can come out before the old note-off. A clip note has the same id on every pass, so that late note-off ends the new note. MIDI Strum with alternating direction (its place in the chord changes, line 2353) and MIDI Length set longer than the loop have the same fault. Example: A 1-bar looping clip holds one note for the whole bar, with Humanize Timing at 50 ms. The first pass is delayed by 40 ms and the second by 5 ms. At the loop's start the new note-on plays at +5 ms, and at +40 ms the first pass's note-off arrives with the same id and ends it. The rest of the bar is silent.
+
+**Fix:** When a note-on comes for a pitch and id whose note-off is still waiting in `pending`, send that note-off first, or give each played copy an id of its own.
+
+### - [ ] 1583. Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:5594`: `mix_out` gets a buffer that was already held back by the devices' latency and `pdc.wait`, but reads the lanes at `a0`, the transport's place now. Clip volume and pan envelopes, the returns' lanes and Main's own volume and pan (around line 5300) are read the same way. Example: One track is set to a Track Delay of -100 ms, so every other track waits 100 ms. A volume lane that cuts a track to silence exactly on beat 5 takes effect on sound from 100 ms before beat 5, so the last hit before the cut is chopped. An export leaves out the wait at its start but keeps the shift, so the file has the same fault.
+
+**Fix:** Read the mixer's lanes at the beat the buffer holds, by keeping back the beat by each stage's total wait (`Rt::passed` already remembers the places).
+
+### - [ ] 1585. Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:3827`: `launch` refuses a deactivated clip, but `launch_held` carries on: it sets `repeat_held`, and `App::launch_clip_held` remembers the hold. Letting the button go then calls `stop_held`, which stops the track. Example: A track plays the clip in slot 1. The clip in slot 2 is in Gate mode and deactivated. Pressing its launch button starts nothing, as intended, but releasing the mouse queues a Stop and slot 1's clip stops at the next bar.
+
+**Fix:** Have `launch_held` return whether anything was launched, change nothing for a deactivated clip, and set `clip_hold` only when it did launch.
+
+### - [ ] 1586. "Main mix and each track" writes a silent file, with no warning, for a track set to Ext (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:8746`: Out or Sends Only, and for a bus that other tracks feed by Audio To. `stem_song` keeps the track's own output, so an Ext. Out track plays into the sound card pairs that an export doesn't write, and a Sends Only track reaches only the muted returns. For a bus it mutes the tracks that feed it, though it keeps the members of a group. Example: Two drum tracks have Audio To set to an audio track "Drum Bus", and a bass track is set to Ext. Out. Exporting the main mix and each track says all files were exported, but the files for Drum Bus and the bass hold only silence. The same drums put in a group give a group file with their sound.
+
+**Fix:** Send the stem's own track to Main when its output is Ext. Out or Sends Only (`render_track` already clears the output), and keep the tracks whose Audio To leads into it, as for a group's members.

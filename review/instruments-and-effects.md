@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -25,3 +25,39 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 1601. A ringing drum hit is cut dead with a click when Decay is turned or automated down (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/inst.rs:1382`: In `DrumSynth::process` a voice ends once its age passes `dec * 8.0 + 0.05`, using the Decay of now, however loud its envelope still is. Example: Cymbal Synth, Decay 4000 ms, one hit; 1 s later Decay is automated to 100 ms. The limit becomes 0.85 s, so the voice is switched off at once while its envelope is still about 0.78: a step to silence.
+
+**Fix:** End the voice when its envelope (and the clap's bursts) has died away, not by its age against the current Decay.
+
+### - [ ] 1602. The Auto Filter's Comb type can crackle or sound gritty while its frequency moves (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx.rs:629`: The comb works out its delay `d` once per 16-sample stretch and jumps the read place to it, while the other types glide and the delay devices fade (#1537, #1541). Example: Type Comb, Resonance 80 %, LFO Amount 50 % (or Frequency automated) on a bright sound: the read place steps every 16 samples, adding a buzz near 3 kHz at 48 kHz. A large knob move is a click that then repeats in the feedback.
+
+**Fix:** Glide `d` across the stretch from the last one's value, or fade between the two places with `Faded`.
+
+### - [ ] 1604. The Bus Compressor holds the sound down after a pause, however long the pause was (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx3.rs:517`: It gives no `tail_samples`, so the engine rests it after three silent blocks (about 4 ms) and its release stands still until sound returns; Three-Band Dynamics, Transient Shaper and Band Shaper keep their followers the same way. Example: Bus Compressor on Auto release, a loud part held down by 12 dB, then 5 s of digital silence and a quiet part: the quiet part starts about 8 to 12 dB too low and swells up over a second, though the release should have ended during the pause.
+
+**Fix:** Give each a tail as long as its release, or let the followers fall by the time that passed while it rested.
+
+### - [ ] 1605. Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx.rs:922`: `cur` is an f32, and once 0.0005 of what is left is under half its smallest step it stops moving: 8 samples short at 2 s and 48 kHz, 16 at 4 s. Freeze counts more than 4 samples as still gliding, so it never goes over to its still, whole-sample read (#1362). Example: 48 kHz, Transition Repitch, the time turned from 500 ms to 2 s, then Freeze: the read stays 7.8125 samples short, between two samples and still moved by Wobble, so the frozen loop loses its highs with each pass.
+
+**Fix:** Keep `cur` in f64, or go straight to the target once it is a few samples away.

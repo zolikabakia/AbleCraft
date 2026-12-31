@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(49).md`](../ISSUES(49).md).
+progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -119,3 +119,21 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/ride.rs:139`: Example: A track at -100 ms at 120 BPM: a filter opened by ear on beat 5 is written at beat 5.2.
 
 **Fix:** Take the place from `Rt::heard` in `write_rides` and `ride_frame`.
+
+### - [ ] 1587. The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/plugins.rs:903`: `create` calls the host's `instantiate`, which runs a whole folder scan (`ensure_scanned`) when the host has none in memory. With a saved plug-in list no background scan runs at start, so that scan happens on the window's thread. Example: A person with 200 VST3 plug-ins and a saved plug-in list starts AbleCraft and opens a Set that uses one of them. `create` finds no scan running and calls the host, which loads all 200 bundles one after another before making the one plug-in. The window doesn't respond until that ends, and if a newly installed plug-in hangs while loading it never does.
+
+**Fix:** Give the host the bundle's path from the saved list and load only that, or run the host's scan on the background thread first and let plug-ins wait for it, as they do for the first scan.
+
+### - [ ] 1593. Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/detail.rs:697`: The Load Kit action takes what `library::load_kit` returns and replaces only `pads` and `preset`, so the old `pad_mix` (level, mute, tuning, choke) and the pads' effect `chains` stay on the same notes. Example: Slice to New MIDI Track of a clip transposed by -5 makes a Drum Kit with every pad tuned -5. The person then uses Load Kit on it and picks Core House Kit. All its drums play 5 semitones low. With a kit whose snare pad was muted, the new kit's snare is silent.
+
+**Fix:** Clear `pad_mix` and the pad chains when a kit is loaded, and forget the automation of the devices removed with them, as a device swap does.
