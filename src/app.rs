@@ -2684,7 +2684,7 @@ impl App {
         // it)
         let playing_at = {
             let rt = self.engine.lock();
-            rt.playing.then_some(rt.beat)
+            rt.playing.then_some(rt.heard().beat)
         };
         let mut beats = self.capture_beats(buf.iter().map(|e| (e.0, e.4)).chain([(playing_at, self.idle_secs())]));
         let now = beats.pop().unwrap_or(0.0);
@@ -4643,9 +4643,9 @@ impl App {
                 rt.queue_note_expr((*uid, id, pitch, lane, value));
             }
         }
-        let (clock, beat, playing) = (rt.clock, rt.beat, rt.playing);
-        // (what is left of a count-in: recording begins after it - #1370)
-        let wait = rt.count_in_end.map_or(0.0, |end| (end - beat).max(0.0));
+        // (where the song is that they hear: the engine is ahead of it by Delay Compensation's wait;
+        // `wait`: what is left of a count-in, recording begins after it - #1370)
+        let (crate::engine::Heard { clock, beat, wait }, playing) = (rt.heard(), rt.playing);
         drop(rt);
         // everything played is remembered for Capture MIDI, even when not recording
         // (and with a steady stamp: the two clocks mixed across a Play or Stop gave a held
@@ -4673,7 +4673,7 @@ impl App {
         let mut held: Vec<_> = std::mem::take(&mut self.rec_notes).into_iter().collect();
         let (clock, playing) = {
             let rt = self.engine.lock();
-            (rt.clock, rt.playing)
+            (rt.heard().clock, rt.playing)
         };
         if !self.record || !playing {
             return;

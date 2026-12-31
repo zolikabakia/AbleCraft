@@ -111,10 +111,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1572. Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) (Medium)
+### - [x] 1572. Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
+- **Fixed:** 2026-12-31 12:20 UTC. With #1506: the wait taken off is all of Delay Compensation's, a latent device's too
+- **To verify:** `app::recording_tests::takes_land_where_they_were_played`; by ear with a real latent plug-in: `docs/TRY-OUTS.md`
 
 `src/app.rs:7963`: Example: A device with 50 ms latency sits on one track. The click and the music are heard 50 ms late, the performer plays to them, and the take plays back 50 ms after the others.
 

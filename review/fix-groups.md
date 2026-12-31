@@ -128,7 +128,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1504 (High - fixed in part): Audio clips jump or crackle when the tempo changes while they play
+- #1504 (High - fixed, not yet verified): Audio clips jump or crackle when the tempo changes while they play
 
 ## 88. Checks that measure or pass on nothing (1 Low)
 
@@ -140,7 +140,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
 
-- #1506 (Medium - fixed in part): With a negative Track Delay in the Set, the metronome runs ahead of the music
+- #1506 (Medium - fixed, not yet verified): With a negative Track Delay in the Set, the metronome runs ahead of the music
 
 ## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
 
@@ -165,7 +165,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1572 (Medium): Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506)
+- #1572 (Medium - fixed, not yet verified): Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506)
 
 ## 94. The time ruler and its tests (1 Medium)
 

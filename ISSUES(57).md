@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1520 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 11 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 44 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 10 | Nothing to verify yet |
 | Numbered findings | 1577 | 1520 fully verified (96 %) |
 
 Separately:
@@ -279,13 +279,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1504 | Audio engine | High | Audio clips jump or crackle when the tempo changes while they play | Fixed in part | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1504 | Audio engine | High | Audio clips jump or crackle when the tempo changes while they play | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 12:20 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
-| 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed in part | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 12:20 |  |
 | 1575 | Audio engine | Low | The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's | Open | 2026-12-31 11:40 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
@@ -295,7 +295,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1572 | Interface | Medium | Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) | Open | 2026-12-31 11:40 |  |  |
+| 1572 | Interface | Medium | Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 1573 | Interface | Medium | Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped | Open | 2026-12-31 11:40 |  |  |
 | 1574 | Interface | Medium | The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) | Open | 2026-12-31 11:40 |  |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |

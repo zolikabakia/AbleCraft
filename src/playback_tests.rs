@@ -1559,3 +1559,256 @@ fn modulators_and_midi_effects_keep_to_the_bar() {
         assert_eq!(starts, [0.0, 3.0, 6.0, 9.0], "in a rack: {racked}");
     }
 }
+
+/// Whatever way playing goes on after the tempo was changed by hand, an audio clip plays from the
+/// place in its sound that belongs to where it goes on, as one started there does: after Stop and
+/// Continue it went on where it had stopped at the old tempo, 2 s too early (#1504).
+#[test]
+fn playing_on_after_a_tempo_change_starts_from_the_right_place() {
+    const BEFORE: usize = 48_000 * 2;
+    let n = 48_000 * 40;
+    /// What happens between playing at 120 BPM and playing on at 60.
+    type Way = (&'static str, fn(&mut Rt, &Song, u64));
+    let ways: [Way; 9] = [
+        ("Stop and Continue at once", |rt, slow, _| {
+            let at = rt.beat;
+            rt.stop();
+            rt.sync(slow);
+            rt.beat = at;
+            rt.play();
+        }),
+        ("Stop and Continue later", |rt, slow, _| {
+            let at = rt.beat;
+            rt.stop();
+            rt.sync(slow);
+            out(rt, 6_400);
+            rt.beat = at;
+            rt.play();
+        }),
+        ("away and back", |rt, slow, _| {
+            let at = rt.beat;
+            rt.locate(200.0);
+            rt.sync(slow);
+            out(rt, 6_400);
+            rt.locate(at);
+        }),
+        ("round the loop", |rt, slow, _| {
+            let mut s = slow.clone();
+            (s.loop_on, s.loop_start, s.loop_len) = (true, 1.0, rt.beat - 1.0);
+            rt.sync(&s);
+            rt.render(64);
+            assert!(rt.beat < 1.1, "{}", rt.beat);
+        }),
+        ("a Session clip and Back to Arrangement", |rt, slow, uid| {
+            rt.launch(uid, 1);
+            out(rt, 6_400);
+            rt.sync(slow);
+            out(rt, 6_400);
+            rt.back_to_arrangement();
+        }),
+        ("the output at another rate", |rt, slow, _| {
+            let at = rt.beat;
+            rt.rebuild_at(44_100.0);
+            rt.sync(slow);
+            rt.beat = at;
+            rt.play();
+        }),
+        ("a Legato launch there and back", |rt, slow, uid| {
+            // (from beat 4 of the clip to the other, and back to its beat 4 a round later)
+            rt.launch(uid, 1);
+            rt.render(64);
+            rt.sync(slow);
+            while rt.clock < 12.0 - 1e-9 {
+                rt.render(64);
+            }
+            rt.launch(uid, 0);
+        }),
+        ("stopped and launched again", |rt, slow, uid| {
+            rt.stop_track(uid);
+            out(rt, 6_400);
+            rt.sync(slow);
+            rt.launch(uid, 0);
+        }),
+        ("Stop, Play and the clip kept ready", |rt, slow, _| {
+            rt.stop();
+            rt.sync(slow);
+            rt.beat = 0.0;
+            rt.play();
+        }),
+    ];
+    for warped in [false, true] {
+        let ch: Vec<f32> = (0..n).map(|i| if warped { (i as f32 / SR * 80.0 * std::f32::consts::TAU).sin() * 0.5 } else { i as f32 / n as f32 }).collect();
+        let data = Arc::new(AudioData::new(SR, vec![ch]));
+        let mut s = steady(1);
+        let mut c = Clip::midi("a", [0, 0, 0], 8.0);
+        c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(data) });
+        (c.looping, c.legato, c.warp, c.warp_bpm, c.warp_mode) = (true, true, warped, 110.0, 1);
+        s.tracks[0].slots[0] = Some(c.clone());
+        s.tracks[0].slots[1].as_mut().unwrap().legato = true;
+        c.looping = false;
+        (c.length, c.end_marker) = (64.0, 64.0);
+        s.tracks[0].arrangement = vec![ArrClip::new(0.0, 64.0, c)];
+        s.quant = 0.0;
+        s.fix();
+        let mut slow = s.clone();
+        slow.tempo = 60.0;
+        let uid = s.tracks[0].uid;
+        for (k, (way, on)) in ways.iter().enumerate() {
+            let session = k >= 6;
+            let mut rt = Rt::new_offline(&s, SR);
+            if session {
+                rt.launch(uid, 0);
+            } else {
+                rt.play();
+            }
+            out(&mut rt, BEFORE);
+            on(&mut rt, &slow, uid);
+            // an engine started there at the tempo it is now
+            let mut other = Rt::new_offline(&slow, rt.sr);
+            (other.beat, other.clock) = (rt.beat, rt.clock);
+            if session {
+                other.launch(uid, 0);
+                rt.render(64);
+                other.render(64);
+            } else {
+                other.play();
+            }
+            let (got, want) = (out(&mut rt, 24_000), out(&mut other, 24_000));
+            assert!(want.iter().any(|v| v.abs() > 1e-3), "{way}: something is heard");
+            let off = got.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            assert!(off < 1e-3, "warped {warped}, {way}: {off} off, {} not {}", got[0], want[0]);
+        }
+    }
+}
+
+/// Stopped and started by the outside clock it follows, its tempo another one meanwhile, a clip goes on
+/// from the right place too (#1504).
+#[test]
+fn an_outside_clock_continues_from_the_right_place() {
+    let n = 48_000 * 40;
+    let mut app = App::for_tests();
+    app.ext_sync = true;
+    app.song = steady(1);
+    let mut c = Clip::midi("a", [0, 0, 0], 64.0);
+    c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(Arc::new(AudioData::new(SR, vec![(0..n).map(|i| i as f32 / n as f32).collect()]))) });
+    c.looping = false;
+    app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 64.0, c)];
+    app.song.fix();
+    app.finish_edit();
+    app.engine.lock().rebuild_at(SR);
+    app.engine.sync_song(&app.song);
+    let mut now = 1_000_000u64;
+    let mut ticks = |app: &mut App, bpm: f64| {
+        for _ in 0..97 {
+            now += (60_000_000.0 / bpm / 24.0) as u64;
+            app.follow_clock(0, [0xF8, 0, 0], now, now);
+        }
+        now
+    };
+    let at = ticks(&mut app, 120.0);
+    app.follow_clock(0, [0xFA, 0, 0], at, at);
+    assert!(app.engine.lock().playing, "Start plays");
+    let before = out(&mut app.engine.lock(), 96_000);
+    app.follow_clock(0, [0xFC, 0, 0], at, at);
+    let at = ticks(&mut app, 60.0);
+    assert!((app.song.tempo - 60.0).abs() < 0.5, "{}", app.song.tempo);
+    app.follow_clock(0, [0xFB, 0, 0], at, at);
+    let mut rt = app.engine.lock();
+    let beat = rt.beat;
+    let after = out(&mut rt, 6_400);
+    // (2 s in after 4 beats at 120; those 4 beats are 4 s at 60)
+    let secs = after[0] / before[48_000];
+    assert!((beat - 4.0).abs() < 0.01 && (secs - 4.0).abs() < 0.05, "from beat {beat}: {secs} s into the sound");
+}
+
+/// Warp switched on while the clip plays: its grains begin there, none from the start of the sound
+/// (#1504).
+#[test]
+fn warp_switched_on_while_it_plays_is_heard_whole() {
+    let n = 48_000 * 40;
+    let mut s = steady(1);
+    let mut c = Clip::midi("a", [0, 0, 0], 64.0);
+    c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(Arc::new(AudioData::new(SR, vec![(0..n).map(|i| 0.2 + 0.5 * i as f32 / n as f32).collect()]))) });
+    c.looping = false;
+    s.tracks[0].arrangement = vec![ArrClip::new(0.0, 64.0, c)];
+    s.fix();
+    let mut rt = Rt::new_offline(&s, SR);
+    rt.play();
+    let was = *out(&mut rt, 48_000 * 10).last().unwrap();
+    let c = &mut s.tracks[0].arrangement[0].clip;
+    (c.warp, c.warp_bpm, c.warp_mode) = (true, 110.0, 1);
+    rt.sync(&s);
+    let low = out(&mut rt, 9_600).into_iter().fold(f32::MAX, f32::min);
+    assert!(low > was * 0.95, "down to {low} from {was}");
+}
+
+/// The place that is heard lies Delay Compensation's wait behind the transport, back round the loop
+/// and before a jump too, and at the tempo it had there; a count-in is over when its end is heard
+/// (#1506, #1572). Without a wait it is the transport's own, to the last bit.
+#[test]
+fn the_place_heard_is_the_wait_behind() {
+    // (a second track 250 ms early: half a beat at 120)
+    let set = |early: f32| {
+        let mut s = steady(2);
+        s.tracks[1].delay_ms = -early;
+        s.fix();
+        s
+    };
+    let to = |rt: &mut Rt, clock: f64| {
+        while rt.clock < clock - 1e-9 {
+            rt.render(64);
+        }
+        rt.heard()
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.004, "{a}, not {b}");
+    let mut rt = Rt::new_offline(&set(0.0), SR);
+    rt.play();
+    let h = to(&mut rt, 3.3);
+    assert_eq!((h.beat, h.clock, h.wait), (rt.beat, rt.clock, 0.0));
+
+    let mut s = set(250.0);
+    (s.loop_on, s.loop_start, s.loop_len) = (true, 0.0, 4.0);
+    let mut rt = Rt::new_offline(&s, SR);
+    rt.play();
+    assert_eq!(to(&mut rt, 0.2).beat, 0.0, "nothing heard yet");
+    near(to(&mut rt, 2.0).beat, 1.5);
+    let h = to(&mut rt, 4.25);
+    near(rt.beat, 0.25);
+    near(h.beat, 3.75);
+    near(h.clock, 3.75);
+    near(to(&mut rt, 4.75).beat, 0.25);
+    rt.locate(2.0);
+    near(to(&mut rt, 5.0).beat, 0.5);
+    near(to(&mut rt, 5.5).beat, 2.25);
+    // (half as fast from here on: a quarter of a second at each tempo is still to come)
+    s.tempo = 60.0;
+    rt.sync(&s);
+    near(to(&mut rt, 5.625).beat, 2.5);
+    rt.stop();
+    assert_eq!(rt.heard().beat, rt.beat);
+
+    let mut rt = Rt::new_offline(&set(250.0), SR);
+    (rt.beat, rt.count_in_end) = (-4.0, Some(0.0));
+    rt.play();
+    near(to(&mut rt, -2.0).wait, 2.5);
+    let h = to(&mut rt, 0.25);
+    assert_eq!(rt.count_in_end, None, "the engine is past it");
+    near(h.beat, -0.25);
+    near(h.wait, 0.25);
+    assert_eq!(to(&mut rt, 0.75).wait, 0.0);
+}
+
+/// What is noted for that stays within its room, along a tempo that never stops changing either.
+#[test]
+fn knowing_what_is_heard_asks_for_no_memory() {
+    let mut s = steady(1);
+    let pts = (0..64).map(|k| AutoPoint { beat: k as f64, value: if k % 2 == 0 { 0.2 } else { 0.8 }, curve: 0.0 }).collect();
+    s.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: pts, unlinked: 0.0 }];
+    s.fix();
+    let mut rt = Rt::new_offline(&s, SR);
+    rt.play();
+    out(&mut rt, 48_000);
+    let room = rt.passed.capacity();
+    out(&mut rt, 48_000 * 20);
+    assert_eq!(rt.passed.capacity(), room, "within its room");
+}

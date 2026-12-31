@@ -557,3 +557,168 @@ fn a_note_recorded_past_the_end_marker_is_heard() {
         assert!((heard[0].start - beat).abs() < 1e-6);
     }
 }
+
+/// Keys and sound played exactly to the click - and so to the music - land on its beats, whatever makes
+/// what is heard wait: a track with a negative Track Delay, a device with latency, both; with neither,
+/// or with a positive delay, where they always did. Into the Arrangement and into a slot, round a loop
+/// too (#1506, #1572).
+#[test]
+fn takes_land_where_they_were_played() {
+    // (the other track's Track Delay, a device with latency on it)
+    for (delay, latent) in [(0.0, false), (50.0, false), (-100.0, false), (0.0, true), (-100.0, true)] {
+        for (slot, looped) in [(false, false), (false, true), (true, false)] {
+            let what = format!("delay {delay}, latency {latent}, slot {slot}, looped {looped}");
+            let dir = crate::test_dir::TestDir::new("rec-1506");
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.song.tempo = 120.0;
+            app.path = Some(dir.join("Set.ablecraft"));
+            (app.prefs.driver_comp_ms, app.prefs.record_quant) = (0.0, 0.0);
+            let (m, a, o) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Audio, 1), app.song.add_track(TrackKind::Audio, 2));
+            for t in [m, a] {
+                app.song.tracks[t].arm = true;
+                app.song.tracks[t].devices.clear();
+                // (the click coming back in isn't heard again)
+                app.song.tracks[t].monitor = 2;
+            }
+            app.song.tracks[m].monitor = 0;
+            app.song.tracks[o].delay_ms = delay;
+            app.song.tracks[o].devices = if latent { vec![app.song.device("spectral_blur").unwrap()] } else { vec![] };
+            (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (looped, 0.0, 4.0);
+            app.song.quant = 4.0;
+            app.song.fix();
+            if slot {
+                app.song.tracks[m].slots[0] = Some(Clip::midi("Recording", [0, 0, 0], 16.0));
+            }
+            app.finish_edit();
+            app.engine.lock().rebuild_at(48_000.0);
+            app.engine.sync_song(&app.song);
+            let (mu, au) = (app.song.tracks[m].uid, app.song.tracks[a].uid);
+            let wait = {
+                let mut rt = app.engine.lock();
+                rt.input_fifo = Some(Arc::new(crate::engine::InputRing::new(4_096)));
+                (rt.metronome, rt.click_div) = (true, 1.0);
+                if slot {
+                    rt.begin_slot_rec(au, 0, false);
+                    rt.launch(mu, 0);
+                } else {
+                    rt.rec_on = true;
+                    rt.play();
+                }
+                rt.render(64);
+                rt.pdc_total
+            };
+            assert_eq!(wait > 1_000, latent || delay < 0.0, "{what}: everything waits {wait} frames");
+            app.record = true;
+            app.rv.playing = true;
+            if slot {
+                let ps = app.engine.lock().tracks[&mu].playing;
+                app.rv.tracks.entry(mu).or_default().playing = ps;
+            }
+            // the player: a key down at every click heard, and a microphone that hears the click
+            let (mut quiet, mut down, mut pressed) = (0, None, vec![]);
+            let mut block = 0;
+            while block * 64 < 165_600 + wait {
+                let hit = {
+                    let mut rt = app.engine.lock();
+                    if block > 0 {
+                        rt.render(64);
+                    }
+                    let out = rt.out.clone();
+                    let ring = rt.input_fifo.clone().unwrap();
+                    out.chunks(2).for_each(|f| assert!(ring.push([f[0], f[0]])));
+                    out.iter().any(|v| v.abs() > 0.02)
+                };
+                if hit && quiet > 100 || hit && pressed.is_empty() {
+                    key(&mut app, 60, true);
+                    down = Some(block);
+                    pressed.push(app.engine.lock().beat);
+                }
+                quiet = if hit { 0 } else { quiet + 1 };
+                if down.is_some_and(|d| block == d + 60) {
+                    key(&mut app, 60, false);
+                    down = None;
+                }
+                block += 1;
+            }
+            assert_eq!(pressed.len(), 7, "{what}: a click a beat: {pressed:?}");
+            // the notes: on the beats
+            let notes: Vec<f64> = if slot {
+                app.song.tracks[m].slots[0].as_ref().unwrap().notes.iter().map(|n| n.start).collect()
+            } else {
+                recorded(&app, m).iter().map(|n| n.1).collect()
+            };
+            assert!(notes.len() >= 6, "{what}: {notes:?}");
+            let beat = |k: usize| if looped { k % 4 } else { k } as f64;
+            for (k, &at) in pressed.iter().enumerate().take(6) {
+                assert!(notes.iter().any(|n| (n - beat(k)).abs() < 0.008), "{what}: the note played to beat {k} is at none of {notes:?}");
+                if wait == 0 {
+                    assert!(notes.iter().any(|n| (n - at).abs() < 1e-9), "{what}: as before, at the transport's own {at}: {notes:?}");
+                }
+            }
+            assert!(notes.iter().all(|n| (n - n.round()).abs() < 0.008), "{what}: {notes:?}");
+            // the sound: its clicks on the beats
+            app.record = false;
+            app.engine.lock().rec_on = false;
+            if slot {
+                app.finish_slot_take(au);
+            } else {
+                app.place_running_takes();
+            }
+            let (from, clip) = if slot {
+                (0.0, app.song.tracks[a].slots[0].clone().unwrap_or_else(|| panic!("{what}: {}", app.status)))
+            } else {
+                let c = &app.song.tracks[a].arrangement[0];
+                (c.start, c.clip.clone())
+            };
+            let data = clip.audio.as_ref().unwrap().data.clone().unwrap();
+            let mut quiet = usize::MAX / 2;
+            let hits: Vec<f64> = data.ch()[0].iter().enumerate().filter_map(|(i, v)| {
+                let first = v.abs() > 0.02 && quiet > 6_000;
+                quiet = if v.abs() > 0.02 { 0 } else { quiet + 1 };
+                first.then_some(from + i as f64 / 24_000.0)
+            }).collect();
+            assert!(hits.len() >= 6, "{what}: {hits:?}");
+            for (k, h) in hits.iter().enumerate() {
+                assert!((h - k as f64).abs() < 0.004, "{what}: the click of beat {k} is at {h} in the take: {hits:?}");
+            }
+        }
+    }
+}
+
+/// The wait changing while a take is recorded - a track moved early, and back - leaves what comes after
+/// on its beats too (#1506, #1572).
+#[test]
+fn a_wait_that_changes_leaves_the_take_in_step() {
+    let mut s = Song::empty();
+    s.tempo = 120.0;
+    let (a, o) = (s.add_track(TrackKind::Audio, 0), s.add_track(TrackKind::Audio, 1));
+    (s.tracks[a].arm, s.tracks[a].monitor) = (true, 2);
+    s.fix();
+    let uid = s.tracks[a].uid;
+    let mut rt = crate::engine::Rt::new_offline(&s, 48_000.0);
+    let ring = Arc::new(crate::engine::InputRing::new(4_096));
+    rt.input_fifo = Some(ring.clone());
+    (rt.metronome, rt.click_div, rt.rec_on) = (true, 1.0, true);
+    rt.play();
+    for block in 0..8 * 375 {
+        // (100 ms early from beat 2.4, a quarter of that from beat 5.4)
+        for (at, delay) in [(900, -100.0), (2_025, -25.0)] {
+            if block == at {
+                s.tracks[o].delay_ms = delay;
+                rt.sync(&s);
+            }
+        }
+        rt.render(64);
+        rt.out.chunks(2).for_each(|f| assert!(ring.push([f[0], f[0]])));
+    }
+    let take = rt.takes.remove(&uid).unwrap().1.into_vec();
+    let mut quiet = usize::MAX / 2;
+    // (64 frames is how late the input comes here)
+    let hits: Vec<f64> = take.chunks(2).skip(64).enumerate().filter_map(|(i, f)| {
+        let first = f[0].abs() > 0.02 && quiet > 6_000;
+        quiet = if f[0].abs() > 0.02 { 0 } else { quiet + 1 };
+        first.then_some(i as f64 / 24_000.0)
+    }).collect();
+    assert!(hits.len() >= 7 && hits.iter().all(|h| (h - h.round()).abs() < 0.004), "{hits:?}");
+}

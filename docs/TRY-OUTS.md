@@ -26,6 +26,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 21 | Arm an audio track with monitoring on, play the Set for a minute while singing or playing into the input. | No crackles or dropouts that weren't there with the input off. |
 | 220 | Record on an audio track, then switch the output device to one at another sample rate (for example 44.1 kHz headphones after a 48 kHz interface) and record again. | The second take plays back at the right speed and pitch. |
 | 1052 | Arm an audio track on a USB microphone, unplug it, plug it in again and record. | The take has the microphone's sound without choosing the input again. |
+| 1506, 1572 | Put a plug-in with a long latency on one track (a linear-phase EQ or a look-ahead limiter), set another track's Track Delay to -100 ms, turn the metronome on and record handclaps, then a few notes from a MIDI keyboard, to the click. | Both takes play back on the click, as they do in an empty Set. |
 | 1053 | With the output on the system default, play and make other headphones the default in Windows. | The sound moves to them within a few seconds. |
 
 ## With a hosted plug-in (VST3 or CLAP)

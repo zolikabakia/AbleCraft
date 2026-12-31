@@ -1557,9 +1557,39 @@ pub const TAKE_AHEAD_SECS: f32 = 4.0;
 #[derive(Default)]
 pub struct Take {
     chunks: Vec<Vec<f32>>,
+    /// how long what is heard waits for Delay Compensation (frames), and how many frames of the
+    /// input are still to be left out for it
+    lag: usize,
+    skip: usize,
 }
 
 impl Take {
+    /// What is heard comes `lag` frames after the Set's own place - and so does what is played to it:
+    /// that much of the input is left out, and the take lies where it was played (#1506, #1572). A wait
+    /// that changes while recording moves the rest: longer, that much more is left out; shorter, what
+    /// was never heard is silence.
+    fn heard_after(&mut self, lag: usize, spare: &mut Vec<Vec<f32>>) {
+        let was = std::mem::replace(&mut self.lag, lag);
+        if lag >= was {
+            self.skip += lag - was;
+            return;
+        }
+        let back = (was - lag).min(self.skip);
+        self.skip -= back;
+        for _ in 0..was - lag - back {
+            self.push2(0.0, 0.0, spare);
+        }
+    }
+
+    /// One frame of the input: on the end of the take, or left out (`heard_after`).
+    fn hear(&mut self, l: f32, r: f32, spare: &mut Vec<Vec<f32>>) {
+        if self.skip > 0 {
+            self.skip -= 1;
+        } else {
+            self.push2(l, r, spare);
+        }
+    }
+
     /// One stereo frame on the end; a new chunk from `spare` when the last is full (one made
     /// here only when the screen fell behind).
     fn push2(&mut self, l: f32, r: f32, spare: &mut Vec<Vec<f32>>) {
@@ -1577,7 +1607,7 @@ impl Take {
     /// A take of these samples (tests: no input is open there).
     #[cfg(test)]
     pub(crate) fn of(samples: Vec<f32>) -> Take {
-        Take { chunks: vec![samples] }
+        Take { chunks: vec![samples], ..Default::default() }
     }
 
     /// How many samples (interleaved) it holds.
@@ -1597,7 +1627,7 @@ impl Take {
     /// (tests: a take already recorded)
     #[cfg(test)]
     pub fn from_vec(v: Vec<f32>) -> Take {
-        Take { chunks: vec![v] }
+        Take { chunks: vec![v], ..Default::default() }
     }
 }
 
@@ -1810,6 +1840,8 @@ pub struct Rt {
     pub ext_out: Vec<f32>,
     /// While the arrangement position is below this beat, the click plays (count-in).
     pub count_in_end: Option<f64>,
+    /// where the transport was lately, for `heard`
+    passed: std::collections::VecDeque<Passed>,
     /// The session clock where the transport last started, before Network Sync's wait was taken
     /// off it: what starts with the transport starts there.
     started_from: f64,
@@ -3304,6 +3336,7 @@ impl Rt {
             ext_tmp: vec![vec![0.0; CHUNK]; 2],
             ext_out: Vec::new(),
             count_in_end: None,
+            passed: std::collections::VecDeque::with_capacity(PASSED_ROOM),
             started_from: 0.0,
             xfader: 0.5,
             ring_beat: None,
@@ -3890,6 +3923,7 @@ impl Rt {
     /// launch quantization lands on the same bar lines as the metronome and the bar counter.
     pub fn play(&mut self) {
         if !self.playing {
+            self.passed.clear();
             self.clock = self.beat;
             // (clips started with the transport begin here, not with the wait below: they began
             // at once, out of step with the other copies - #1217)
@@ -3955,7 +3989,10 @@ impl Rt {
         self.playing = false;
         // (a count-in stopped halfway is over: the next Play from before its end clicked on)
         self.count_in_end = None;
+        self.passed.clear();
         for tr in self.tracks.values_mut() {
+            // (what plays on from here starts from its beat, at the tempo it has then - #1504)
+            tr.aud.clear();
             tr.held.clear();
             tr.owed.clear();
             // (the instruments let every note go below: the live notes held and their expression
@@ -4471,7 +4508,7 @@ impl Rt {
         // chase pending) sends the new place (#845)
         let jumped = wrapped || self.chase_pending;
         self.send_clock(playing, n as f64 * bpf, jumped);
-        let (a0, c0) = (self.beat, self.clock);
+        let (a0, c0, count_in) = (self.beat, self.clock, self.count_in_end);
         // (the block just back at the loop start - a hair past it, `loop_cut` - also plays the
         // notes from the loop start itself)
         // (only the hair `loop_cut` leaves - two frames' worth at most: a playhead that wrapped
@@ -4683,7 +4720,7 @@ impl Rt {
 
             }};
         }
-        let along = Along { song: &song, last: Default::default() };
+        let along = Along { song: &song, frame: frame0, last: Default::default() };
         for wave in waves.iter() {
         for &ti in wave.iter() {
             let t = &song.tracks[ti];
@@ -4906,9 +4943,10 @@ impl Rt {
                 };
                 if (self.rec_on || self.slot_rec.contains_key(&t.uid)) && playing && t.arm && !counting_in && from_frame < n {
                     // (its chunk list one the screen made ahead - #822)
-                    let take = self.takes.entry(t.uid).or_insert_with(|| (a0, Take { chunks: self.spare_lists.pop().unwrap_or_default() }));
+                    let take = self.takes.entry(t.uid).or_insert_with(|| (a0, Take { chunks: self.spare_lists.pop().unwrap_or_default(), ..Default::default() }));
+                    take.1.heard_after(pdc.total, &mut self.spare_chunks);
                     for i in from_frame..n.min(inp[0].len()) {
-                        take.1.push2(inp[0][i], inp[1][i], &mut self.spare_chunks);
+                        take.1.hear(inp[0][i], inp[1][i], &mut self.spare_chunks);
                     }
                 }
             }
@@ -5413,11 +5451,74 @@ impl Rt {
                 }
             }
         }
+        self.pass(playing, (a0, c0), bpf, count_in);
         self.frame += n as u64;
         if playing {
             self.beat += span;
             self.clock += span;
         }
+    }
+}
+
+/// A stretch the transport played without a jump: from frame `frame` (`Rt::frame`), at `beat` of the
+/// song and `clock` of the session clock, `bpf` beats a frame. `count_in`: where the count-in it lies
+/// in ends.
+#[derive(Clone, Copy)]
+struct Passed {
+    frame: u64,
+    beat: f64,
+    clock: f64,
+    bpf: f64,
+    count_in: Option<f64>,
+}
+
+/// How many stretches are kept: a new one only at a jump or as the tempo moves on, so this reaches
+/// back over any wait there is.
+const PASSED_ROOM: usize = 2048;
+
+/// Where the transport is for who listens (`Rt::heard`).
+#[derive(Clone, Copy, Debug)]
+pub struct Heard {
+    pub clock: f64,
+    pub beat: f64,
+    /// what is left of a count-in (beats)
+    pub wait: f64,
+}
+
+impl Rt {
+    /// This block noted for `heard`: `at` its first beat and clock.
+    fn pass(&mut self, playing: bool, (beat, clock): (f64, f64), bpf: f64, count_in: Option<f64>) {
+        if !playing {
+            self.passed.clear();
+            return;
+        }
+        // (one more block of the stretch before, to a hundred-thousandth of a beat)
+        if self.passed.back().is_some_and(|p| {
+            let on = (self.frame - p.frame) as f64 * p.bpf;
+            p.count_in == count_in && (p.beat + on - beat).abs() < 1e-5 && (p.clock + on - clock).abs() < 1e-5
+        }) {
+            return;
+        }
+        if self.passed.len() >= PASSED_ROOM {
+            self.passed.pop_front();
+        }
+        self.passed.push_back(Passed { frame: self.frame, beat, clock, bpf, count_in });
+    }
+
+    /// The place in the song that is heard now: the transport's own, less Delay Compensation's wait,
+    /// which the click and everything else has too. What is played now is played to that - notes
+    /// written at the transport's own place came that much late (#1506, #1572). Before the first
+    /// sound is heard: where playing started.
+    pub fn heard(&self) -> Heard {
+        let left = |end: Option<f64>, beat: f64| end.map_or(0.0, |end| (end - beat).max(0.0));
+        let first = self.passed.front().filter(|_| self.playing && self.pdc_total > 0);
+        let Some(first) = first else {
+            return Heard { clock: self.clock, beat: self.beat, wait: left(self.count_in_end, self.beat) };
+        };
+        let at = self.frame.saturating_sub(self.pdc_total as u64);
+        let p = self.passed.iter().rev().find(|p| p.frame <= at).unwrap_or(first);
+        let on = at.saturating_sub(p.frame) as f64 * p.bpf;
+        Heard { clock: p.clock + on, beat: p.beat + on, wait: left(p.count_in, p.beat + on) }
     }
 }
 
@@ -7610,6 +7711,8 @@ fn mix_audio(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bpf: f64
 /// for is kept, as clips recorded together share their start.
 struct Along<'a> {
     song: &'a Song,
+    /// the number of this block's first frame (`Rt::frame`)
+    frame: u64,
     /// (from, to, seconds)
     last: std::cell::Cell<Option<(f64, f64, f64)>>,
 }
@@ -7641,6 +7744,12 @@ struct AudPos {
     local: f64,
     next: f64,
     secs: f64,
+    /// the number of the frame `next` is for (`Rt::frame`): the place holds only from one frame to
+    /// the very next. One left when the clip stopped, met again later at another tempo - after a
+    /// locate, a Legato launch back - is another place in the sound
+    frame: u64,
+    /// how far its grains were apart (seconds; 0: none)
+    hop: f64,
     /// the grain (`WARP_MODES`) begun last, and where on the timeline it and the one before did
     grain: f64,
     at: f64,
@@ -7652,6 +7761,7 @@ impl AudPos {
     fn begin(&mut self, clip: &Clip, local: f64, secs: f64, tempo: f64) {
         (self.local, self.secs) = (local, secs);
         let hop = grain_len(clip) * 0.5;
+        self.hop = hop;
         if hop > 0.0 {
             self.grain = (secs / hop).floor();
             self.at = local - (secs - self.grain * hop) * tempo.max(1.0) / 60.0;
@@ -7661,9 +7771,13 @@ impl AudPos {
 
     /// On to `local`, `secs` later at `tempo`.
     fn go_on(&mut self, clip: &Clip, local: f64, secs: f64, tempo: f64) {
+        let hop = grain_len(clip) * 0.5;
+        if hop != self.hop {
+            // (another Warp Mode, or Warp switched, while it plays: its grains begin afresh here)
+            return self.begin(clip, local, self.secs + secs, tempo);
+        }
         self.local = local;
         self.secs += secs;
-        let hop = grain_len(clip) * 0.5;
         if hop > 0.0 && (self.secs / hop).floor() != self.grain {
             self.before = self.at;
             self.grain = (self.secs / hop).floor();
@@ -7784,14 +7898,15 @@ fn mix_audio_faded(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bp
             continue;
         }
         // (a sample on from the last one, or somewhere else: its start, a new pass of its loop,
-        // the playhead moved, the clip edited)
-        if (local - pos.next).abs() < 1e-6 {
+        // the playhead moved, the clip edited, or stopped and started again there)
+        let frame = along.frame + i as u64;
+        if frame == pos.frame && (local - pos.next).abs() < 1e-6 {
             pos.go_on(clip, local, sample_secs, tempo);
         } else {
             let secs = if arranged { secs_into(clip, t - origin, local, t, along) } else { local * 60.0 / tempo.max(1.0) };
             pos.begin(clip, local, secs, tempo);
         }
-        pos.next = local + bpf;
+        (pos.next, pos.frame) = (local + bpf, frame + 1);
         let pitch = if has_pitch { crate::model::clip_pitch(clip, local, t - origin) } else { 1.0 };
         let jump = if has_offset { crate::model::clip_offset(clip, local, t - origin) } else { 0.0 };
         let fg = if fades == (0.0, 0.0) { 1.0 } else { fade_gain(t, reg_s, reg_e, fades, levels) };
