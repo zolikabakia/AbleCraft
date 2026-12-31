@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(119).md`](../ISSUES(119).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(124).md`](../ISSUES(124).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 04:25 UTC: every finding of `ISSUES(119).md` in its group.
+As of 2026-12-31 04:36 UTC: every finding of `ISSUES(124).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -148,11 +148,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1471 (Medium): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
 - #1472 (Low): Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied
 
-## 90. Copies and stranded comments (1 Low)
+## 90. Copies and stranded comments (6 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
 - #1417 (Low): The doc comment of with_errors now stands above MIDI_LIMIT: MIDI_LIMIT and with_frozen (#1390, #1391) were put between the comment and its function
+- #1488 (Low): The steps 'draw the view twice, look a widget up by its id, take its centre, click it' are written out in six new places: picks_tests.rs:105-108, 276-280, 302-305 and 311-314, limits_tests.rs:37-40, and app.rs:12990-12993. testui::Harness has click_label for labels but nothing for ids
+- #1489 (Low): The closure `menu` in a_rendered_track_lets_go_of_its_takes (515-526) repeats click_track_menu (app.rs:14789-14798): the same 400x1200 Harness, track_menu view, two frames, click_label with the same message, and run of app.later
+- #1490 (Low): Two new tests build by hand the '120 BPM Set with one duo_synth MIDI track' that cycle14_tests::set(1) (engine.rs:11460) already makes: a_note_from_before_the_loop_sounds_on_every_pass (843-848) and a_chased_note_keeps_its_chance_and_velocity (887-891)
+- #1491 (Low): The new part_at (40-48) is another hand-written measurement of one frequency without a window
+- #1492 (Low): The doc comment 'A middle-button drag never reaches the widgets ... and the pan sees how far the pointer went while it was down' (914-915) stands on the helper ev() (916), which only wraps an event in a RawInput
 
 ## 88. Checks that measure or pass on nothing (1 Medium, 1 Low)
 
