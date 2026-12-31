@@ -948,10 +948,12 @@ pub struct DualReverb {
     lfo: f32,
     shim: Ring,
     shim_ph: f32,
+    /// how far Freeze has taken the lines over to whole, still lengths (1: all the way)
+    still: f32,
 }
 impl DualReverb {
     pub fn new() -> Self {
-        Self { p: Params::new(&DREV_INFO), sr: 48000.0, pre: [Ring::new(8), Ring::new(8)], lines: vec![], damp: [0.0; 8], lfo: 0.0, shim: Ring::new(8), shim_ph: 0.0 }
+        Self { p: Params::new(&DREV_INFO), sr: 48000.0, pre: [Ring::new(8), Ring::new(8)], lines: vec![], damp: [0.0; 8], lfo: 0.0, shim: Ring::new(8), shim_ph: 0.0, still: 0.0 }
     }
     /// The room's scale for the reflections and the lines (the Size control, per algorithm).
     fn size(&self) -> f32 {
@@ -1008,6 +1010,7 @@ impl Plugin for DualReverb {
         // a remainder call)
         let lfo_inc = 0.4 / self.sr;
         let shim_len = self.sr * 0.1;
+        let settle = 1.0 / (0.02 * self.sr);
         for i in 0..n {
             let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
             self.pre[0].push(dry[0]);
@@ -1016,16 +1019,27 @@ impl Plugin for DualReverb {
             // early reflections
             let mut er = [0.0f32; 2];
             for (j, (t, g)) in ER_TAPS.iter().enumerate() {
-                let d = pre + t * self.sr * size;
-                er[0] += self.pre[j % 2].read(d) * g;
-                er[1] += self.pre[(j + 1) % 2].read(d * 1.07) * g;
+                // (the right side's a little later: the reflections only, not the predelay with
+                // them - at 250 ms every one came 17 ms after its left partner - #1363)
+                let d = t * self.sr * size;
+                er[0] += self.pre[j % 2].read(pre + d) * g;
+                er[1] += self.pre[(j + 1) % 2].read(pre + d * 1.07) * g;
             }
             // late tail: read, mix (a Householder reflection), damp, feed back
             self.lfo = crate::inst::fr(self.lfo + lfo_inc);
+            // (frozen, each line a whole number of samples long and without the wobble, so what goes
+            // round stays as it is: read between samples it lost its highs each time round, and was
+            // dark within seconds - #1362. Over 20 ms, and back.)
+            self.still = if freeze { (self.still + settle).min(1.0) } else { (self.still - settle).max(0.0) };
             let mut o = [0.0f32; 8];
             for j in 0..8 {
-                let wob = crate::inst::sin_t(self.lfo + j as f32 / TAU) * modu * 12.0;
-                o[j] = self.lines[j].read(lens[j] + wob + 2.0);
+                if self.still < 1.0 {
+                    let wob = crate::inst::sin_t(self.lfo + j as f32 / TAU) * modu * 12.0;
+                    o[j] = self.lines[j].read(lens[j] + wob + 2.0);
+                }
+                if self.still > 0.0 {
+                    o[j] += (self.lines[j].read((lens[j] + 2.0).round()) - o[j]) * self.still;
+                }
             }
             let s: f32 = o.iter().sum::<f32>() * 0.25;
             // shimmer: the tail read back twice as fast (an octave up) by two crossfaded heads
@@ -1793,6 +1807,10 @@ impl Plugin for PitchCorrect {
     }
     fn latency(&self) -> usize {
         (PC_WIN * 0.5) as usize
+    }
+    /// Its read heads reach the whole window back, past the latency (#1368).
+    fn tail_samples(&self) -> usize {
+        PC_WIN as usize + 2
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);

@@ -1059,9 +1059,16 @@ impl Plugin for Granular {
             }
             0xB0 if msg[1] == 74 => self.slide = msg[2] as f32 / 127.0,
             0xD0 => self.press = msg[1] as f32 / 127.0,
-            // the sustain pedal: up lets go of what it held
-            0xB0 if msg[1] == 64 => {
-                self.pedal = msg[2] >= 64;
+            // the sustain pedal: up lets go of what it held. Reset All Controllers lifts it, with
+            // bend, slide and pressure back to rest (#1365)
+            0xB0 if msg[1] == 64 || msg[1] == 121 => {
+                self.pedal = msg[1] == 64 && msg[2] >= 64;
+                if msg[1] == 121 {
+                    self.bend_norm = 0.0;
+                    self.bend = 0.0;
+                    self.slide = 0.0;
+                    self.press = 0.0;
+                }
                 if !self.pedal {
                     while let Some((n, id)) = self.pedal_held.pop() {
                         crate::inst::queue_note(&mut self.events, (offset, n, 0, id), GRAIN_NOTES);
@@ -1073,13 +1080,6 @@ impl Plugin for Granular {
                 self.slide = 0.0;
                 self.press = 0.0;
                 if msg[1] == 120 { self.reset() } else { self.all_notes_off() }
-            }
-            // Reset All Controllers
-            0xB0 if msg[1] == 121 => {
-                self.bend_norm = 0.0;
-                self.bend = 0.0;
-                self.slide = 0.0;
-                self.press = 0.0;
             }
             _ => {}
         }

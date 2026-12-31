@@ -79,6 +79,11 @@ fn k4096(v: f32) -> usize {
 /// Queued with the notes (see `MultiSampler::apply`): the sustain pedal and All Notes Off.
 const PEDAL: u8 = 200;
 const ALL_OFF: u8 = 201;
+/// A warped zone's grain: 60 ms at the rate `sr`, in samples.
+fn grain_len(sr: f32) -> u32 {
+    ((0.06 * sr) as u32).max(64)
+}
+
 /// The most notes, pedal moves and All Notes Off queued in one block (room reserved up front).
 const EVENTS_MAX: usize = 256;
 
@@ -191,10 +196,13 @@ impl MultiSampler {
             let semis = (note as f64 - z.root as f64) * z.track as f64 + transpose as f64 + z.tune as f64 / 100.0;
             let step = 2f64.powf(semis / 12.0) * src.sample_rate().max(1.0) as f64 / self.sr as f64;
             let gain = z.gain * velg;
+            // (warped, the second grain is half way through at the start: it began half a grain
+            // before the part, so both read its first sound together - it read 30 ms in, at full
+            // level, and the attack only faded in under it - #1343)
             // a free voice, else the oldest
             let src = addr(src);
             let k = self.v.iter().position(|v| !v.on).unwrap_or_else(|| (0..VOICES).max_by_key(|&i| self.v[i].age).unwrap_or(0));
-            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0; 2], gage: 0, src, start: z.start, end: z.end, loop_start: z.loop_start, looped: z.looped };
+            self.v[k] = Voice { on: true, held: true, note, zone: zi, pos: 0.0, step, gain, stage: 1, env: 0.0, age: 0, warp: z.warp, t: 0.0, ga: [0.0, -((grain_len(self.sr) / 2) as f64) * step], gage: 0, src, start: z.start, end: z.end, loop_start: z.loop_start, looped: z.looped };
         }
         // (a key struck again under the pedal is a new note: pedal-up doesn't end it)
         self.pedal_held.retain(|&n| n != note);
@@ -360,6 +368,8 @@ impl Plugin for MultiSampler {
         match (msg[0] & 0xF0, msg[1]) {
             // the sustain pedal holds released notes until it comes up
             (0xB0, 64) => self.queue((offset, PEDAL, msg[2])),
+            // Reset All Controllers lifts it (#1365)
+            (0xB0, 121) => self.queue((offset, PEDAL, 0)),
             (0xB0, 120 | 123) => self.queue((offset, ALL_OFF, 0)),
             _ => {}
         }
@@ -446,7 +456,7 @@ impl Plugin for MultiSampler {
                 };
                 // warped: the place moves at the tempo (the part lasts its beats), the grains
                 // read at the note's pitch, each 60 ms long, half a grain apart
-                let grain = ((0.06 * sr) as u32).max(64);
+                let grain = grain_len(sr);
                 let speed = len / (z.beats.max(0.25) * 60.0 / self.tempo * sr as f64);
                 let (gl, gr) = (z.gl * v.gain * level, z.gr * v.gain * level);
                 for i in start..end {

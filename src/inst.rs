@@ -324,9 +324,16 @@ macro_rules! basics {
                     self.ev.1 *= range / self.ev.7;
                     self.ev.7 = range;
                 }
-                // the sustain pedal
-                (0xB0, 64) => {
-                    let down = msg[2] >= 64;
+                // the sustain pedal; Reset All Controllers lifts it, with bend, mod wheel, pressure
+                // and slide back to rest (the notes it held rang on - #1365)
+                (0xB0, 64 | 121) => {
+                    let down = msg[1] == 64 && msg[2] >= 64;
+                    if msg[1] == 121 {
+                        self.ev.1 = 0.0;
+                        self.ev.4 = 0.0;
+                        self.ev.5 = 0.0;
+                        self.ev.9 = 0.0;
+                    }
                     if !down {
                         // (emptied in place: the list keeps its room for the next pedal)
                         while let Some((n, id)) = self.ev.3.pop() {
@@ -350,13 +357,6 @@ macro_rules! basics {
                     if msg[1] == 120 {
                         self.reset();
                     }
-                }
-                // Reset All Controllers: bend, mod wheel, pressure and slide back to rest
-                (0xB0, 121) => {
-                    self.ev.1 = 0.0;
-                    self.ev.4 = 0.0;
-                    self.ev.5 = 0.0;
-                    self.ev.9 = 0.0;
                 }
                 _ => {}
             }

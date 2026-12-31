@@ -124,6 +124,8 @@ mod single;
 #[cfg(test)]
 mod codec_tests;
 #[cfg(test)]
+mod effect_tests;
+#[cfg(test)]
 mod alloc_count;
 #[cfg(test)]
 mod test_dir;

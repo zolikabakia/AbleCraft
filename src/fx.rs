@@ -323,6 +323,16 @@ impl Plugin for AutoFilter {
         self.beats = t.quarters;
         self.playing = t.playing;
     }
+    /// The Comb's ringing: its longest repeat comes up to 50 ms on, and each is as much quieter as
+    /// Resonance says. Rested after three silent blocks, it lost them, and played them under the
+    /// next sound (#1368). The other types ring on at once: nothing to wait for.
+    fn tail_samples(&self) -> usize {
+        if self.p.g(0) as usize != 6 {
+            return 0;
+        }
+        let repeats = (1e-4f32.ln() / comb_feedback(self.p.g(2)).clamp(0.01, 0.999).ln()).ceil() as usize;
+        self.comb[0].len() * (repeats + 1)
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let n = io.iter().map(|c| c.len()).min().unwrap_or(0).min(frames);
         let chans = io.len().min(2);
@@ -691,6 +701,10 @@ struct Echo {
     /// Fade transition: the delay being faded away from, and how far the fade has got (1 = done)
     fade_from: [f32; 2],
     fade_t: [f32; 2],
+    /// Whether Wobble moves the read (1) or it stands still for Freeze (0), and the same of the read
+    /// faded away from
+    sway: [f32; 2],
+    fade_sway: [f32; 2],
 }
 
 impl Echo {
@@ -769,6 +783,7 @@ impl Plugin for Echo {
         if self.cur[0] == 0.0 {
             self.cur = target;
             self.fade_t = [1.0; 2];
+            self.sway = [1.0; 2];
         }
         let transition = self.p.g(13).round() as usize;
         let freeze = self.p.g(14) >= 0.5;
@@ -780,13 +795,30 @@ impl Plugin for Echo {
             let mut wet = [0.0f32; 2];
             let mut raw = [0.0f32; 2];
             for c in 0..2 {
+                // Freeze: a whole number of samples, without Wobble, so each pass is the last one
+                // exactly - read between samples and written back, it lost its highs pass by pass
+                // (#1362). Faded over to, and back.
+                let whole = target[c].round();
+                let gliding = transition == 0 && (whole - self.cur[c]).abs() > 4.0;
+                if self.fade_t[c] >= 1.0 && (if freeze { !gliding && (self.cur[c] != whole || self.sway[c] > 0.0) } else { self.sway[c] == 0.0 }) {
+                    self.fade_from[c] = self.cur[c];
+                    self.fade_sway[c] = self.sway[c];
+                    self.fade_t[c] = 0.0;
+                    self.sway[c] = if freeze { 0.0 } else { 1.0 };
+                    if freeze {
+                        self.cur[c] = whole;
+                    }
+                }
                 match transition {
+                    // (frozen, the glide to a new time only: the last of the way is a fade, above)
+                    _ if freeze && !gliding => {}
                     // Jump: straight to the new time
                     2 => self.cur[c] = target[c],
                     // Fade: a new time starts a short cross-fade from the old one
                     1 => {
                         if (target[c] - self.cur[c]).abs() > 0.5 && self.fade_t[c] >= 1.0 {
                             self.fade_from[c] = self.cur[c];
+                            self.fade_sway[c] = self.sway[c];
                             self.cur[c] = target[c];
                             self.fade_t[c] = 0.0;
                         }
@@ -795,9 +827,9 @@ impl Plugin for Echo {
                     _ => self.cur[c] += (target[c] - self.cur[c]) * 0.0005,
                 }
                 let wob = if c == 0 { m } else { -m };
-                let mut v = self.read(c, self.cur[c] + wob);
+                let mut v = self.read(c, self.cur[c] + wob * self.sway[c]);
                 if self.fade_t[c] < 1.0 {
-                    let old = self.read(c, self.fade_from[c] + wob);
+                    let old = self.read(c, self.fade_from[c] + wob * self.fade_sway[c]);
                     v = old + (v - old) * self.fade_t[c];
                     self.fade_t[c] = (self.fade_t[c] + fade_step).min(1.0);
                 }
@@ -1497,6 +1529,8 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
             mphase: 0.0,
             cur: [0.0; 2],
             fade_from: [0.0; 2],
+            sway: [1.0; 2],
+            fade_sway: [1.0; 2],
             fade_t: [1.0; 2],
         }),
         "spectrum" => Box::new(Spectrum { p: Params::new(&SPECTRUM_INFO) }),
@@ -2019,7 +2053,7 @@ mod long_echo_tests {
     #[test]
     fn the_echo_line_reads_between_samples_at_192_khz() {
         let flat = Biquad::default();
-        let mut e = Echo { p: Params::new(&ECHO_INFO), sr: 48000.0, buf: [vec![], vec![]], w: 0, hp: [flat, flat], lp: [flat, flat], tempo: 120.0, mphase: 0.0, cur: [0.0; 2], fade_from: [0.0; 2], fade_t: [1.0; 2] };
+        let mut e = Echo { p: Params::new(&ECHO_INFO), sr: 48000.0, buf: [vec![], vec![]], w: 0, hp: [flat, flat], lp: [flat, flat], tempo: 120.0, mphase: 0.0, cur: [0.0; 2], fade_from: [0.0; 2], fade_t: [1.0; 2], sway: [1.0; 2], fade_sway: [1.0; 2] };
         e.prepare(192_000.0, 1024, 2);
         let len = e.buf[0].len();
         for (i, v) in e.buf[0].iter_mut().enumerate() {

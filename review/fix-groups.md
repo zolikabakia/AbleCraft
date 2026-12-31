@@ -164,8 +164,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1325 (Medium - fixed, not yet verified): Every render, and every newly loaded device, still starts devices on craft-libs effects at their default settings and glides to the Set's values (#968 again)
 - #1339 (Low - fixed, not yet verified): Switching Channel EQ's Low Cut on or off can click
-- #1360 (Medium): The Pedal's Overdrive type breaks up into thin, octave-up spikes on loud sounds at high Gain
-- #1361 (Medium): A Duo Synth Shaped engine loses its fundamental and jumps an octave up while Shape moves from saw to square
+- #1360 (Medium - fixed, not yet verified): The Pedal's Overdrive type breaks up into thin, octave-up spikes on loud sounds at high Gain
+- #1361 (Medium - fixed, not yet verified): A Duo Synth Shaped engine loses its fundamental and jumps an octave up while Shape moves from saw to square
 
 ## 66. Session launch, stop and recording state (2 Medium)
 
@@ -182,7 +182,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1330 (Medium - fixed, not yet verified): Playing a hardware synth through a track sends only the notes: the keyboard's pitch bend, mod wheel, sustain pedal and pressure never reach it
 - #1331 (Medium - fixed, not yet verified): With Chase MIDI Notes on, a long note that began before the arrangement loop is heard on the first pass only
 - #1332 (Low - fixed, not yet verified): Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 %
-- #1365 (Medium): Notes can keep sounding after a controller sends Reset All Controllers with the sustain pedal down
+- #1365 (Medium - fixed, not yet verified): Notes can keep sounding after a controller sends Reset All Controllers with the sustain pedal down
 
 ## 71. Per-block work and modulation (1 Medium, 1 Low)
 
@@ -217,8 +217,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Release and level followers behave as their settings say.
 
-- #1343 (Medium): A warped zone loses its attack: the first thing heard is the sample 30 ms in
-- #1366 (Medium): Cycle Blend goes silent when the chosen sample has no usable cycles, even though the other sample would play
+- #1343 (Medium - fixed, not yet verified): A warped zone loses its attack: the first thing heard is the sample 30 ms in
+- #1366 (Medium - fixed, not yet verified): Cycle Blend goes silent when the chosen sample has no usable cycles, even though the other sample would play
 
 ## 96. Live Sets, racks and presets come in whole (7 Medium)
 
@@ -262,11 +262,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
 
-- #1362 (Medium): Freeze on the Tempo Echo and the Dual Reverb dulls and fades the held sound, although the reverb's help says it "holds the tail forever"
-- #1363 (Low): The Dual Reverb leans to the left and smears when Predelay is long
-- #1364 (Medium): Stutter Repeat does nothing audible when Gate is no longer than Grid
-- #1367 (Medium): Turning or automating Decay, Predelay or the cuts on the Convolution Reverb clicks while it is ringing
-- #1368 (Medium): The Auto Filter's Comb type can lose its ringing after a short hit, and play it later under the next sound
+- #1362 (Medium - fixed, not yet verified): Freeze on the Tempo Echo and the Dual Reverb dulls and fades the held sound, although the reverb's help says it "holds the tail forever"
+- #1363 (Low - fixed, not yet verified): The Dual Reverb leans to the left and smears when Predelay is long
+- #1364 (Medium - fixed, not yet verified): Stutter Repeat does nothing audible when Gate is no longer than Grid
+- #1367 (Medium - fixed, not yet verified): Turning or automating Decay, Predelay or the cuts on the Convolution Reverb clicks while it is ringing
+- #1368 (Medium - fixed, not yet verified): The Auto Filter's Comb type can lose its ringing after a short hit, and play it later under the next sound
 
 ## 99. Commands act on what is shown and picked (1 High, 5 Medium, 3 Low)
 

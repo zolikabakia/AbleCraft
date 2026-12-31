@@ -1,0 +1,463 @@
+//! Tests of the sound of single effects and instruments, made as the engine makes them
+//! (`fx::create`): what Freeze holds, what a waveform's mix keeps, what comes after a silence, what
+//! a controller lets go.
+
+use crate::model::Song;
+use soundcraft_dsp::{Plugin, SampleBuffer, SampleSource, Transport};
+use std::f32::consts::TAU;
+use std::sync::Arc;
+
+const SR: f32 = 48_000.0;
+
+/// `kind` with `set`, ready to play at `sr`.
+fn device(kind: &str, sr: f32, set: &[(&str, f32)]) -> Box<dyn Plugin> {
+    let mut p = crate::fx::create(kind).unwrap_or_else(|| panic!("{kind}"));
+    for (id, v) in set {
+        assert!(p.set_param(id, *v), "{kind} has no {id}");
+    }
+    p.prepare(sr, 512, 2);
+    p
+}
+
+/// `x`, on both sides, through `p` in blocks of 64: both sides.
+fn through(p: &mut dyn Plugin, x: &[f32]) -> [Vec<f32>; 2] {
+    let mut out = [vec![], vec![]];
+    for part in x.chunks(64) {
+        let mut io = vec![part.to_vec(), part.to_vec()];
+        p.process(&mut io, part.len());
+        out[0].extend_from_slice(&io[0]);
+        out[1].extend_from_slice(&io[1]);
+    }
+    out
+}
+
+/// A tone of `hz` at half scale.
+fn tone(hz: f32, n: usize) -> Vec<f32> {
+    crate::dsp_common::test_util::sine(hz, SR, n)
+}
+
+/// How much of `x` is a tone of `hz` (its height).
+fn part_at(x: &[f32], hz: f32) -> f32 {
+    let (mut re, mut im) = (0.0f64, 0.0f64);
+    for (i, v) in x.iter().enumerate() {
+        let a = std::f64::consts::TAU * hz as f64 * i as f64 / SR as f64;
+        re += *v as f64 * a.cos();
+        im += *v as f64 * a.sin();
+    }
+    (2.0 * re.hypot(im) / x.len() as f64) as f32
+}
+
+fn level(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+}
+
+fn sample(ch: Vec<f32>) -> Option<Arc<dyn SampleSource>> {
+    Some(Arc::new(SampleBuffer { sample_rate: SR, channels: vec![ch] }))
+}
+
+/// A warped zone starts with its sample's first sound, as an unwarped one does, on any key: the
+/// place 30 ms in was heard first, at full level, with the attack fading in under it (#1343).
+#[test]
+fn a_warped_zone_starts_with_its_attack() {
+    // (a hit: loud for 5 ms, then a quiet hum the other way up from 25 ms on)
+    let hit: Vec<f32> = (0..48_000).map(|i| if i < 240 { 0.8 } else if i > 1_200 { -0.3 } else { 0.0 }).collect();
+    for note in [48, 60, 67] {
+        let play = |warp: f32| {
+            let mut m = device("multi_sampler", SR, &[("attack", 0.0), ("sustain", 100.0), ("target_zone", 0.0)]);
+            m.set_sample(sample(hit.clone()));
+            for (id, v) in [("z_root", 60.0), ("z_warp", warp), ("z_beats", 2.0)] {
+                m.set_param(id, v);
+            }
+            m.set_transport(&Transport { playing: true, tempo: 120.0, ..Default::default() });
+            m.note_on(0, note, 127);
+            through(m.as_mut(), &[0.0; 1_024])[0].clone()
+        };
+        let (plain, warped) = (play(0.0), play(1.0));
+        assert!(plain.iter().fold(0f32, |m, v| m.max(*v)) > 0.2, "key {note}: the hit is heard");
+        // (its first 21 ms: one grain from the start, and its pitch is the key's)
+        for (i, (a, b)) in plain.iter().zip(&warped).enumerate() {
+            assert!((a - b).abs() < 0.02, "key {note}, sample {i}: {b} warped, {a} plain");
+        }
+    }
+}
+
+/// The Pedal's Overdrive keeps a loud sound's note, however high its Gain: its curve turned back up
+/// for loud lows, which came out as highs, and the note went up an octave (#1360).
+#[test]
+fn overdrive_keeps_a_loud_sounds_note() {
+    for gain in [10.0, 50.0, 100.0] {
+        let mut p = device("pedal", SR, &[("type", 0.0), ("gain", gain), ("mix", 100.0)]);
+        let y = &through(p.as_mut(), &tone(200.0, 24_000))[0][14_400..];
+        let (note, octave) = (part_at(y, 200.0), part_at(y, 400.0));
+        assert!(note > 0.4 && note > 5.0 * octave, "Gain {gain}: {note} of the note, {octave} of its octave");
+        // louder in is never lower out
+        let mut p = device("pedal", SR, &[("type", 0.0), ("gain", gain), ("mix", 100.0)]);
+        let lows: Vec<f32> = [-0.1f32, -0.3, -0.5, -1.0].iter().map(|v| through(p.as_mut(), &[vec![0.0; 9_600], vec![*v; 4]].concat())[0][9_603]).collect();
+        assert!(lows.iter().all(|v| *v < 0.0) && lows.windows(2).all(|w| w[1] <= w[0] + 0.02), "Gain {gain}: {lows:?}");
+    }
+}
+
+/// Shape turned from sine to square keeps the note all the way: a third of the way from saw to
+/// square its fundamental was gone, and it sounded an octave up (#1361). On both engines.
+#[test]
+fn shape_keeps_the_note_from_sine_to_square() {
+    for (on, off, id) in [("a_level", "b_level", "a_shape"), ("b_level", "a_level", "b_shape")] {
+        let note = |shape: f32| {
+            let set = [(on, 100.0), (off, 0.0), (id, shape), ("cutoff", 18_000.0), ("res", 0.0), ("f_env", 0.0), ("b_detune", 0.0), ("m1_amt", 0.0), ("m2_amt", 0.0), ("m3_amt", 0.0), ("sustain", 100.0)];
+            let mut p = device("duo_synth", SR, &set);
+            p.note_on(0, 48, 127);
+            part_at(&through(p.as_mut(), &[0.0; 9_600])[0][2_400..], 440.0 * 2f32.powf(-21.0 / 12.0))
+        };
+        let ends: Vec<f32> = [0.0, 33.333, 66.667, 100.0].map(note).to_vec();
+        let least = ends.iter().copied().fold(f32::MAX, f32::min);
+        assert!(least > 0.01, "{ends:?}");
+        for shape in (0..=100).step_by(6) {
+            let v = note(shape as f32);
+            assert!(v > least * 0.95, "{id} at {shape}: {v} of the note, {ends:?} in its four shapes");
+        }
+    }
+}
+
+/// The Tempo Echo frozen plays the same sound round and round, sample for sample, whatever its time,
+/// Wobble and Transition - its highs were lost pass by pass (#1362) - and a time changed meanwhile is
+/// a new round. Let go, it wobbles again.
+#[test]
+fn a_frozen_echo_plays_the_same_every_time() {
+    for transition in [0.0, 1.0, 2.0] {
+        // (480.4 samples: not a whole number)
+        let mut p = device("tempo_echo", SR, &[("sync", 0.0), ("link", 1.0), ("time_l", 10.0083), ("mod", 100.0), ("feedback", 80.0), ("mix", 100.0), ("lp", 20_000.0), ("hp", 20.0), ("transition", transition)]);
+        through(p.as_mut(), &tone(5_000.0, 9_600));
+        let before = part_at(&through(p.as_mut(), &tone(5_000.0, 4_800))[0], 5_000.0);
+        p.set_param("freeze", 1.0);
+        // (frozen over within the first 60 ms)
+        through(p.as_mut(), &[0.0; 4_800]);
+        let first = through(p.as_mut(), &[0.0; 480]);
+        through(p.as_mut(), &vec![0.0; 480 * 200]);
+        let last = through(p.as_mut(), &[0.0; 480]);
+        for c in 0..2 {
+            let (a, b) = (level(&first[c]), level(&last[c]));
+            assert!(a > 0.1 && (a - b).abs() < a * 0.01, "transition {transition}, side {c}: {a}, 200 passes on {b} ({before} before)");
+        }
+        // a new time, frozen still
+        p.set_param("time_l", 15.0083);
+        through(p.as_mut(), &vec![0.0; 48_000]);
+        let x = through(p.as_mut(), &vec![0.0; 720 * 60]);
+        for c in 0..2 {
+            let (a, b) = (level(&x[c][..720]), level(&x[c][720 * 59..]));
+            assert!(a > 0.01 && (a - b).abs() < a * 0.01, "transition {transition}, a new time, side {c}: {a}, then {b}");
+        }
+        // let go: Wobble is back, and nothing jumped on the way
+        p.set_param("freeze", 0.0);
+        let y = &through(p.as_mut(), &[0.0; 4_800])[0];
+        let most = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        assert!(most < 0.8, "transition {transition}: a step of {most}");
+        assert!(level(&through(p.as_mut(), &vec![0.0; 48_000])[0][47_000..]) < 0.01, "transition {transition}: it dies away again");
+    }
+}
+
+/// The Dual Reverb frozen holds its tail as it is, highs and all, in every algorithm: it went dark
+/// within seconds (#1362).
+#[test]
+fn a_frozen_reverb_keeps_its_highs() {
+    for algorithm in 0..4 {
+        let mut p = device("dual_reverb", SR, &[("algorithm", algorithm as f32), ("damping", 20_000.0), ("modulation", 100.0), ("early", 0.0), ("size", 37.0), ("mix", 100.0)]);
+        let mut r = crate::dsp_common::Rng(0x2468_ace1);
+        let noise: Vec<f32> = (0..9_600).map(|_| r.bi() * 0.5).collect();
+        through(p.as_mut(), &noise);
+        p.set_param("freeze", 1.0);
+        through(p.as_mut(), &[0.0; 4_800]);
+        // (the step from sample to sample: mostly highs)
+        let highs = |p: &mut dyn Plugin| level(&through(p, &[0.0; 9_600])[0].windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>());
+        let first = highs(p.as_mut());
+        through(p.as_mut(), &vec![0.0; 48_000 * 3]);
+        let last = highs(p.as_mut());
+        assert!(first > 1e-3 && (last / first - 1.0).abs() < 0.1, "algorithm {algorithm}: {first}, 3 s on {last}");
+    }
+}
+
+/// The Dual Reverb's early sound stays in the middle however long Predelay is: the right side's came
+/// 17 ms late at 250 ms (#1363).
+#[test]
+fn a_long_predelay_stays_in_the_middle() {
+    let lag = |predelay: f32| {
+        let mut p = device("dual_reverb", SR, &[("predelay", predelay), ("early", 100.0), ("mix", 100.0), ("modulation", 0.0)]);
+        let mut click = vec![0.0; 24_000];
+        click[0] = 1.0;
+        let y = through(p.as_mut(), &click);
+        let at = y.map(|s| s.iter().position(|v| v.abs() > 0.05).expect("an early reflection") as i64);
+        assert!(at[0] as f32 >= predelay * 48.0, "{predelay} ms: {at:?}");
+        at[1] - at[0]
+    };
+    let short = lag(0.0);
+    for ms in [20.0, 100.0, 250.0] {
+        assert!((lag(ms) - short).abs() <= 2, "at {ms} ms the right side is {} samples later, {short} without Predelay", lag(ms));
+    }
+}
+
+/// Stutter Repeat repeats for as long as Gate says, after the slice it caught: a Gate no longer than
+/// Grid gave no repeat, and a longer one a repeat too few (#1364).
+#[test]
+fn a_stutter_repeats_for_its_whole_gate() {
+    // (Grid: 1/16, 1/8, 1/4 at 120 BPM; Gate in sixteenths)
+    for (grid, slice, gate) in [(3.0, 24_000, 4.0), (2.0, 12_000, 1.0), (2.0, 12_000, 2.0), (1.0, 6_000, 1.0), (1.0, 6_000, 3.0), (2.0, 12_000, 8.0)] {
+        let mut p = device("beat_repeat", SR, &[("interval", 5.0), ("grid", grid), ("gate", gate), ("mode", 1.0)]);
+        let ramp: Vec<f32> = (0..96_000).map(|i| 0.1 + i as f32 / 200_000.0).collect();
+        let mut out = vec![];
+        for (k, part) in ramp.chunks(64).enumerate() {
+            p.set_transport(&Transport { playing: true, tempo: 120.0, quarters: (k * 64) as f64 / 24_000.0, ..Default::default() });
+            let mut io = vec![part.to_vec(), part.to_vec()];
+            p.process(&mut io, part.len());
+            out.extend_from_slice(&io[0]);
+        }
+        let len = gate as usize * 6_000;
+        for i in (0..96_000).step_by(500) {
+            let want = if (slice..slice + len).contains(&i) { ramp[i % slice] } else { ramp[i] };
+            assert!((out[i] - want).abs() < 1e-3, "Grid {grid}, Gate {gate}: {} at sample {i}, not {want}", out[i]);
+        }
+    }
+}
+
+/// Reset All Controllers lifts the sustain pedal on every instrument, as the pedal itself coming up
+/// does: the notes it held rang on (#1365).
+#[test]
+fn reset_all_controllers_lifts_the_pedal() {
+    let mut held = 0;
+    for info in crate::fx::instruments() {
+        let play = |last: Option<[u8; 3]>| {
+            let Some(mut p) = crate::fx::create(info.id) else { return vec![] };
+            p.prepare(SR, 512, 2);
+            p.set_param("sustain", 100.0);
+            p.set_param("target_zone", 0.0);
+            p.set_param("z_loop", 1.0);
+            p.set_param("loop", 1.0);
+            p.set_sample(sample(tone(220.0, 48_000)));
+            p.midi(0, [0xB0, 64, 127]);
+            p.note_on(0, 60, 100);
+            through(p.as_mut(), &[0.0; 1_280]);
+            p.note_off(0, 60);
+            through(p.as_mut(), &[0.0; 1_280]);
+            if let Some(m) = last {
+                p.midi(0, m);
+            }
+            through(p.as_mut(), &[0.0; 6_400])[0].clone()
+        };
+        let (down, up, reset) = (play(None), play(Some([0xB0, 64, 0])), play(Some([0xB0, 121, 0])));
+        if down != up {
+            held += 1;
+            assert_eq!(up, reset, "{}: not as with the pedal up", info.id);
+        }
+    }
+    assert!(held >= 8, "only {held} instruments held the note");
+}
+
+/// Cycle Blend plays whichever sample has cycles, whichever is asked for: a silent or very short one
+/// loaded as A silenced a good B (#1366).
+#[test]
+fn cycle_blend_plays_the_sample_that_has_cycles() {
+    let good: Vec<f32> = (0..14_400).map(|i| (TAU * 220.0 * i as f32 / SR).sin() * 0.5).collect();
+    for (what, bad) in [("silent", vec![0.0; 14_400]), ("short", good[..60].to_vec())] {
+        for good_at in [0, 1] {
+            for cycles in [0.0, 1.0, 2.0] {
+                let play = |both: bool| {
+                    let mut p = device("cycle_blend", SR, &[("cycles", cycles)]);
+                    for k in 0..2 {
+                        p.set_param("target_zone", k as f32);
+                        if k == good_at {
+                            p.set_sample(sample(good.clone()));
+                        } else if both {
+                            p.set_sample(sample(bad.clone()));
+                        }
+                    }
+                    p.note_on(0, 57, 100);
+                    level(&through(p.as_mut(), &[0.0; 4_800])[0][2_400..])
+                };
+                let (alone, beside) = (play(false), play(true));
+                assert!(beside > 0.01 && (alone - beside).abs() < alone * 0.05, "a {what} sample beside the good one ({good_at}), Cycles {cycles}: {beside}, {alone} without it");
+            }
+        }
+    }
+}
+
+/// The Convolution Reverb goes over to a changed response smoothly, live and in a render, whether it
+/// is as long as the last one or not: the wet sound jumped, a click at each change (#1367). It ends up
+/// sounding as one set so from the start.
+#[test]
+fn a_changed_response_makes_no_click() {
+    use crate::convo::BLOCK;
+    let hum = |at: usize| (0..BLOCK).map(|i| (TAU * 100.0 * (at + i) as f32 / SR).sin() * 0.5).collect::<Vec<f32>>();
+    // (the bend of the sound from sample to sample: tiny for a hum, large at a jump)
+    let bend = |x: &[f32]| x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max);
+    // (every case that jumps is named, not only the first)
+    let mut wrong = vec![];
+    for offline in [false, true] {
+        for (id, from, to) in [("predelay", 30.0, 146.0), ("predelay", 146.0, 30.0), ("decay", 0.3, 0.6), ("decay", 0.6, 0.3), ("lowcut", 20.0, 200.0), ("highcut", 9_000.0, 1_000.0)] {
+            let set = |v: f32| {
+                let mut all = vec![("mix", 100.0), ("decay", 0.3), ("lowcut", 20.0)];
+                all.retain(|p| p.0 != id);
+                all.push((id, v));
+                all
+            };
+            let mut p = device("convolution", SR, &set(from));
+            p.set_offline(offline);
+            let mut fresh = device("convolution", SR, &set(to));
+            fresh.set_offline(true);
+            let (mut steady, mut after, mut same) = (0f32, 0f32, 0f32);
+            let mut last = [0.0f32; 2];
+            for k in 0..95 {
+                if k == 35 {
+                    p.set_param(id, to);
+                }
+                if (36..50).contains(&k) && !offline {
+                    // (a response is built on a thread of its own: time for it to come)
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                let x = hum(k * BLOCK);
+                let y = through(p.as_mut(), &x)[0].clone();
+                let z = through(fresh.as_mut(), &x)[0].clone();
+                let b = bend(&[&last[..], &y[..]].concat());
+                last = [y[BLOCK - 2], y[BLOCK - 1]];
+                match k {
+                    30..35 => steady = steady.max(b),
+                    35..90 => after = after.max(b),
+                    90.. => same = y.iter().zip(&z).map(|(a, b)| (a - b).abs()).fold(same, f32::max),
+                    _ => {}
+                }
+            }
+            let what = format!("{id} {from} to {to}, in a render: {offline}");
+            // (Predelay moves the hum by 11.6 of its waves, not by whole ones, which would hide it;
+            // the hum is about as loud as full scale: a jump in it bends by up to that. A longer
+            // response has nothing yet of the sound from before its reach; that part comes in as
+            // sound comes in to any reverb)
+            if steady == 0.0 || after > 0.02 {
+                wrong.push(format!("{what}: a bend of {after}, {steady} before"));
+            }
+            if same > 1e-3 {
+                wrong.push(format!("{what}: {same} from one set so from the start"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The loudest sound `p` makes of a click at `sr` after the engine would have put it to rest (it was
+/// silent for as long as the engine waits; 0: all of its sound came out).
+fn lost(p: &mut dyn Plugin, sr: f32) -> f32 {
+    let (mut quiet, mut most) = (0, 0f32);
+    let waits = crate::engine::rest_wait(p, 64);
+    // (running for a while: a read head that moves isn't where it began)
+    through(p, &[0.0; 1_600]);
+    for k in 0..(sr * 0.15) as usize / 64 {
+        let mut io = vec![vec![0.0f32; 64]; 2];
+        if k == 0 {
+            io.iter_mut().for_each(|c| c[0] = 1.0);
+        }
+        p.process(&mut io, 64);
+        if k == 0 {
+            continue;
+        }
+        let peak = io.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
+        if quiet >= waits {
+            most = most.max(peak);
+        } else if peak < 1e-6 {
+            quiet += 64;
+        } else {
+            quiet = 0;
+        }
+    }
+    most
+}
+
+/// No effect is put to rest while it still has something to play, whatever its controls: the Auto
+/// Filter's Comb lost its ringing, Pitch Correct and the Far microphone at 96 kHz their last sound,
+/// and played it under the next one (#1368). Every effect, with each choice and each control at both
+/// ends of its range.
+#[test]
+fn no_effect_rests_before_its_sound_is_out() {
+    // (a device, a rate, the controls set)
+    type Case = (&'static str, f32, Vec<(&'static str, f32)>);
+    let mut cases: Vec<Case> = vec![];
+    for info in crate::fx::effects() {
+        if crate::fx::is_midi_fx(info.id) || crate::fx::is_modulator(info.id) || !crate::engine::may_rest(info.id) {
+            continue;
+        }
+        cases.push((info.id, 48_000.0, vec![]));
+        for p in info.params.iter().filter(|p| p.id != "freeze") {
+            // (at 96 kHz, twice the wait in samples, the choices)
+            if p.choices.is_empty() {
+                cases.extend([p.min, p.max].map(|v| (info.id, 48_000.0, vec![(p.id, v)])));
+            } else {
+                cases.extend((0..p.choices.len()).flat_map(|k| [48_000.0, 96_000.0].map(|sr| (info.id, sr, vec![(p.id, k as f32)]))));
+            }
+        }
+    }
+    for sr in [48_000.0, 96_000.0] {
+        for res in [0.0, 50.0, 90.0, 100.0] {
+            for f in [20.0, 50.0, 400.0] {
+                cases.push(("auto_filter", sr, vec![("type", 6.0), ("freq", f), ("res", res), ("env", 0.0)]));
+            }
+        }
+        // (Pitch Correct down a little: its two read heads meet the click some 830 samples apart)
+        for semis in [-12.0, -5.0, -4.0, -3.0, 7.0, 12.0] {
+            cases.push(("pitch_correct", sr, vec![("shift", semis)]));
+        }
+    }
+    let wrong: Vec<String> = crate::par::map(&cases, |(kind, sr, set)| {
+        let mut p = crate::fx::create(kind).unwrap();
+        for (id, v) in set {
+            p.set_param(id, *v);
+        }
+        p.prepare(*sr, 64, 2);
+        let lost = lost(p.as_mut(), *sr);
+        (lost > 1e-4).then(|| format!("{kind} at {sr} {set:?}: {lost} never came out"))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(cases.len() > 500 && wrong.is_empty(), "{} of {}:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+/// The three of #1368 on a track, played by the engine: a click's later sound comes out, and none of
+/// it under the next click a second later.
+#[test]
+fn a_late_repeat_is_heard_on_a_track() {
+    for (kind, sr, set) in [("auto_filter", 48_000.0, &[("type", 6.0), ("freq", 50.0), ("res", 90.0)][..]), ("pitch_correct", 48_000.0, &[("shift", 7.0)][..]), ("speaker_cab", 96_000.0, &[("mic", 2.0), ("mix", 100.0)][..])] {
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        let t = s.add_track(crate::model::TrackKind::Audio, 0);
+        let mut c = crate::model::Clip::midi("clicks", [0, 0, 0], 4.0);
+        let mut x = vec![0.0; sr as usize * 2];
+        for k in [0, sr as usize] {
+            x[k + 64] = 1.0;
+        }
+        c.audio = Some(crate::model::AudioRef { path: "clicks.wav".into(), data: Some(Arc::new(crate::model::AudioData::new(sr, vec![x.clone()]))) });
+        c.gain_db = 0.0;
+        s.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, c));
+        let mut d = s.device(kind).unwrap();
+        for (id, v) in set {
+            d.set(id, *v);
+        }
+        s.tracks[t].devices = vec![d];
+        let mut rt = crate::engine::Rt::new_offline(&s, sr);
+        rt.back_to_arrangement();
+        rt.sync(&s);
+        rt.beat = 0.0;
+        rt.playing = true;
+        let mut out = vec![];
+        for _ in 0..sr as usize * 2 / 64 {
+            rt.render(64);
+            out.extend(rt.out.chunks(2).map(|f| f[0]));
+        }
+        // the same clicks through the device alone, never rested
+        let alone = &through(device(kind, sr, set).as_mut(), &x)[0];
+        let half = sr as usize - 256;
+        let energy = |v: &[f32]| v.iter().map(|x| (x * x) as f64).sum::<f64>();
+        let of = |a: usize, b: usize| energy(&out[a..b]) / energy(&alone[a..b]);
+        assert!((of(0, half) - 1.0).abs() < 0.05, "{kind}: {} of the first click's sound", of(0, half));
+        // (Pitch Correct's read heads stand still while it rests, so the second click meets them
+        // elsewhere: only its first is the same)
+        assert!(kind == "pitch_correct" || (of(half, out.len()) - 1.0).abs() < 0.05, "{kind}: {} of the second's", of(half, out.len()));
+        // (what comes after the first silence is there: as large a part of it as of the whole)
+        let late = |v: &[f32]| energy(&v[2_000..half]) / energy(&v[..half]);
+        assert!((late(&out) - late(alone)).abs() < 0.05 * late(alone).max(1e-3), "{kind}: {} of its sound comes late, {} alone", late(&out), late(alone));
+    }
+}

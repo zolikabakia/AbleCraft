@@ -47,6 +47,9 @@ pub struct Convolver {
     fwd: Arc<Fft>,
     inv: Arc<Fft>,
     lanes: Vec<Lane>,
+    /// The response just replaced: the next block is played with both, fading from this one to the
+    /// new one, then it is let go
+    fading: Option<Vec<Lane>>,
     pos: usize,
     /// what the response was built from
     built: Key,
@@ -155,6 +158,7 @@ impl Convolver {
             fwd,
             inv,
             lanes: vec![],
+            fading: None,
             pos: 0,
             built: (0.0, 0.0, 0.0, 0.0, 0.0, false),
             scratch: vec![Complex32::default(); n],
@@ -189,6 +193,7 @@ impl Convolver {
     fn rebuild(&mut self) {
         let ir = self.response();
         self.lanes = lanes_of(&ir, &self.fwd);
+        self.fading = None;
         self.pos = 0;
         self.built = self.key();
         self.building = None;
@@ -254,7 +259,8 @@ impl Convolver {
         // (with every waiting slot taken - the builder's queue full for many blocks - nothing is
         // swapped or asked for until one frees: the old partitions always have somewhere to wait,
         // and are never freed here on the audio thread)
-        if self.trash.iter().all(|s| s.is_some()) {
+        // (nor while the last change is still to be faded over)
+        if self.fading.is_some() || self.trash.iter().all(|s| s.is_some()) {
             return;
         }
         if self.building.is_none() {
@@ -276,16 +282,15 @@ impl Convolver {
             self.built = key;
             return;
         }
-        let old = self.swap_in(lanes, key);
-        self.let_go(old);
+        self.swap_in(lanes, key);
         if self.needs_build() {
             self.ask_build();
         }
     }
 
     /// The response `lanes`, built from `key`, in use from now on: the sound already in the delay
-    /// line stays (the tail goes on). Gives back the old partitions.
-    fn swap_in(&mut self, mut lanes: Vec<Lane>, key: Key) -> Vec<Lane> {
+    /// line stays (the tail goes on). The old partitions stay for one block more, to fade from.
+    fn swap_in(&mut self, mut lanes: Vec<Lane>, key: Key) {
         for (new, old) in lanes.iter_mut().zip(self.lanes.iter_mut()) {
             if new.fdl.len() == old.fdl.len() {
                 // (the same length: the old line is moved over whole)
@@ -305,14 +310,17 @@ impl Convolver {
             new.out.copy_from_slice(&old.out);
         }
         self.built = key;
-        std::mem::replace(&mut self.lanes, lanes)
+        self.fading = Some(std::mem::replace(&mut self.lanes, lanes));
     }
 
     /// One block through both sides at once: the two sides packed into one complex transform
     /// (left as the real part, right as the imaginary), split into their spectra, each summed
     /// over its partitions on the lower half of the bins only (the upper half mirrors it), and
     /// both brought back by one inverse transform - half the work of doing each side in full.
-    fn run_pair(fwd: &Fft, inv: &Fft, lanes: &mut [Lane], z: &mut [Complex32], yl: &mut [Complex32], yr: &mut [Complex32], work: &mut Scratch) {
+    /// `old`: the response just replaced; the block fades from it to the new one (at once, the wet
+    /// sound jumped, a click at every step of an automated Predelay - #1367).
+    #[allow(clippy::too_many_arguments)]
+    fn run_pair(fwd: &Fft, inv: &Fft, lanes: &mut [Lane], old: Option<&mut [Lane]>, z: &mut [Complex32], yl: &mut [Complex32], yr: &mut [Complex32], work: &mut Scratch) {
         let n = BLOCK * 2;
         if lanes.is_empty() {
             return;
@@ -342,13 +350,43 @@ impl Convolver {
                 lanes[1].fdl[pos1][k] = r;
             }
         }
+        Self::answer(inv, lanes, None, z, yl, yr, work);
+        if let Some(old) = old {
+            // (as long as the new one, it gave its delay line away: that one is read; else it has
+            // its own still, and hears this block too)
+            for (o, l) in old.iter_mut().zip(lanes.iter()) {
+                let p = o.fdl.len();
+                if p != l.fdl.len() {
+                    o.fdl_pos = (o.fdl_pos + p - 1) % p;
+                    let at = o.fdl_pos;
+                    o.fdl[at].copy_from_slice(&l.fdl[l.fdl_pos]);
+                }
+            }
+            Self::answer(inv, old, Some(lanes), z, yl, yr, work);
+            for (o, l) in old.iter().zip(lanes.iter_mut()) {
+                for (i, (new, was)) in l.out.iter_mut().zip(&o.out).enumerate() {
+                    *new = was + (*new - was) * (i + 1) as f32 / BLOCK as f32;
+                }
+            }
+        }
+        for lane in lanes.iter_mut() {
+            lane.prev.copy_from_slice(&lane.acc);
+        }
+    }
+
+    /// What the response in `lanes` makes of the sound in their delay lines (or, for one that gave
+    /// its line away, in the line of `heard`), into their `out`.
+    fn answer(inv: &Fft, lanes: &mut [Lane], heard: Option<&[Lane]>, z: &mut [Complex32], yl: &mut [Complex32], yr: &mut [Complex32], work: &mut Scratch) {
+        let n = BLOCK * 2;
+        let two = lanes.len() >= 2;
         // each side summed over its partitions
         for (li, lane) in lanes.iter().enumerate().take(2) {
             let y: &mut [Complex32] = if li == 0 { &mut *yl } else { &mut *yr };
             y.iter_mut().for_each(|v| *v = Complex32::default());
             let p = lane.fdl.len();
+            let line = heard.and_then(|h| h.get(li)).filter(|h| h.fdl.len() == p).unwrap_or(lane);
             for part in 0..p {
-                let xs = &lane.fdl[(lane.fdl_pos + part) % p];
+                let xs = &line.fdl[(line.fdl_pos + part) % p];
                 let hs = &lane.h[part];
                 for k in 0..HALF {
                     y[k] += xs[k] * hs[k];
@@ -373,9 +411,6 @@ impl Convolver {
             if two {
                 lanes[1].out[i] = z[BLOCK + i].im * scale;
             }
-        }
-        for lane in lanes.iter_mut() {
-            lane.prev.copy_from_slice(&lane.acc);
         }
     }
 }
@@ -514,6 +549,9 @@ impl Plugin for Convolver {
             l.acc.fill(0.0);
             l.out.fill(0.0);
         }
+        if let Some(old) = self.fading.take() {
+            self.let_go(old);
+        }
         self.pos = 0;
     }
     fn set_param(&mut self, id: &str, v: f32) -> bool {
@@ -576,7 +614,10 @@ impl Plugin for Convolver {
                     self.swap_in(lanes, key);
                     self.stale = false;
                 }
-                Self::run_pair(&self.fwd, &self.inv, &mut self.lanes, &mut self.scratch, &mut self.yl, &mut self.yr, &mut self.work);
+                Self::run_pair(&self.fwd, &self.inv, &mut self.lanes, self.fading.as_deref_mut(), &mut self.scratch, &mut self.yl, &mut self.yr, &mut self.work);
+                if let Some(old) = self.fading.take() {
+                    self.let_go(old);
+                }
             }
         }
     }

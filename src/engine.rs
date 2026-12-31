@@ -6752,7 +6752,7 @@ fn is_quiet(buf: &[Vec<f32>], n: usize) -> bool {
 /// Effects that make sound with nothing coming in, so they never rest: the Looper plays back,
 /// the Signal Generator and Vinyl make their own sound, the External Audio Effect hears the
 /// sound card; modulators and MIDI effects don't process audio at all.
-fn may_rest(kind: &str) -> bool {
+pub(crate) fn may_rest(kind: &str) -> bool {
     !matches!(kind, "looper" | "signal_generator" | "vinyl" | "ext_fx") && !crate::fx::is_modulator(kind) && !crate::fx::is_midi_fx(kind) && !crate::plugins::is_hosted(kind)
 }
 
@@ -6890,7 +6890,12 @@ fn rest_after(d: &DevRt, n: usize) -> usize {
     if d.plugin.param("freeze").is_some_and(|v| v >= 0.5) {
         return usize::MAX;
     }
-    (d.plugin.tail_samples() + d.plugin.latency()).max(3 * n.max(1))
+    rest_wait(d.plugin.as_ref(), n)
+}
+
+/// `rest_after` for an effect that holds nothing frozen.
+pub(crate) fn rest_wait(p: &dyn Plugin, n: usize) -> usize {
+    (p.tail_samples() + p.latency()).max(3 * n.max(1))
 }
 
 impl DevRt {

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 92 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 102 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 43 | Nothing to verify yet |
+| Open, not fixed (here) | 33 | Nothing to verify yet |
 | Numbered findings | 1413 | 1277 fully verified (90 %) |
 
 Separately:
@@ -337,16 +337,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1381 | Interface | Low | The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
 | 1382 | Interface | Low | A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:25 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1343 | Instruments and effects | Medium | A warped zone loses its attack: the first thing heard is the sample 30 ms in | Open | 2026-12-31 00:34 |  |  |
-| 1360 | Instruments and effects | Medium | The Pedal's Overdrive type breaks up into thin, octave-up spikes on loud sounds at high Gain | Open | 2026-12-31 00:34 |  |  |
-| 1361 | Instruments and effects | Medium | A Duo Synth Shaped engine loses its fundamental and jumps an octave up while Shape moves from saw to square | Open | 2026-12-31 00:34 |  |  |
-| 1362 | Instruments and effects | Medium | Freeze on the Tempo Echo and the Dual Reverb dulls and fades the held sound, although the reverb's help says it "holds the tail forever" | Open | 2026-12-31 00:34 |  |  |
-| 1364 | Instruments and effects | Medium | Stutter Repeat does nothing audible when Gate is no longer than Grid | Open | 2026-12-31 00:34 |  |  |
-| 1365 | Instruments and effects | Medium | Notes can keep sounding after a controller sends Reset All Controllers with the sustain pedal down | Open | 2026-12-31 00:34 |  |  |
-| 1366 | Instruments and effects | Medium | Cycle Blend goes silent when the chosen sample has no usable cycles, even though the other sample would play | Open | 2026-12-31 00:34 |  |  |
-| 1367 | Instruments and effects | Medium | Turning or automating Decay, Predelay or the cuts on the Convolution Reverb clicks while it is ringing | Open | 2026-12-31 00:34 |  |  |
-| 1368 | Instruments and effects | Medium | The Auto Filter's Comb type can lose its ringing after a short hit, and play it later under the next sound | Open | 2026-12-31 00:34 |  |  |
-| 1363 | Instruments and effects | Low | The Dual Reverb leans to the left and smears when Predelay is long | Open | 2026-12-31 00:34 |  |  |
+| 1343 | Instruments and effects | Medium | A warped zone loses its attack: the first thing heard is the sample 30 ms in | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1360 | Instruments and effects | Medium | The Pedal's Overdrive type breaks up into thin, octave-up spikes on loud sounds at high Gain | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1361 | Instruments and effects | Medium | A Duo Synth Shaped engine loses its fundamental and jumps an octave up while Shape moves from saw to square | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1362 | Instruments and effects | Medium | Freeze on the Tempo Echo and the Dual Reverb dulls and fades the held sound, although the reverb's help says it "holds the tail forever" | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1364 | Instruments and effects | Medium | Stutter Repeat does nothing audible when Gate is no longer than Grid | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1365 | Instruments and effects | Medium | Notes can keep sounding after a controller sends Reset All Controllers with the sustain pedal down | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1366 | Instruments and effects | Medium | Cycle Blend goes silent when the chosen sample has no usable cycles, even though the other sample would play | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1367 | Instruments and effects | Medium | Turning or automating Decay, Predelay or the cuts on the Convolution Reverb clicks while it is ringing | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1368 | Instruments and effects | Medium | The Auto Filter's Comb type can lose its ringing after a short hit, and play it later under the next sound | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
+| 1363 | Instruments and effects | Low | The Dual Reverb leans to the left and smears when Predelay is long | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
 | 1396 | Tests and startup | Medium | `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0 | Open | 2026-12-31 00:46 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |

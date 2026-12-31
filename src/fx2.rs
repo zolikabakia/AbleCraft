@@ -147,6 +147,9 @@ static PEDAL_PARAMS: [ParamInfo; 8] = [
     toggle("sub", "Sub", false),
     lin("mix", "Dry/Wet", 0.0, 100.0, 100.0, Unit::Percent),
 ];
+/// The Pedal's Overdrive leans by this much; and its tanh, 0.15 (as uneven, for a quiet sound, as
+/// v + 0.15 v squared).
+const OD_LEAN: (f32, f32) = (0.151_140_44, 0.15);
 pub static PEDAL_INFO: PluginInfo = PluginInfo { id: "pedal", name: "Pedal", short_name: "Pedal", category: Category::Harmonic, params: &PEDAL_PARAMS, is_instrument: false, audiosuite: true };
 
 pub struct Pedal {
@@ -196,8 +199,10 @@ impl Plugin for Pedal {
                 let x = io[c][i];
                 let v = self.pre[c].process_sample(x) * g;
                 let y = match ty {
-                    // a soft, slightly uneven curve
-                    0 => (v + 0.15 * v * v).tanh() * 0.7,
+                    // a soft, slightly uneven curve (a tanh leaning to one side, its offset taken
+                    // off and its slope at rest 1: it only rises - v + 0.15 v squared turned back up
+                    // below -3.3, so loud lows came out as highs, an octave up - #1360)
+                    0 => ((v - OD_LEAN.0).tanh() + OD_LEAN.1) / (1.0 - OD_LEAN.1 * OD_LEAN.1) * 0.7,
                     // a harder clip
                     1 => (v * 1.5).clamp(-1.0, 1.0) * 0.6,
                     // fuzz: everything pushed to the edges

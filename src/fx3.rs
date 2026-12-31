@@ -159,6 +159,11 @@ impl Plugin for SpeakerCab {
         }
         self.room.iter_mut().for_each(Ring::clear);
     }
+    /// The Far microphone's floor bounce, a moment after the sound: at 96 kHz the effect was rested
+    /// before it came (#1368).
+    fn tail_samples(&self) -> usize {
+        if self.p.g(1) as usize == 2 { self.room[0].len() } else { 0 }
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         self.design();
         let (nc, n) = io_size(io, frames);
@@ -744,7 +749,9 @@ impl Plugin for StutterRepeat {
                 let on_line = (q - offset).rem_euclid(interval) < beats_per_sample + 1e-9;
                 if (self.cycle != i64::MIN || on_line) && self.rng.next() < chance {
                     self.slice = ((grid * 60.0 / self.tempo * self.sr as f64) as usize).clamp(16, cap);
-                    self.left = ((gate_b * 60.0 / self.tempo * self.sr as f64) as usize).max(self.slice);
+                    // (the slice as it is caught, then Gate of repeats: Gate counted the catching
+                    // too, so one no longer than Grid gave no repeat at all - #1364)
+                    self.left = (gate_b * 60.0 / self.tempo * self.sr as f64) as usize + self.slice;
                     self.rec = 0;
                     self.played = 0.0;
                 }
@@ -875,7 +882,8 @@ mod tests {
         assert!((b - ramp[start + 10]).abs() < 1e-6, "the slice live while caught: {b}");
         let a = io[0][start + 6000 + 10];
         assert!((a - b).abs() < 1e-3, "then repeated: {a} vs {b}");
-        assert!(io[0][start + 12000 + 10].abs() < 1e-6, "silent after the gate");
+        assert!((io[0][start + 12000 + 10] - b).abs() < 1e-3, "for the whole gate");
+        assert!(io[0][start + 18000 + 10].abs() < 1e-6, "silent after the gate");
     }
 
     /// #659: playback started on an Interval line repeats from that line, not one Interval

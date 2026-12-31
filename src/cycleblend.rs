@@ -632,8 +632,13 @@ impl Plugin for CycleBlend {
                 self.bend_range = (msg[2] & 0x7F).clamp(1, 48) as f32;
                 self.bend = self.bend_norm * self.bend_range;
             }
-            (0xB0, 64) => {
-                self.pedal = msg[2] >= 64;
+            // (Reset All Controllers lifts the pedal too - #1365)
+            (0xB0, 64 | 121) => {
+                self.pedal = msg[1] == 64 && msg[2] >= 64;
+                if msg[1] == 121 {
+                    self.bend_norm = 0.0;
+                    self.bend = 0.0;
+                }
                 if !self.pedal {
                     while let Some((n, id)) = self.pedal_held.pop() {
                         crate::inst::queue_note(&mut self.events, (offset, n, 0, id), CB_NOTES);
@@ -644,10 +649,6 @@ impl Plugin for CycleBlend {
             (0xB0, 120) => {
                 self.all_notes_off();
                 self.reset();
-            }
-            (0xB0, 121) => {
-                self.bend_norm = 0.0;
-                self.bend = 0.0;
             }
             _ => {}
         }
@@ -683,18 +684,17 @@ impl Plugin for CycleBlend {
         let rk = (-1.0 / (self.g("release") * 0.001 * sr).max(1.0)).exp();
         let sens = self.g("vel_sens") / 100.0;
         let level = db_to_gain(self.g("level"));
-        let src = self.src.clone();
-        // which source gives each aspect (None: not used)
-        let cyc_src = match cyc {
-            0 => src[0].clone().or(src[1].clone()),
-            1 => src[1].clone().or(src[0].clone()),
-            // (Blend with only sample B plays B, as the other modes fall back)
-            _ => src[0].clone().or(src[1].clone()),
-        };
-        let other = if cyc == 2 { src[1].clone() } else { None };
+        // (a silent file is as good as none: it is cut into cycles too, all of them silent)
+        let src = self.src.clone().map(|s| s.filter(|a| a.cycles() <= 1 || a.rms_max > 1e-5));
+        // which source gives each aspect (None: not used). The cycles come from the sample asked
+        // for if it has any, else the other one (a silent or very short file loaded as A silenced a
+        // good B: whether it has cycles was asked after the choice - #1366)
+        let usable = |k: usize| src[k].clone().filter(|a| a.cycles() > 1).map(|a| (k, a));
+        let main = if cyc == 1 { usable(1).or_else(|| usable(0)) } else { usable(0).or_else(|| usable(1)) };
+        let other = if cyc == 2 { usable(1).map(|o| o.1) } else { None };
         let pick = |k: usize| if k == 0 { None } else { src[k - 1].clone() };
         let (p_src, a_src, k_src) = (pick(pitch_from), pick(amp_from), pick(attack_from));
-        let Some(main) = cyc_src.filter(|a| a.cycles() > 1) else {
+        let Some((main_i, main)) = main else {
             // no usable source: nothing plays, but a key let go now stays let go - its voice ends
             // (nothing can play its release), so it doesn't sound again when a source comes back
             for &(_, note, vel, _) in &self.events {
@@ -708,7 +708,6 @@ impl Plugin for CycleBlend {
             self.events.clear();
             return;
         };
-        let main_i = if cyc == 1 && src[1].is_some() { 1 } else { 0 };
         let start = self.g("start") / 100.0 * main.dur;
         let mut evs = std::mem::take(&mut self.events);
         crate::inst::sort_by_offset(&mut evs);
@@ -761,7 +760,7 @@ impl Plugin for CycleBlend {
                 let room = 0.5 / (f_note * v.ratio * isr).max(1e-9);
                 let (ci, f) = locate(&main, &mut v.cur[main_i], time(&main, v.t));
                 let mut s = shape(&main, ci, f, v.ph, room) * main.rms_max;
-                if let Some(o) = other.as_ref().filter(|o| o.cycles() > 1) {
+                if let Some(o) = &other {
                     let (oc, of) = locate(o, &mut v.cur[1], time(o, v.t));
                     s = s * (1.0 - blend) + shape(o, oc, of, v.ph, room) * o.rms_max * blend;
                 }

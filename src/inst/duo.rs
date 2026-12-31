@@ -115,14 +115,16 @@ fn blep(t: f32, dt: f32) -> f32 {
 }
 
 /// The Shaped wave at phase `t`: `shape` 0..1 morphs sine > triangle > saw > square (the saw
-/// and square smoothed at their jumps so they don't alias).
+/// and square smoothed at their jumps so they don't alias). All four start on the way down through
+/// the middle, as the saw does, so a mix of two next to each other keeps its fundamental: with the
+/// square the other way up it was gone a third of the way there, an octave jump (#1361).
 #[inline]
 fn shaped(t: f32, dt: f32, shape: f32) -> f32 {
     let wave = |k: usize| match k {
-        0 => sin_t(t),
-        1 => 1.0 - 4.0 * (t - 0.5).abs(),
+        0 => -sin_t(t),
+        1 => 4.0 * (fr(t + 0.25) - 0.5).abs() - 1.0,
         2 => 2.0 * t - 1.0 - blep(t, dt),
-        _ => (if t < 0.5 { 1.0 } else { -1.0 }) + blep(t, dt) - blep(fr(t + 0.5), dt),
+        _ => (if t < 0.5 { -1.0 } else { 1.0 }) - blep(t, dt) + blep(fr(t + 0.5), dt),
     };
     let x = shape.clamp(0.0, 1.0) * 3.0;
     let k = (x as usize).min(2);
@@ -793,7 +795,8 @@ mod tests {
     fn slide_opens_the_filter_and_pressure_shapes_the_tone() {
         // the default slots: Slide > Cutoff, Pressure > Shape A; a dark start
         let base = [("cutoff", 300.0), ("f_env", 0.0)];
-        let energy = |x: &[f32]| x[4800..].windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f32>();
+        // (the highs: how much the sound bends from sample to sample)
+        let energy = |x: &[f32]| x[4800..].windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).sum::<f32>();
         let closed = energy(&play(&base, &[]));
         // CC 74 at full: the cutoff rises by up to 2.5 octaves - more high content
         let opened = energy(&play(&base, &[[0xB0, 74, 127]]));
