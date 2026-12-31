@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(120).md`](../ISSUES(120).md).
 
 ### - [ ] 1344. Key splits and velocity layers of a Live instrument rack are lost: every chain plays on every key (Medium)
 

@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(120).md`](../ISSUES(120).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -263,3 +263,30 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/app.rs:5865`: Delete, Cut, Copy and Duplicate are guarded by `clip_is_elsewhere`, but `split_at_marker`, `bounce_to_new_track` and the 0 key (activate or deactivate) are not. Example: Select a clip in the Arrangement with the marker inside it, press Tab to go to the Session View, then press Ctrl+E or 0. The hidden Arrangement clip is split or deactivated with nothing visible changing.
 
 **Fix:** Apply the same guard to these commands.
+
+### - [ ] 1393. Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/rackview.rs:274`: The low end clamps to 0 but is saved as 1 while the high end stays at the width, so the next frame measures a zone one step smaller. Example: Zone 40-80 dragged left past the edge: frame 1 saves 1-40, frame 2 has w = 39 and saves 1-39, then 1-38, and so on. Within a second of holding, the chain answers almost no velocities. Just grabbing a full 1-127 zone and nudging it left also cuts its top.
+
+**Fix:** For the velocity mode clamp the move to 1..=127, or keep the width measured at the grab.
+
+### - [ ] 1394. Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/dialogs.rs:495`: The app's own `audio_on` flag also stays true, so the Options menu and the control bar still show the engine as on. Example: While recording, open Settings > Audio and click Turn audio off: the take is not put in the Set as #1261's fix does for the menu command, and external synth notes can hang. Options > Audio Engine On is still ticked, and choosing it turns the closed engine 'off' instead of on, so it takes a second click to get sound.
+
+**Fix:** Call `toggle_audio_engine()` (or a shared on/off function) here, and set `audio_on` when the engine is turned on again.
+
+### - [ ] 1395. Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/clippanel.rs:933`: Each note's start is multiplied from the clip's beat 0, not from the first selected note. Example: In a 4-bar clip select the notes of bar 3 (beats 8-12) and click x2: they land on beats 16-24, past the clip's end, and are not heard. With /2 they land on beats 4-6, on top of bar 2's notes.
+
+**Fix:** When notes are selected, scale each start around the earliest selected start.

@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(120).md`](../ISSUES(120).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -36,3 +36,21 @@ result is returned or logged, and buffered log lines can be lost.
 `src/detail.rs:3637`: Example: The assertion that 128 notes are left after a Ctrl+drag back to its start fails now and then; on GitHub that would stop a release.
 
 **Fix:** Find what it shares with other tests or the clock, starting with a print of the notes and the drag when it fails. Not caused by the commits checked here as far as reading shows: they do not touch src/detail.rs.
+
+### - [ ] 1396. `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0 (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/main.rs:438`: `app::load_set` reports missing audio only with `log::warn!` (src/app.rs:8655), and only the first file, and an export run never starts the log, so the warning goes nowhere. Example: A Set is copied to another computer without its `drums.wav`, then `ablecraft --export mix.wav song.ablecraft` runs in a script: `mix.wav` has no drums, the output says it was exported, the exit code is 0, and nothing names the missing file.
+
+**Fix:** Have the export print every sample that didn't load to stderr, and end with an error code or ask for an option to go on without them.
+
+### - [ ] 1397. Several Sets named on the command line: all but the first are dropped without a word when the program starts beside another copy (`--arrangement`, `--control`) or with `ABLECRAFT_MULTI` set (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/main.rs:517`: The message is printed only for `--screenshot`, although the comment here says the others are "said, not silently dropped". Example: `ablecraft --arrangement a.craft b.craft` with a copy already open: a window opens with `a.craft`, `sets.first()` discards `b.craft`, and nothing on screen or on stderr says it was not opened.
+
+**Fix:** Say it on every path that opens a window whenever `sets.len() > 1`, not only when `screenshot.is_some()`.

@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(120).md`](../ISSUES(120).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the sources apart: the fallback (four SipHash outputs with random keys) is also 64 hex digits and different every call; `new_token` (src/mcp_live.rs:514) does use `getrandom::fill` at `f7375684`. Confirmable by reading only, unless the random source is made injectable.
@@ -45,3 +45,30 @@ practice, but it is not a cryptographic generator.
 `src/mcp.rs:361`: The set_tempo_key reply at line 422 does the same. Example: The person's Set is in D Phrygian. An assistant or script reads set_info, gets key D, scale major, and writes a part with F# and C#, which clashes with the song. set_tempo_key {"tempo": 100} on the same Set also answers "key D major".
 
 **Fix:** Report Song::scale_name() in both places.
+
+### - [ ] 1388. A damaged or hostile Set file can send huge pitch bends to per-note instruments (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/model.rs:233`: `Expr::tidy` only replaces non-finite values and never holds them to the ranges in `EXPR_LANES` (pitch ±12, slide and pressure 0..1). The shared MIDI path clamps, but `expressions_at` passes the raw value to `note_expression_id`. `load_set_from` also tidies only `clips_mut`, so a frozen track's kept clips are never tidied. Example: A Set file has a note with a pitch point of 1e30 on a Duo Synth or Grain track. `tidy` keeps it because it is finite, and the voice is handed a bend of 1e30 semitones. If the voice doesn't limit it, 2^(bend/12) is infinite and its phase becomes NaN.
+
+**Fix:** Clamp each value to its lane's range in `tidy`, and call it through `each_clip_mut`. Check whether each per-note instrument limits the bend itself.
+
+### - [ ] 1389. `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/model.rs:3631`: `lo` and `hi` are f32, and a JSON value such as 1e39 loads as infinity. The mapping code computes `lo + (hi - lo) * val`, and the `clamp(0.0, 1.0)` after it keeps NaN. Example: A Set file maps CC 7 to a track's Volume with "hi": 1e39. Turning the knob to 0 gives 0 + inf * 0 = NaN, so `volume_db` is NaN. The engine gets the Set before the full check at commit, so NaN reaches the mix.
+
+**Fix:** Hold `lo` and `hi` of `key_maps` and `midi_maps` to 0..1 in `sanitize` (and the rack `macro_maps` ranges with them).
+
+### - [ ] 1390. Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:46 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/editops.rs:1060`: `import_midi_path` uses a plain `std::fs::read`; Sets, presets, SFZ and SF2 files all have a size limit. Example: Someone drops or picks a multi-gigabyte file that is named, or renamed, `song.mid`. The window freezes while the whole file is read, and AbleCraft can run out of memory and lose unsaved work. It should have been refused as too big.
+
+**Fix:** Read it with `crate::files::read_bytes_limited` and a limit of its own, for example 64 MB.

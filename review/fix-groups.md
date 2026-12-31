@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(106).md`](../ISSUES(106).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(120).md`](../ISSUES(120).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 00:40 UTC: every finding of `ISSUES(106).md` in its group.
+As of 2026-12-31 00:46 UTC: every finding of `ISSUES(120).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -39,11 +39,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #717 (High): Drum kits that were put in stopped making their sound after an update
 
-## 12. Command line and startup (1 Low)
+## 12. Command line and startup (2 Low)
 
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
+- #1397 (Low): Several Sets named on the command line: all but the first are dropped without a word when the program starts beside another copy (`--arrangement`, `--control`) or with `ABLECRAFT_MULTI` set
 
 ## 33. Plug-in hosting (2 Medium, 1 Low)
 
@@ -195,12 +196,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1336 (Low): Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop
 - #1338 (Low): A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked
 
-## 91. Recording keeps the take (1 High, 1 Medium)
+## 91. Recording keeps the take (2 High, 1 Medium)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1340 (Medium): An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read
 - #1370 (High): MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in)
+- #1394 (High): Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes
 
 ## 73. Tool arguments (1 Medium)
 
@@ -215,7 +217,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1343 (Medium): A warped zone loses its attack: the first thing heard is the sample 30 ms in
 - #1366 (Medium): Cycle Blend goes silent when the chosen sample has no usable cycles, even though the other sample would play
 
-## 96. Live Sets, racks and presets come in whole (6 Medium)
+## 96. Live Sets, racks and presets come in whole (7 Medium)
 
 **Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
 
@@ -225,8 +227,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1347 (Medium): A Sampler with many samples opens from a Live Set as one sample stretched over the whole keyboard, and nothing says so
 - #1348 (Medium): A Live drum rack's pad levels are lost: a pad's own chain volume, pan, mute and solo aren't read
 - #1358 (Medium): A Live single-device preset (.adv) may never load
+- #1391 (Medium): Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so
 
-## 79. Files keep everything and say what is missing (1 High, 1 Medium, 3 Low)
+## 79. Files keep everything and say what is missing (1 High, 3 Medium, 3 Low)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
@@ -235,6 +238,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1353 (Medium): "Save as Default Preset" on a hosted plug-in can't work on Windows
 - #1354 (Low): An older device preset whose sample is on a network path loses that path for good
 - #1359 (Low): A sample chosen in a Load dialog can land in another Set's device
+- #1390 (Medium): Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it
+- #1396 (Medium): `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0
 
 ## 80. Audio to notes, grooves and tempo lanes (2 Medium, 1 Low)
 
@@ -260,7 +265,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1367 (Medium): Turning or automating Decay, Predelay or the cuts on the Convolution Reverb clicks while it is ringing
 - #1368 (Medium): The Auto Filter's Comb type can lose its ringing after a short hit, and play it later under the next sound
 
-## 99. Commands act on what is shown and picked (1 High, 4 Medium, 1 Low)
+## 99. Commands act on what is shown and picked (1 High, 5 Medium, 3 Low)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
@@ -270,3 +275,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1380 (Medium): A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself
 - #1382 (Low): A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo
 - #1383 (Medium): Some clip commands change an Arrangement clip that is not on screen while the Session View shows
+- #1385 (Low): The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars
+- #1392 (Low): Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo
+- #1393 (Medium): Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses
+
+## 83. Song model checks and references (4 Medium)
+
+**Shared fix:** Range-check what files hold; scale every beat a clip stores.
+
+- #1384 (Medium): Cutting an Arrangement clip less than a sixteenth of a beat from its edge leaves two clips playing over each other
+- #1386 (Medium): A MIDI track sent to an external port whose name has a hyphen can also play into one of the Set's own tracks
+- #1388 (Medium): A damaged or hostile Set file can send huge pitch bends to per-note instruments
+- #1389 (Medium): `sanitize` never checks the Min and Max of key and MIDI mappings, so a Set file can put NaN into a track's volume, pan or send
+
+## 85. Note, envelope and marker editing (2 Medium)
+
+**Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
+
+- #1387 (Medium): Splitting a note exactly on a step in its expression gives the right half the wrong curve
+- #1395 (Medium): Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are
