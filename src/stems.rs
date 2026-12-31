@@ -229,17 +229,9 @@ mod tests {
         assert!(d > 20.0, "drums at clicks vs between: {d}");
         // the bass is the 55 Hz tone (in both sides), the vocals the centred 440, the left-only
         // tone in Other: each stem holds most of its own part
-        let tone = |x: &[f32], hz: f32| {
-            let (mut re, mut im) = (0.0f64, 0.0f64);
-            for (i, v) in x.iter().enumerate().skip(4410).take(n - 8820) {
-                let a = i as f64 * hz as f64 / sr as f64 * std::f64::consts::TAU;
-                re += *v as f64 * a.cos();
-                im += *v as f64 * a.sin();
-            }
-            (re * re + im * im).sqrt()
-        };
+        let tone = |x: &[f32], hz: f32| crate::dsp_common::test_util::part_at(&x[4410..n - 4410], hz, sr);
         let share = |hz: f32, stem: &[Vec<f32>], side: usize| {
-            let all: f64 = [&vocals, &drums, &bass, &other].iter().map(|s| tone(&s[side], hz)).sum();
+            let all: f32 = [&vocals, &drums, &bass, &other].iter().map(|s| tone(&s[side], hz)).sum();
             tone(&stem[side], hz) / all.max(1e-9)
         };
         assert!(share(55.0, &bass, 1) > 0.8, "bass {}", share(55.0, &bass, 1));

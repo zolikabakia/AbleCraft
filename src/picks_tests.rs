@@ -102,10 +102,7 @@ fn duplicate_repeats_the_picked_notes() {
                 app.detail_view(ui);
                 app.run_later();
             };
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
-            let at = h.rect_of(egui::Id::new(("note", 1usize))).expect("the note").center();
-            h.click(at, true, &mut view);
+            h.click_id(egui::Id::new(("note", 1usize)), true, &mut view);
             let row = format!("Duplicate {}", crate::commands::keys("edit.duplicate"));
             assert!(h.click_label(&row, &mut view), "{:?}", h.labels());
             h.frame(vec![], &mut view);
@@ -273,16 +270,12 @@ fn an_envelope_on_a_device_in_a_rack_can_be_cleared() {
     (app.detail, app.show_detail, app.clip_tab) = (DetailMode::Clip, true, 1);
     let mut h = Harness::new(1200.0, 500.0);
     let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-    h.frame(vec![], &mut view);
-    h.frame(vec![], &mut view);
     // picked in the chooser
-    let at = h.rect_of(egui::Id::new("cenv_dev")).expect("the Device chooser").center();
-    h.click(at, false, &mut view);
+    h.click_id(egui::Id::new("cenv_dev"), false, &mut view);
     assert!(h.click_label(&format!("{rack_name} \u{203A} {sat_name}"), &mut view), "{:?}", h.labels());
     h.frame(vec![], &mut view);
     assert!(h.shows(&sat_name), "shown as the device: {:?}", h.painted);
-    let at = h.rect_of(egui::Id::new("cenv_clear")).unwrap().center();
-    h.click(at, false, &mut view);
+    h.click_id(egui::Id::new("cenv_clear"), false, &mut view);
     assert_eq!(app.clip_env_target, inside);
     let left: Vec<AutoTarget> = app.song.tracks[0].slots[0].as_ref().unwrap().envelopes.iter().map(|l| l.target).collect();
     assert_eq!(left, [AutoTarget::Volume]);
@@ -299,19 +292,13 @@ fn an_edit_that_changes_nothing_is_no_step() {
         let id = egui::Id::new(("arrmon", app.song.tracks[1].uid, app.song.tracks[1].monitor));
         let mut h = Harness::new(1400.0, 900.0);
         let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
-        let at = h.rect_of(id).expect("the Monitor buttons").center();
-        h.click(at, false, &mut view);
+        h.click_id(id, false, &mut view);
     };
     let signature = |app: &mut App| {
         app.view = View::Arrange;
         let mut h = Harness::new(1400.0, 900.0);
         let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
-        let at = h.rect_of(egui::Id::new(("sigchg", 0usize))).expect("the time signature").center();
-        h.click(at, true, &mut view);
+        h.click_id(egui::Id::new(("sigchg", 0usize)), true, &mut view);
         assert!(h.click_label("3/4", &mut view), "{:?}", h.labels());
     };
     let tuning = |app: &mut App| {
@@ -514,14 +501,7 @@ fn a_frozen_track_keeps_its_place_in_the_room() {
 fn a_rendered_track_lets_go_of_its_takes() {
     let dir = crate::test_dir::TestDir::new("takes-1374");
     let menu = |app: &mut App, row: &str| {
-        let mut h = Harness::new(400.0, 1200.0);
-        let mut view = |ui: &mut egui::Ui| app.track_menu(ui, TrackRef::Track(0), false);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
-        assert!(h.click_label(row, &mut view), "{row}: {:?}", h.labels());
-        for f in std::mem::take(&mut app.later) {
-            f(app);
-        }
+        super::picked_things_tests::click_track_menu(app, 0, row);
         app.finish_edit();
     };
     let new = || {

@@ -2068,9 +2068,6 @@ fn midi_fx_timed(kind: &str) -> bool {
     matches!(kind, "midi_arp" | "midi_length" | "midi_echo" | "midi_random" | "midi_strum" | "midi_repeat" | "midi_humanize" | "midi_chance" | "midi_latch" | "midi_bounce")
 }
 
-/// The MIDI effects that act over time. `frame0` is the chunk's first frame and `n` its
-/// length; events for later chunks wait in `st.pending` (as absolute frames).
-#[allow(clippy::too_many_arguments)]
 /// When a copy's note-off (an Echo's echo, a Strum's later note) waiting in `pending` may come:
 /// at `at`, but never before that copy's own note-on still waiting there. A setting made shorter
 /// while the key was held put the note-off first; it ended nothing, and the note hung (#704).
@@ -2098,6 +2095,8 @@ fn hold_keys(st: &mut MidiFxState, incoming: &[Ev], frame0: u64, retrig: bool) {
     }
 }
 
+/// The MIDI effects that act over time. `frame0` is the chunk's first frame and `n` its
+/// length; events for later chunks wait in `st.pending` (as absolute frames).
 #[allow(clippy::too_many_arguments)]
 fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: f64, sr: f32, frame0: u64, n: usize, evs: &mut Vec<Ev>) {
     let g = |id: &str| p.param(id).unwrap_or(0.0);
@@ -7042,11 +7041,6 @@ pub struct ChainRt {
     zone: Chain,
 }
 
-/// A rack plays: its macros move the controls they are mapped to, then each chain plays the
-/// notes (an instrument rack, from silence) or the sound coming in (an effect rack) through
-/// its devices, and the chains are mixed with their volume and pan (mute and solo as on a
-/// mixer).
-#[allow(clippy::too_many_arguments)]
 /// A rack whose every chain holds only MIDI effects (a MIDI effect rack): it works on the
 /// notes, before the instrument, and leaves the sound alone.
 fn midi_only_rack(d: &DevRt) -> bool {
@@ -7178,6 +7172,10 @@ fn takes_note_expr(d: &DevRt) -> bool {
     d.on && d.instrument && (d.plugin.per_note_expression() || d.chains.iter().any(|c| c.devs.iter().any(takes_note_expr)))
 }
 
+/// A rack plays: its macros move the controls they are mapped to, then each chain plays the
+/// notes (an instrument rack, from silence) or the sound coming in (an effect rack) through
+/// its devices, and the chains are mixed with their volume and pan (mute and solo as on a
+/// mixer).
 #[allow(clippy::too_many_arguments)]
 fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: &mut [Vec<f32>], n: usize, transport: &Transport, song: &Song, frame0: u64, sr: f32) {
     // (the macros' control names are fixed: no text is built, nor the map list copied, on the

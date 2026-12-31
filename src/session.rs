@@ -2742,10 +2742,7 @@ mod menu_delete_tests {
         let uid = app.song.tracks[0].uid;
         let mut click = |app: &mut App, k: u8| {
             let mut view = |ui: &mut egui::Ui| app.session_view(ui);
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
-            let at = h.rect_of(Id::new(("xfade", uid, k))).expect("the crossfade button").center();
-            h.click(at, false, &mut view);
+            h.click_id(Id::new(("xfade", uid, k)), false, &mut view);
             drop(view);
             app.song.tracks[0].xfade
         };

@@ -287,6 +287,22 @@ pub(crate) mod test_util {
         (0..n).map(|i| (std::f32::consts::TAU * f * i as f32 / sr).sin() * 0.5).collect()
     }
 
+    /// How much of `x` is a tone of `hz` (its height), at `sr`.
+    pub(crate) fn part_at(x: &[f32], hz: f32, sr: f32) -> f32 {
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            let a = std::f64::consts::TAU * hz as f64 * i as f64 / sr as f64;
+            re += *v as f64 * a.cos();
+            im += *v as f64 * a.sin();
+        }
+        (2.0 * re.hypot(im) / x.len() as f64) as f32
+    }
+
+    /// How loud `x` is.
+    pub(crate) fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+    }
+
     /// How many times `x` crosses zero going up.
     pub(crate) fn crossings(x: &[f32]) -> usize {
         x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()

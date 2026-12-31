@@ -34,10 +34,7 @@ fn clicked(app: &mut App, mut c: Clip, id: egui::Id) -> Clip {
     let area = h.area;
     let mut changed = false;
     let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, &mut c, &mut changed);
-    h.frame(vec![], &mut view);
-    h.frame(vec![], &mut view);
-    let at = h.rect_of(id).unwrap_or_else(|| panic!("{id:?} is shown")).center();
-    h.click(at, false, &mut view);
+    h.click_id(id, false, &mut view);
     drop(view);
     assert!(changed, "{id:?} changed the clip");
     c

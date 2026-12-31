@@ -603,9 +603,6 @@ pub(crate) fn safe_file_name(s: &str) -> String {
     s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect()
 }
 
-/// A command's closing message with what went wrong on the way: the errors after it, or - when
-/// nothing came of it (`none`) because of them - in its place. (Each error had a message of its
-/// own, which the closing one replaced before it was drawn - #1259.)
 /// The largest MIDI file read (one is a few hundred KB; the whole of a huge file named .mid was
 /// read on the window's thread - #1390).
 const MIDI_LIMIT: u64 = 64 << 20;
@@ -620,6 +617,9 @@ fn with_frozen(said: &str, frozen: &[String]) -> String {
     }
 }
 
+/// A command's closing message with what went wrong on the way: the errors after it, or - when
+/// nothing came of it (`none`) because of them - in its place. (Each error had a message of its
+/// own, which the closing one replaced before it was drawn - #1259.)
 fn with_errors(said: &str, none: bool, failed: &[String]) -> String {
     match failed {
         [] => said.to_string(),

@@ -911,8 +911,6 @@ pub fn draw_logo(p: &egui::Painter, r: Rect) {
 mod middle_tests {
     use super::*;
 
-    /// A middle-button drag never reaches the widgets (no clip, knob or divider moves with it),
-    /// and the pan sees how far the pointer went while it was down.
     fn ev(viewport: egui::ViewportId, e: egui::Event) -> egui::RawInput {
         egui::RawInput { viewport_id: viewport, events: vec![e], ..Default::default() }
     }
@@ -921,6 +919,8 @@ mod middle_tests {
         egui::Event::PointerButton { pos: pos2(x, 10.0), button: egui::PointerButton::Middle, pressed, modifiers: Default::default() }
     }
 
+    /// A middle-button drag never reaches the widgets (no clip, knob or divider moves with it),
+    /// and the pan sees how far the pointer went while it was down.
     #[test]
     fn a_middle_drag_pans_and_stays_away_from_widgets() {
         let (ctx, w) = (egui::Context::default(), egui::ViewportId::ROOT);

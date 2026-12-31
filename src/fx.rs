@@ -2041,10 +2041,7 @@ mod filter_and_kit_tests {
 #[cfg(test)]
 mod circuit_tests {
     use super::*;
-
-    fn rms(v: &[f32]) -> f32 {
-        (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt()
-    }
+    use crate::dsp_common::test_util::rms;
 
     #[test]
     fn every_circuit_filters_and_stays_bounded() {
@@ -2180,7 +2177,7 @@ mod kit_maps_tests {
 #[cfg(test)]
 mod measured_sound_tests {
     use super::*;
-    use crate::dsp_common::test_util::sine;
+    use crate::dsp_common::test_util::{rms, sine};
 
     const SR: f32 = 48_000.0;
 
@@ -2221,10 +2218,6 @@ mod measured_sound_tests {
         l.extend(l2);
         r.extend(r2);
         [l, r]
-    }
-
-    fn rms(x: &[f32]) -> f32 {
-        (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
     }
 
     fn db(a: f32, b: f32) -> f32 {

@@ -2,6 +2,7 @@
 //! `engine.rs`): the same samples as AbleCraft read and wrote before, checked against hound (the
 //! WAV library AbleCraft used before) and, for MP3, against AbleCraft's own earlier encoder.
 
+use crate::dsp_common::test_util::rms;
 use std::path::PathBuf;
 
 /// A file `name` in a folder of its own, taken away with it when the folder is dropped -
@@ -26,10 +27,6 @@ fn signal(frames: usize, sr: u32) -> (Vec<f32>, Vec<f32>) {
     let l = (0..frames).map(|i| (i as f32 / sr as f32 * std::f32::consts::TAU * 440.0).sin() * 0.5 + if i == 100 { 0.3 } else { 0.0 }).collect();
     let r = (0..frames).map(|i| (i as f32 / sr as f32 * std::f32::consts::TAU * 660.0).sin() * 0.4).collect();
     (l, r)
-}
-
-fn rms(x: &[f32]) -> f32 {
-    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
 /// WAV files of every depth, written by hound, read exactly as the hound reader AbleCraft used

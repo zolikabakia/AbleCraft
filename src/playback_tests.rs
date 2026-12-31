@@ -838,20 +838,15 @@ fn a_hardware_synth_hears_drawn_expression() {
 /// loop's first beat starts once a pass (#1331).
 #[test]
 fn a_note_from_before_the_loop_sounds_on_every_pass() {
-    let note = |pitch, start, len| crate::model::Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
     for chase in [true, false] {
-        let mut s = Song::empty();
+        let mut s = super::cycle14_tests::set(1);
         // (a loop whose end doesn't fall on a block's)
         s.tempo = 121.0;
-        let t = s.add_track(TrackKind::Midi, 0);
-        let d = s.device("duo_synth").unwrap();
-        s.tracks[t].devices.push(d);
-        let mut c = Clip::midi("c", [0, 0, 0], 16.0);
-        c.notes = vec![note(60, 0.0, 16.0), note(64, 4.0, 1.0), note(67, 0.0, 4.0)];
-        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
+        let c = super::cycle14_tests::clip("c", &[(60, 0.0, 16.0), (64, 4.0, 1.0), (67, 0.0, 4.0)], 16.0);
+        s.tracks[0].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
         (s.loop_on, s.loop_start, s.loop_len) = (true, 4.0, 4.0);
         s.fix();
-        let uid = s.tracks[t].uid;
+        let uid = s.tracks[0].uid;
         let mut rt = Rt::new(&s, SR);
         rt.chase = chase;
         let log: Arc<std::sync::Mutex<Vec<(usize, u8)>>> = Default::default();
@@ -884,19 +879,15 @@ fn a_chased_note_keeps_its_chance_and_velocity() {
     for (prob, dev) in [(0.0, 0), (0.5, 0), (1.0, 40)] {
         for pitch in 40..60u8 {
             let play = |from: f64| -> Vec<u8> {
-                let mut s = Song::empty();
-                s.tempo = 120.0;
-                let t = s.add_track(TrackKind::Midi, 0);
-                let d = s.device("duo_synth").unwrap();
-                s.tracks[t].devices.push(d);
+                let mut s = super::cycle14_tests::set(1);
                 let mut c = Clip::midi("c", [0, 0, 0], 4.0);
                 c.notes = vec![crate::model::Note { pitch, start: 0.0, len: 4.0, vel: 60, prob, vel_dev: dev, expr: Default::default(), off: false }];
-                s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+                s.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
                 s.fix();
                 let mut rt = Rt::new(&s, SR);
                 rt.chase = true;
                 let log: Arc<std::sync::Mutex<Vec<u8>>> = Default::default();
-                rt.tracks.get_mut(&s.tracks[t].uid).unwrap().devs[0].plugin = Box::new(Vels(log.clone()));
+                rt.tracks.get_mut(&s.tracks[0].uid).unwrap().devs[0].plugin = Box::new(Vels(log.clone()));
                 rt.locate(from);
                 rt.play();
                 out(&mut rt, 640);

@@ -19,9 +19,9 @@ pub const TAG_GROUPS: [&str; 14] = ["Content", "Type", "Sounds", "Drums", "Clips
 /// List row height (24 px in the live picture of the original at this scale).
 const ROW_H: f32 = 23.8;
 const SIDE_ROW: f32 = 23.8;
-#[allow(non_snake_case)]
 /// The browser's selection: in light themes a solid accent with white (button-like) text, as
 /// the person asked; in dark themes the usual selection tone.
+#[allow(non_snake_case)]
 fn SEL_FILL() -> Color32 {
     if crate::theme::is_dark() { SEL_BG() } else { ACCENT() }
 }

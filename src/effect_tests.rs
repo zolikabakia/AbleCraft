@@ -2,6 +2,7 @@
 //! (`fx::create`): what Freeze holds, what a waveform's mix keeps, what comes after a silence, what
 //! a controller lets go.
 
+use crate::dsp_common::test_util::{part_at, rms};
 use crate::model::Song;
 use soundcraft_dsp::{Plugin, SampleBuffer, SampleSource, Transport};
 use std::f32::consts::TAU;
@@ -34,21 +35,6 @@ fn through(p: &mut dyn Plugin, x: &[f32]) -> [Vec<f32>; 2] {
 /// A tone of `hz` at half scale.
 fn tone(hz: f32, n: usize) -> Vec<f32> {
     crate::dsp_common::test_util::sine(hz, SR, n)
-}
-
-/// How much of `x` is a tone of `hz` (its height).
-fn part_at(x: &[f32], hz: f32) -> f32 {
-    let (mut re, mut im) = (0.0f64, 0.0f64);
-    for (i, v) in x.iter().enumerate() {
-        let a = std::f64::consts::TAU * hz as f64 * i as f64 / SR as f64;
-        re += *v as f64 * a.cos();
-        im += *v as f64 * a.sin();
-    }
-    (2.0 * re.hypot(im) / x.len() as f64) as f32
-}
-
-fn level(x: &[f32]) -> f32 {
-    (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
 fn sample(ch: Vec<f32>) -> Option<Arc<dyn SampleSource>> {
@@ -88,7 +74,7 @@ fn overdrive_keeps_a_loud_sounds_note() {
     for gain in [10.0, 50.0, 100.0] {
         let mut p = device("pedal", SR, &[("type", 0.0), ("gain", gain), ("mix", 100.0)]);
         let y = &through(p.as_mut(), &tone(200.0, 24_000))[0][14_400..];
-        let (note, octave) = (part_at(y, 200.0), part_at(y, 400.0));
+        let (note, octave) = (part_at(y, 200.0, SR), part_at(y, 400.0, SR));
         assert!(note > 0.4 && note > 5.0 * octave, "Gain {gain}: {note} of the note, {octave} of its octave");
         // louder in is never lower out
         let mut p = device("pedal", SR, &[("type", 0.0), ("gain", gain), ("mix", 100.0)]);
@@ -106,7 +92,7 @@ fn shape_keeps_the_note_from_sine_to_square() {
             let set = [(on, 100.0), (off, 0.0), (id, shape), ("cutoff", 18_000.0), ("res", 0.0), ("f_env", 0.0), ("b_detune", 0.0), ("m1_amt", 0.0), ("m2_amt", 0.0), ("m3_amt", 0.0), ("sustain", 100.0)];
             let mut p = device("duo_synth", SR, &set);
             p.note_on(0, 48, 127);
-            part_at(&through(p.as_mut(), &[0.0; 9_600])[0][2_400..], 440.0 * 2f32.powf(-21.0 / 12.0))
+            part_at(&through(p.as_mut(), &[0.0; 9_600])[0][2_400..], 440.0 * 2f32.powf(-21.0 / 12.0), SR)
         };
         let ends: Vec<f32> = [0.0, 33.333, 66.667, 100.0].map(note).to_vec();
         let least = ends.iter().copied().fold(f32::MAX, f32::min);
@@ -127,7 +113,7 @@ fn a_frozen_echo_plays_the_same_every_time() {
         // (480.4 samples: not a whole number)
         let mut p = device("tempo_echo", SR, &[("sync", 0.0), ("link", 1.0), ("time_l", 10.0083), ("mod", 100.0), ("feedback", 80.0), ("mix", 100.0), ("lp", 20_000.0), ("hp", 20.0), ("transition", transition)]);
         through(p.as_mut(), &tone(5_000.0, 9_600));
-        let before = part_at(&through(p.as_mut(), &tone(5_000.0, 4_800))[0], 5_000.0);
+        let before = part_at(&through(p.as_mut(), &tone(5_000.0, 4_800))[0], 5_000.0, SR);
         p.set_param("freeze", 1.0);
         // (frozen over within the first 60 ms)
         through(p.as_mut(), &[0.0; 4_800]);
@@ -135,7 +121,7 @@ fn a_frozen_echo_plays_the_same_every_time() {
         through(p.as_mut(), &vec![0.0; 480 * 200]);
         let last = through(p.as_mut(), &[0.0; 480]);
         for c in 0..2 {
-            let (a, b) = (level(&first[c]), level(&last[c]));
+            let (a, b) = (rms(&first[c]), rms(&last[c]));
             assert!(a > 0.1 && (a - b).abs() < a * 0.01, "transition {transition}, side {c}: {a}, 200 passes on {b} ({before} before)");
         }
         // a new time, frozen still
@@ -143,7 +129,7 @@ fn a_frozen_echo_plays_the_same_every_time() {
         through(p.as_mut(), &vec![0.0; 48_000]);
         let x = through(p.as_mut(), &vec![0.0; 720 * 60]);
         for c in 0..2 {
-            let (a, b) = (level(&x[c][..720]), level(&x[c][720 * 59..]));
+            let (a, b) = (rms(&x[c][..720]), rms(&x[c][720 * 59..]));
             assert!(a > 0.01 && (a - b).abs() < a * 0.01, "transition {transition}, a new time, side {c}: {a}, then {b}");
         }
         // let go: Wobble is back, and nothing jumped on the way
@@ -151,7 +137,7 @@ fn a_frozen_echo_plays_the_same_every_time() {
         let y = &through(p.as_mut(), &[0.0; 4_800])[0];
         let most = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
         assert!(most < 0.8, "transition {transition}: a step of {most}");
-        assert!(level(&through(p.as_mut(), &vec![0.0; 48_000])[0][47_000..]) < 0.01, "transition {transition}: it dies away again");
+        assert!(rms(&through(p.as_mut(), &vec![0.0; 48_000])[0][47_000..]) < 0.01, "transition {transition}: it dies away again");
     }
 }
 
@@ -167,7 +153,7 @@ fn a_frozen_reverb_keeps_its_highs() {
         p.set_param("freeze", 1.0);
         through(p.as_mut(), &[0.0; 4_800]);
         // (the step from sample to sample: mostly highs)
-        let highs = |p: &mut dyn Plugin| level(&through(p, &[0.0; 9_600])[0].windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>());
+        let highs = |p: &mut dyn Plugin| rms(&through(p, &[0.0; 9_600])[0].windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>());
         let first = highs(p.as_mut());
         through(p.as_mut(), &vec![0.0; 48_000 * 3]);
         let last = highs(p.as_mut());
@@ -269,7 +255,7 @@ fn cycle_blend_plays_the_sample_that_has_cycles() {
                         }
                     }
                     p.note_on(0, 57, 100);
-                    level(&through(p.as_mut(), &[0.0; 4_800])[0][2_400..])
+                    rms(&through(p.as_mut(), &[0.0; 4_800])[0][2_400..])
                 };
                 let (alone, beside) = (play(false), play(true));
                 assert!(beside > 0.01 && (alone - beside).abs() < alone * 0.05, "a {what} sample beside the good one ({good_at}), Cycles {cycles}: {beside}, {alone} without it");
@@ -496,7 +482,7 @@ fn a_stutter_catches_a_hit_after_a_silence() {
         let mut x = vec![0.0; 12 * 24_000];
         x[at..at + hit].fill(0.5);
         let y = on_a_track("beat_repeat", SR, &[], &x, |_| {});
-        let loud = |from: usize| level(&y[from + 100..from + hit - 100]);
+        let loud = |from: usize| rms(&y[from + 100..from + hit - 100]);
         assert!(loud(at) > 0.1, "the hit at {at} itself");
         // (Interval 1 Bar, Grid 1/16, Gate 8: the bar's first sixteenth eight times more)
         for k in 1..=8 {
@@ -536,7 +522,7 @@ fn synced_bars_are_the_sets_bars() {
         s.fix();
     };
     let steady = vec![0.5; 21 * 24_000];
-    let near = |y: &[f32], beat: f64| level(&y[(beat * 24_000.0) as usize..][..1_200]);
+    let near = |y: &[f32], beat: f64| rms(&y[(beat * 24_000.0) as usize..][..1_200]);
     let bars = [3.0, 6.0, 9.0, 13.0, 17.0];
     // Pump ducks on each line, and is back up before the next
     let y = on_a_track("pump", SR, &[("rate", 11.0)], &steady, signature);
@@ -595,7 +581,7 @@ fn a_rectifier_starts_without_a_thump() {
     }
     let mut p = device("multi_drive", SR, &[("routing", 0.0), ("shape1", 4.0), ("drive1", 0.0)]);
     let y = &through(p.as_mut(), &tone(200.0, 48_000))[0][24_000..];
-    assert!(part_at(y, 400.0) > 10.0 * part_at(y, 200.0), "folded up: an octave higher");
+    assert!(part_at(y, 400.0, SR) > 10.0 * part_at(y, 200.0, SR), "folded up: an octave higher");
 }
 
 /// Pitch Correct holds a low voice steady at every sample rate: its window was 1,400 samples at each
@@ -607,7 +593,7 @@ fn a_low_voice_is_corrected_steadily_at_every_rate() {
         let mut p = device("pitch_correct", sr, &[("speed", 1.0), ("scale", 0.0), ("mix", 100.0)]);
         let y = &through(p.as_mut(), &crate::dsp_common::test_util::sine(70.0, sr, sr as usize * 3))[0][sr as usize..];
         // (each piece two periods long)
-        let pieces: Vec<f32> = y.chunks_exact((sr / 35.0) as usize).map(level).collect();
+        let pieces: Vec<f32> = y.chunks_exact((sr / 35.0) as usize).map(rms).collect();
         let (lo, hi) = pieces.iter().fold((f32::MAX, 0f32), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
         assert!(lo > 0.7 * hi, "at {sr} Hz: from {lo} to {hi}");
     }
@@ -625,10 +611,10 @@ fn a_panic_ends_the_samplers_hits() {
             }
             p.set_sample(sample(vec![0.5; 96_000]));
             p.note_on(0, 60, 127);
-            assert!(level(&through(p.as_mut(), &[0.0; 4_800])[0][2_400..]) > 0.05, "{kind} plays");
+            assert!(rms(&through(p.as_mut(), &[0.0; 4_800])[0][2_400..]) > 0.05, "{kind} plays");
             p.midi(0, [0xB0, cc, 0]);
             let y = &through(p.as_mut(), &[0.0; 4_800])[0][3_600..];
-            assert_eq!(level(y) < 1e-3, ends, "{kind}, CC {cc}: {}", level(y));
+            assert_eq!(rms(y) < 1e-3, ends, "{kind}, CC {cc}: {}", rms(y));
         }
     }
 }
@@ -656,7 +642,7 @@ fn a_full_kit_lets_the_oldest_hit_go() {
     p.note_on(0, 72, 127);
     p.note_on(0, 73, 127);
     let y = &through(p.as_mut(), &[0.0; 24_000])[0];
-    let part = |k: usize| part_at(&y[4_800..], hz(k));
+    let part = |k: usize| part_at(&y[4_800..], hz(k), SR);
     let usual = part(10);
     let gone: Vec<usize> = (0..34).filter(|&k| part(k) < 0.1 * usual).collect();
     assert_eq!(gone, [0, 1], "the two that began first made room");
@@ -689,11 +675,11 @@ fn a_held_note_waits_for_cycle_blends_sample() {
         if !held {
             p.note_off(64, 57);
         }
-        assert_eq!(level(&through(p.as_mut(), &[0.0; 128])[0]), 0.0);
+        assert_eq!(rms(&through(p.as_mut(), &[0.0; 128])[0]), 0.0);
         while crate::cycleblend::analysis_ready(&s).is_none() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let loud = level(&through(p.as_mut(), &[0.0; 4_800])[0]);
+        let loud = rms(&through(p.as_mut(), &[0.0; 4_800])[0]);
         assert_eq!(loud > 0.01, held, "held: {held}, {loud}");
     }
 }

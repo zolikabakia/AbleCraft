@@ -3760,10 +3760,7 @@ mod menu_delete_tests {
                 let mut d = Harness::new(1400.0, 400.0);
                 let title = Id::new(("dtitle", app.song.tracks[1].devices[0].uid));
                 let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-                d.frame(vec![], &mut view);
-                d.frame(vec![], &mut view);
-                let at = d.rect_of(title).expect("the device's title").center();
-                d.click(at, false, &mut view);
+                d.click_id(title, false, &mut view);
             } else {
                 frame(&mut app, vec![egui::Event::PointerMoved(p)]);
                 frame(&mut app, vec![press(p, button, true)]);

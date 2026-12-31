@@ -1631,10 +1631,8 @@ mod launch_quant_tests {
             let mut changed = false;
             let mut view = |ui: &mut egui::Ui| app.clip_panel(ui, area, clip, &mut changed);
             h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
             if let Some(pick) = pick {
-                let at = h.rect_of(egui::Id::new("cp_lq")).expect("the Quantize list").center();
-                h.click(at, false, &mut view);
+                h.click_id(egui::Id::new("cp_lq"), false, &mut view);
                 assert!(h.click_label(pick, &mut view), "{pick}: {:?}", h.labels());
             }
         };

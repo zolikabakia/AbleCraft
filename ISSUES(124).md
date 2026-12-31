@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 114 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 120 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 9 | Nothing to verify yet |
+| Open, not fixed (here) | 3 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -385,12 +385,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1440 | Files | Low | On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
 | 1441 | Files | Low | Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
 | 1442 | Files | Low | Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
-| 1417 | Code quality | Low | The doc comment of with_errors now stands above MIDI_LIMIT: MIDI_LIMIT and with_frozen (#1390, #1391) were put between the comment and its function | Open | 2026-12-31 03:53 |  |  |
-| 1488 | Code quality | Low | The steps 'draw the view twice, look a widget up by its id, take its centre, click it' are written out in six new places: picks_tests.rs:105-108, 276-280, 302-305 and 311-314, limits_tests.rs:37-40, and app.rs:12990-12993. testui::Harness has click_label for labels but nothing for ids | Open | 2026-12-31 04:36 |  |  |
-| 1489 | Code quality | Low | The closure `menu` in a_rendered_track_lets_go_of_its_takes (515-526) repeats click_track_menu (app.rs:14789-14798): the same 400x1200 Harness, track_menu view, two frames, click_label with the same message, and run of app.later | Open | 2026-12-31 04:36 |  |  |
-| 1490 | Code quality | Low | Two new tests build by hand the '120 BPM Set with one duo_synth MIDI track' that cycle14_tests::set(1) (engine.rs:11460) already makes: a_note_from_before_the_loop_sounds_on_every_pass (843-848) and a_chased_note_keeps_its_chance_and_velocity (887-891) | Open | 2026-12-31 04:36 |  |  |
-| 1491 | Code quality | Low | The new part_at (40-48) is another hand-written measurement of one frequency without a window | Open | 2026-12-31 04:36 |  |  |
-| 1492 | Code quality | Low | The doc comment 'A middle-button drag never reaches the widgets ... and the pan sees how far the pointer went while it was down' (914-915) stands on the helper ev() (916), which only wraps an event in a RawInput | Open | 2026-12-31 04:36 |  |  |
+| 1417 | Code quality | Low | The doc comment of with_errors now stands above MIDI_LIMIT: MIDI_LIMIT and with_frozen (#1390, #1391) were put between the comment and its function | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 05:59 |  |
+| 1488 | Code quality | Low | The steps 'draw the view twice, look a widget up by its id, take its centre, click it' are written out in six new places: picks_tests.rs:105-108, 276-280, 302-305 and 311-314, limits_tests.rs:37-40, and app.rs:12990-12993. testui::Harness has click_label for labels but nothing for ids | Fixed, not yet verified | 2026-12-31 04:36 | 2026-12-31 05:59 |  |
+| 1489 | Code quality | Low | The closure `menu` in a_rendered_track_lets_go_of_its_takes (515-526) repeats click_track_menu (app.rs:14789-14798): the same 400x1200 Harness, track_menu view, two frames, click_label with the same message, and run of app.later | Fixed, not yet verified | 2026-12-31 04:36 | 2026-12-31 05:59 |  |
+| 1490 | Code quality | Low | Two new tests build by hand the '120 BPM Set with one duo_synth MIDI track' that cycle14_tests::set(1) (engine.rs:11460) already makes: a_note_from_before_the_loop_sounds_on_every_pass (843-848) and a_chased_note_keeps_its_chance_and_velocity (887-891) | Fixed, not yet verified | 2026-12-31 04:36 | 2026-12-31 05:59 |  |
+| 1491 | Code quality | Low | The new part_at (40-48) is another hand-written measurement of one frequency without a window | Fixed, not yet verified | 2026-12-31 04:36 | 2026-12-31 05:59 |  |
+| 1492 | Code quality | Low | The doc comment 'A middle-button drag never reaches the widgets ... and the pan sees how far the pointer went while it was down' (914-915) stands on the helper ev() (916), which only wraps an event in a RawInput | Fixed, not yet verified | 2026-12-31 04:36 | 2026-12-31 05:59 |  |
 | 1445 | Song model and editing | Medium | The Quantize note tool can silence notes near the end of a clip | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:14 |  |
 | 1454 | Song model and editing | Medium | A Groove Pool groove can silence a clip's last or first note on every loop pass | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:14 |  |
 | 1455 | Song model and editing | Medium | Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:35 |  |

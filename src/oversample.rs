@@ -509,15 +509,8 @@ mod tests {
                 o.process(&mut io, 64);
                 out.extend_from_slice(&io[0]);
             }
-            // the level of the 13 kHz fold-back (a single-bin DFT over the last 8192 samples)
-            let tail = &out[out.len() - 8192..];
-            let (mut re, mut im) = (0.0f64, 0.0f64);
-            for (i, v) in tail.iter().enumerate() {
-                let a = i as f64 * 13_000.0 / 48_000.0 * std::f64::consts::TAU;
-                re += *v as f64 * a.cos();
-                im += *v as f64 * a.sin();
-            }
-            (re * re + im * im).sqrt() / 8192.0
+            // the level of the 13 kHz fold-back, at the end
+            crate::dsp_common::test_util::part_at(&out[out.len() - 8192..], 13_000.0, 48_000.0)
         };
         let plain = tone(&mut Through(true));
         let hq = tone(&mut Oversampled::new(Box::new(Through(true))));

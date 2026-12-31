@@ -1471,7 +1471,6 @@ impl Device {
     pub fn is_rack(&self) -> bool {
         self.kind == "rack"
     }
-    /// Whether a rack plays notes (some chain has an instrument) - an instrument rack.
     /// What the chain rules see in this device: an instrument (a rack with one counts), a MIDI
     /// effect, or anything else.
     pub fn role(&self) -> DeviceRole {
@@ -1709,8 +1708,8 @@ impl Device {
     pub fn info(&self) -> Option<&'static soundcraft_dsp::PluginInfo> {
         crate::fx::info(&self.kind)
     }
+    /// Whether it plays notes: an instrument, or a rack with one in some chain - an instrument rack.
     pub fn is_instrument(&self) -> bool {
-        // (a rack with an instrument in it plays notes like one)
         self.info().map(|i| i.is_instrument).unwrap_or(false) || (self.kind == "rack" && self.rack_has_instrument())
     }
     /// Gives every control the device has no value for yet (it was saved before the control

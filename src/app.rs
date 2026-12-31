@@ -13119,10 +13119,7 @@ mod app_tests {
             (app.detail, app.show_detail) = (DetailMode::Clip, true);
             let mut h = Harness::new(1500.0, 1400.0);
             let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
-            let at = h.rect_of(egui::Id::new(id)).expect("the button").center();
-            h.click(at, false, &mut view);
+            h.click_id(egui::Id::new(id), false, &mut view);
             drop(view);
             let c = app.song.tracks[t].slots[0].as_ref().unwrap();
             assert_eq!(c.notes.iter().map(|n| (n.start, n.len)).collect::<Vec<_>>(), want, "{id}");
@@ -14907,7 +14904,7 @@ mod picked_things_tests {
             let mut app = app(3);
             pick(&mut app, TrackRef::Track(0), false);
             pick(&mut app, TrackRef::Track(1), true);
-            click_track_menu(&mut app, row);
+            click_track_menu(&mut app, 1, row);
             assert_eq!(names(&app), left, "{row}");
             assert_eq!(match &app.clipboard {
                 Some(Clipboard::Tracks(b)) => b.len(),
@@ -14917,10 +14914,10 @@ mod picked_things_tests {
         }
     }
 
-    /// Clicks the row named `row` of track 1's right-click menu.
-    fn click_track_menu(app: &mut App, row: &str) {
+    /// Clicks the row named `row` of track `t`'s right-click menu.
+    pub(super) fn click_track_menu(app: &mut App, t: usize, row: &str) {
         let mut h = crate::testui::Harness::new(400.0, 1200.0);
-        let mut view = |ui: &mut egui::Ui| app.track_menu(ui, TrackRef::Track(1), false);
+        let mut view = |ui: &mut egui::Ui| app.track_menu(ui, TrackRef::Track(t), false);
         h.frame(vec![], &mut view);
         h.frame(vec![], &mut view);
         assert!(h.click_label(row, &mut view), "{row}: {:?}", h.labels());
@@ -15083,10 +15080,7 @@ mod picked_things_tests {
         let click = |app: &mut App, id: egui::Id, menu: Option<&str>| {
             let mut h = crate::testui::Harness::new(1600.0, 900.0);
             let mut view = |ui: &mut egui::Ui| if app.view == View::Session { app.session_view(ui) } else { app.arrange_view(ui) };
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
-            let at = h.rect_of(id).expect("it is drawn").center();
-            h.click(at, menu.is_some(), &mut view);
+            h.click_id(id, menu.is_some(), &mut view);
             if let Some(row) = menu {
                 assert!(h.click_label(row, &mut view), "{row}");
             }
