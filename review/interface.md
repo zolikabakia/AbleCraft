@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
+progress and the Work list of every finding are in [`ISSUES(111).md`](../ISSUES(111).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -167,3 +167,75 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/missing.rs:138`: The text is drawn 8 px from the title's left edge, but `title.shrink2(vec2(22.0, 0.0))` shrinks the clip rectangle by 22 px on both sides, so the first 14 px are never painted. Example: Open a Set that uses 'Valhalla Room' on a computer without it. The placeholder's title loses its first letter or two, so the name of the plug-in to install can't be read properly.
 
 **Fix:** Clip only the right side, where the remove button is, e.g. `Rect::from_min_max(title.min, pos2(title.right() - 22.0, title.bottom()))`.
+
+### - [ ] 1551. A clip dragged sideways and then onto another track leaves the first track's automation shifted for good (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/arrange.rs:1026`: While the clip is on its own lane, `move_clip_automation` moves the points under it; when it crosses to another track, `arr_move_auto.clear()` drops the record without putting them back. Example: Lock Envelopes is off and track 1 has volume automation under a clip at bar 5. Drag the clip right to bar 9, then down onto track 2 and let go. Track 1's points stay four bars late, although the comment there says they stay with the first track.
+
+**Fix:** Move the noted points back to where they were when the drag began, then clear the record.
+
+### - [ ] 1552. Just pressing a clip's right edge in the Arrangement can change its length, without any movement (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/arrange.rs:1088`: The edge senses only drags, so the drag starts on the press, and `ArrResize` at once sets the end to `snap(pointer_beat)`, at least one grid step (up to a beat) after the start. The loop brace's ends (`LoopStart`/`LoopEnd`, from line 1126) and the note editor's loop ends and Start/End flags (`src/detail.rs:2058`, 2062, 2095, 2115) do the same. Example: With a one-beat grid, a clip ends at beat 7.6. Click its right edge once without moving: the end jumps to beat 8 and an undo step is made. A half-beat clip grows to a whole beat and cuts into the clip after it on release.
+
+**Fix:** Keep the grab offset and change nothing until the pointer has moved, as the fade handle does with its 2 px.
+
+### - [ ] 1553. An audio recording is lost for good when its file can't be written (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/app.rs:7844`: `take_to_clip` gets the take after it has already been removed from the engine; if `write_render` fails it shows a notice and returns `None`, and every caller then drops the audio. A take that is written but can't be read back (`load_audio(..).ok()?`) vanishes without any notice. Example: The Set lies on a USB stick that is full or was pulled out. Record a five-minute vocal and press Stop: "Couldn't save the recording" appears, no clip is made, and the audio is gone although the computer's own disk had room.
+
+**Fix:** On failure try AbleCraft's own folder (`app_dir()/Recorded`), and keep the take in memory to be saved again if that fails too.
+
+### - [ ] 1554. On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/app.rs:5148`: `sweep_renders` finds out what is used by reading back each Set file written this run, but `filter_map(... .ok())` skips a file that can't be read, so its renders count as unused and are deleted. Example: In a new Set, freeze a track (the render goes to AbleCraft's own folder), save the Set to a USB stick, choose File > New, pull the stick out and quit. The Set file can't be read, so the render is deleted, and the frozen track is silent when the Set is opened again.
+
+**Fix:** When any written Set can't be read, delete nothing (or keep the names each Set used when it was written).
+
+### - [ ] 1555. A duplicated scene stops tracks that the original scene leaves playing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/app.rs:3076`: `duplicate_scene` copies the clips, tempo, signature and name, but not the removed stop buttons (`no_stop`); the new row gets ordinary stop buttons from `insert_scene_at`. Example: Remove the stop button of the drum track's empty slot in scene 2, so the drums play on when scene 2 is launched. Duplicate scene 2 and launch the copy: the drums stop.
+
+**Fix:** Copy each track's `no_stop[s]` to `no_stop[s + 1]`.
+
+### - [ ] 1556. Capture MIDI can throw away a long held note and everything before it, although the playing never paused (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/app.rs:2686`: The phrase cut measures the gap from the end of the note that started just before, not from the latest end of any note so far. Example: In 4/4, hold a bass note for four bars, tap a short note in bar 1 and play the next note in bar 4. The gap from the tapped note is over two bars, so the captured clip begins at the bar 4 note and the bass note is missing.
+
+**Fix:** Keep a running maximum of the note ends and compare the next start with that.
+
+### - [ ] 1557. Pasting a clip in the Arrangement while the song plays makes playback jump (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/app.rs:6024`: `paste` calls `set_position(start + len)` to move the insert marker past the pasted clip, and `set_position` also locates the running engine. Example: The song plays at bar 20 and the insert marker is at bar 5. Press Ctrl+V to paste a four-bar clip: the clip lands at bar 5 and playback leaps from bar 20 to bar 9.
+
+**Fix:** While playing, move only `start_marker`.
+
+### - [ ] 1558. A quick drag on a clip envelope point can add a new point instead of moving the one grabbed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/detail.rs:1442`: The Envelopes tab looks for a point near the pointer's position when the drag is recognised, which is already several pixels from the press, while a point is only found within 7 px. Alt+drag picks its line segment (line 1386) the same way. Example: Press on an envelope point and flick the mouse 20 px sideways within one frame. `near(pos)` finds nothing, so a second point is added at the pointer and dragged, and the original point stays where it was.
+
+**Fix:** Use the pointer's `press_origin()`, as the MPE editor does since #443.

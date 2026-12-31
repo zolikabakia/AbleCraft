@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
+progress and the Work list of every finding are in [`ISSUES(111).md`](../ISSUES(111).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -15,3 +15,75 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/transform.rs:218`: It takes `c.length`, the loop's length, as the clip's end, while such a clip plays on to its End marker (`model::clip_end`). The generators have the same mistake in `gen_end` (line 338) and stop writing at the loop's length. Example: A 4-beat clip with Loop off and End set to 8 beats, with one-beat notes at 0, 2, 5 and 7. Span > Legato gives the note at 7 a length of max(4 - 7, 0.03) = 0.03 beats instead of 1, so the last note, which was heard, becomes a tick. Rhythm, Euclidean, Seed, Shape and Stacks fill only the first 4 of the 8 beats that play.
 
 **Fix:** Use `crate::model::clip_end(c)` in both, and in the note lengths that Seed and Stacks cut at `c.length`.
+
+### - [ ] 1543. A recording is thrown away when its track has a very long name (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/editops.rs:602`: `safe_file_name` keeps the whole name, and `take_to_clip` (src/app.rs:7887) adds ' Take', an id and a time to it, so the file name can pass the 255 characters (255 bytes on Linux) a file system allows. The write then fails and the take is dropped. Freeze, Bounce, Slice, Consolidate and Separate Stems use the same function and fail the same way. Example: Give an audio track a name of 240 letters (Rename has no limit, and names from files are kept up to 256), or on Linux one of 85 Japanese characters, which is 255 bytes. Record a take on it and press Stop. `write_render` fails because the name is too long, `take_to_clip` shows "Couldn't save the recording" and returns None, and `place_audio_takes` goes on to the next take. The recorded audio was held only in memory and is lost.
+
+**Fix:** Cut the result in `safe_file_name` to a length that leaves room for what is added, counted in bytes and cut at a character boundary (120 bytes, say).
+
+### - [ ] 1544. Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/model.rs:3311`: `renew_copy_ids` gives the live panner one new id and the same panner in the kept original another, but `Track::unfreeze` matches the two by id (`live.iter().any(|l| l.uid == d.uid)`) and takes the panner as removed. This is not the older-Sets case left open in #1471. Example: In a 5.1 Set, freeze a track that has a Surround Panner placed at the rear, use Duplicate Track (or copy and paste a group holding it), then unfreeze the copy. The copy's live panner and its original's panner have different ids, so `self.devices.retain(...)` drops the panner. Its lane is dropped too, because `panners` is then empty. The copy plays from the front with no message.
+
+**Fix:** Renew the ids once, use the same old-to-new map for the devices found in both the live chain and `frozen`, and add new ids only for those in the original alone.
+
+### - [ ] 1545. Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/model.rs:5034`: For a range copied while frozen, `paste_time` counts the track as unfrozen only if its top-level device ids are exactly those at copy time, so adding, deleting or moving one device after Unfreeze makes it look flattened. Example: Freeze a MIDI track, Copy Time over bars 1-4, unfreeze it, add an EQ, then Paste Time at bar 9. `back` is false, so `kept` becomes None. `of_its_kind` is true (MIDI is MIDI), so the last arm pastes the render's piece: an audio clip lands on the MIDI track instead of the notes, and the device automation is missing. On an audio track the render plays through the devices a second time.
+
+**Fix:** When the original's kind differs from the render's (MIDI), decide by kind alone. For audio tracks, don't require an identical device list: treat the track as unfrozen if any of the original's devices that Flatten would have removed is still there.
+
+### - [ ] 1546. Two bars in a row get the same number when a time signature change comes less than half a bar after a bar line (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/model.rs:2437`: `bar_at` rounds the bars before the change, so a cut-off bar shorter than half counts as none, and `bar_beat` then can't reach it. Insert, Delete and Paste Time can move a change to such a place. Example: A 4/4 Set changes to 3/4 at beat 16; Insert Silence of 1.5 beats earlier moves the change to 17.5. `bar_info(16.5)` gives bar index 4 from beat 16, and `bar_info(17.5)` gives index 4 again. `bar_beat(4.0)` returns 17.5, so beat 16.5 (`bar_of` = 4.125) turns back into 17.875. The control bar's position field, the count-in and an assistant's bar numbers all go to the wrong beat.
+
+**Fix:** Count a cut-off bar as a bar (round up, with a small tolerance: `((c.beat - seg_start) / seg_len - 1e-6).ceil()`) and add a case under half a bar to `bars_and_beats_turn_into_each_other`, which tests only exactly half.
+
+### - [ ] 1547. Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/model.rs:5048`: The panner stays live on a frozen track, but `lanes_of` sorts its lanes with the ordinary device lanes. The frozen track then gets only mixer lanes, and the unfrozen one (the `Some(k)` arm just above) gets the panner's lane from before the freeze. Example: In a 5.1 Set, copy bars 1-4 of a track with an automated Surround Panner, freeze the track, then Paste Time at bar 9. The live panner lane gets only the held gap, so the sound stands still over the pasted bars. The piece goes into the kept original, but Unfreeze keeps the live panner lane and drops the original's, so the movement never comes back. The other way round (copied frozen, pasted after Unfreeze), panner moves drawn while frozen are replaced by the old ones.
+
+**Fix:** Let `lanes_of` treat lanes of a `surround_panner` as the mixer's, as `Track::unfreeze` does.
+
+### - [ ] 1548. Slicing a long looping clip can still leave the start of every loop pass silent (#1456 again, for clips with more slices than pads) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/editops.rs:745`: The slice start put in for the loop start or the play start is sorted in with the rest, and `starts.truncate(room)` then cuts everything past the 92nd slice, that one included. Example: A looping 32-beat audio clip has its Start marker at 0 and its loop start at beat 24. Slice to New MIDI Track by 1/16 gives 128 starts, and only the first 92 (up to beat 22.75) are kept. The last slice's note starts at 22.75 and runs to the end, while the new clip loops from 24. From the second pass on no note starts inside the loop, so the clip is silent.
+
+**Fix:** Keep the play and loop starts when trimming to `room` and drop other slice starts instead, and say in the message that the clip had more slices than pads.
+
+### - [ ] 1549. A Shift block of Session slots covers other slots after a scene is put in or taken out inside it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/selkeep.rs:269`: `keep_all` lets the block's far corner (`slot_anchor`) go only when the selected clip itself moved. When the selected clip is the block's upper end, a scene edit below it moves nothing there, and the corner keeps its old row number. Example: Click the clip in row 4, then Shift+click row 1, so rows 1 to 4 are picked with row 1 as the selected slot. Use Insert Scene: the new row goes in as row 2, the clip from row 4 is now in row 5, and the block still says rows 1 to 4. Delete then takes the clips of old rows 1 to 3 and leaves the fourth picked clip. If a scene inside the block is removed by a change that leaves the selection alone (an assistant's), the row below the block moves into it, and Delete takes a clip that was never picked.
+
+**Fix:** Remember the corner by its track's and scene's ids in `Memo`, as the selected slot is, and find it again after an edit (or let the block go when it moved).
+
+### - [ ] 1550. In a Set that begins with a short time signature, a beat-sized grid snaps only to whole bars after a change to a longer one (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/model.rs:2463`: `GridLines::around` compares the grid with the Set's first bar (`self.bar`), not with the bar at `beat`, so a grid as long as the first bar counts as 'every bar' everywhere. Example: The Set starts in 2/4 and changes to 4/4 at beat 8, with the Arrangement's fixed grid at 1/2 (2 beats). In the 4/4 part `around` takes the whole-bar branch with n = 1, so the lines are 8, 12, 16. A clip dragged to beat 10, the middle of the bar and on the 1/2 grid, jumps to 8 or 12.
+
+**Fix:** Compare the grid with the length of the bar at `beat` (`len`), or have `grid_lines` told whether the grid is in bars or in beats.

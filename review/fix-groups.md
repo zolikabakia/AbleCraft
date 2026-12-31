@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(95).md`](../ISSUES(95).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(111).md`](../ISSUES(111).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 08:29 UTC: every finding of `ISSUES(95).md` in its group.
+As of 2026-12-31 08:38 UTC: every finding of `ISSUES(111).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -127,7 +127,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
-## 65. Renders for freeze, bounce, export and consolidate (1 High, 1 Medium, 2 Low)
+## 65. Renders for freeze, bounce, export and consolidate (1 High, 2 Medium, 2 Low)
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
@@ -135,6 +135,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1495 (Low): A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track
 - #1496 (Low): looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads
 - #1504 (High): Audio clips jump or crackle when the tempo changes while they play
+- #1544 (Medium): Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation
 
 ## 88. Checks that measure or pass on nothing (1 Low)
 
@@ -148,11 +149,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1493 (Medium): A script's app.reset_device compares the saved default with the plug-in patch the Set last knew, not the one running (the gap left by #1419: the menu, the title bar and the assistants' tool take the running patch first)
 
-## 79. Files keep everything and say what is missing (1 High)
+## 79. Files keep everything and say what is missing (2 High)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
 - #1500 (High): The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing
+- #1554 (High): On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses
 
 ## 98. Musical time in devices and the window kept free (2 Low)
 
@@ -203,11 +205,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1541 (Medium): Turning or automating Delay on the Stereo Widener crackles while sound plays
 - #1542 (Medium): Stutter Repeat never repeats anything when Interval is no longer than Grid
 
-## 66. Session launch, stop and recording state (1 Medium)
+## 66. Session launch, stop and recording state (2 Medium, 1 Low)
 
 **Shared fix:** Launches, stops and Set changes finish what is running first.
 
 - #1511 (Medium): A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts
+- #1555 (Low): A duplicated scene stops tracks that the original scene leaves playing
+- #1557 (Medium): Pasting a clip in the Arrangement while the song plays makes playback jump
 
 ## 69. MIDI clock, metronome and position (1 Medium)
 
@@ -257,11 +261,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1532 (Medium): An SFZ region tuned by more than a semitone plays out of tune
 - #1533 (Medium): A SoundFont with more than 512 MB of samples loses zones without a word
 
-## 80. Audio to notes, grooves and tempo lanes (1 Medium)
+## 80. Audio to notes, grooves and tempo lanes (2 Medium)
 
 **Shared fix:** Use the clip as it is heard.
 
 - #1536 (Medium): Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard
+- #1548 (Medium): Slicing a long looping clip can still leave the start of every loop pass silent (#1456 again, for clips with more slices than pads)
 
 ## 81. Filters, gain and tuning in devices (1 High)
 
@@ -269,8 +274,39 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1537 (High): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
 
-## 85. Note, envelope and marker editing (1 Medium)
+## 85. Note, envelope and marker editing (2 Medium, 1 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1540 (Medium): Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end
+- #1552 (Medium): Just pressing a clip's right edge in the Arrangement can change its length, without any movement
+- #1558 (Low): A quick drag on a clip envelope point can add a new point instead of moving the one grabbed
+
+## 91. Recording keeps the take (2 High, 1 Medium)
+
+**Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
+
+- #1543 (High): A recording is thrown away when its track has a very long name
+- #1553 (High): An audio recording is lost for good when its file can't be written
+- #1556 (Medium): Capture MIDI can throw away a long held note and everything before it, although the playing never paused
+
+## 84. Selection, clipboard and paste (3 Medium)
+
+**Shared fix:** Act on exactly what is picked, in the view on screen.
+
+- #1545 (Medium): Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent
+- #1547 (Medium): Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste
+- #1549 (Medium): A Shift block of Session slots covers other slots after a scene is put in or taken out inside it
+
+## 94. The time ruler and its tests (2 Medium)
+
+**Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
+
+- #1546 (Medium): Two bars in a row get the same number when a time signature change comes less than half a bar after a bar line
+- #1550 (Medium): In a Set that begins with a short time signature, a beat-sized grid snaps only to whole bars after a change to a longer one
+
+## 99. Commands act on what is shown and picked (1 Medium)
+
+**Shared fix:** One check for what a command works on; no Undo step when nothing changes.
+
+- #1551 (Medium): A clip dragged sideways and then onto another track leaves the first track's automation shifted for good
