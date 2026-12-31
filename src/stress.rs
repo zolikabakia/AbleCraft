@@ -1070,19 +1070,9 @@ mod tests {
                         }
                 }
             });
-            fn mods(ds: &[crate::model::Device], here: &[u64], name: &str, out: &mut Vec<String>) {
-                for d in ds {
-                    for m in d.mod_target.iter().chain(d.mod_more.iter()) {
-                        if !here.contains(&m.0) {
-                            out.push(format!("{name}: a modulator aimed at {}", m.0));
-                        }
-                    }
-                    for c in d.chains.iter().chain(d.kit_returns.iter()) {
-                        mods(&c.devices, here, name, out);
-                    }
-                }
+            for d in &t.devices {
+                d.each_inside(&mut |d| out.extend(d.mod_targets().iter().filter(|m| !here.contains(&m.0)).map(|m| format!("{}: a modulator aimed at {}", t.name, m.0))));
             }
-            mods(&t.devices, &here, &t.name, &mut out);
         }
         out
     }

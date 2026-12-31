@@ -1669,6 +1669,14 @@ impl Device {
         }
     }
 
+    /// `each_deep` for looking only.
+    pub fn each_inside<'a>(&'a self, f: &mut dyn FnMut(&'a Device)) {
+        f(self);
+        for d in self.chains.iter().chain(&self.kit_returns).flat_map(|c| &c.devices) {
+            d.each_inside(f);
+        }
+    }
+
     /// Runs `f` on the device and on every one inside it, as `each_deep`, each with its name after
     /// `prefix` and the racks it is in ("Rack \u{203A} Filter").
     pub fn each_named(&self, prefix: &str, f: &mut dyn FnMut(&Device, &str)) {
@@ -4041,12 +4049,11 @@ impl Song {
     pub fn audio_refs(&self) -> Vec<(&str, &AudioRef)> {
         fn devices<'a>(ds: &'a [Device], name: &'a str, out: &mut Vec<(&'a str, &'a AudioRef)>) {
             for d in ds {
-                out.extend(d.sample.iter().map(|a| (name, a)));
-                out.extend(d.pads.iter().flatten().map(|a| (name, a)));
-                out.extend(d.zones.iter().map(|z| (name, &z.sample)));
-                for c in d.chains.iter().chain(d.kit_returns.iter()) {
-                    devices(&c.devices, name, out);
-                }
+                d.each_inside(&mut |d| {
+                    out.extend(d.sample.iter().map(|a| (name, a)));
+                    out.extend(d.pads.iter().flatten().map(|a| (name, a)));
+                    out.extend(d.zones.iter().map(|z| (name, &z.sample)));
+                });
             }
         }
         fn track<'a>(t: &'a Track, name: &'a str, out: &mut Vec<(&'a str, &'a AudioRef)>) {
@@ -4359,12 +4366,8 @@ pub fn every_lane_list(t: &mut Track, f: &mut dyn FnMut(&mut Vec<AutoLane>)) {
 
 /// The ids of `d` and of every device inside it (rack chains and kit returns, at any depth).
 pub fn device_uids_deep(d: &Device) -> Vec<u64> {
-    let mut out = vec![d.uid];
-    for c in d.chains.iter().chain(d.kit_returns.iter()) {
-        for x in &c.devices {
-            out.extend(device_uids_deep(x));
-        }
-    }
+    let mut out = vec![];
+    d.each_inside(&mut |d| out.push(d.uid));
     out
 }
 

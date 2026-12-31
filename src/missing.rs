@@ -38,22 +38,16 @@ pub fn plugins_not_installed(song: &Song) -> Vec<String> {
 
 /// As `plugins_not_installed`, against the plug-in ids `known` here.
 fn not_installed_in(song: &Song, known: &[String]) -> Vec<String> {
-    fn walk(ds: &[Device], out: &mut Vec<String>, known: &[String]) {
-        for d in ds {
+    let mut out = vec![];
+    for d in song.all_tracks().flat_map(|t| &t.devices) {
+        d.each_inside(&mut |d| {
             if crate::plugins::is_hosted(&d.kind) && !known.iter().any(|k| crate::plugins::same_plugin(&d.kind, k)) {
                 let l = plugin_label(d);
                 if !out.contains(&l) {
                     out.push(l);
                 }
             }
-            for c in d.chains.iter().chain(d.kit_returns.iter()) {
-                walk(&c.devices, out, known);
-            }
-        }
-    }
-    let mut out = vec![];
-    for t in song.all_tracks() {
-        walk(&t.devices, &mut out, known);
+        });
     }
     out
 }
@@ -368,20 +362,16 @@ pub fn chains_not_portable(song: &Song) -> Vec<String> {
 /// export asks before it goes on, naming them (#713, the person's decision; tracks with no clips
 /// too - #1001).
 pub fn plugins_left_live(song: &Song) -> Vec<String> {
-    fn names(ds: &[Device], out: &mut Vec<String>) {
-        for d in ds {
-            if crate::plugins::is_hosted(&d.kind) {
-                out.push(plugin_label(d));
-            }
-            for c in d.chains.iter().chain(d.kit_returns.iter()) {
-                names(&c.devices, out);
-            }
-        }
-    }
     unfreezable(song)
         .filter_map(|t| {
             let mut n = vec![];
-            names(&t.devices, &mut n);
+            for d in &t.devices {
+                d.each_inside(&mut |d| {
+                    if crate::plugins::is_hosted(&d.kind) {
+                        n.push(plugin_label(d));
+                    }
+                });
+            }
             (!n.is_empty()).then(|| format!("{}: {}", t.name, n.join(", ")))
         })
         .collect()
@@ -468,9 +458,9 @@ impl App {
     /// A frozen track's device view: the devices it had, each named, with plug-ins marked
     /// installed here or not - read-only; the track plays its rendered sound.
     pub(crate) fn frozen_chain_view(&mut self, ui: &mut egui::Ui, tr: TrackRef, h: f32) {
-        let Some(orig) = self.song.track(tr).and_then(|t| t.frozen.as_deref()).map(|f| f.devices.clone()) else { return };
-        let w = 260.0 + orig.len() as f32 * 0.0;
-        let (r, _) = ui.allocate_exact_size(vec2(w.max(260.0), h), Sense::hover());
+        // (read where they are: a copy of them each frame held every plug-in's patch - #1357)
+        let Some(orig) = self.song.track(tr).and_then(|t| t.frozen.as_deref()) else { return };
+        let (r, _) = ui.allocate_exact_size(vec2(260.0, h), Sense::hover());
         let p = ui.painter().clone();
         p.rect_filled(r, crate::theme::rr(3.0), PANEL2());
         p.rect_stroke(r, crate::theme::rr(3.0), Stroke::new(1.0, crate::theme::g(90)), StrokeKind::Inside);
@@ -502,7 +492,7 @@ impl App {
             }
         }
         let mut rows = vec![];
-        list(&orig, 0, &mut rows);
+        list(&orig.devices, 0, &mut rows);
         if rows.is_empty() {
             line("(none)".into(), DIM());
         }
@@ -554,6 +544,32 @@ mod portable_tests {
         assert!(app.song.tracks[plain].frozen.is_none(), "a track without plug-ins is left as it is");
         assert!(tracks_to_freeze(&app.song).is_empty());
         KNOWN_FOR_TESTS.with(|k| *k.borrow_mut() = None);
+    }
+
+    /// A frozen track's device view reads its devices where they are: no frame copies a plug-in's
+    /// patch (#1357).
+    #[test]
+    fn a_frozen_tracks_view_copies_no_patch() {
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut surge = app.song.device("auto_filter").unwrap();
+        (surge.kind, surge.params) = ("vst3:01EFCDAB8291EBFA566D624153675854".into(), vec![]);
+        surge.plugin = Some(PluginTag { name: "Surge XT".into(), vendor: "Surge Synth Team".into(), format: "VST3".into() });
+        surge.state = Some(vec![7; 4 << 20]);
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { name: "A".into(), devices: vec![surge], ..Default::default() }];
+        let mut was = app.song.tracks[t].clone();
+        was.devices = vec![rack];
+        app.song.tracks[t].frozen = Some(Box::new(was));
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        (app.show_detail, app.detail) = (true, crate::app::DetailMode::Devices);
+        let mut h = crate::testui::Harness::new(1400.0, 320.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        let (most, _) = crate::alloc_count::largest(|| h.frame(vec![], &mut view));
+        assert!(h.painted.iter().any(|t| t.contains("Surge XT")), "the plug-in is listed");
+        assert!(most < 1 << 20, "{most} bytes asked for at once: the patch is copied");
     }
 
     /// A track whose plug-in isn't installed here isn't frozen (its render would be silence, or

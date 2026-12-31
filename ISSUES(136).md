@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 83 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 67 | Nothing to verify yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 1413 | 1277 fully verified (90 %) |
 
 Separately:
@@ -283,21 +283,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
-| 1325 | Audio engine | Medium | Every render, and every newly loaded device, still starts devices on craft-libs effects at their default settings and glides to the Set's values (#968 again) | Open | 2026-12-31 00:23 |  |  |
-| 1326 | Audio engine | Medium | After the playhead is moved while playing, clips launched with 1 Beat, 1/2 or finer quantization start off the beat | Open | 2026-12-31 00:23 |  |  |
-| 1327 | Audio engine | Medium | Giving a clip that has been playing for a while a follow action, or switching Follow Actions on, makes the track race through its clips, and a one-shot clip in the chain silences it | Open | 2026-12-31 00:23 |  |  |
-| 1328 | Audio engine | Medium | MPE Control does nothing for the instruments that take per-note expression, which are the ones it is meant for | Open | 2026-12-31 00:23 |  |  |
-| 1329 | Audio engine | Medium | A device control moved by a session clip's envelope stays where the envelope left it after the clip stops, then jumps back at the next unrelated edit | Open | 2026-12-31 00:23 |  |  |
-| 1330 | Audio engine | Medium | Playing a hardware synth through a track sends only the notes: the keyboard's pitch bend, mod wheel, sustain pedal and pressure never reach it | Open | 2026-12-31 00:23 |  |  |
-| 1331 | Audio engine | Medium | With Chase MIDI Notes on, a long note that began before the arrangement loop is heard on the first pass only | Open | 2026-12-31 00:23 |  |  |
-| 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Open | 2026-12-31 00:23 |  |  |
-| 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Open | 2026-12-31 00:23 |  |  |
+| 1325 | Audio engine | Medium | Every render, and every newly loaded device, still starts devices on craft-libs effects at their default settings and glides to the Set's values (#968 again) | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1326 | Audio engine | Medium | After the playhead is moved while playing, clips launched with 1 Beat, 1/2 or finer quantization start off the beat | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1327 | Audio engine | Medium | Giving a clip that has been playing for a while a follow action, or switching Follow Actions on, makes the track race through its clips, and a one-shot clip in the chain silences it | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1328 | Audio engine | Medium | MPE Control does nothing for the instruments that take per-note expression, which are the ones it is meant for | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1329 | Audio engine | Medium | A device control moved by a session clip's envelope stays where the envelope left it after the clip stops, then jumps back at the next unrelated edit | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1330 | Audio engine | Medium | Playing a hardware synth through a track sends only the notes: the keyboard's pitch bend, mod wheel, sustain pedal and pressure never reach it | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1331 | Audio engine | Medium | With Chase MIDI Notes on, a long note that began before the arrangement loop is heard on the first pass only | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1337 | Audio engine | Medium | In a 5.1 Set, freezing, bouncing or consolidating a track with a Surround Panner bakes its place in the room into a stereo file | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:25 |  |
-| 1332 | Audio engine | Low | Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 % | Open | 2026-12-31 00:23 |  |  |
-| 1333 | Audio engine | Low | Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback | Open | 2026-12-31 00:23 |  |  |
-| 1336 | Audio engine | Low | Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop | Open | 2026-12-31 00:23 |  |  |
+| 1332 | Audio engine | Low | Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 % | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1333 | Audio engine | Low | Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
+| 1336 | Audio engine | Low | Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1338 | Audio engine | Low | A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
-| 1339 | Audio engine | Low | Switching Channel EQ's Low Cut on or off can click | Open | 2026-12-31 00:23 |  |  |
+| 1339 | Audio engine | Low | Switching Channel EQ's Low Cut on or off can click | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1340 | Security and network | Medium | An assistant's open_set that fails still ends the recording the person is making. mcp_one_call calls finish_recording() as soon as the tool is named new_set, load_demo or open_set, before the server has checked that the file exists or can be read | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
 | 1341 | Security and network | Medium | After a time signature change, every MCP bar number is wrong: assistants place clips, move the playhead and read positions at other bars than the ruler shows. apply_transport and live_state (lines 1261-1265), and in src/mcp.rs info (335, 349-352), add_clip (510-528) and set_clip_notes (752), all use the first signature's bar_len() and ignore sig_changes | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
 | 1342 | Security and network | Medium | set_info tells an assistant that a Set in any scale other than Minor is "major". info() writes minor for scale index 1 and major for everything else, but SCALES also has Dorian, Phrygian, Harmonic Minor, the pentatonics and more | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:04 |  |
@@ -333,7 +333,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 1323 | Interface | Low | No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 01:04 |  |
-| 1357 | Interface | Low | Showing a frozen track copies all its devices every frame | Open | 2026-12-31 00:34 |  |  |
+| 1357 | Interface | Low | Showing a frozen track copies all its devices every frame | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 01:48 |  |
 | 1381 | Interface | Low | The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:04 |  |
 | 1382 | Interface | Low | A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 01:25 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
@@ -405,7 +405,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1401 | Code quality | Low | The doc comment on port() describes the struct Out below it | Open | 2026-12-31 00:54 |  |  |
 | 1402 | Code quality | Low | In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632) | Open | 2026-12-31 00:54 |  |  |
 | 1403 | Code quality | Low | The new volume_norm (825) and pan_norm (830) give names to formulas that are still written out elsewhere | Open | 2026-12-31 00:54 |  |  |
-| 1404 | Code quality | Low | keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042) | Open | 2026-12-31 00:54 |  |  |
+| 1404 | Code quality | Low | keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042) | Fixed, not yet verified | 2026-12-31 00:54 | 2026-12-31 01:48 |  |
 | 1405 | Code quality | Low | The Auto Pan display works out the bar length at the playhead from sig_at (733 and 735: `num as f64 * 4.0 / den.max(1) as f64`), although Song::bar_info (model.rs:3361) already returns the length of the bar a beat falls in, with the same 1e-9 tolerance at a signature change | Open | 2026-12-31 00:54 |  |  |
 | 1406 | Code quality | Low | The lowest and highest pitch of the picked notes is folded by the same expression in three places: clippanel.rs:867 (new, Pitch box), detail.rs:2579 (new, note drag) and detail.rs:2759 (arrow keys): `fold((127, 0), /(l, h), n/ (l.min(n.pitch as i32), h.max(n.pitch as i32)))` | Open | 2026-12-31 00:54 |  |  |
 | 1407 | Code quality | Low | The new test dropping_several_files_keeps_them_all declares `struct Dropped(PathBuf)` with its egui::DroppedFile impl (13446-13456), line for line the one inside a_dropped_set_asks_before_it_opens (12520-12530) | Open | 2026-12-31 00:54 |  |  |

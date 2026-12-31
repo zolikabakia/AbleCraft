@@ -133,10 +133,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Add a case with a signature change that leaves a last step shorter than a sixteenth, and see it fail without the rule.
 
-### - [ ] 1357. Showing a frozen track copies all its devices every frame (Low)
+### - [x] 1357. Showing a frozen track copies all its devices every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:34 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 01:48 UTC. The view reads the frozen track's devices where they are
+- **To verify:** `missing::portable_tests::a_frozen_tracks_view_copies_no_patch` (a 4 MB patch, the largest piece of memory a frame asks for)
 
 `src/missing.rs:471`: `frozen_chain_view` clones the whole device list, with plug-in patches and zones, only to draw its rows. The project's review rules forbid big copies each frame. Example: Select a frozen track with a plug-in whose saved patch is several MB. Every repaint copies those megabytes, and the window stutters while the track is shown.
 

@@ -45,13 +45,63 @@ struct Then {
     map: fn(&Params, &mut dyn AudioEffect),
     on: fn(&Params) -> bool,
     fx: Option<Box<dyn AudioEffect>>,
-    /// where the crossfade stands, 0 (the sound without the effect) to `fade_len` (with it),
-    /// moved a sample at a time toward the end `on` asks for - so a switch back halfway turns the
-    /// fade round where it is, never restarting it from the far end (#998); and room for the sound
-    /// before it during a fade (made in `prepare`)
+    fade: Fade,
+}
+
+/// The crossfade that switches a stage of a device in and out without a click, over 10 ms.
+/// Where it stands is `pos`, 0 (the sound without the stage) to `len` (with it), moved a sample at
+/// a time toward the end asked for - so a switch back halfway turns the fade round where it is,
+/// never restarting it from the far end (#998); `buf` has room for the sound before the stage during
+/// a fade. The lengths are made in `prepare`.
+#[derive(Default)]
+struct Fade {
     pos: usize,
-    fade_len: usize,
+    len: usize,
     buf: [Vec<f32>; 2],
+}
+
+impl Fade {
+    fn new(sample_rate: f32, room: usize, on: bool) -> Self {
+        let len = ((sample_rate.max(1.0) * 0.01) as usize).max(1);
+        Self { pos: if on { len } else { 0 }, len, buf: [vec![0.0; room], vec![0.0; room]] }
+    }
+
+    /// At the end `on` asks for, with no fade to it.
+    fn snap(&mut self, on: bool) {
+        self.pos = if on { self.len } else { 0 };
+    }
+
+    /// The stage `work` over frames `s..e`: while on, or crossfading in or out after a switch.
+    fn run(&mut self, on: bool, io: &mut [Vec<f32>], nc: usize, s: usize, e: usize, mut work: impl FnMut(&mut [Vec<f32>], usize, usize)) {
+        let to = if on { self.len } else { 0 };
+        if self.pos == to {
+            if on {
+                work(io, s, e);
+            }
+            return;
+        }
+        let room = self.buf[0].len().max(1);
+        let mut a = s;
+        while a < e {
+            let b = (a + room).min(e);
+            for c in 0..nc {
+                self.buf[c][..b - a].copy_from_slice(&io[c][a..b]);
+            }
+            work(io, a, b);
+            for i in 0..b - a {
+                if self.pos < to {
+                    self.pos += 1;
+                } else if self.pos > to {
+                    self.pos -= 1;
+                }
+                let w = self.pos as f32 / self.len as f32;
+                for c in 0..nc {
+                    io[c][a + i] = self.buf[c][i] * (1.0 - w) + io[c][a + i] * w;
+                }
+            }
+            a = b;
+        }
+    }
 }
 
 /// AbleCraft's own high-pass in front of the craft effect, while the toggle `toggle` is on
@@ -60,6 +110,9 @@ struct LowCut {
     toggle: &'static str,
     hz: f32,
     f: [soundcraft_dsp::biquad::Biquad; 2],
+    /// (switched in and out over a moment: it was between two samples, and switched on it began
+    /// with what it had heard the last time - #1339)
+    fade: Fade,
 }
 
 /// AbleCraft's own dry/wet Mix (the control `param`, 0..100 %) around the craft effects, the dry
@@ -99,14 +152,14 @@ impl CraftFx {
 
     /// With a second craft effect `effect` after the first, set by `map`, working while `on`.
     pub fn then(mut self, effect: &'static str, map: fn(&Params, &mut dyn AudioEffect), on: fn(&Params) -> bool) -> Self {
-        self.then = Some(Then { effect, map, on, fx: None, pos: 0, fade_len: 1, buf: [Vec::new(), Vec::new()] });
+        self.then = Some(Then { effect, map, on, fx: None, fade: Fade::default() });
         self
     }
 
     /// With AbleCraft's own high-pass at `hz` in front, while the toggle `toggle` is on.
     pub fn low_cut(mut self, toggle: &'static str, hz: f32) -> Self {
         // (designed in `prepare`, at the rate it plays at: nothing runs before it)
-        self.low_cut = Some(LowCut { toggle, hz, f: Default::default() });
+        self.low_cut = Some(LowCut { toggle, hz, f: Default::default(), fade: Fade::default() });
         self
     }
 
@@ -119,6 +172,11 @@ impl CraftFx {
     /// The craft effects made so far: the main one, then the second (`then`).
     fn effects_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn AudioEffect>> {
         self.fx.iter_mut().chain(self.then.iter_mut().filter_map(|t| t.fx.as_mut()))
+    }
+
+    /// Whether AbleCraft's own high-pass in front is switched on.
+    fn cut_on(&self) -> bool {
+        self.low_cut.as_ref().is_some_and(|lc| self.p.get(lc.toggle).unwrap_or(0.0) >= 0.5)
     }
 
     /// Every craft effect set from the device's parameters.
@@ -190,36 +248,8 @@ fn run(fx: &mut Box<dyn AudioEffect>, io: &mut [Vec<f32>], nc: usize, s: usize, 
 /// The second effect over frames `s..e`: while on, or crossfading in or out over its fade after
 /// `on` changed (the sound without it kept in its buffer meanwhile).
 fn run_then(t: &mut Then, on: bool, io: &mut [Vec<f32>], nc: usize, s: usize, e: usize) {
-    let Some(fx) = t.fx.as_mut() else { return };
-    let to = if on { t.fade_len } else { 0 };
-    let none: [&[f32]; 2] = [&[], &[]];
-    if t.pos == to {
-        if on {
-            run(fx, io, nc, s, e, &none);
-        }
-        return;
-    }
-    let room = t.buf[0].len().max(1);
-    let mut a = s;
-    while a < e {
-        let b = (a + room).min(e);
-        for c in 0..nc {
-            t.buf[c][..b - a].copy_from_slice(&io[c][a..b]);
-        }
-        run(fx, io, nc, a, b, &none);
-        for i in 0..b - a {
-            if t.pos < to {
-                t.pos += 1;
-            } else if t.pos > to {
-                t.pos -= 1;
-            }
-            let w = t.pos as f32 / t.fade_len as f32;
-            for c in 0..nc {
-                io[c][a + i] = t.buf[c][i] * (1.0 - w) + io[c][a + i] * w;
-            }
-        }
-        a = b;
-    }
+    let Then { fx: Some(fx), fade, .. } = t else { return };
+    fade.run(on, io, nc, s, e, |io, a, b| run(fx, io, nc, a, b, &[&[], &[]]));
 }
 
 impl Plugin for CraftFx {
@@ -245,15 +275,15 @@ impl Plugin for CraftFx {
             self.key = [vec![0.0; room], vec![0.0; room]];
         }
         self.key_n = 0;
+        let cut = self.cut_on();
         if let Some(lc) = self.low_cut.as_mut() {
             lc.design(sample_rate);
+            lc.fade = Fade::new(sample_rate, room, cut);
         }
         let lat = self.latency();
         let on = self.then.as_ref().is_some_and(|t| (t.on)(&self.p));
         if let Some(t) = self.then.as_mut() {
-            t.buf = [vec![0.0; room], vec![0.0; room]];
-            t.fade_len = ((sample_rate.max(1.0) * 0.01) as usize).max(1);
-            t.pos = if on { t.fade_len } else { 0 };
+            t.fade = Fade::new(sample_rate, room, on);
         }
         if let Some(m) = self.mix.as_mut() {
             m.dry = [vec![0.0; room], vec![0.0; room]];
@@ -291,8 +321,14 @@ impl Plugin for CraftFx {
         for fx in self.effects_mut() {
             fx.reset();
         }
+        let cut = self.cut_on();
         if let Some(lc) = self.low_cut.as_mut() {
             lc.f.iter_mut().for_each(soundcraft_dsp::biquad::Biquad::reset);
+            lc.fade.snap(cut);
+        }
+        let on = self.then.as_ref().is_some_and(|t| (t.on)(&self.p));
+        if let Some(t) = self.then.as_mut() {
+            t.fade.snap(on);
         }
         if let Some(m) = self.mix.as_mut() {
             m.line.iter_mut().for_each(|l| l.fill(0.0));
@@ -315,17 +351,23 @@ impl Plugin for CraftFx {
             self.apply();
         }
         let (nc, n) = io_size(io, frames);
+        let cut = self.cut_on();
         let Self { p, fx, then, low_cut, mix, key, key_n, .. } = self;
         let Some(fx) = fx.as_mut() else { return };
         // AbleCraft's own high-pass in front, while its toggle is on
-        if let Some(lc) = low_cut.as_mut()
-            && p.get(lc.toggle).unwrap_or(0.0) >= 0.5 {
-                for (c, f) in lc.f.iter_mut().enumerate().take(nc) {
-                    for v in io[c][..n].iter_mut() {
+        if let Some(LowCut { f, fade, .. }) = low_cut.as_mut() {
+            fade.run(cut, io, nc, 0, n, |io, a, b| {
+                for (c, f) in f.iter_mut().enumerate().take(nc) {
+                    for v in io[c][a..b].iter_mut() {
                         *v = f.process_sample(*v);
                     }
                 }
+            });
+            // (switched out: it begins afresh the next time)
+            if fade.pos == 0 {
+                f.iter_mut().for_each(soundcraft_dsp::biquad::Biquad::reset);
             }
+        }
         let on = then.as_ref().is_some_and(|t| (t.on)(p));
         match mix.as_mut() {
             None => {
@@ -752,6 +794,32 @@ mod tests {
         fx.process(&mut io, 512);
         let loudest = io.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(loudest < 1e-6, "silent from the first sample: {loudest}");
+    }
+
+    /// Reset, a device's stages stand where its switches do, with no fade to them, and Low Cut
+    /// switched on hears nothing of the last time it was on (#1325, #1339).
+    #[test]
+    fn a_switched_stage_begins_afresh() {
+        let steady = |v: f32| vec![vec![v; 480]; 2];
+        let mut t = trim();
+        t.prepare(48_000.0, 512, 2);
+        t.set_param("invert", 1.0);
+        t.reset();
+        let mut io = steady(0.5);
+        t.process(&mut io, 480);
+        assert_eq!((io[0][0], io[1][0]), (-0.5, -0.5), "inverted from the first sample");
+        let mut eq = channel_eq();
+        eq.prepare(48_000.0, 512, 2);
+        // (on for ten milliseconds of sound, off until the sound is over, then on in silence)
+        for (on, level, blocks) in [(1.0, 0.5, 1), (0.0, 0.5, 4), (0.0, 0.0, 100), (1.0, 0.0, 10)] {
+            eq.set_param("low_cut", on);
+            for k in 0..blocks {
+                let mut io = steady(level);
+                eq.process(&mut io, 480);
+                let loud = io.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+                assert!(level > 0.0 || blocks == 100 || loud < 1e-6, "block {k} of the silence: {loud} of the sound before");
+            }
+        }
     }
 
     /// Told it renders offline before `prepare` (as the engine does for an export, freeze or

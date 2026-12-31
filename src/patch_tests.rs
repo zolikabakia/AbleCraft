@@ -40,8 +40,8 @@ fn mine(app: &App, uid: u64, what: &str) {
 /// The plug-ins on `devs`, in racks too.
 fn plugins_of(devs: &[Device]) -> Vec<u64> {
     let mut out = vec![];
-    for mut d in devs.iter().cloned() {
-        d.each_deep(&mut |d| {
+    for d in devs {
+        d.each_inside(&mut |d| {
             if d.kind == stand_in::ID {
                 out.push(d.uid);
             }

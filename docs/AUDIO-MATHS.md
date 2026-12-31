@@ -151,6 +151,12 @@ now +3.10 dB at its defaults and -0.28 dB with the controls moved (it was +3.07 
 Flanger +2.85 / +3.17 dB (+2.65 / +3.16), the EQ 1-Band as before. The others' golden sounds
 didn't change (their settings at the defaults are craft-libs' own).
 
+That held only for a device given its settings before it was made ready, which the engine did the
+other way round: from 2026-12-31 (#1325) it hands every device its settings first, in renders and
+for a device put in while the Set plays. A return's reverb no longer lets the dry sound through
+for its first milliseconds, so the demo Set's recording was made again; no device's own golden
+sound changed.
+
 The Expander / Gate's Release goes to 3 s (it went to 4 s): craft-libs' gate releases over at
 most 3 s and cut a longer setting to 3 s without a sign; a Set saved with more is held to 3 s
 when opened (#969).

@@ -5101,19 +5101,13 @@ impl App {
     /// redo list.
     fn keep_leaving_patches(&mut self, to: Option<(bool, usize)>) {
         fn hosted(s: &Song) -> HashSet<u64> {
-            fn walk(ds: &[crate::model::Device], out: &mut HashSet<u64>) {
-                for d in ds {
+            let mut out = HashSet::new();
+            for d in s.all_tracks().flat_map(|t| &t.devices) {
+                d.each_inside(&mut |d| {
                     if crate::plugins::is_hosted(&d.kind) {
                         out.insert(d.uid);
                     }
-                    for c in d.chains.iter().chain(d.kit_returns.iter()) {
-                        walk(&c.devices, out);
-                    }
-                }
-            }
-            let mut out = HashSet::new();
-            for t in s.all_tracks() {
-                walk(&t.devices, &mut out);
+                });
             }
             out
         }
@@ -7397,9 +7391,9 @@ impl App {
 
     /// A new list of MIDI output ports: for the app and the engine, the clock ports by name, and
     /// queued lights only for ports still there (#857).
-    fn set_midi_out_ports(&mut self, ports: Vec<String>) {
+    pub(crate) fn set_midi_out_ports(&mut self, ports: Vec<String>) {
         self.midi_out_ports = ports.clone();
-        self.engine.lock().out_ports = ports;
+        self.engine.lock().set_out_ports(ports);
         self.apply_clock_ports();
         let now = &self.midi_out_ports;
         self.light_backlog.retain(|(name, _)| now.contains(name));
@@ -7410,7 +7404,7 @@ impl App {
         let want: Vec<usize> = self.midi_out_ports.iter().enumerate().filter(|(_, n)| self.prefs.clock_out.contains(n)).map(|(i, _)| i).collect();
         let mut rt = self.engine.lock();
         if rt.clock_ports != want {
-            rt.clock_ports = want;
+            rt.set_clock_ports(want);
         }
     }
 
@@ -8264,20 +8258,14 @@ impl App {
                 self.probes.clear();
                 if let Some(t) = self.song.track(self.sel.track()) {
                     // (the devices in racks' chains and kits' returns too, at any depth - #705)
-                    fn each(ds: &[crate::model::Device], f: &mut dyn FnMut(u64)) {
-                        for d in ds {
-                            f(d.uid);
-                            for c in d.chains.iter().chain(d.kit_returns.iter()) {
-                                each(&c.devices, f);
-                            }
-                        }
-                    }
                     let probes = &mut self.probes;
-                    each(&t.devices, &mut |uid| {
-                        if let Some(p) = rt.probe(t.uid, uid) {
-                            probes.insert(uid, p);
-                        }
-                    });
+                    for d in &t.devices {
+                        d.each_inside(&mut |d| {
+                            if let Some(p) = rt.probe(t.uid, d.uid) {
+                                probes.insert(d.uid, p);
+                            }
+                        });
+                    }
                 }
             }
         }

@@ -113,8 +113,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #220 (Medium - fixed, not yet verified): After the output device changes rate, recording runs at the wrong speed again
 - #1052 (Medium - fixed, not yet verified): Sound card input never comes back after its device is unplugged
-- #1334 (Medium): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
-- #1335 (Medium): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
+- #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
+- #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
 ## 76. Plug-in hosting (1 Medium)
 
@@ -162,8 +162,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1325 (Medium): Every render, and every newly loaded device, still starts devices on craft-libs effects at their default settings and glides to the Set's values (#968 again)
-- #1339 (Low): Switching Channel EQ's Low Cut on or off can click
+- #1325 (Medium - fixed, not yet verified): Every render, and every newly loaded device, still starts devices on craft-libs effects at their default settings and glides to the Set's values (#968 again)
+- #1339 (Low - fixed, not yet verified): Switching Channel EQ's Low Cut on or off can click
 - #1360 (Medium): The Pedal's Overdrive type breaks up into thin, octave-up spikes on loud sounds at high Gain
 - #1361 (Medium): A Duo Synth Shaped engine loses its fundamental and jumps an octave up while Shape moves from saw to square
 
@@ -171,32 +171,32 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Launches, stops and Set changes finish what is running first.
 
-- #1326 (Medium): After the playhead is moved while playing, clips launched with 1 Beat, 1/2 or finer quantization start off the beat
-- #1327 (Medium): Giving a clip that has been playing for a while a follow action, or switching Follow Actions on, makes the track race through its clips, and a one-shot clip in the chain silences it
+- #1326 (Medium - fixed, not yet verified): After the playhead is moved while playing, clips launched with 1 Beat, 1/2 or finer quantization start off the beat
+- #1327 (Medium - fixed, not yet verified): Giving a clip that has been playing for a while a follow action, or switching Follow Actions on, makes the track race through its clips, and a one-shot clip in the chain silences it
 
 ## 68. Notes and controllers in the engine (4 Medium, 1 Low)
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1328 (Medium): MPE Control does nothing for the instruments that take per-note expression, which are the ones it is meant for
-- #1330 (Medium): Playing a hardware synth through a track sends only the notes: the keyboard's pitch bend, mod wheel, sustain pedal and pressure never reach it
-- #1331 (Medium): With Chase MIDI Notes on, a long note that began before the arrangement loop is heard on the first pass only
-- #1332 (Low): Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 %
+- #1328 (Medium - fixed, not yet verified): MPE Control does nothing for the instruments that take per-note expression, which are the ones it is meant for
+- #1330 (Medium - fixed, not yet verified): Playing a hardware synth through a track sends only the notes: the keyboard's pitch bend, mod wheel, sustain pedal and pressure never reach it
+- #1331 (Medium - fixed, not yet verified): With Chase MIDI Notes on, a long note that began before the arrangement loop is heard on the first pass only
+- #1332 (Low - fixed, not yet verified): Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 %
 - #1365 (Medium): Notes can keep sounding after a controller sends Reset All Controllers with the sustain pedal down
 
 ## 71. Per-block work and modulation (1 Medium, 1 Low)
 
 **Shared fix:** No allocation per block.
 
-- #1329 (Medium): A device control moved by a session clip's envelope stays where the envelope left it after the clip stops, then jumps back at the next unrelated edit
-- #1357 (Low): Showing a frozen track copies all its devices every frame
+- #1329 (Medium - fixed, not yet verified): A device control moved by a session clip's envelope stays where the envelope left it after the clip stops, then jumps back at the next unrelated edit
+- #1357 (Low - fixed, not yet verified): Showing a frozen track copies all its devices every frame
 
 ## 69. MIDI clock, metronome and position (3 Low)
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
-- #1333 (Low): Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback
-- #1336 (Low): Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop
+- #1333 (Low - fixed, not yet verified): Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback
+- #1336 (Low - fixed, not yet verified): Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop
 - #1338 (Low - fixed, not yet verified): A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked
 
 ## 91. Recording keeps the take (2 High, 1 Medium)
@@ -305,7 +305,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1401 (Low): The doc comment on port() describes the struct Out below it
 - #1402 (Low): In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632)
 - #1403 (Low): The new volume_norm (825) and pan_norm (830) give names to formulas that are still written out elsewhere
-- #1404 (Low): keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042)
+- #1404 (Low - fixed, not yet verified): keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042)
 - #1405 (Low): The Auto Pan display works out the bar length at the playhead from sig_at (733 and 735: `num as f64 * 4.0 / den.max(1) as f64`), although Song::bar_info (model.rs:3361) already returns the length of the bar a beat falls in, with the same 1e-9 tolerance at a signature change
 - #1406 (Low): The lowest and highest pitch of the picked notes is folded by the same expression in three places: clippanel.rs:867 (new, Pitch box), detail.rs:2579 (new, note drag) and detail.rs:2759 (arrow keys): `fold((127, 0), /(l, h), n/ (l.min(n.pitch as i32), h.max(n.pitch as i32)))`
 - #1407 (Low): The new test dropping_several_files_keeps_them_all declares `struct Dropped(PathBuf)` with its egui::DroppedFile impl (13446-13456), line for line the one inside a_dropped_set_asks_before_it_opens (12520-12530)

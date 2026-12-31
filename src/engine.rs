@@ -87,8 +87,13 @@ struct DevRt {
     mod_src: [f32; 6],
     mod_stage: u8,
     mod_held: u16,
-    /// The controls automation set this block (a bit each): a modulator moves around that value
+    /// The controls automation set this block (a bit each): a modulator moves around that value;
+    /// and those it set the block before: one no envelope moves any more goes back (`drive`)
     automated: [u64; 4],
+    driven: [u64; 4],
+    /// A hosted plug-in: where each control stood when an envelope took it, and the Set's value
+    /// then (a patch loaded with the plug-in isn't in the Set's values)
+    rest: Vec<(f32, Option<f32>)>,
     /// A rack: its chains and its macros' mappings
     chains: Vec<ChainRt>,
     macro_maps: Vec<MacroMap>,
@@ -610,6 +615,8 @@ struct Ev {
 /// A controller message for the instruments, and where it goes among the block's notes: before
 /// every note from that offset on (a keyboard's come where they came among its notes).
 type Ctl = (usize, [u8; 3]);
+/// A sounding note's own expression: its pitch and id, then bend (semitones), slide and pressure.
+type NoteExpr = (u8, u32, f32, f32, f32);
 
 /// Where the `k`-th live event of a block goes: its place, a sample apart (within the block).
 fn live_offset(k: usize, n: usize) -> usize {
@@ -976,7 +983,7 @@ pub struct TrackRt {
     chase: bool,
     /// Per-note expression this block (pitch, bend, slide, pressure): the clip's notes' and a
     /// live MPE controller's (kept per held note), for instruments that take it
-    note_expr: Vec<(u8, u32, f32, f32, f32)>,
+    note_expr: Vec<NoteExpr>,
     /// (by note id: its bend, slide and pressure, and its pitch)
     live_expr: HashMap<u32, ([f32; 3], u8)>,
     pub peak: [f32; 2],
@@ -994,6 +1001,10 @@ pub struct TrackRt {
     /// notes this track has sent to an external MIDI port that are still sounding there
     /// (port, channel, pitch)
     ext_on: Vec<(usize, u8, u8)>,
+    /// the outside synths whose sustain pedal it has down (port, channel)
+    ext_pedal: Vec<(usize, u8)>,
+    /// the bend, slide and pressure of a note's expression as last sent outside
+    expr_sent: [[u8; 3]; 3],
     /// a note's expression (MPE tab) is being played: the bend range is widened and the
     /// controls are let go again when it ends
     expr_on: bool,
@@ -1321,6 +1332,8 @@ impl TrackRt {
             panics: 0,
             mod_pan: None,
             ext_on: Vec::with_capacity(EXT_ON_MAX),
+            ext_pedal: Vec::with_capacity(EXT_PEDALS),
+            expr_sent: EXPR_NONE_SENT,
             expr_on: false,
             dline: vec![],
             dpos: 0,
@@ -2005,12 +2018,9 @@ fn chain_note_offs(ch: &mut ChainRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx,
 /// The tracks the devices in `devs` take their sidechain from, inside racks too.
 fn sidechains_deep(devs: &[crate::model::Device]) -> Vec<u64> {
     let mut out = vec![];
+    // (a kit's returns too: their keys were never kept or put first - #823)
     for d in devs {
-        out.extend(d.sidechain);
-        // (a kit's returns too: their keys were never kept or put first - #823)
-        for c in d.chains.iter().chain(d.kit_returns.iter()) {
-            out.extend(sidechains_deep(&c.devices));
-        }
+        d.each_inside(&mut |d| out.extend(d.sidechain));
     }
     out
 }
@@ -2817,10 +2827,35 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
     }
 }
 
+/// The session clock at the next launch step of `quant` beats at or after the playhead (`beat`,
+/// the arrangement position; `clock`, the session clock there). "1 Bar", "2 Bars"... (4, 8, 16
+/// and 32 beats) are the bar lines of the signature in force (`next_bars_at`), so they stay on the
+/// bar in 3/4 or after a signature change; the smaller steps are the arrangement's beats too, not
+/// the clock's, which stands elsewhere once the playhead was moved or has looped (#1326).
+fn next_step_at(song: &Song, beat: f64, clock: f64, quant: f64) -> f64 {
+    if quant <= 0.0 {
+        return clock;
+    }
+    let bars = quant / 4.0;
+    if bars >= 1.0 && bars.fract() == 0.0 {
+        return next_bars_at(song, beat, clock, bars as i64);
+    }
+    let q = (beat / quant).ceil() * quant;
+    // (just past a step is on it)
+    let q = if beat - (q - quant) < 1e-9 { beat } else { q };
+    clock + (before_loop_end(song, beat, q) - beat)
+}
+
+/// `at`, a place the playhead (at `pos`) comes to, or with the arrangement loop on the loop's
+/// end when that comes first: past it is never reached, as the playhead wraps there.
+fn before_loop_end(song: &Song, pos: f64, at: f64) -> f64 {
+    let end = song.loop_start + song.loop_len;
+    if song.loop_on && song.loop_len > 0.0 && pos < end - 1e-9 && at > end + 1e-9 { end } else { at }
+}
+
 /// The session clock at the first bar line at or after the playhead (`beat`, the arrangement
-/// position, where the bars and the metronome are) whose bar number is a multiple of `bars`.
-/// With the arrangement loop on, a bar line past the loop's end is never reached - the playhead
-/// wraps there - so the loop's end is taken instead.
+/// position, where the bars and the metronome are) whose bar number is a multiple of `bars`,
+/// or at the loop's end when that comes first.
 fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
     let bars = bars.max(1);
     let pos = beat;
@@ -2840,13 +2875,7 @@ fn next_bars_at(song: &Song, beat: f64, clock: f64, bars: i64) -> f64 {
         idx += 1;
         start += len;
     }
-    if song.loop_on && song.loop_len > 0.0 {
-        let end = song.loop_start + song.loop_len;
-        if pos < end - 1e-9 && start > end + 1e-9 {
-            start = end;
-        }
-    }
-    clock + (start - pos)
+    clock + (before_loop_end(song, pos, start) - pos)
 }
 
 /// A mixer control's value (`now`, dB or pan) with what the modulators mapped to it add this
@@ -2860,6 +2889,9 @@ fn modulated(target: AutoTarget, t: &Track, now: f32, add: Option<f32>) -> f32 {
 /// Arrangement automation of device controls: each drawn envelope sets its control to the
 /// envelope's value at `beat` (and keeps the shown value in step).
 fn apply_device_auto(devs: &mut [DevRt], lanes: &[AutoLane], beat: f64, elapsed: f64) {
+    if lanes.is_empty() {
+        return;
+    }
     for d in devs.iter_mut() {
         // (a rack's chains and a kit's returns: their devices follow their envelopes too)
         for c in &mut d.chains {
@@ -2873,16 +2905,66 @@ fn apply_device_auto(devs: &mut [DevRt], lanes: &[AutoLane], beat: f64, elapsed:
             let info = d.plugin.info();
             if let Some(pi) = info.params.get(param as usize) {
                 let v = pi.from_normalized(l.value_in_clip(beat, elapsed));
+                let (w, bit) = (param as usize / 64, 1 << (param % 64));
+                if (d.driven[w] | d.automated[w]) & bit == 0
+                    && let Some(r) = d.rest.get_mut(param as usize) {
+                        *r = (d.plugin.param(pi.id).unwrap_or(pi.default), None);
+                    }
                 d.plugin.set_param(pi.id, v);
-                if let Some(w) = d.automated.get_mut(param as usize / 64) {
-                    *w |= 1 << (param % 64);
-                }
+                d.automated[w] |= bit;
                 if let Some(c) = d.cache.get_mut(param as usize) {
                     *c = v;
                 }
             }
         }
     }
+}
+
+/// The device controls of one block: each of `lanes` (envelopes, the beat they are at, how long
+/// their clip has played) moves its own, and a control one moved in the last block and none moves
+/// now - the clip stopped or gave way to another, or playback stopped - goes back to where it is
+/// set in `set`: it stayed where the envelope left it until the next edit, and jumped then (#1329).
+/// While an export rings out (`ringing`) every control stays where the last block had it.
+fn drive(devs: &mut [DevRt], set: &[Device], ringing: bool, lanes: [Option<(&[AutoLane], f64, f64)>; 2]) {
+    if ringing {
+        return;
+    }
+    fn each(devs: &mut [DevRt], f: &mut dyn FnMut(&mut DevRt)) {
+        for d in devs.iter_mut() {
+            f(d);
+            for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
+                each(&mut c.devs, f);
+            }
+        }
+    }
+    each(devs, &mut |d| d.driven = std::mem::take(&mut d.automated));
+    for (l, beat, elapsed) in lanes.into_iter().flatten() {
+        apply_device_auto(devs, l, beat, elapsed);
+    }
+    each(devs, &mut |d| {
+        let (was, now) = (d.driven, d.automated);
+        if was == now {
+            return;
+        }
+        let model = crate::model::find_device_deep(set, d.uid);
+        let info = d.plugin.info();
+        for (i, pi) in info.params.iter().enumerate().take(256) {
+            let of = |w: [u64; 4]| w[i / 64] >> (i % 64) & 1 == 1;
+            let here = model.and_then(|m| m.params.get(i).copied());
+            if of(now) || !of(was) {
+                if of(now) && !of(was) && let Some(r) = d.rest.get_mut(i) {
+                    r.1 = here;
+                }
+                continue;
+            }
+            // (a plug-in's own value, unless its knob was turned in the Set meanwhile)
+            let Some(v) = d.rest.get(i).filter(|r| r.1 == here).map(|r| r.0).or(here) else { continue };
+            d.plugin.set_param(pi.id, v);
+            if let Some(c) = d.cache.get_mut(i) {
+                *c = v;
+            }
+        }
+    });
 }
 
 /// The device `uid` among `ds`, or in their racks' chains and kits' returns at any depth.
@@ -3495,17 +3577,7 @@ impl Rt {
     }
 
     fn quantized(&self, quant: f64) -> f64 {
-        if quant <= 0.0 {
-            return self.clock;
-        }
-        // "1 Bar", "2 Bars"... (4, 8, 16 and 32 beats) wait for the bar lines of the signature
-        // in force, so they stay on the bar in 3/4 or after a signature change
-        let bars = quant / 4.0;
-        if bars >= 1.0 && bars.fract() == 0.0 {
-            return next_bars_at(&self.song, self.beat, self.clock, bars as i64);
-        }
-        let q = (self.clock / quant).ceil() * quant;
-        if (q - self.clock).abs() < 1e-9 { self.clock } else { q }
+        next_step_at(&self.song, self.beat, self.clock, quant)
     }
 
     /// Arms a session slot take on track `uid`: it records from the next launch quantization
@@ -3731,6 +3803,57 @@ impl Rt {
             }
         }
         self.release_midi_out(false);
+        self.stop_clock();
+    }
+
+    /// Tells the hardware following the MIDI clock to stop, now: with the output closed or the
+    /// engine about to be replaced no block runs that would (#1333, #1336).
+    fn stop_clock(&mut self) {
+        if std::mem::take(&mut self.clock_running)
+            && let Some(tx) = self.midi_out.as_ref() {
+                for &p in &self.clock_ports {
+                    let _ = tx.try_send((p, [craft_midi::sync::STOP, 0, 0]));
+                }
+            }
+    }
+
+    /// The output ports that send MIDI clock. While the clock runs, one that leaves is told to
+    /// stop, and one that joins where the playhead is and to go on, as the others were (#1336).
+    pub fn set_clock_ports(&mut self, ports: Vec<usize>) {
+        let old = std::mem::replace(&mut self.clock_ports, ports);
+        if !self.clock_running {
+            return;
+        }
+        let Some(tx) = self.midi_out.as_ref() else { return };
+        for &p in old.iter().filter(|p| !self.clock_ports.contains(p)) {
+            let _ = tx.try_send((p, [craft_midi::sync::STOP, 0, 0]));
+        }
+        // (the ticks since that sixteenth with it: the next one comes with the others')
+        let (spp, passed) = self.clock_place();
+        for &p in self.clock_ports.iter().filter(|p| !old.contains(p)) {
+            let ticks = std::iter::repeat_n([craft_midi::sync::CLOCK, 0, 0], passed as usize);
+            for m in [craft_midi::sync::song_position(spp), [craft_midi::sync::CONTINUE, 0, 0]].into_iter().chain(ticks) {
+                let _ = tx.try_send((p, m));
+            }
+        }
+    }
+
+    /// A new list of MIDI output ports: the ports sending clock are the same ones, by name,
+    /// wherever they are in it now.
+    pub fn set_out_ports(&mut self, ports: Vec<String>) {
+        let old = std::mem::replace(&mut self.out_ports, ports);
+        self.clock_ports = self.clock_ports.iter().filter_map(|&p| old.get(p)).filter_map(|n| self.out_ports.iter().position(|x| x == n)).collect();
+    }
+
+    /// Where hardware on the MIDI clock is told to go on from: the playhead's sixteenth, and the
+    /// ticks since, sent at once, so it stands where the playhead does (#1060) - with the tick that
+    /// marks the sixteenth itself: hardware plays its first step on the first clock after Start or
+    /// Continue, and without it ran a tick - 21 ms at 120 BPM - late (#1222).
+    fn clock_place(&self) -> (u16, f64) {
+        use craft_midi::sync as wire;
+        let at = self.beat.max(0.0) * 4.0;
+        let spp = ((at + 1e-9).floor() as u32).min(wire::MAX_POSITION as u32) as u16;
+        (spp, 1.0 + (at - spp as f64).clamp(0.0, 1.0) * wire::CLOCKS_PER_QUARTER as f64 / 4.0)
     }
 
     /// The engine built again at a new output rate, for the same Set: what the rebuild must not
@@ -3752,8 +3875,10 @@ impl Rt {
         // and each hosted plug-in's own state - its patch, which its new instance at the
         // new rate is given back)
         // (the notes out to hardware synths end first, while the old tracks still know
-        // them - the new ones start with none)
+        // them - the new ones start with none; the new engine stands still, and what follows its
+        // clock is told so)
         self.release_midi_out(false);
+        self.stop_clock();
         let (midi_out, out_ports, chase, clock_ports) = (self.midi_out.take(), std::mem::take(&mut self.out_ports), self.chase, std::mem::take(&mut self.clock_ports));
         let mut states: Vec<(u64, Vec<u8>)> = vec![];
         fn take_states(ds: &mut [DevRt], out: &mut Vec<(u64, Vec<u8>)>) {
@@ -3828,6 +3953,7 @@ impl Rt {
                     used.push((port, ch));
                 }
             }
+            used.append(&mut tr.ext_pedal);
         }
         if all_ports {
             let _ = tx.try_send((usize::MAX, [0; 3]));
@@ -3966,14 +4092,8 @@ impl Rt {
         // (a count-in, or the wait for other copies on the network, runs up to the Set's start:
         // hardware starts there, not with the count - #1059)
         let playing = playing && self.beat > -1e-9;
-        // where to carry on, in sixteenths; and the ticks since that sixteenth, sent at once, so
-        // hardware told the sixteenth stands where the playhead does (#1060)
-        let at = self.beat.max(0.0) * 4.0;
-        let spp = ((at + 1e-9).floor() as u32).min(wire::MAX_POSITION as u32) as u16;
-        // (and the tick that marks the sixteenth itself: hardware plays its first step on the first
-        // clock after Start or Continue, and without it ran a tick - 21 ms at 120 BPM - late -
-        // #1222)
-        let passed = 1.0 + (at - spp as f64).clamp(0.0, 1.0) * wire::CLOCKS_PER_QUARTER as f64 / 4.0;
+        // where to carry on
+        let (spp, passed) = self.clock_place();
         if playing && !self.clock_running {
             if spp == 0 {
                 all([wire::START, 0, 0]);
@@ -4184,7 +4304,9 @@ impl Rt {
         // or any block between and it doesn't count)
         let from_cut = wrapped && self.cut_at_loop.take() == Some(before_wrap);
         let e0 = if wrapped && (from_cut || a0 - song.loop_start <= 2.0 * bpf) { song.loop_start.min(a0) } else { a0 };
-        let chase_now = playing && self.chase && self.chase_pending;
+        // (a loop's wrap too: every note ends there, and a long one from before the loop was heard
+        // on the first pass only - #1331)
+        let chase_now = playing && self.chase && (self.chase_pending || wrapped);
         if playing {
             self.chase_pending = false;
         }
@@ -4399,7 +4521,13 @@ impl Rt {
                         // (a clip that doesn't loop acts when it stops at the latest: it stopped
                         // first - after its start marker, or before Follow After's count - and
                         // the action never came - #644)
-                        let follow_at = (ps.started_at + clip.length.max(0.0625) * clip.follow_after.max(1) as f64).min(clip_stops_at(clip, ps.started_at));
+                        // (a clip that has played past it - the action given to it, or Follow
+                        // Actions switched on, while it plays - acts at the end of the round it is
+                        // in: the next clip started at the time long gone, was overdue as well, and
+                        // the track raced through its clips - #1327)
+                        let every = clip.length.max(0.0625) * clip.follow_after.max(1) as f64;
+                        let rounds = ((c0 - 1e-9 - ps.started_at) / every).ceil().max(1.0);
+                        let follow_at = (ps.started_at + every * rounds).min(clip_stops_at(clip, ps.started_at));
                         if self.follow_actions && clip.follow_action != FollowAction::None && follow_at < c1 + 1e-12 {
                             let pending = if clip.follow_action == FollowAction::Stop {
                                 Pending::Stop
@@ -4410,15 +4538,13 @@ impl Rt {
                             tr.queued = Some((pending, follow_at));
                         } else if clip.launch_mode == LaunchMode::Repeat && tr.repeat_held {
                             let q = clip.launch_quant.unwrap_or(song.quant);
-                            let step = if q > 0.0 { q } else { 0.25 };
-                            // ('1 Bar', '2 Bars'...: the bar lines of the signature in force, as a
-                            // launch; the first one after the clip started)
-                            let bars = q / 4.0;
-                            let next = if bars >= 1.0 && bars.fract() == 0.0 {
-                                let at = next_bars_at(&song, a0, c0, bars as i64);
-                                if at <= ps.started_at + 1e-9 { next_bars_at(&song, a0 + (at - c0) + 1e-6, at + 1e-6, bars as i64) } else { at }
+                            // (the steps a launch waits for; the first one after the clip started.
+                            // With None, a sixteenth after the last)
+                            let next = if q > 0.0 {
+                                let at = next_step_at(&song, a0, c0, q);
+                                if at <= ps.started_at + 1e-9 { next_step_at(&song, a0 + (at - c0) + 1e-6, at + 1e-6, q) } else { at }
                             } else {
-                                ps.started_at + (((c0 - ps.started_at) / step).floor() + 1.0) * step
+                                ps.started_at + (((c0 - ps.started_at) / 0.25).floor() + 1.0) * 0.25
                             };
                             if next < c1 + 1e-12 {
                                 tr.queued = Some((Pending::Launch(ps.slot), next));
@@ -4641,37 +4767,6 @@ impl Rt {
                 // (MPE Control works on the expression messages, below)
                 run_midi_fx(d, &mut tr.events, &mut |m| cc_msgs.push(m), &song, self.sr, frame0, n);
             }
-            // MIDI To an external port: the notes go out to the synth on the track's channel;
-            // notes left sounding there when nothing plays any more are let go
-            if t.kind == TrackKind::Midi && !t.output.is_empty()
-                && let (Some(tx), Some(port)) = (self.midi_out.as_ref(), self.out_ports.iter().position(|p| *p == t.output)) {
-                    let ch = t.out_ch.min(15);
-                    // (switched off by its Track Activator, it plays nothing new there and lets
-                    // go of what sounds - #1072)
-                    send_midi_out(tx, port, ch, &cc_msgs, if t.mute { &[] } else { &tr.events }, &mut tr.ext_on);
-                }
-            // External Instrument: the notes go out to the hardware synth on its port and channel
-            if let Some(d) = tr.devs.iter().find(|d| d.on && d.kind == "ext_inst") {
-                let port = d.plugin.param("port").unwrap_or(0.0).round().max(0.0) as usize;
-                let ch = (d.plugin.param("channel").unwrap_or(0.0).round().max(0.0) as u8).min(15);
-                if let (Some(tx), true) = (self.midi_out.as_ref(), port < self.out_ports.len()) {
-                    send_midi_out(tx, port, ch, &cc_msgs, if t.mute { &[] } else { &tr.events }, &mut tr.ext_on);
-                }
-            }
-            // (nothing plays any more when no clip, key or other track holds a note, nor a MIDI
-            // effect one it goes on with: those of another track, of Latch, Note Length or Echo
-            // weren't counted, and the synth got a click of a note - #1212)
-            let goes_out = !t.output.is_empty() || tr.devs.iter().any(|d| d.on && d.kind == "ext_inst");
-            let holds = |tr: &TrackRt| !(tr.events.is_empty() && tr.held.is_empty() && tr.live_held.is_empty() && tr.routed.is_empty()) || tr.devs.iter().any(holds_notes);
-            if !tr.ext_on.is_empty() && (t.mute || !goes_out || !holds(tr)) {
-                if let Some(tx) = self.midi_out.as_ref() {
-                    for (port, ch, pitch) in tr.ext_on.drain(..) {
-                        let _ = tx.try_send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
-                    }
-                } else {
-                    tr.ext_on.clear();
-                }
-            }
             // pass the notes on (after this track's MIDI effects) to the tracks fed by it
             let cut = std::mem::take(&mut tr.cut);
             if !plain && (cut || !tr.events.is_empty()) {
@@ -4689,12 +4784,11 @@ impl Rt {
             // arrangement automation: the drawn envelopes replace the static controls
             // while this track plays the timeline (a launched session clip suspends it)
             let auto_beat = if playing && tr.playing.is_none() && !tr.arr_off { Some(a0) } else { None };
-            if let Some(ab) = auto_beat {
-                apply_device_auto(&mut tr.devs, &t.auto, ab, ab);
-            }
             // clip envelopes: the playing clip's own lines, on its own (looping) timeline
             // (the clip, where it is in itself, and how long it has played - for unlinked lanes)
-            let clip_env = clip_env_at(t, tr.playing, c0, auto_beat);
+            let playing_clip = clip_env_at(t, tr.playing, c0, auto_beat);
+            let clip_env = playing_clip.filter(|(c, _, _)| !c.envelopes.is_empty()).map(|(c, b, e)| (c.envelopes.as_slice(), b, e));
+            drive(&mut tr.devs, &t.devices, self.ring_beat.is_some(), [auto_beat.map(|b| (&t.auto[..], b, b)), clip_env]);
             // note expression (the MPE tab): the sounding note's pitch bend, slide and pressure
             // go to the instrument as pitch bend (with a 12-semitone range), CC 74 and pressure
             // an instrument taking per-note expression gets each note's own (the clip's notes',
@@ -4717,19 +4811,24 @@ impl Rt {
             let held = &tr.live_held;
             tr.live_expr.retain(|id, _| held.iter().any(|h| h.1 == *id));
             if per_note {
-                if let Some((c, pos, _)) = clip_env {
+                if let Some((c, pos, _)) = playing_clip {
                     tr.note_expr.extend(crate::model::expressions_at(c, pos).map(|(i, p, b, s, pr)| (p, clip_note_id(c.id, i), b, s, pr)));
                 }
                 tr.note_expr.extend(tr.live_expr.iter().map(|(id, (v, p))| (*p, *id, v[0], v[1], v[2])));
             }
-            let shared = if per_note { None } else { clip_env.and_then(|(c, pos, _)| crate::model::expression_at(c, pos)) };
+            // where the track's notes go outside: MIDI To an external port, on the track's channel,
+            // and an External Instrument's port and channel
+            let ports = self.out_ports.len();
+            let outside = [
+                if t.kind == TrackKind::Midi && !t.output.is_empty() { self.out_ports.iter().position(|p| *p == t.output).map(|p| (p, t.out_ch.min(15))) } else { None },
+                tr.devs.iter().find(|d| d.on && d.kind == "ext_inst").map(|d| {
+                    let of = |id: &str| d.plugin.param(id).unwrap_or(0.0).round().max(0.0);
+                    (of("port") as usize, (of("channel") as u8).min(15))
+                }).filter(|(p, _)| *p < ports),
+            ];
+            let goes_out = self.midi_out.is_some() && outside.iter().any(Option::is_some);
+            let shared = if per_note && !goes_out { None } else { playing_clip.and_then(|(c, pos, _)| crate::model::expression_at(c, pos)) };
             let expr_msgs = if t.kind == TrackKind::Midi { expression_msgs(shared, &mut tr.expr_on) } else { ExprMsgs::default() };
-            let clip_env = clip_env.filter(|(c, _, _)| !c.envelopes.is_empty()).map(|(c, b, e)| (c.envelopes.as_slice(), b, e));
-            if let Some((lanes, cb, ce)) = clip_env {
-                apply_device_auto(&mut tr.devs, lanes, cb, ce);
-            }
-
-
             // the controller messages the instrument gets: a keyboard's (for a track hearing live
             // input), CC Control's and the notes' expression - shaped by any MPE Control
             // (an MPE port's member channels speak per note: they reach a per-note instrument
@@ -4741,14 +4840,68 @@ impl Rt {
             // come first)
             // (the track's own list, filled again each block: a new one every block before - #20)
             let mut ctl = std::mem::take(&mut tr.ctl);
-            ctl.clear();
-            ctl.extend(cc_msgs.iter().chain(expr_msgs.iter()).map(|m| (0, *m)));
-            tr.cc_msgs = cc_msgs;
-            if keys_in {
-                ctl.extend(self.live_midi.iter().filter(|(u, m, mpe, at)| *u == t.uid && *at < n && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
+            let live_midi = &self.live_midi;
+            let fill = |ctl: &mut Vec<Ctl>, per_note: bool, expr: &[[u8; 3]]| {
+                ctl.clear();
+                ctl.extend(cc_msgs.iter().chain(expr).map(|m| (0, *m)));
+                if keys_in {
+                    ctl.extend(live_midi.iter().filter(|(u, m, mpe, at)| *u == t.uid && *at < n && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
+                }
+            };
+            // the notes and the same messages out to the hardware synths (#1330: only CC Control's
+            // went): all of them, as a synth has one bend and one pedal for all its notes. The
+            // expression only as it changes - it is said anew every block, more than a MIDI cable
+            // carries
+            if goes_out && let Some(tx) = self.midi_out.as_ref() {
+                let mut changed = ExprMsgs::default();
+                for m in expr_msgs.iter() {
+                    let of = |x: &[u8; 3]| (x[0], if x[0] == 0xB0 { x[1] } else { 0 });
+                    match tr.expr_sent.iter_mut().find(|x| of(x) == of(m)) {
+                        Some(x) if x == m => continue,
+                        Some(x) => *x = *m,
+                        None => {}
+                    }
+                    changed.push(*m);
+                }
+                fill(&mut ctl, false, &changed);
+                for d in tr.devs.iter() {
+                    mpe_control(d, &mut ctl, &mut []);
+                }
+                for (port, ch) in outside.into_iter().flatten() {
+                    // (switched off by its Track Activator, it plays nothing new there and lets
+                    // go of what sounds - #1072)
+                    send_midi_out(tx, port, ch, &ctl, if t.mute { &[] } else { &tr.events }, &mut tr.ext_on, &mut tr.ext_pedal);
+                }
             }
+            // a pedal down on a synth the track no longer plays comes up there
+            if let Some(tx) = self.midi_out.as_ref() {
+                tr.ext_pedal.retain(|p| {
+                    let stays = outside.contains(&Some(*p));
+                    if !stays {
+                        let _ = tx.try_send((p.0, [0xB0 | p.1, 64, 0]));
+                    }
+                    stays
+                });
+            }
+            // notes left sounding there when nothing plays any more are let go
+            // (nothing plays any more when no clip, key or other track holds a note, nor a MIDI
+            // effect one it goes on with: those of another track, of Latch, Note Length or Echo
+            // weren't counted, and the synth got a click of a note - #1212)
+            let goes_out = !t.output.is_empty() || tr.devs.iter().any(|d| d.on && d.kind == "ext_inst");
+            let holds = |tr: &TrackRt| !(tr.events.is_empty() && tr.held.is_empty() && tr.live_held.is_empty() && tr.routed.is_empty()) || tr.devs.iter().any(holds_notes);
+            if !tr.ext_on.is_empty() && (t.mute || !goes_out || !holds(tr)) {
+                if let Some(tx) = self.midi_out.as_ref() {
+                    for (port, ch, pitch) in tr.ext_on.drain(..) {
+                        let _ = tx.try_send((port, crate::midi_out::note_msg(ch, false, pitch, 0)));
+                    }
+                } else {
+                    tr.ext_on.clear();
+                }
+            }
+            fill(&mut ctl, per_note, if per_note { &[] } else { &expr_msgs });
+            tr.cc_msgs = cc_msgs;
             for d in tr.devs.iter() {
-                mpe_control(d, &mut ctl);
+                mpe_control(d, &mut ctl, &mut tr.note_expr);
             }
 
             // devices (a modulator moves its mapped control here, before the devices after it
@@ -4840,9 +4993,7 @@ impl Rt {
             }
             // its devices as a track's: drawn automation first, then modulators, racks and
             // effects (with their sidechains) in chain order
-            if playing {
-                apply_device_auto(&mut tr.devs, &t.auto, a0, a0);
-            }
+            drive(&mut tr.devs, &t.devices, self.ring_beat.is_some(), [playing.then_some((&t.auto[..], a0, a0)), None]);
             // (with the sound card's outputs and input: an External Audio Effect on a return
             // passed its sound through dry - #485)
             run_devices(tr, t, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
@@ -4879,9 +5030,7 @@ impl Rt {
         if let Some(tr) = self.tracks.get_mut(&song.master.uid) {
             // Main's devices as a track's: automation before them (not a block late), then
             // modulators, racks and effects, sidechains included, on Main's sum
-            if playing {
-                apply_device_auto(&mut tr.devs, &song.master.auto, a0, a0);
-            }
+            drive(&mut tr.devs, &song.master.devices, self.ring_beat.is_some(), [playing.then_some((&song.master.auto[..], a0, a0)), None]);
             for c in 0..2 {
                 tr.buf[c][..n].copy_from_slice(&self.master_buf[c][..n]);
             }
@@ -5345,6 +5494,16 @@ fn launched_vel(vel: u8, by: i16) -> u8 {
     if by == 0 { vel } else { (vel as i32 * (100 + by as i32) / 100).clamp(1, 127) as u8 }
 }
 
+/// How loud note `nt` plays where it comes round at beat `g`, or None when it stays silent there:
+/// a note with less than full Chance rolls each time, and Velocity Range has its own roll. The
+/// rolls go by the place alone, so a note chased into sounds as it did from its start (#1332).
+fn note_now(nt: &crate::model::Note, g: f64) -> Option<u8> {
+    if nt.prob < 1.0 && chance_roll(g, nt.pitch) >= nt.prob {
+        return None;
+    }
+    Some(if nt.vel_dev != 0 { range_vel(nt.vel, nt.vel_dev, chance_roll(g + 0.5, nt.pitch)) } else { nt.vel })
+}
+
 /// What track `t` plays over `p`: its session clip, or the arrangement.
 fn play_part(t: &Track, tr: &mut TrackRt, tempo: f64, p: &Place) {
     let &Place { c0, c1, a0, a1, e0, a_lim, bpf, n, chase } = p;
@@ -5381,7 +5540,8 @@ fn play_part(t: &Track, tr: &mut TrackRt, tempo: f64, p: &Place) {
                 mix_audio_faded(&ac.clip, origin, s, e, a0, bpf, n, tempo, ac.fades(), &mut tr.buf);
             } else {
                 if chase {
-                    chase_notes(&ac.clip, origin, s, e, a0, bpf, &mut tr.events, &mut tr.held);
+                    // (up to where `emit_notes` starts)
+                    chase_notes(&ac.clip, origin, s, e, e0, bpf, &mut tr.events, &mut tr.held);
                 }
                 emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, &mut tr.events, &mut tr.held);
             }
@@ -5420,18 +5580,13 @@ fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64
             }
             let g = base + nt.start;
             if g >= lo && g < hi {
-                // a note with less than full chance rolls each time it comes round
-                if nt.prob < 1.0 && chance_roll(g, nt.pitch) >= nt.prob {
-                    continue;
-                }
+                let Some(vel) = note_now(nt, g) else { continue };
                 let off_g = (g + nt.len.min(l - nt.start).max(0.01)).min(reg_e);
                 let offset = (((g - t0) / bpf).max(0.0) as usize).min(n - 1);
                 // retrigger: end a sounding copy of the same pitch first
                 if let Some(h) = held.iter_mut().find(|h| h.0 == nt.pitch) {
                     h.1 = h.1.min(offset as f64 * bpf);
                 }
-                // Velocity Range: its own roll each time round (apart from the chance's)
-                let vel = if nt.vel_dev != 0 { range_vel(nt.vel, nt.vel_dev, chance_roll(g + 0.5, nt.pitch)) } else { nt.vel };
                 // (a note that can't be followed to its end - 1,024 sounding at once - doesn't
                 // start: it would never stop)
                 if held.len() < 1024 {
@@ -5449,29 +5604,36 @@ pub const EXT_CH: usize = 8;
 /// A track's or return's output naming the sound card's own outputs (the pair is `out_ch`).
 pub const EXT_OUT: &str = "Ext. Out";
 
+/// MPE Control's settings on slide (`id` "slide") or pressure ("press"), 0..1: bent by its curve
+/// (below 0 slower at first, above 0 faster), then scaled by its amount.
+fn mpe_curve(p: &dyn Plugin, id: &str, v: f32) -> f32 {
+    let (amt, curve) = if id == "slide" { ("slide_amt", "slide_curve") } else { ("press_amt", "press_curve") };
+    let g = |id: &str| p.param(id).unwrap_or(0.0);
+    (v.clamp(0.0, 1.0).powf(2f32.powf(-g(curve) / 100.0 * 2.0)) * g(amt) / 100.0).clamp(0.0, 1.0)
+}
+
 /// MPE Control on one message: pitch bend scaled by Bend; slide (CC 74) and pressure (channel
-/// or key) bent by their curves (below 0 slower at first, above 0 faster) and scaled by their
-/// amounts. Other messages pass unchanged.
+/// or key) by `mpe_curve`. Other messages pass unchanged.
 fn mpe_shape(p: &dyn Plugin, m: [u8; 3]) -> [u8; 3] {
     let g = |id: &str| p.param(id).unwrap_or(0.0);
-    let curve = |v: f32, c: f32| v.clamp(0.0, 1.0).powf(2f32.powf(-c / 100.0 * 2.0));
-    let byte = |v: f32| (v.clamp(0.0, 1.0) * 127.0).round() as u8;
+    let bent = |id: &str, v: u8| (mpe_curve(p, id, v as f32 / 127.0) * 127.0).round() as u8;
     match m[0] & 0xF0 {
         0xE0 => {
             let off = (((m[2] as i32 & 0x7F) << 7) | (m[1] as i32 & 0x7F)) - 8192;
             let v = ((off as f32 * g("bend_amt") / 100.0).round() as i32).clamp(-8192, 8191) + 8192;
             [m[0], (v & 0x7F) as u8, ((v >> 7) & 0x7F) as u8]
         }
-        0xB0 if m[1] == 74 => [m[0], 74, byte(curve(m[2] as f32 / 127.0, g("slide_curve")) * g("slide_amt") / 100.0)],
-        0xD0 => [m[0], byte(curve(m[1] as f32 / 127.0, g("press_curve")) * g("press_amt") / 100.0), 0],
-        0xA0 => [m[0], m[1], byte(curve(m[2] as f32 / 127.0, g("press_curve")) * g("press_amt") / 100.0)],
+        0xB0 if m[1] == 74 => [m[0], 74, bent("slide", m[2])],
+        0xD0 => [m[0], bent("press", m[1]), 0],
+        0xA0 => [m[0], m[1], bent("press", m[2])],
         _ => m,
     }
 }
 
 /// MPE Control at work on the messages for the devices after it: itself, or each one in a rack
-/// of MIDI effects (#1066: in a rack it did nothing).
-fn mpe_control(d: &DevRt, ctl: &mut [Ctl]) {
+/// of MIDI effects (#1066: in a rack it did nothing). Each note's own expression, for the
+/// instruments that take it, the same way (#1328: they are the ones it is meant for).
+fn mpe_control(d: &DevRt, ctl: &mut [Ctl], expr: &mut [NoteExpr]) {
     if !d.on {
         return;
     }
@@ -5479,10 +5641,16 @@ fn mpe_control(d: &DevRt, ctl: &mut [Ctl]) {
         for (_, m) in ctl.iter_mut() {
             *m = mpe_shape(&*d.plugin, *m);
         }
+        let bend = d.plugin.param("bend_amt").unwrap_or(100.0) / 100.0;
+        for (_, _, b, slide, press) in expr.iter_mut() {
+            *b *= bend;
+            *slide = mpe_curve(&*d.plugin, "slide", *slide);
+            *press = mpe_curve(&*d.plugin, "press", *press);
+        }
     } else if midi_only_rack(d) {
         let any_solo = d.chains.iter().any(|c| c.solo);
         for x in d.chains.iter().filter(|c| !c.silent(any_solo)).flat_map(|c| &c.devs) {
-            mpe_control(x, ctl);
+            mpe_control(x, ctl, expr);
         }
     }
 }
@@ -5852,16 +6020,90 @@ fn holds_notes(d: &DevRt) -> bool {
     d.on && (own || d.chains.iter().any(|c| c.devs.iter().any(holds_notes)))
 }
 
+/// `$body` with `$t` the sample type of the sound card format `$fmt`, or `$none` for one of those
+/// that aren't in `FORMATS`.
+macro_rules! with_format {
+    ($fmt:expr, $t:ident => $body:expr, $other:pat => $none:expr) => {
+        with_format!(@ $fmt, $t => $body, $other => $none, F32 f32, I32 i32, I24 cpal::I24, F64 f64, U32 u32, U24 cpal::U24, I16 i16, U16 u16, I8 i8, U8 u8)
+    };
+    (@ $fmt:expr, $t:ident => $body:expr, $other:pat => $none:expr, $($f:ident $ty:ty),*) => {
+        match $fmt {
+            $(cpal::SampleFormat::$f => {
+                type $t = $ty;
+                $body
+            })*
+            $other => $none,
+        }
+    };
+}
+
+/// The sound card formats played and recorded, the best first (as `with_format` has them; what
+/// is left of the sound system's are 64-bit whole numbers and DSD).
+const FORMATS: [cpal::SampleFormat; 10] = {
+    use cpal::SampleFormat::*;
+    [F32, I32, I24, F64, U32, U24, I16, U16, I8, U8]
+};
+
+/// The setup to open a sound card with: its own default, at `rate` if one is asked for, among
+/// what it offers (`offered`, asked only when the default won't do). A setup has as many channels
+/// as the default - the list starts with the fewest, and a stereo input was recorded as mono
+/// (#1334) - and a format of `FORMATS`: the default's own when it can, else the best there is (a
+/// card whose default isn't one of them gave no sound - #1335). Without one at `rate`, one at the
+/// default's (the input is converted as it comes in).
+fn stream_config(default: cpal::SupportedStreamConfig, offered: impl FnOnce() -> Vec<cpal::SupportedStreamConfigRange>, rate: Option<u32>) -> cpal::SupportedStreamConfig {
+    let usable = FORMATS.contains(&default.sample_format());
+    if usable && rate.is_none_or(|r| r == default.sample_rate()) {
+        return default;
+    }
+    let mut offered = offered();
+    offered.retain(|c| FORMATS.contains(&c.sample_format()));
+    offered.sort_by_key(|c| (c.sample_format() != default.sample_format(), FORMATS.iter().position(|f| *f == c.sample_format())));
+    let at = |r: u32, same: bool| offered.iter().find(|c| c.min_sample_rate() <= r && r <= c.max_sample_rate() && (!same || c.channels() == default.channels())).map(|c| c.with_sample_rate(r));
+    let found = rate.and_then(|r| at(r, true));
+    if usable {
+        return found.unwrap_or(default);
+    }
+    // (nothing with the default's channels and rate: any that can be played)
+    found
+        .or_else(|| at(default.sample_rate(), true))
+        .or_else(|| at(default.sample_rate(), false))
+        .or_else(|| offered.first().map(|c| c.with_sample_rate(default.sample_rate().clamp(c.min_sample_rate(), c.max_sample_rate()))))
+        .unwrap_or(default)
+}
+
 /// The most notes a track remembers sending to outside gear at once (room made up front).
 const EXT_ON_MAX: usize = 256;
+/// The most outside synths whose pedal it remembers (it plays two at once at most).
+const EXT_PEDALS: usize = 8;
+/// `TrackRt::expr_sent` with nothing sent yet: which messages they are, with values none has.
+const EXPR_NONE_SENT: [[u8; 3]; 3] = [[0xE0, 0xFF, 0xFF], [0xB0, 74, 0xFF], [0xD0, 0xFF, 0]];
 
 /// A track's MIDI going out to an external port on channel `ch` (MIDI To a port, or the
-/// External Instrument): its control messages, then its notes, keeping track of the notes left
-/// sounding there so they can be let go.
-fn send_midi_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, port: usize, ch: u8, cc_msgs: &[[u8; 3]], events: &[Ev], ext_on: &mut Vec<(usize, u8, u8)>) {
-    for m in cc_msgs {
-        let _ = tx.try_send((port, [m[0] | ch, m[1], m[2]]));
+/// External Instrument): its notes and its controller messages, each in its place among them as
+/// for an instrument here (`deliver`), keeping track of the notes left sounding and the pedal left
+/// down there so they can be let go.
+fn send_midi_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, port: usize, ch: u8, ctl: &[Ctl], events: &[Ev], ext_on: &mut Vec<(usize, u8, u8)>, pedals: &mut Vec<(usize, u8)>) {
+    let mut from = 0;
+    for &(at, m) in ctl {
+        let to = from + events[from..].iter().take_while(|e| e.offset < at).count();
+        send_notes_out(tx, port, ch, &events[from..to], ext_on);
+        from = to;
+        // (on the channel the track plays there, whatever channel the keyboard sent it on)
+        if m[0] < 0xF0 {
+            let _ = tx.try_send((port, [(m[0] & 0xF0) | ch, m[1], m[2]]));
+        }
+        if m[0] & 0xF0 == 0xB0 && m[1] == 64 {
+            pedals.retain(|p| *p != (port, ch));
+            if m[2] >= 64 && pedals.len() < EXT_PEDALS {
+                pedals.push((port, ch));
+            }
+        }
     }
+    send_notes_out(tx, port, ch, &events[from..], ext_on);
+}
+
+/// The notes of `send_midi_out`.
+fn send_notes_out(tx: &std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>, port: usize, ch: u8, events: &[Ev], ext_on: &mut Vec<(usize, u8, u8)>) {
     for e in events {
         if e.on {
             let _ = tx.try_send((port, crate::midi_out::note_msg(ch, true, e.pitch, e.vel)));
@@ -5889,6 +6131,7 @@ fn chain_rt(pool: &mut Vec<DevRt>, ch: &Chain, sr: f32, offline: bool) -> ChainR
     ChainRt {
         evs: Vec::with_capacity(256),
         ctl: Vec::with_capacity(512),
+        expr: Vec::with_capacity(256),
         let_in: 0,
         lag: vec![],
         lag_pos: 0,
@@ -5934,6 +6177,14 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         // Hi-Quality: the effect inside the oversampler, at twice the rate
                         let mut p: Box<dyn Plugin> = if hq { Box::new(crate::oversample::Oversampled::new(p)) } else { p };
                         p.set_offline(offline);
+                        // (its settings before it is made ready: `prepare` starts it there. Sent only
+                        // afterwards, a render's or a new device's first 20 ms glided from the
+                        // defaults - a Gain at -96 dB began at full level - #1325)
+                        if !crate::plugins::is_hosted(&d.kind) {
+                            for (pi, v) in p.info().params.iter().zip(&d.params) {
+                                p.set_param(pi.id, *v);
+                            }
+                        }
                         p.prepare(sr, CHUNK, 2);
                         // Hosted plug-ins: their saved internal state (a blob taken at the last
                         // save) carries its own parameter values, so after restoring it the
@@ -5945,7 +6196,10 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
+                        if crate::plugins::is_hosted(&d.kind) {
+                            dr.rest = vec![(0.0, None); dr.plugin.info().params.len()];
+                        }
                         if trust_plugin {
                             // (the Set's own values count as already sent: the restored patch is
                             // the plug-in's truth, and those values - its defaults when it was
@@ -6312,10 +6566,6 @@ fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Trans
     tr.mod_pan = None;
     tr.mods.clear();
     run_devices_in_order(tr, t, ctl, transport, song, frame0, sr, n, playing, c0, sc_bus, ext);
-    // (the automation of the next block marks its controls anew)
-    for d in tr.devs.iter_mut() {
-        d.automated = [0; 4];
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6681,8 +6931,9 @@ impl DevRt {
 pub struct ChainRt {
     /// The notes reaching the chain this block, a list kept from block to block (#20)
     evs: Vec<Ev>,
-    /// The controller messages for its devices, kept likewise
+    /// The controller messages and the notes' expression for its devices, kept likewise
     ctl: Vec<Ctl>,
+    expr: Vec<NoteExpr>,
     /// A MIDI effect rack's chain: the pitches it let in and that are held (a bit each)
     let_in: u128,
     /// Delay Compensation inside a rack: this chain waits for the rack's slowest chain
@@ -6817,7 +7068,7 @@ fn silence_stopped(devs: &mut [DevRt], here: bool) {
 #[derive(Clone, Copy)]
 struct NoteCtx<'a> {
     held: &'a [(u8, u32)],
-    expr: &'a [(u8, u32, f32, f32, f32)],
+    expr: &'a [NoteExpr],
     /// The sidechain keys of this block (by source track), for effects in the rack's chains.
     sc_bus: &'a HashMap<u64, Vec<Vec<f32>>>,
 }
@@ -6897,6 +7148,9 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         let mut cctl = std::mem::take(&mut ch.ctl);
         cctl.clear();
         cctl.extend_from_slice(ctl);
+        let mut cexpr = std::mem::take(&mut ch.expr);
+        cexpr.clear();
+        cexpr.extend_from_slice(notes.expr);
         for dv in ch.devs.iter_mut() {
             if !dv.on {
                 let_go(dv, &mut evs);
@@ -6907,13 +7161,13 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             // only their own copies, and its empty sum wrote over the chain's sound (#802)
             if midi_only_rack(dv) {
                 apply_midi_rack(dv, &mut evs, &mut |m| cctl.insert(0, (0, m)), song, sr, frame0, n);
-                mpe_control(dv, &mut cctl);
+                mpe_control(dv, &mut cctl, &mut cexpr);
                 continue;
             }
             if crate::fx::is_midi_fx(&dv.kind) {
                 transport_to(dv, transport);
                 run_midi_fx(dv, &mut evs, &mut |m| cctl.insert(0, (0, m)), song, sr, frame0, n);
-                mpe_control(dv, &mut cctl);
+                mpe_control(dv, &mut cctl, &mut cexpr);
                 continue;
             }
             // (one that failed before: an instrument is silent, an effect passed by)
@@ -6934,8 +7188,8 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                 if dv.instrument && !dv.kind.eq("rack") {
                     // as on a track: two same-pitch live notes held apart, each note's own expression
                     deliver(&mut *dv.plugin, &mut dv.sounding, &evs, &cctl, notes.held, n);
-                    if !notes.expr.is_empty() && dv.plugin.per_note_expression() {
-                        for &(note, id, bend, slide, press) in notes.expr {
+                    if dv.plugin.per_note_expression() {
+                        for &(note, id, bend, slide, press) in &cexpr {
                             dv.plugin.note_expression_id(note, id, bend, slide, press);
                         }
                     }
@@ -6944,7 +7198,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
                     play_instrument(dv, &mut b, n, transport, sr, notes.sc_bus);
                 } else if dv.kind == "rack" {
                     // a rack inside a rack
-                    process_rack(dv, &evs, &cctl, notes, &mut b, n, transport, song, frame0, sr);
+                    process_rack(dv, &evs, &cctl, NoteCtx { expr: &cexpr, ..notes }, &mut b, n, transport, song, frame0, sr);
                 } else {
                     // (an effect in a chain keyed by another track gets that track's sound - #573)
                     if let Some(k) = dv.sc_src.and_then(|s| notes.sc_bus.get(&s)) {
@@ -6965,6 +7219,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         }
         ch.evs = evs;
         ch.ctl = cctl;
+        ch.expr = cexpr;
         let mine = chain_inner_latency(&ch.devs, sr);
         lag_block(&mut ch.lag, &mut ch.lag_pos, slowest.saturating_sub(mine), &mut ch.buf, n);
         let (gl, gr) = pan_gains(ch.pan);
@@ -7010,9 +7265,10 @@ fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bpf: f
         // (one ending now, as the playhead moved off it, doesn't hold the pitch: the long note it
         // moved into stayed silent - #1215)
         if g < t0 && off_g > t0 && !held.iter().any(|h| h.0 == nt.pitch && h.1 > 0.0)
-            && held.len() < 1024 {
+            && held.len() < 1024
+            && let Some(vel) = note_now(nt, g) {
                 let id = clip_note_id(clip.id, ni);
-                ev.push(Ev { offset: 0, on: true, pitch: nt.pitch, vel: nt.vel, id });
+                ev.push(Ev { offset: 0, on: true, pitch: nt.pitch, vel, id });
                 held.push((nt.pitch, (off_g - t0).max(bpf), id));
             }
     }
@@ -7248,15 +7504,11 @@ impl Engine {
             self.problem(missing_device_note(false, &name, &self.input_name));
         }
         // the input at the output's rate when the card can (the engine reads one input frame per
-        // output frame): its default format at that rate, else any format at it; else the
-        // default, brought to the output's rate as it comes in (a take at another rate would play
+        // output frame); else brought to it as it comes in (a take at another rate would play
         // fast and high, and monitoring would crackle as the queue ran dry)
         let out_sr = (self.lock().sr as u32).max(1);
         let default = device.default_input_config().map_err(|e| e.to_string())?;
-        let at_rate = |want: Option<cpal::SampleFormat>| {
-            device.supported_input_configs().ok().and_then(|mut cs| cs.find(|c| want.is_none_or(|f| c.sample_format() == f) && c.min_sample_rate() <= out_sr && out_sr <= c.max_sample_rate())).map(|c| c.with_sample_rate(out_sr))
-        };
-        let sup = if default.sample_rate() == out_sr { default } else { at_rate(Some(default.sample_format())).or_else(|| at_rate(None)).unwrap_or(default) };
+        let sup = stream_config(default, || device.supported_input_configs().map(|c| c.collect()).unwrap_or_default(), Some(out_sr));
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
         let chans = (config.channels as usize).max(1);
@@ -7294,14 +7546,8 @@ impl Engine {
                     g.push(if gone { format!("The audio input {name} was disconnected.") } else { format!("Audio input problem: {e}") });
                 }
         };
-        let stream = match fmt {
-            cpal::SampleFormat::F32 => device.build_input_stream(config, move |d: &[f32], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
-            cpal::SampleFormat::I16 => device.build_input_stream(config, move |d: &[i16], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
-            cpal::SampleFormat::U16 => device.build_input_stream(config, move |d: &[u16], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
-            cpal::SampleFormat::I32 => device.build_input_stream(config, move |d: &[i32], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None),
-            other => return Err(format!("unsupported input format {other}")),
-        }
-        .map_err(|e| e.to_string())?;
+        let stream = with_format!(fmt, T => device.build_input_stream(config, move |d: &[T], _: &cpal::InputCallbackInfo| push(&fifo, d, chans, keep, &mut rate), err, None), other => return Err(format!("unsupported input format {other}")))
+            .map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
         self.input_stream = Some(stream);
         self.lock().input_fifo = Some(self.fifo.clone());
@@ -7551,7 +7797,7 @@ impl Engine {
         if let Some(name) = missing {
             self.problem(missing_device_note(true, &name, &self.device_name));
         }
-        let sup = device.default_output_config().map_err(|e| e.to_string())?;
+        let sup = stream_config(device.default_output_config().map_err(|e| e.to_string())?, || device.supported_output_configs().map(|c| c.collect()).unwrap_or_default(), None);
         let fmt = sup.sample_format();
         let config: cpal::StreamConfig = sup.config();
         self.channels = config.channels as usize;
@@ -7575,14 +7821,7 @@ impl Engine {
                 self.problem(format!("The audio input couldn't be opened again at the new rate: {e}"));
             }
         }
-        let stream = match fmt {
-            cpal::SampleFormat::F32 => self.build::<f32>(&device, config)?,
-            cpal::SampleFormat::I16 => self.build::<i16>(&device, config)?,
-            cpal::SampleFormat::U16 => self.build::<u16>(&device, config)?,
-            cpal::SampleFormat::I32 => self.build::<i32>(&device, config)?,
-            cpal::SampleFormat::F64 => self.build::<f64>(&device, config)?,
-            other => return Err(format!("unsupported sample format {other}")),
-        };
+        let stream = with_format!(fmt, T => self.build::<T>(&device, config)?, other => return Err(format!("unsupported sample format {other}")));
         stream.play().map_err(|e| e.to_string())?;
         self.stream = Some(stream);
         Ok(())
@@ -8354,7 +8593,7 @@ mod launch_tests {
         clip.launch_mode = LaunchMode::Toggle;
         let mut rt = Rt::new(&song, 48_000.0);
         rt.playing = true;
-        rt.clock = 0.6;
+        (rt.beat, rt.clock) = (0.6, 0.6);
         rt.launch(uid, 0);
         assert_eq!(rt.tracks[&uid].queued, Some((Pending::Launch(0), 1.0)));
         rt.launch(uid, 0);
@@ -13889,11 +14128,11 @@ mod midi_out_queue_tests {
     fn a_stuck_port_drops_messages_without_waiting() {
         let (tx, rx) = std::sync::mpsc::sync_channel::<crate::midi_out::OutMsg>(crate::midi_out::QUEUE);
         let events: Vec<Ev> = (0..600).map(|k| Ev { offset: 0, on: k % 3 != 2, pitch: (k % 128) as u8, vel: 100, id: 0 }).collect();
-        let mut ext_on = Vec::with_capacity(EXT_ON_MAX);
+        let (mut ext_on, mut pedals) = (Vec::with_capacity(EXT_ON_MAX), Vec::with_capacity(EXT_PEDALS));
         // (nobody reads: after the queue fills, the rest are dropped, and nothing waits)
         let (allocs, frees, ()) = crate::alloc_count::count(|| {
             for _ in 0..20 {
-                send_midi_out(&tx, 0, 0, &[[0xB0, 7, 100]], &events, &mut ext_on);
+                send_midi_out(&tx, 0, 0, &[(0, [0xB0, 7, 100])], &events, &mut ext_on, &mut pedals);
             }
         });
         assert_eq!((allocs, frees), (0, 0));
@@ -14550,7 +14789,8 @@ mod return_and_main_tests {
                 song.tracks[ti].sends.iter_mut().for_each(|x| *x = 0.0);
                 song.tracks[ti].sends[0] = 1.0;
                 song.tracks[ti].output = "Sends Only".into();
-                song.returns[0].devices.push(fx);
+                // (alone: a reverb before it holds the sound up longer than this renders)
+                song.returns[0].devices = vec![fx];
             }
             let mut rt = Rt::new_offline(&song, 48000.0);
             rt.sync(&song);

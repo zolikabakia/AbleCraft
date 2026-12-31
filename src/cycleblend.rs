@@ -100,16 +100,13 @@ pub fn request_analysis(s: &Arc<dyn SampleSource>) {
 /// of their own, outside the engine's lock.
 pub fn warm_analyses(devices: &[crate::model::Device]) {
     for d in devices {
-        if d.kind == "cycle_blend" {
-            for z in &d.zones {
+        d.each_inside(&mut |d| {
+            for z in d.zones.iter().filter(|_| d.kind == "cycle_blend") {
                 if let Some(data) = &z.sample.data {
                     request_analysis(&(data.sample.clone() as Arc<dyn SampleSource>));
                 }
             }
-        }
-        for c in d.chains.iter().chain(d.kit_returns.iter()) {
-            warm_analyses(&c.devices);
-        }
+        });
     }
 }
 

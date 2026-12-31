@@ -16,6 +16,7 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 491 | With a MIDI output (a synth or a virtual port) plug it in or out while AbleCraft starts. | It shows once in Settings > Link, Tempo & MIDI, and notes reach it. |
 | 444 | (Only if a MIDI output is slow to open, for example a Bluetooth one.) Start AbleCraft. | The outputs are listed and work, even if they took a few seconds. |
 | 1222 | With a drum machine on MIDI clock from AbleCraft, play a click on beat 1 in both, from bar 1 and from bar 5. | Both sound together; the drum machine isn't a clock tick (about 21 ms at 120 BPM) behind. |
+| 1330 | On a MIDI track with MIDI To set to a hardware synth's port, play a chord, hold the sustain pedal and let the keys go; then move the pitch wheel and the mod wheel, and press Stop with the pedal still down. The same through an External Instrument. | The chord rings on with the pedal, the wheels are heard on the synth, and at Stop it is silent. |
 | 1059 | With a drum machine on MIDI clock from AbleCraft, record from bar 1 with a 2-bar count-in. | The drum machine starts at bar 1, not with the count-in. |
 
 ## With a sound card
@@ -76,6 +77,8 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 
 | # | Do this | It passes when |
 |---|---|---|
+| 1335 | Choose a sound card output that offers 24-bit but no 32-bit or float format (`aplay --dump-hw-params -D hw:N /dev/zero` lists them), then record from its input. | It plays and records, with no "unsupported sample format". |
+| 1334 | With an output that runs at 44.1 kHz only, record a stereo input whose own rate is 48 kHz. | The take's left and right are different, as played. |
 | 609 | Install with `sh install.sh`, then double-click a `.ablecraft` file in the file manager. | AbleCraft opens it. |
 | 506 | Start AbleCraft, then open a Set by double-clicking while it runs, with the disk full or the hand-over folder read-only. | The running copy keeps working; the second launch says it couldn't hand the Set over. |
 

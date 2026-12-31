@@ -30,10 +30,12 @@ progress and the Work list of every finding are in [`ISSUES(136).md`](../ISSUES(
 
 **Fix:** Call crate::model::volume_norm / pan_norm in those places and delete the two closures and demo_song3's vol.
 
-### - [ ] 1404. keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042) (Low)
+### - [x] 1404. keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:54 UTC, commit `f6caacae` (Cycle 16 duplicate and filler check)
+- **Fixed:** 2026-12-31 01:48 UTC. `Device::each_inside` beside `each_deep`, used in the six places named and in four more found (the Set's samples in `Song::audio_refs`, sidechain sources, Cycle Blend's analyses, the stress run). The walks that stop early or need the parent stay
+- **To verify:** the whole suite; `grep 'chains.iter().chain(' src` finds only those
 
 `src/app.rs:5033`: The same recursion is at app.rs:8172-8179 (each), missing.rs:41-53 (walk), missing.rs:371-380 (names) and model.rs:4227-4235 (device_uids_deep). Device::each_deep (model.rs:1634) exists only for &mut, so the new test helper patch_tests.rs:41-51 (plugins_of) clones every device just to call it. #1312 covered only the mutable walks. Example: Each new question about nested devices brings another copy; one that forgets kit_returns silently misses the devices on a kit's returns.
 
