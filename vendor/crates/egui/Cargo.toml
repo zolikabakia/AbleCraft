@@ -172,6 +172,10 @@ path = "tests/text_edit_overshoot.rs"
 name = "text_edit_selection_actions"
 path = "tests/text_edit_selection_actions.rs"
 
+[[test]]
+name = "viewport_images"
+path = "tests/viewport_images.rs"
+
 [dependencies.accesskit]
 version = "0.25.0"
 

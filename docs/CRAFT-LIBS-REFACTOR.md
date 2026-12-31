@@ -8,9 +8,10 @@ Written 2026-11-29. A developer document (not a manual chapter: `src/docs.rs` do
 |---|---|
 | Library | **craft-libs** (storytold/craft-libs, "Rust libraries for the Craft Apps", © the ArtCraft Team and the craft-libs contributors, MIT OR Apache-2.0) |
 | Copy | `vendor/craft-libs`: the whole workspace (its `Cargo.toml`, licences, `crates/`, `vendor/`, `docs/`), shallow-cloned from GitHub `main` without its `.git` folder |
-| Commit | `511f4e87a8496798bc666d0bc806b09ba6c2ec20` (2026-12-23 04:31 UTC, "craft-ui: five layouts keep the size they draw (#10750)"), 279 crates. Repinned 2026-12-23 from `0f80623815ed309a4d5931ba722940bbf64dcf93` (2026-12-22 04:52 UTC, "Merge pull request #10449 from dotCooCoo/windows4/aep-guide-document-links", 278 crates), itself repinned 2026-12-22 from `d3625865919f5d5737c812bca7faf667d1168bc5` (2026-12-13, 261 crates), itself repinned 2026-12-13 from `6c7484457b6a65b8f7103bc3415ff5b43f4c415b` (2026-11-29, 248 crates) |
+| Commit | `1de28a0848355c4c7a7ba0b669bb9d325e2f234a` (2026-12-31 20:22 UTC, "Merge pull request #13342 from dotCooCoo/fix/free-wheel-still-pointer"), 316 crates. Repinned 2026-12-31 from `511f4e87a8496798bc666d0bc806b09ba6c2ec20` (2026-12-23 04:31 UTC, 279 crates), itself repinned 2026-12-23 from `0f80623815ed309a4d5931ba722940bbf64dcf93` (2026-12-22 04:52 UTC, "Merge pull request #10449 from dotCooCoo/windows4/aep-guide-document-links", 278 crates), itself repinned 2026-12-22 from `d3625865919f5d5737c812bca7faf667d1168bc5` (2026-12-13, 261 crates), itself repinned 2026-12-13 from `6c7484457b6a65b8f7103bc3415ff5b43f4c415b` (2026-11-29, 248 crates) |
 | Rust | craft-libs needs 1.95 or newer; this machine has 1.99.1 |
-| egui | craft-libs pins **storytold's egui fork at `3825167f…`** and its winit fork at `60d49bec…` in its own `[patch.crates-io]`; AbleCraft's `Cargo.toml` pins the same two (before 2026-12-22: egui `dab3e05b…`; before 2026-12-13: `14c39fed…` and `a517b384…`) |
+| egui | craft-libs pins **storytold's egui fork at `1934b169…`** and its winit fork at `b760984a…` in its own `[patch.crates-io]`; AbleCraft's `Cargo.toml` pins the same two (before 2026-12-31: `3825167f…` and `60d49bec…`; before 2026-12-22: egui `dab3e05b…`; before 2026-12-13: `14c39fed…` and `a517b384…`) |
+| The repin of 2026-12-31 | The whole workspace replaced (no `.git`), from exactly the commit above, 6,939 commits further. 37 crates more: `artcraft-account`, `artcraft-ui`, `barcode`, `ci-root`, `cpio`, `cutout`, `font-instructions`, `guard`, `haptics`, `http-log`, `http-server`, `iso9660`, `libvirt-xml`, `material-document`, `material-nodes`, `memory`, `model-list`, `model-store`, `native-crash`, `osinfo`, `ovf`, `owner-only`, `plugin-ui`, `problem-report`, `qcow2`, `qmp`, `rfb`, `runner`, `scanner`, `ui-contract-tests`, `unix-connect`, `vbox`, `vdi`, `vhd`, `vmdk`, `vmx`, `vt100` (what they mean for AbleCraft: the end of the task list). The egui and winit pins moved (`1934b169`, `b760984a`): fixes for Korean and Persian typing, textures of floating windows, window levels on X11 and the focus cache. New: craft-libs now builds on five third-party crates it changed itself (`linesweeper`, `skrifa`, `simplecss`, `usvg`, `kurbo` in its `vendor/`); Cargo takes a `[patch]` only from the workspace being built, so AbleCraft's `Cargo.toml` names the same five (`craft-pathops` does not compile without its `linesweeper`), and they left `vendor/crates`. The lock file gained craft-libs' `craft-font-instructions`, `craft-http-log`, `craft-owner-only`, `craft-png` and `craft-skrifa`, and `exacl` (access lists on macOS); `zbus` and `zvariant` moved by a patch version; 627 crates in `vendor/crates` now. No API change reached AbleCraft: `src/` is unchanged, the golden sound and theme tests pass, and the screenshots of every view and dialog are the same. The Rust needed stays 1.95. What behaves otherwise on purpose: a settings file cut off by a crash is restored from its backup instead of starting on the defaults; AltGr counts as Ctrl+Alt outside text fields on Windows; Cmd, Ctrl or Alt pressed while a trackpad scroll coasts no longer turns it into a zoom; a day's crash log is held to two files of 512 KiB, without the paths; menus and dialogs in windows of their own have no black corners on Windows. Upstream's FFT is still `pub(crate)`, so `vendor/craft-audio-dsp` stays |
 | The repin of 2026-12-23 | The whole workspace replaced (no `.git`), the egui (`3825167f`) and winit (`60d49bec`) pins unchanged, `cargo vendor` run. One crate more in craft-libs (`font-marks`); the lock file gained 11 packages - craft-libs' own `craft-font-cmap` and, in `vendor/crates` (626 crates there now), `jiff` (with `jiff-core`, `jiff-static`), `time` (with `time-core`, `deranged`, `num-conv`, `powerfmt`, `num_threads`) and `winx`, which craft-i18n and craft-libs' file crates use now. No API change reached AbleCraft: the build, clippy and all 1,060 tests pass, the golden sound and theme tests included. `crates/audio-dsp` is the same as at `0f80623` (only `vendor/craft-audio-dsp`'s two FFT lines differ), and its `fft` is still `pub(crate)` |
 | The repin of 2026-12-22 | Done the same way as the one below: the whole workspace replaced (no `.git`), the egui pin moved to `3825167f` (37 commits: right-to-left menus, screenshot fixes, owned and modal windows on Windows; the winit pin did not move), `cargo vendor` run. The lock file gained 4 packages: craft-libs' own `craft-theme-store` (in `vendor/craft-libs`) and `core_detect`, `encoding_rs` and `multiversion_no_op` (in `vendor/crates`, 616 crates there now). craft-libs now also patches crates of its own in its `vendor/` (`krilla`, `hayro*`, `vello_*`, `skrifa`, `kurbo`); AbleCraft uses none of them, so its `[patch]` does not repeat them. Two API changes reached AbleCraft: craft-keymap's `Trigger` is now keys or a click (`src/menubar.rs` takes `single_chord()`: a menu row shows one key press), and craft-theme split `accent.solid` into `accent.indicator` and `accent.fill`, and `text.on_accent` into `text.on_accent_indicator` and `text.on_accent_fill` (`src/craftui.rs` gives both halves the old colour; without that the theme file would not parse and the craft widgets would fall back to craft-ui's own colours - `craftui::tests::every_theme_makes_a_craft_theme` caught it). Nothing changes on purpose: the build, clippy and all 976 tests pass, the golden sound and theme tests included. Upstream's FFT is still private (`pub(crate) mod fft`), so `vendor/craft-audio-dsp` stays |
 | The repin of 2026-12-13 | The whole workspace replaced (no `.git`); the egui and winit pins moved with it; the lock file gained 21 packages - craft-libs' own `craft-geom`, `craft-pathops`, `craft-texture` and `craft-jsonrpc` (in `vendor/craft-libs`) and 17 that `cargo vendor` put in `vendor/crates` (file watching `notify`, `sysinfo`, `brotli` and their dependencies; 613 crates there now) - and dropped 5 (`vectorcraft-geom`, `vectorcraft-pathops`, `block`, `core-graphics2`, `wayland-protocols-plasma`), so the vectorcraft git source left `.cargo/config.toml`. One API change reached AbleCraft: craft-settings' `LegacyFile` takes a list of paths and parses one slot per path (`src/prefs.rs`). Nothing changes on purpose: the build, clippy and all 794 tests pass, the golden sound and theme tests included. `vendor/craft-audio-dsp` (the copy with its FFT made public) stays at `6c74844`: upstream's FFT is still private |
@@ -1489,7 +1490,8 @@ What CraftLibs has and does not have (checked at `d362586`, again at `0f80623` o
 | Browser list, tags, search field | craft-ui-widgets lists, tables, fields, tabs | later |
 | Control bar buttons and number fields | craft-ui-widgets buttons, `value_drag` | later |
 | Device knobs (other than pan) | none (CraftLibs has a slider and the pan knob only) | stays AbleCraft's drawing |
-| Session clip grid, Arrangement lanes, piano roll, clip and envelope editors, drum pads | none | stays AbleCraft's drawing |
+| Session clip grid, piano roll, step lanes, drum pads | craft-audio `ui::launcher`, `ui::piano_roll`, `ui::step_lane`, `ui::pads` (this row said "none" until 2026-12-31) | on the task list |
+| Arrangement lanes, clip and envelope editors | craft-timeline's, for a video timeline | stays AbleCraft's drawing |
 | Instruments, effects, plug-in hosting | none (the SoundCraft crates) | stays |
 
 ### Step 1 (2026-12-13): level meters
@@ -1806,10 +1808,48 @@ the person decided on 2026-12-23 that a moved effect may sound different, each c
 - **Stays (craft-libs has no equivalent):** CLAP and VST3 hosting (`vendor/soundcraft-clap-host`,
   `vendor/soundcraft-vst3-host`).
 - **Stays for now (craft-libs has no equivalent), 2026-12-29:** the Script window's engine (#1045).
-  CraftLibs at `511f4e8` has no scripting crate, so the Luau engine is AbleCraft's own, on
+  CraftLibs at `1de28a0` has no scripting crate, so the Luau engine is AbleCraft's own, on
   `mlua` with `luau0-src` (vendored in `vendor/crates`). It is written to move: `src/script.rs`
   holds nothing of AbleCraft (the sandbox, the limits, the shared text with who wrote each line,
   the colours) and takes the action names it offers from its caller, so AudioCraft's #883 can
   use the same file, and it can become a craft-libs crate when both apps use it. The window
   (`src/scripteditor.rs`) is drawn like the Console, with egui's text editor; the actions a
   script runs are AbleCraft's MCP tools and commands (`src/scriptview.rs`).
+
+### Added with the repin of 2026-12-31 (`1de28a0`)
+
+The 37 new crates and the crates in use were compared with what AbleCraft still does itself.
+
+- [ ] **Session clip grid: `craft_audio::ui::launcher::ClipLauncher`** (craft-audio's `ui` feature)
+  for `src/session.rs`' grid. Large, and needs the person's decision: another look, and the drags,
+  follow actions and scene columns would have to be fitted. (This document and the README said
+  CraftLibs has no clip grid, piano roll or drum pads. That was wrong: craft-audio has had all of
+  them behind its `ui` feature.)
+- [ ] **Piano roll: `craft_audio::ui::piano_roll::PianoRoll` and `piano_keys::PianoKeys`** for the
+  note editor in `src/detail.rs`. Large: AbleCraft's note chance, velocity ranges, MPE lanes, fold
+  and scale highlight have to be kept.
+- [ ] **Step and velocity lanes: `craft_audio::ui::step_lane::StepLane`; drum pads:
+  `ui::pads::PadGrid`; EQ and filter curves: `ui::response::ResponsePlot`** for the hand-drawn ones
+  in the device panels. Medium each; one per job, starting with the EQ curve.
+- [ ] **The local assistant server: `craft-http-server`'s `read_head`, `read_body` and
+  `write_response`** for the request loop in `src/mcp_live.rs` (`serve`, `Deadline`, `respond`).
+  Medium: today's answers (411, 414, 202, 504 and the bounded read of a refused request) have no
+  match there, so they need a decision or stay ours. Its small helpers can move first.
+- [ ] **Crashes that are no Rust panic: `craft-native-crash`** beside the panic log that
+  `start_logging` (`src/main.rs`) already takes from craft-platform. New for AbleCraft: a plug-in
+  or graphics driver that ends the program would leave a line in the crash log. Small to add, but
+  it installs signal handlers and an exception filter in a program that hosts other makers'
+  plug-ins, so it wants a try-out with real plug-ins on each system first.
+- [ ] **A problem report: `craft-problem-report`** (with `craft_platform::diagnostics`) as Help >
+  Report a Problem: the version, system, sound card and log with private names masked, to copy or
+  save. New for AbleCraft; a feature for the person to ask for.
+- [ ] **Waveform overviews kept on disk: `craft_audio::peak_file`** (feature `peaks`) for the peaks
+  AbleCraft works out again at each load (`src/model.rs`). Medium: where the files live and when
+  they are cleared needs a decision.
+- **No use in AbleCraft:** the accounts, model and runner crates (`artcraft-*`, `model-*`,
+  `runner`), the disk image and virtual machine crates (`cpio`, `iso9660`, `libvirt-xml`, `osinfo`,
+  `ovf`, `qcow2`, `qmp`, `rfb`, `vbox`, `vdi`, `vhd`, `vmdk`, `vmx`, `vt100`), pictures and
+  materials (`barcode`, `cutout`, `material-*`, `scanner`), `haptics`, `guard`, `memory`,
+  `plugin-ui`, `unix-connect`, and the ones craft-libs uses inside (`ci-root`, `font-instructions`,
+  `http-log`, `owner-only`, `ui-contract-tests`). There is still no scripting crate and no plug-in
+  host.

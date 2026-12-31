@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.87"
 name = "zvariant"
-version = "5.15.1"
+version = "5.15.2"
 authors = ["Zeeshan Ali Khan <zeeshanak@gnome.org>"]
 build = false
 autolib = false
@@ -238,7 +238,7 @@ features = ["serde"]
 version = "5.15.0"
 
 [dependencies.zvariant_utils]
-version = "4.2.0"
+version = "4.2.1"
 
 [dev-dependencies.chrono]
 version = "0.4.38"

@@ -8,11 +8,11 @@ comes from another project's folder, from the internet or from a shared Cargo ca
 | AbleCraft's own code | `src/` |
 | The manual, its pictures, the Feature Showcase | `docs/`, `docs/images/`, `demo/` (built into the program) |
 | The borrowed SoundCraft sound engine and plug-in hosts (MIT / Apache-2.0) | `vendor/soundcraft-dsp`, `vendor/soundcraft-clap-host`, `vendor/soundcraft-vst3-host` |
-| Every third-party library, for Windows, Linux and macOS (about 600 crates, including storytold's egui, winit and VectorCraft crates from git) | `vendor/crates/` |
-| craft-libs (storytold, MIT / Apache-2.0): about 20 of its crates are linked in as path dependencies - see `docs/CRAFT-LIBS-REFACTOR.md` | `vendor/craft-libs` (keep the folder whole: its crates take their version and licence from its root `Cargo.toml`) |
+| Every third-party library, for Windows, Linux and macOS (about 630 crates, including storytold's egui and winit from git) | `vendor/crates/` |
+| craft-libs (storytold, MIT / Apache-2.0): about 20 of its crates are linked in as path dependencies - see `docs/CRAFT-LIBS-REFACTOR.md` | `vendor/craft-libs` (keep the folder whole: its crates take their version and licence from its root `Cargo.toml`, and five third-party crates it changed - `linesweeper`, `skrifa`, `simplecss`, `usvg`, `kurbo` - are built from its own `vendor/`, named in `[patch.crates-io]`) |
 | craft-libs' audio maths crate, a copy kept only for its FFT, with a one-line change (`VENDORED.md`) | `vendor/craft-audio-dsp` |
 | The exact versions | `Cargo.lock` |
-| "Use `vendor/crates`, not the internet" (also for the three git sources) | `.cargo/config.toml` |
+| "Use `vendor/crates`, not the internet" (also for the two git sources) | `.cargo/config.toml` |
 
 So building needs no internet:
 

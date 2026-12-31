@@ -268,7 +268,7 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 - **Status:** Open
 - **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
 
-`assets/linux/install.sh:104`: Lines 13 and 15 have the same pattern for `here`. Example: `export CDPATH=.:$HOME` is set and the person runs `sh install.sh --dir Apps`. `cd` prints the path it resolved and `pwd` prints it again, so bin_dir is "/home/x/Apps\n/home/x/Apps". `mkdir -p` makes a folder with a newline in its name, the menu entry's Exec line is split over two lines so AbleCraft doesn't start from the menu, and install.conf remembers only the first line, so a later --remove looks in the wrong folder.
+`assets/linux/install.sh:104`: Lines 13 and 15 have the same pattern for `here`. Example: `export CDPATH=.:$HOME` is set and the person runs `sh install.sh --dir Apps`. `cd` prints the path it resolved and `pwd` prints it again, so bin_dir is "/home/you/Apps\n/home/you/Apps". `mkdir -p` makes a folder with a newline in its name, the menu entry's Exec line is split over two lines so AbleCraft doesn't start from the menu, and install.conf remembers only the first line, so a later --remove looks in the wrong folder.
 
 **Fix:** `unset CDPATH` at the top of the script; the `cd "$(dirname "$0")"` lines in the other scripts are open to the same thing.
 

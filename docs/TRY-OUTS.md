@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can show added).
+Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can show added; the newest CraftLibs).
 
 ## With a MIDI keyboard (Windows)
 
@@ -124,6 +124,21 @@ shows which it is.
 | 1398, 1399 | On GitHub: open a Build run that failed to compile and look at its Summary. Then look at a green run after GitHub updated its runner image. | The failed run's Summary lists each compiler error as an annotation. After an image update the "vendor-cache" step says no cache was found and makes a new one, once. |
 | 1310 | Push to a branch and delete it on GitHub while its Review run is still going. | Its "fix list" issue stays closed. |
 | 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
+
+## The newest CraftLibs (moved to on 2026-12-31)
+
+Tests and pictures show the same as before on Windows and Linux; these need real hardware or
+another system. "CL" is no finding number: these rows go once they have been tried.
+
+| # | Do this | It passes when |
+|---|---|---|
+| CL 1 | On Windows with two screens at different scaling (say 100 % and 150 %): drag the window across, then open Settings, a menu and a device's right-click menu on each. | Text and buttons keep their size, and menus and dialogs open beside what was clicked, without black corners. |
+| CL 2 | On a German, French or similar keyboard on Windows: type @, [ and { with AltGr in a track name, then press AltGr with a letter with no field open. | The characters are typed; outside a field AltGr acts as Ctrl+Alt and plays no note. |
+| CL 3 | On a laptop trackpad or a Magic Mouse: flick the Arrangement and press Ctrl (Cmd on a Mac), Alt or Shift while it still coasts. | It goes on scrolling; it does not start to zoom or change direction. |
+| CL 4 | Open a CLAP and a VST3 plug-in's own window, move and close it, and type in one of its fields. | It behaves as before, and AbleCraft's shortcuts work again once its window is closed. |
+| CL 5 | On a Mac: the menu bar, Cmd shortcuts, the red, yellow and green window buttons, Open and Save, and a Set double-clicked in Finder. | All work as before. |
+| CL 6 | On Linux, once under Wayland and once under X11: move and resize the window, copy and paste text, open a Set, and pull the Mixer out into a window of its own. | All work as before. |
+| CL 7 | Type a track name in Korean, Japanese or Chinese, and take back the last character while it is still being composed. | Only that character goes; the name's other text stays. |
 
 ## Can only be read, not shown
 

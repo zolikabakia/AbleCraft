@@ -139,17 +139,25 @@ opt-level = 3
 opt-level = 3
 
 # craft-libs' interface crates are built against storytold's egui fork (egui 0.37 with additions)
-# and its winit fork; AbleCraft uses the same revisions craft-libs at 0f80623 pins in its own
+# and its winit fork; AbleCraft uses the same revisions craft-libs at 1de28a0 pins in its own
 # workspace [patch], so every craft crate and AbleCraft's own panels share one egui. The sources
 # are vendored in vendor/crates (.cargo/config.toml) like every other crate.
 [patch.crates-io]
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_glow = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "1934b1694837761c72bc078cf4ea737ff24d76aa" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "b760984a9ed185e0ad3458b5f958f03a05a4cc61" }
+# craft-libs' own patched copies of the crates its interface crates draw with, taken from its folder as
+# its workspace does (each one's README.craft.md says what is changed): craft-pathops doesn't build
+# without its linesweeper, and skrifa's stops a Hebrew letter from hanging the window
+linesweeper = { path = "vendor/craft-libs/vendor/linesweeper" }
+skrifa = { path = "vendor/craft-libs/vendor/skrifa" }
+simplecss = { path = "vendor/craft-libs/vendor/simplecss" }
+usvg = { path = "vendor/craft-libs/vendor/usvg" }
+kurbo = { path = "vendor/craft-libs/vendor/kurbo" }

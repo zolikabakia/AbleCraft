@@ -173,7 +173,9 @@ Helpers on craft-libs (from 2026-12-23):
 
 Under the person's decision of 2026-12-23 a device moves when craft-libs has an effect that does
 what it does with every control it has; otherwise it keeps its own design (checked against
-craft-libs `511f4e8`, all 59 effects and the public helper modules):
+craft-libs `511f4e8`, all 59 effects and the public helper modules; at `1de28a0`, 2026-12-31, the
+same effects with the same sound: only tests and lint lines of `audio-dsp` changed, and the golden
+sounds pass unchanged):
 
 | AbleCraft maths | Why it stays |
 |---|---|

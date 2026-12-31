@@ -1,8 +1,8 @@
 # craft-audio-dsp-fft (vendored, modified): craft-libs' audio-dsp, kept only for its FFT
 
 A copy of `crates/audio-dsp` from **craft-libs** (storytold/craft-libs) at commit
-`511f4e87a8496798bc666d0bc806b09ba6c2ec20` (2026-12-23, the commit `vendor/craft-libs` is pinned
-at; upstream's `crates/audio-dsp` is unchanged since `0f80623`, 2026-12-22; first copied at
+`1de28a0848355c4c7a7ba0b669bb9d325e2f234a` (2026-12-31, the commit `vendor/craft-libs` is pinned
+at; since `0f80623`, 2026-12-22, upstream's `crates/audio-dsp` changed only in tests and lint lines; first copied at
 `6c7484457b6a65b8f7103bc3415ff5b43f4c415b`, 2026-11-29), © the ArtCraft Team and the craft-libs
 contributors, with code from FilmCraft and SoundCraft (see `NOTICE`), licensed MIT OR Apache-2.0
 (`LICENSE-MIT`, `LICENSE-APACHE`).

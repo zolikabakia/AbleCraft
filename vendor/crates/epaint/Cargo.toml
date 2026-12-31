@@ -187,6 +187,9 @@ version = "0.1.4"
 features = ["emoji"]
 default-features = false
 
+[dependencies.unicode-script]
+version = "0.5.8"
+
 [dependencies.unicode-segmentation]
 version = "1.13"
 

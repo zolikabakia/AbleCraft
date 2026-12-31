@@ -107,7 +107,7 @@ More in [BUILDING.md](BUILDING.md), including the Linux and macOS packages.
 ## How it's built
 
 AbleCraft is built on **[CraftLibs](https://github.com/storytold/craft-libs)** (vendored whole in
-`vendor/craft-libs`, pinned at commit `511f4e8` of 23 December 2026, with the egui and winit
+`vendor/craft-libs`, pinned at commit `1de28a0` of 31 December 2026, with the egui and winit
 forks it pins; the plan is in [docs/CRAFT-LIBS-REFACTOR.md](docs/CRAFT-LIBS-REFACTOR.md)). CraftLibs gives it its audio maths
 (FFT, filter designs and the filters' processing, the mixer's pan law, and the effects of
 thirteen devices: Phaser, Flanger, Expander / Gate, Maximizer, Ring Mod, Signal Generator, Gain,
@@ -118,14 +118,14 @@ components drawn in AbleCraft's own look: the volume faders and every knob (Craf
 dragging), the level meters, and the buttons, chips, list rows, dividers and title bar of the
 browser, control bar, mixer, device panels and editors (CraftLibs runs their clicks). So screen
 readers find each by its name, with its value or whether it is on. The editing surfaces (clips,
-notes, lanes, automation) keep their own handling: CraftLibs has no clip grid, arrangement lanes
-or piano roll. The devices on CraftLibs' effects keep their controls and saved settings; some
+notes, lanes, automation) keep their own handling for now: CraftLibs has a clip launcher, a piano
+roll and a step lane, with another look and way of editing; moving onto them is on the plan's task list. The devices on CraftLibs' effects keep their controls and saved settings; some
 sound a little different, and what changed in the audio maths, by how much and why (and which
 devices keep their own design because CraftLibs has no match), is in
 [docs/AUDIO-MATHS.md](docs/AUDIO-MATHS.md). The plug-in hosts and the other devices' DSP come from
 the SoundCraft crates of [AudioCraft](https://github.com/zolikabakia/AudioCraft). The Script window's
 language is Luau, run through `mlua` (CraftLibs has no scripting library yet; the engine,
-`src/script.rs`, is kept free of AbleCraft so AudioCraft and later CraftLibs can share it). About 1,400 automated tests
+`src/script.rs`, is kept free of AbleCraft so AudioCraft and later CraftLibs can share it). About 1,650 automated tests
 check the engine, files and interface. Credits are in [ATTRIBUTION.md](ATTRIBUTION.md).
 
 ## Licence

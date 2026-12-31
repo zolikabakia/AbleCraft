@@ -150,6 +150,8 @@ If your PR makes notable changes to Winit's features, please update this section
 * GTK Theme Variant
 * Base window size
 * Setting the X11 parent window
+* `WindowExtX11::release_pointer_grab` lets another connection grab the pointer from a held button.
+* `platform::wayland::Clipboard::start_drag` starts a drag out of a window on Wayland.
 
 ### iOS
 * Get the `UIScreen` object pointer

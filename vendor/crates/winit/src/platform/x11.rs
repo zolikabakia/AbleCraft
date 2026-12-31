@@ -2,6 +2,7 @@
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+use crate::error::ExternalError;
 use crate::event_loop::{ActiveEventLoop, EventLoop, EventLoopBuilder};
 use crate::monitor::MonitorHandle;
 use crate::window::{Window, WindowAttributes};
@@ -137,9 +138,34 @@ impl<T> EventLoopBuilderExtX11 for EventLoopBuilder<T> {
 }
 
 /// Additional methods on [`Window`] that are specific to X11.
-pub trait WindowExtX11 {}
+pub trait WindowExtX11 {
+    /// Gives up the pointer, so another connection can grab it while a button is held.
+    ///
+    /// While a button pressed in the window is held, the X server keeps the pointer grabbed for
+    /// winit's connection, and a grab from another one fails with `AlreadyGrabbed`. A drag out of
+    /// the window (XDND) needs that grab. Call this first; the server has released the pointer
+    /// when it returns.
+    ///
+    /// Once the other connection holds the grab, the window doesn't hear the button's release, so
+    /// the application has to end its own gesture. A cursor that any window has confined with
+    /// [`Window::set_cursor_grab`] is freed too. It is harmless when nothing is grabbed.
+    ///
+    /// Returns [`ExternalError::NotSupported`] on Wayland.
+    fn release_pointer_grab(&self) -> Result<(), ExternalError>;
+}
 
-impl WindowExtX11 for Window {}
+impl WindowExtX11 for Window {
+    fn release_pointer_grab(&self) -> Result<(), ExternalError> {
+        match &self.window {
+            #[cfg(x11_platform)]
+            crate::platform_impl::Window::X(window) => window.release_pointer_grab(),
+            #[cfg(wayland_platform)]
+            crate::platform_impl::Window::Wayland(_) => {
+                Err(ExternalError::NotSupported(crate::error::NotSupportedError::new()))
+            },
+        }
+    }
+}
 
 /// Additional methods on [`WindowAttributes`] that are specific to X11.
 pub trait WindowAttributesExtX11 {

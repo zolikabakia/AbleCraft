@@ -414,7 +414,8 @@ pub(crate) fn open_recovery_in(chosen: Option<PathBuf>, own: PathBuf) -> (Option
 // ---- where the settings are kept: craft-libs' `craft-settings`
 //
 // `config.toml` in AbleCraft's own folder (the same folder as before), written safely with a
-// `config.toml.bak` beside it; a damaged file is moved aside (never lost) and the defaults used;
+// `config.toml.bak` beside it; a damaged file is moved aside (never lost) and the backup's
+// values are used, the defaults only when that can't be read either;
 // a newer AbleCraft's file is shown but not overwritten. On the first start after the move,
 // the old `Preferences.json` is imported once and left where it is (so an older AbleCraft still
 // finds it).

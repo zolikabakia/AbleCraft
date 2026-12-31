@@ -1158,7 +1158,7 @@ mod packaging_tests {
     fn the_program_holds_every_licence() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let text = |f: &str| repo_text(f).unwrap_or_else(|| panic!("{f} is missing"));
-        for f in ["LICENSE", "ATTRIBUTION.md", "assets/fonts/OFL-Inter.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/luau0-src/LICENSE", "vendor/crates/mlua/LICENSE", "vendor/craft-libs/LICENSE-MIT"] {
+        for f in ["LICENSE", "ATTRIBUTION.md", "assets/fonts/OFL-Inter.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/luau0-src/LICENSE", "vendor/crates/mlua/LICENSE", "vendor/craft-libs/LICENSE-MIT", "vendor/craft-libs/vendor/linesweeper/LICENSE-MIT", "vendor/craft-libs/vendor/skrifa/LICENSE-MIT", "vendor/craft-libs/vendor/simplecss/LICENSE-MIT", "vendor/craft-libs/vendor/usvg/LICENSE-MIT", "vendor/craft-libs/vendor/kurbo/LICENSE-MIT"] {
             assert!(LICENCES.contains(text(f).trim()), "{f} isn't in it");
         }
         for d in std::fs::read_dir(root.join("vendor/crates")).unwrap().flatten().filter(|d| d.path().is_dir()) {

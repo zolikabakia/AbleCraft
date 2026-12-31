@@ -2,14 +2,14 @@
 replace-with = "vendored-sources"
 
 # craft-libs' egui and winit forks (Cargo.toml [patch.crates-io]) come from git: vendored too
-[source."git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9"]
+[source."git+https://github.com/storytold/egui.git?rev=1934b1694837761c72bc078cf4ea737ff24d76aa"]
 git = "https://github.com/storytold/egui.git"
-rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+rev = "1934b1694837761c72bc078cf4ea737ff24d76aa"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/storytold/winit.git?rev=60d49bec0ab21a0f085dd0f89587771d42fdeda4"]
+[source."git+https://github.com/storytold/winit.git?rev=b760984a9ed185e0ad3458b5f958f03a05a4cc61"]
 git = "https://github.com/storytold/winit.git"
-rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4"
+rev = "b760984a9ed185e0ad3458b5f958f03a05a4cc61"
 replace-with = "vendored-sources"
 
 [source.vendored-sources]
