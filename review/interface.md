@@ -322,10 +322,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Subtract half the handle's width (7) from the pointer position, or keep the offset where it was grabbed.
 
-### - [ ] 1483. Humanize can silence notes at the edges of a clip (Medium)
+### - [x] 1483. Humanize can silence notes at the edges of a clip (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:14 UTC. Humanize keeps each note in what the clip plays with the same helper. Reverse, beside it, turned a note ringing past the end round at where it stops, pushing the others past the clip's end: it turns at the end now
+- **To verify:** `clippanel::edge_tests::humanize_and_reverse_keep_every_note_playing` (by the buttons)
 
 `src/clippanel.rs:974`: It moves each start by a random amount and only stops it at 0, so a note can land past the clip's end, or before the loop start. Related to #1445 (Quantize) and #1454 (Groove), but in its own code. Example: A looping one-bar clip has a note just before beat 4, with a 1/4 grid and Humanize at 50 %. A push of up to half a beat puts it past `length`, where it never plays. With the loop starting at beat 2, a note on beat 2 pushed earlier is missed on every loop pass.
 

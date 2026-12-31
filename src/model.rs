@@ -2615,6 +2615,62 @@ pub fn clip_start(c: &Clip) -> f64 {
     c.start_marker.clamp(0.0, clip_end(c) - 0.0625)
 }
 
+/// The part of a clip that plays, for the tools that move its notes: one that was heard stays heard.
+/// A note that starts at the clip's end, or before what each pass plays, never sounds (#1445, #1454,
+/// #1483).
+#[derive(Clone, Copy, Debug)]
+pub struct PlaySpan {
+    looping: bool,
+    start: f64,
+    loop_start: f64,
+    end: f64,
+}
+
+impl PlaySpan {
+    pub fn of(c: &Clip) -> Self {
+        let end = clip_end(c);
+        Self { looping: c.looping, start: clip_start(c), loop_start: if c.looping { c.loop_start.clamp(0.0, end - 0.0625) } else { 0.0 }, end }
+    }
+
+    /// The first beat that plays with what is at `at` (the loop; before it, the way in from the Start
+    /// marker), or None when nothing at `at` plays.
+    fn from(&self, at: f64) -> Option<f64> {
+        let e = 1e-9;
+        if at >= self.end {
+            None
+        } else if self.looping && at >= self.loop_start - e {
+            Some(self.loop_start)
+        } else {
+            (at >= self.start - e).then_some(self.start)
+        }
+    }
+
+    /// Where a note at `was` goes when it is moved to `to`: past the end, round to the loop's start,
+    /// as the next pass comes in there, or - in a clip that doesn't loop - just inside it; before what
+    /// plays with it, at its first beat. A note that wasn't heard goes where it is sent.
+    pub fn keep(&self, was: f64, to: f64) -> f64 {
+        let Some(from) = self.from(was) else { return to.max(0.0) };
+        if to < self.end - 1e-9 {
+            return to.max(from);
+        }
+        if self.looping {
+            self.loop_start + (to - self.end).max(0.0).rem_euclid(self.end - self.loop_start)
+        } else {
+            was.max(self.end - 1.0 / 32.0)
+        }
+    }
+
+    /// Whether a note at `at` would play with one at `with`.
+    pub fn plays_with(&self, at: f64, with: f64) -> bool {
+        self.from(with).is_none_or(|from| at >= from)
+    }
+
+    /// `at`, no later than the clip's end.
+    pub fn until(&self, at: f64) -> f64 {
+        at.min(self.end)
+    }
+}
+
 /// Whether a control is a knob (so a mapping's Min and Max mean something).
 pub fn target_has_range(t: MapTarget) -> bool {
     matches!(t, MapTarget::DeviceParam(..) | MapTarget::Volume(_) | MapTarget::Pan(_) | MapTarget::Send(..))
@@ -2696,8 +2752,10 @@ impl PoolGroove {
 /// Notes as they sound with a pool groove: pulled toward the Base grid by Quantize, moved to the
 /// groove's timing by Timing, given the groove's loudness by Velocity, and nudged by Random
 /// (the same nudge every time, so a loop plays the same on each pass); Global Amount scales
-/// Timing, Random and Velocity.
-pub fn groove_notes(notes: &[Note], pg: &PoolGroove, global: f32) -> Vec<Note> {
+/// Timing, Random and Velocity. Each note stays in what the clip plays (`PlaySpan`): one pulled onto
+/// the loop's end, or before its start, was silent on every pass (#1454).
+pub fn groove_notes(c: &Clip, pg: &PoolGroove, global: f32) -> Vec<Note> {
+    let notes = &c.notes;
     let mut out = notes.to_vec();
     let base = pg.base.max(1.0 / 32.0);
     for n in out.iter_mut() {
@@ -2717,6 +2775,10 @@ pub fn groove_notes(notes: &[Note], pg: &PoolGroove, global: f32) -> Vec<Note> {
             n.start = (n.start + r * base * 0.5 * (pg.random * g) as f64).max(0.0);
         }
     }
+    let span = PlaySpan::of(c);
+    for (n, was) in out.iter_mut().zip(notes) {
+        n.start = span.keep(was.start, n.start);
+    }
     out
 }
 
@@ -2731,7 +2793,7 @@ pub fn grooved(song: &Song) -> Song {
     let fix = |c: &mut Clip| {
         if let Some(pg) = c.groove.and_then(|g| pool.get(g)) {
             if !c.notes.is_empty() {
-                c.notes = groove_notes(&c.notes, pg, amt);
+                c.notes = groove_notes(c, pg, amt);
             }
             // a warped audio clip follows the groove's timing: each grid step of its audio
             // plays as far early or late as the groove says
@@ -6515,7 +6577,8 @@ mod routing_tests {
         assert!((grooved(&s).tracks[ti].slots[0].as_ref().unwrap().notes[1].start - 0.25).abs() < 1e-12);
         let mut pg = PoolGroove::new(swing_groove("x", 0.25, 50.0));
         pg.quantize = 1.0;
-        let loose = [Note { pitch: 60, start: 0.27, len: 0.1, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
+        let mut loose = Clip::midi("Loose", [200, 200, 200], 4.0);
+        loose.notes = vec![Note { pitch: 60, start: 0.27, len: 0.1, vel: 90, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
         assert!((groove_notes(&loose, &pg, 1.0)[0].start - 0.25).abs() < 1e-9);
         // Random nudges the same way on every pass
         pg.random = 1.0;

@@ -600,7 +600,7 @@ impl App {
                 if cresp.clicked() && has {
                     let (pool, amt) = (self.song.groove_pool.clone(), self.song.groove_amount);
                     if let Some(pg) = nc.groove.and_then(|g| pool.get(g)) {
-                        nc.notes = crate::model::groove_notes(&nc.notes, pg, amt);
+                        nc.notes = crate::model::groove_notes(nc, pg, amt);
                         nc.groove = None;
                         *changed = true;
                     }
@@ -969,9 +969,11 @@ impl App {
             if hb.clicked() {
                 let mut st = seed();
                 let amt = hz as f64 / 100.0 * self.pr_grid;
+                let span = crate::model::PlaySpan::of(nc);
                 for &i in &tgt {
                     let d = (rnd(&mut st) * 2.0 - 1.0) * amt;
-                    nc.notes[i].start = (nc.notes[i].start + d).max(0.0);
+                    // (kept in what the clip plays: past its end or before its loop it was silent - #1483)
+                    nc.notes[i].start = span.keep(nc.notes[i].start, nc.notes[i].start + d);
                     let dv = ((rnd(&mut st) * 2.0 - 1.0) * 12.0 * hz as f64 / 100.0) as i32;
                     nc.notes[i].vel = (nc.notes[i].vel as i32 + dv).clamp(1, 127) as u8;
                 }
@@ -982,10 +984,14 @@ impl App {
             let rv = flat_btn(ui, Rect::from_min_size(pos2(lx, y), vec2(half, 16.0)), Id::new("cp_rev"), "Reverse", false, true);
             if rv.clicked() && !tgt.is_empty() {
                 let lo = tgt.iter().map(|&k| nc.notes[k].start).fold(f64::INFINITY, f64::min);
-                let hi = tgt.iter().map(|&k| nc.notes[k].start + nc.notes[k].len).fold(0.0, f64::max);
+                // (a note ringing on past the clip's end is turned round at the end: from where it
+                // stops, the others were pushed past the clip's end, silent)
+                let span = crate::model::PlaySpan::of(nc);
+                let end = |n: &Note| span.until(n.start + n.len).max(n.start);
+                let hi = tgt.iter().map(|&k| end(&nc.notes[k])).fold(0.0, f64::max);
                 for &i in &tgt {
                     let n = &mut nc.notes[i];
-                    n.start = lo + (hi - (n.start + n.len));
+                    n.start = lo + (hi - end(n));
                 }
                 *changed = true;
             }
@@ -1837,5 +1843,147 @@ mod greyed_button_tests {
     fn a_greyed_out_button_takes_no_click_and_reads_disabled() {
         assert_eq!(click_set(true), (true, false), "enabled: it clicks and reads enabled");
         assert_eq!(click_set(false), (false, true), "greyed out: no click, and disabled in the tree");
+    }
+}
+
+/// The tools that move notes keep each one in what the clip plays (`crate::model::PlaySpan`).
+#[cfg(test)]
+mod edge_tests {
+    use crate::app::App;
+    use crate::model::{ArrClip, Clip, Note, PoolGroove, TrackKind};
+    use egui::Id;
+
+    fn note(pitch: u8, start: f64, len: f64) -> Note {
+        Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }
+    }
+
+    /// An eight-beat clip on the Arrangement, looped from beat 4 or not at all, with these notes.
+    fn with(looping: bool, notes: &[(u8, f64, f64)]) -> (App, usize) {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+        (c.looping, c.loop_start) = (looping, if looping { 4.0 } else { 0.0 });
+        c.notes = notes.iter().map(|n| note(n.0, n.1, n.2)).collect();
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
+        app.song.fix();
+        app.pr_grid = 0.25;
+        (app, t)
+    }
+
+    /// Button `id` of the clip panel, clicked.
+    fn click(app: &mut App, t: usize, id: Id) {
+        let mut h = crate::testui::shown_clip(app, t, 0);
+        h.ctx.data_mut(|d| d.insert_temp(Id::new(("clipsec", "transform")), true));
+        h.click_id(id, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        app.finish_edit();
+    }
+
+    /// Transform tool `name` with the settings `vals`, by its button.
+    fn transform(app: &mut App, t: usize, name: &str, vals: &[i32]) {
+        let k = crate::transform::TRANSFORMS.iter().position(|x| x.name == name).unwrap() as i32;
+        let c = &mut app.song.tracks[t].arrangement[0].clip;
+        c.tool_set("tf", vec![k + 1]);
+        c.tool_set(&format!("tf:{name}"), vals.to_vec());
+        click(app, t, Id::new(("toolgo", "tf")));
+    }
+
+    fn clip(app: &App, t: usize) -> &Clip {
+        &app.song.tracks[t].arrangement[0].clip
+    }
+
+    fn starts(app: &App, t: usize) -> Vec<f64> {
+        clip(app, t).notes.iter().map(|n| (n.start * 1000.0).round() / 1000.0).collect()
+    }
+
+    /// Quantize - the tool and the command - with a downbeat played early, and Strum with a chord
+    /// near the end: every note still plays, on the loop's next pass, or in a clip played once just
+    /// before its end (#1445).
+    #[test]
+    fn quantize_and_strum_keep_every_note_playing() {
+        let last = 8.0 - 1.0 / 32.0;
+        for looping in [true, false] {
+            for tool in [true, false] {
+                let (mut app, t) = with(looping, &[(60, 7.95, 0.2), (62, 5.05, 0.2)]);
+                if tool {
+                    transform(&mut app, t, "Quantize", &[1, 100, 0]);
+                } else {
+                    app.view = crate::app::View::Arrange;
+                    app.sel.set_clip(Some(crate::app::ClipSel::Arr(t, 0)));
+                    app.quantize_selected();
+                }
+                assert_eq!(starts(&app, t), [if looping { 4.0 } else { (last * 1000.0f64).round() / 1000.0 }, 5.0], "loop {looping}, the tool {tool}");
+            }
+            let (mut app, t) = with(looping, &[(60, 7.75, 1.0), (64, 7.75, 1.0), (67, 7.75, 1.0), (71, 7.75, 1.0)]);
+            transform(&mut app, t, "Strum", &[250, 0]);
+            if looping {
+                assert_eq!(starts(&app, t), [7.75, 4.0, 4.25, 4.5]);
+            }
+            let heard = crate::editops::arr_clip_notes(&app.song.tracks[t].arrangement[0]);
+            assert_eq!([60, 64, 67, 71].map(|p| heard.iter().any(|n| n.pitch == p)), [true; 4], "loop {looping}: the chord's notes");
+        }
+        // a note that wasn't heard - in the clip's start, cut off by Start - goes where it is sent
+        let (mut app, t) = with(false, &[(60, 1.05, 0.2)]);
+        app.song.tracks[t].arrangement[0].clip.start_marker = 2.0;
+        transform(&mut app, t, "Quantize", &[1, 100, 0]);
+        assert_eq!(starts(&app, t), [1.0]);
+        // and Ornament puts no grace note before the first beat of the loop, where it never plays
+        let (mut app, t) = with(true, &[(60, 4.0, 0.5), (62, 5.0, 0.5)]);
+        transform(&mut app, t, "Ornament", &[60, 0, 60]);
+        assert_eq!(starts(&app, t).len(), 3, "a grace note for beat 5 alone: {:?}", starts(&app, t));
+    }
+
+    /// A groove, as the clip plays and written in with Commit (#1454).
+    #[test]
+    fn a_groove_keeps_every_note_playing() {
+        let straight = || crate::library::groove_from_notes("Straight 8ths", &[], 0.5);
+        let mut pg = PoolGroove { groove: crate::library::GrooveFile { timing: vec![0.0], grid: 0.5, ..straight() }, base: 0.5, quantize: 0.0, timing: 1.0, random: 0.0, velocity: 0.0 };
+        // one played early for the loop's next downbeat
+        let (mut app, t) = with(true, &[(60, 7.9, 0.4)]);
+        app.song.groove_amount = 1.0;
+        app.song.groove_pool = vec![pg.clone()];
+        app.song.tracks[t].arrangement[0].clip.groove = Some(0);
+        app.song.tempo = 120.0;
+        let synth = app.song.device("duo_synth").unwrap();
+        app.song.tracks[t].devices = vec![synth];
+        app.song.fix();
+        let (data, _) = crate::engine::render_track(&app.song, t, 8_000).unwrap();
+        // (half a second a beat; the pass from beat 8 starts with it)
+        let peak = |from: usize, to: usize| data[from * 2..to * 2].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak(8 * 4_000 + 200, 8 * 4_000 + 1_600) > 0.01, "the grooved note sounds on the next pass");
+        click(&mut app, t, Id::new("cp_commit"));
+        assert_eq!((starts(&app, t), clip(&app, t).groove), (vec![4.0], None));
+        // the loop's first note, moved by Random: never before the loop
+        pg.random = 1.0;
+        pg.timing = 0.0;
+        let mut moved = false;
+        for k in 0..12 {
+            let (mut app, t) = with(true, &[(60 + k, 4.0, 0.4), (48, 7.99, 0.4)]);
+            app.song.groove_amount = 1.0;
+            app.song.groove_pool = vec![pg.clone()];
+            app.song.tracks[t].arrangement[0].clip.groove = Some(0);
+            click(&mut app, t, Id::new("cp_commit"));
+            let s = starts(&app, t);
+            assert!(s.iter().all(|s| (4.0..8.0).contains(s)), "{s:?}");
+            moved |= s[0] != 4.0;
+        }
+        assert!(moved, "Random moved some");
+    }
+
+    /// Humanize, and Reverse with a note ringing past the end (#1483).
+    #[test]
+    fn humanize_and_reverse_keep_every_note_playing() {
+        for looping in [true, false] {
+            let (mut app, t) = with(looping, &(0..24).map(|k| (60 + k, if k % 2 == 0 { 7.99 } else { 4.0 }, 0.2)).collect::<Vec<_>>());
+            app.pr_grid = 4.0;
+            click(&mut app, t, Id::new("cp_hum"));
+            let s = starts(&app, t);
+            let from = if looping { 4.0 } else { 0.0 };
+            assert!(s.iter().all(|s| (from..8.0).contains(s)), "loop {looping}: {s:?}");
+            assert!(s.iter().any(|s| ![4.0, 7.99].contains(s)), "it moved them");
+        }
+        let (mut app, t) = with(false, &[(60, 0.0, 0.5), (62, 7.0, 3.0)]);
+        click(&mut app, t, Id::new("cp_rev"));
+        assert_eq!(starts(&app, t), [7.5, 0.0]);
     }
 }

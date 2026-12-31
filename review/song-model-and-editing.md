@@ -7,19 +7,23 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 1445. The Quantize note tool can silence notes near the end of a clip (Medium)
+### - [x] 1445. The Quantize note tool can silence notes near the end of a clip (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:14 UTC. one helper, `model::PlaySpan`, keeps a note that was heard in what the clip plays: past the end it goes round to the loop's start (or, played once, just inside the end), before the loop to its first beat. Used by the Quantize tool, the Quantize command and Strum; Ornament leaves out a grace note that would never play. Looked at every tool that moves notes: Stretch and a drag by hand go where they are sent, Recombine, Time Warp and Glue stay inside, recording with quantization already went round
+- **To verify:** `clippanel::edge_tests::quantize_and_strum_keep_every_note_playing` (by the panel's button and the command)
 
 `src/transform.rs:164`: A note that rounds up to the clip's end gets a start equal to `c.length`, and the engine never plays a note that starts there (`nt.start >= l` in `emit_notes`). Strum (line 105) pushes chord notes past the end in the same way. Example: A looped 4-beat clip was recorded with the next downbeat played slightly early, at beat 3.95. Quantize to 1/16 at 100 % moves it to 4.0 and it is no longer heard. Likewise, a four-note chord at beat 3.75 strummed with Spread 250 has its second note at 4.0 and the rest later, so only one note sounds.
 
 **Fix:** Wrap or clamp the new start so it stays inside the clip, and check the plain Quantize in `src/app.rs` (`quantize_selected`), which rounds the same way.
 
-### - [ ] 1454. A Groove Pool groove can silence a clip's last or first note on every loop pass (Medium)
+### - [x] 1454. A Groove Pool groove can silence a clip's last or first note on every loop pass (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:14 UTC. `groove_notes` takes the clip and keeps each note in what it plays with the same helper, so the clip as heard, Commit, Consolidate and exports all have it
+- **To verify:** `clippanel::edge_tests::a_groove_keeps_every_note_playing` (rendered, and by the Commit button)
 
 `src/model.rs:2736`: `grooved` stores the moved notes without regard to the clip's loop: a note pulled to or past the loop end, or before the loop start, is skipped by `emit_notes` (engine.rs:5576, `nt.start >= l || nt.start < from`), and `arr_clip_notes` drops it from Consolidate too. Example: A looping 4-beat clip has a note played slightly early for the next downbeat, at beat 3.9, and gets the built-in 'Straight 8ths' groove (Timing 100 %). `apply_groove` moves it to 4.0, the loop end, so it never sounds. Likewise, with a loop start at beat 4, a note at 4.0 that Random moves to 3.98 is missing from every pass.
 

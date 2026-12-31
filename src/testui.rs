@@ -170,6 +170,15 @@ impl Harness {
         self.frame(vec![], view);
     }
 
+    /// The view drawn twice (what the first frame measures, the next one uses), then a click - or a
+    /// right-click - on the widget with this id.
+    pub fn click_id(&mut self, id: egui::Id, secondary: bool, view: &mut impl FnMut(&mut egui::Ui)) {
+        self.frame(vec![], view);
+        self.frame(vec![], view);
+        let r = self.rect_of(id).unwrap_or_else(|| panic!("no widget {id:?} on screen"));
+        self.click(r.center(), secondary, view);
+    }
+
     /// Clicks the widget labelled `label`; false when none was drawn.
     pub fn click_label(&mut self, label: &str, view: &mut impl FnMut(&mut egui::Ui)) -> bool {
         let Some(r) = self.find(label) else { return false };

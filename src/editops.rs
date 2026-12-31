@@ -383,7 +383,7 @@ impl Track {
             let c = match c.clip.groove.and_then(|g| pool.get(g)).filter(|_| !one_groove && !c.clip.notes.is_empty()) {
                 Some(pg) => {
                     let mut g = c.clone();
-                    g.clip.notes = crate::model::groove_notes(&c.clip.notes, pg, amount);
+                    g.clip.notes = crate::model::groove_notes(&c.clip, pg, amount);
                     grooved = g;
                     &grooved
                 }
@@ -1394,7 +1394,7 @@ mod tests {
         t.arrangement = vec![ArrClip::new(0.0, 2.0, a.clone()), ArrClip::new(2.0, 2.0, b)];
         let c = t.midi_range_clip(0.0, 4.0, &pool, 1.0).expect("a clip");
         assert_eq!(c.groove, None, "one clip has no groove: none for the new clip");
-        let swung = crate::model::groove_notes(&a.notes, &pool[0], 1.0);
+        let swung = crate::model::groove_notes(&a, &pool[0], 1.0);
         assert!((swung[1].start - 0.25).abs() > 1e-3, "the groove moves the off-beat sixteenth");
         let starts: Vec<f64> = c.notes.iter().map(|n| n.start).collect();
         for (k, n) in swung.iter().enumerate() {
@@ -1608,7 +1608,7 @@ mod tests {
         c.notes = (0..32).map(|k| Note { pitch: 60, start: k as f64 * 0.25, len: 0.1, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
         t.arrangement = vec![ArrClip::new(0.0, 8.0, c)];
         let heard = |c: &Clip| match c.groove {
-            Some(g) => crate::model::groove_notes(&c.notes, &pool[g], 1.0),
+            Some(g) => crate::model::groove_notes(c, &pool[g], 1.0),
             None => c.notes.clone(),
         };
         for (at, keeps) in [(1.0, true), (0.25, false)] {

@@ -93,6 +93,7 @@ fn strum(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     // each chord's notes start one after another, low to high (or high to low)
     let gap = v[0] as f64 / 1000.0;
     let down = v[1] == 1;
+    let span = crate::model::PlaySpan::of(c);
     let mut n = 0;
     for g in chord_groups(c, tgt) {
         let mut g = g;
@@ -102,7 +103,8 @@ fn strum(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         for (k, &i) in g.iter().enumerate() {
             let shift = gap * k as f64;
             let note = &mut c.notes[i];
-            note.start += shift;
+            // (kept in what the clip plays: a chord near its end was strummed past it, silent - #1445)
+            note.start = span.keep(note.start, note.start + shift);
             note.set_len((note.len - shift).max(0.03));
             n += 1;
         }
@@ -157,9 +159,10 @@ fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let g = STEPS.get(v[0] as usize).map(|s| s.1).unwrap_or(0.25);
     let amt = v[1] as f64 / 100.0;
     let ends = v[2] == 1;
+    let span = crate::model::PlaySpan::of(c);
     for &i in tgt {
         let Some(n) = c.notes.get_mut(i) else { continue };
-        let end = n.start + n.len;
+        let (was, end) = (n.start, n.start + n.len);
         let s = (n.start / g).round() * g;
         n.start += (s - n.start) * amt;
         if ends {
@@ -169,6 +172,8 @@ fn quantize(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         }
         // (only the starts: each note keeps its length, as with Quantize - keeping its end left a short
         // note moved later next to nothing - #1252)
+        // (and in what the clip plays: one rounded up to its end was silent - #1445)
+        n.start = span.keep(was, n.start);
     }
     format!("Quantized {} notes to {}", tgt.len(), STEPS.get(v[0] as usize).map(|s| s.0).unwrap_or("1/16"))
 }
@@ -232,12 +237,14 @@ fn ornament(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
         _ => -2,
     };
     let vel = v[2] as f32 / 100.0;
+    let span = crate::model::PlaySpan::of(c);
     let mut added = vec![];
     let mut full = false;
     for &i in tgt {
         let n = c.notes[i];
-        // (a switched-off note gets no grace note: only that would be heard - #1113)
-        if n.start < gap || n.off {
+        // (a switched-off note gets no grace note: only that would be heard - #1113; nor does one
+        // at the first beat that plays: the grace note before it never would)
+        if n.start < gap || n.off || !span.plays_with(n.start - gap, n.start) {
             continue;
         }
         // (up to MAX_GEN_NOTES in the clip, as every generator - #1040)

@@ -4720,7 +4720,7 @@ impl App {
                     let l = clip.length.max(0.25);
                     // (where the clip is in itself: its start marker and loop count - the
                     // elapsed time alone put notes elsewhere, or where they're never heard - #544)
-                    let start = crate::model::clip_pos(clip, (clock0 - ps.origin).max(0.0)).min(l - 1.0 / 64.0).max(0.0);
+                    let start = crate::model::clip_pos(clip, (clock0 - ps.origin).max(0.0)).min(crate::model::clip_end(clip) - 1.0 / 64.0).max(0.0);
                     let len = len.min(l);
                     let at = (*uid, ps.slot);
                     if !self.overdub {
@@ -6802,9 +6802,12 @@ impl App {
         }
         if let Some(c) = self.sel.clip().and_then(|c| self.clip_mut(c)) {
             let mut any = false;
+            let span = crate::model::PlaySpan::of(c);
             for (i, n) in c.notes.iter_mut().enumerate() {
                 if sel.is_empty() || sel.contains(&i) {
-                    let to = (n.start / g).round() * g;
+                    // (never out of what the clip plays: one played early for the next downbeat went
+                    // onto the clip's end, silent - #1445)
+                    let to = span.keep(n.start, (n.start / g).round() * g);
                     any |= crate::model::moved(&mut n.start, to);
                 }
             }

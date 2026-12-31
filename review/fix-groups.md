@@ -256,11 +256,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
-- #1445 (Medium): The Quantize note tool can silence notes near the end of a clip
-- #1454 (Medium): A Groove Pool groove can silence a clip's last or first note on every loop pass
+- #1445 (Medium - fixed, not yet verified): The Quantize note tool can silence notes near the end of a clip
+- #1454 (Medium - fixed, not yet verified): A Groove Pool groove can silence a clip's last or first note on every loop pass
 - #1462 (Low): Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop
 - #1465 (Medium - fixed, not yet verified): A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement
-- #1483 (Medium): Humanize can silence notes at the edges of a clip
+- #1483 (Medium - fixed, not yet verified): Humanize can silence notes at the edges of a clip
 - #1484 (Medium - fixed, not yet verified): With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length
 
 ## 82. Voices, tails and state in devices (3 Medium, 1 Low)
