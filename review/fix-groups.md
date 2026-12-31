@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(120).md`](../ISSUES(120).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(136).md`](../ISSUES(136).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 00:46 UTC: every finding of `ISSUES(120).md` in its group.
+As of 2026-12-31 00:54 UTC: every finding of `ISSUES(136).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (5 High, 8 Medium, 5 Low)
+## 2. Release packaging (5 High, 9 Medium, 5 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -32,6 +32,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
+- #1400 (Medium): The Linux packages can carry a version that the program inside doesn't have
 
 ## 46. Imported and collected files (1 High)
 
@@ -63,12 +64,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
 - #1375 (Medium): A track the person named themselves can be renamed when something is dropped on it
 
-## 1. CI workflows (2 Low)
+## 1. CI workflows (2 Medium, 2 Low)
 
 **Shared fix:** Tidy `build.yml`/`review.yml`: permissions, concurrency, pinned versions, honest reports.
 
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
+- #1398 (Medium): When a GitHub build fails on a compile error, the "Errors" annotation leaves out the error itself and its file and line
+- #1399 (Medium): A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name
 
 ## 5. Audio thread: allocations, locks, thread starts and panics (1 Medium)
 
@@ -294,3 +297,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1387 (Medium): Splitting a note exactly on a step in its expression gives the right half the wrong curve
 - #1395 (Medium): Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are
+
+## 90. Copies and stranded comments (13 Low)
+
+**Shared fix:** One helper for each copy; each comment above what it describes.
+
+- #1401 (Low): The doc comment on port() describes the struct Out below it
+- #1402 (Low): In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632)
+- #1403 (Low): The new volume_norm (825) and pan_norm (830) give names to formulas that are still written out elsewhere
+- #1404 (Low): keep_leaving_patches adds another hand-written read-only walk through rack chains and kit returns (5033-5042)
+- #1405 (Low): The Auto Pan display works out the bar length at the playhead from sig_at (733 and 735: `num as f64 * 4.0 / den.max(1) as f64`), although Song::bar_info (model.rs:3361) already returns the length of the bar a beat falls in, with the same 1e-9 tolerance at a signature change
+- #1406 (Low): The lowest and highest pitch of the picked notes is folded by the same expression in three places: clippanel.rs:867 (new, Pitch box), detail.rs:2579 (new, note drag) and detail.rs:2759 (arrow keys): `fold((127, 0), /(l, h), n/ (l.min(n.pitch as i32), h.max(n.pitch as i32)))`
+- #1407 (Low): The new test dropping_several_files_keeps_them_all declares `struct Dropped(PathBuf)` with its egui::DroppedFile impl (13446-13456), line for line the one inside a_dropped_set_asks_before_it_opens (12520-12530)
+- #1408 (Low): overflow_tests gained the helpers shown() (940-956) and reach() (963-972), but the older test in the same module still writes both out. a_twelve_chain_rack_lets_the_last_chain_and_device_be_picked builds and draws the same rack on an Audio track in a 1600x300 harness (894-911) and has two click-the-arrow-until-drawn loops. an_extracted_chain_stays_off_or_soloed (new, 862-872) and the new Auto Pan test in devview.rs (794-802) repeat the same 'devices on the track, select it, Devices panel, harness, two frames' set-up
+- #1409 (Low): clip() (32-36) and set() (39-51) repeat clip() and set() of engine.rs's cycle14_tests (11207-11211 and 11214-11225): the same note literal, and the same 120 BPM Set with n duo_synth MIDI tracks
+- #1410 (Low): The latest run wrote the primary-button event by hand 7 more times: ride.rs:266, arrange.rs:3909 and 4023, clippanel.rs:1524 and 1652, rackview.rs:1015 and 1048
+- #1411 (Low): Three clip panel tests write out the same way of showing an Arrangement clip in a 1500x1400 harness: 1507-1515 (new, #1255), 1642-1650 (new, #1293) and 1684-1692 (new, #1299): finish_edit, sel.set_clip(Arr(t, i)), detail = Clip, show_detail = true, Harness::new(1500.0, 1400.0), then the detail view drawn
+- #1412 (Low): Two tests append a smpl chunk to a WAV file and correct its RIFF length with the same lines: 795 and 802-807 (a_wavs_own_loop_is_played) and 859 and 862-867 (new, a_samples_own_root_and_the_key_tracking_are_heard)
+- #1413 (Low): One line looks up `crate::fx::info("stereo_utility").unwrap().params[0]` four times to choose the control's other end, after line 265 has looked it up already

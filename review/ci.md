@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(120).md`](../ISSUES(120).md).
+progress and the Work list of every finding are in [`ISSUES(136).md`](../ISSUES(136).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -75,3 +75,12 @@ the Rust install or the cache step fails, the annotation reads
 `src/main.rs:896`: GitHub's jobs set CARGO_TERM_COLOR=always, so Cargo's colour codes stand between "Compiling" and the crate's name, which the test looks for in one piece. Example: Build run 52865857142 (commit fd7e4dc7) failed in the tests of ubuntu-22.04 and ubuntu-24.04, so no release was made.
 
 **Fix:** Run Cargo in the test with CARGO_TERM_COLOR=never.
+
+### - [ ] 1399. A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:56 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`tools/ci-cache.sh:18`: Only `$ImageOS` goes into the key, which names the system family (such as win25 or macos15) and not the image's version, while Luau and other C/C++ code in vendor/ is built with the image's own compiler. Example: GitHub updates the Visual Studio tools or Xcode in windows-latest or macos-15 without changing ImageOS. The job restores C++ objects built by the other compiler version. If they came from a newer one, as can happen while images roll out, linking can fail with unresolved C++ library symbols, or a recorded Xcode library path no longer exists. The cache counts as a hit, so it is never saved again, and every run fails until vendor/, Rust or the script changes.
+
+**Fix:** Add `$ImageVersion` to the key, or the C/C++ compiler's version if a new cache per image is too many; check that the caches still fit GitHub's 10 GB.
