@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -253,14 +253,3 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/ablecraft-setup.iss:156`: CurStepChanged deletes the old program, but the old `AbleCraft.Set` registry command and the desktop shortcut are rewritten only when their tasks are ticked this time. Example: The first install has 'Open .ablecraft Sets with AbleCraft' and the desktop shortcut ticked. The update picks a new folder and the person unticks both. The old ablecraft.exe is deleted, while HKCU\Software\Classes\AbleCraft.Set\shell\open\command and the shortcut still name it, so both fail with a missing program.
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
-
-### - [x] 1400. The Linux packages can carry a version that the program inside doesn't have (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:56 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 02:43 UTC. The script asks the program for its version and stops with "build first" when it isn't the one being packed
-- **To verify:** `an_older_build_isnt_packed_as_a_new_version`
-
-`tools/package-appimage.sh:18`: The script takes the version from the Git history when it runs, but it packs a program built earlier by build-linux.sh and never compares the two (the macOS and Windows scripts build first). Example: A person builds at commit 1500, commits or pulls 10 more, then runs `sh tools/package-appimage.sh`. It makes AbleCraft-1.0.1510 packages holding program 1.0.1500. The tar.gz's VERSION file says 1.0.1510, so install.sh records that, and the real 1.0.1510 is later offered as "installed already. Install it again?".
-
-**Fix:** Compare `$VERSION` with what `"$BIN" --version` prints and stop with "build first" when they differ.

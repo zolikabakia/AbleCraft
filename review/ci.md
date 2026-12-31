@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -51,25 +51,3 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/review.yml:100`: The delete run has its own concurrency group, so it doesn't stop a review of that branch still running, and that review then reopens or creates the issue without checking that the branch exists. Example: Someone pushes to a branch and deletes it a minute later. close-branch-list closes the issue within seconds. The review job, still in clippy, finishes minutes later and runs `gh issue reopen` (or `gh issue create`), so a list for a branch that no longer exists stays open for good.
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
-
-### - [x] 1322. The test a_kept_build_spares_vendor_and_never_ablecraft fails on every GitHub test job (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
-- **Fixed:** 2026-12-31 00:14 UTC. The test runs Cargo with `CARGO_TERM_COLOR=never`.
-- **To verify:** `packaging_tests::a_kept_build_spares_vendor_and_never_ablecraft` in GitHub's own test jobs; here it failed with `CARGO_TERM_COLOR=always` before the change and passes after it
-
-`src/main.rs:896`: GitHub's jobs set CARGO_TERM_COLOR=always, so Cargo's colour codes stand between "Compiling" and the crate's name, which the test looks for in one piece. Example: Build run 52865857142 (commit fd7e4dc7) failed in the tests of ubuntu-22.04 and ubuntu-24.04, so no release was made.
-
-**Fix:** Run Cargo in the test with CARGO_TERM_COLOR=never.
-
-### - [x] 1399. A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:56 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 02:43 UTC. The runner image's version is part of the cache's key beside its name
-- **To verify:** `a_kept_build_spares_vendor_and_never_ablecraft`; on GitHub: `docs/TRY-OUTS.md`
-
-`tools/ci-cache.sh:18`: Only `$ImageOS` goes into the key, which names the system family (such as win25 or macos15) and not the image's version, while Luau and other C/C++ code in vendor/ is built with the image's own compiler. Example: GitHub updates the Visual Studio tools or Xcode in windows-latest or macos-15 without changing ImageOS. The job restores C++ objects built by the other compiler version. If they came from a newer one, as can happen while images roll out, linking can fail with unresolved C++ library symbols, or a recorded Xcode library path no longer exists. The cache counts as a hit, so it is never saved again, and every run fails until vendor/, Rust or the script changes.
-
-**Fix:** Add `$ImageVersion` to the key, or the C/C++ compiler's version if a new cache per image is too many; check that the caches still fit GitHub's 10 GB.

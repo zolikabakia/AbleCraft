@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
+progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -111,141 +111,10 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [x] 1320. After a time signature change the control bar's song position and loop start fields count every bar as long as the first one, so they show and set other bars than the ruler (Medium)
+### - [ ] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
-- **Fixed:** 2026-12-31 01:04 UTC. The position and loop start fields read, drag and take typed values in the ruler's bars (`Bars::Place` in controlbar.rs), through one pair of conversions on the Set: `Song::bar_of` (beat to bar) and `Song::bar_beat` (bar to beat), with `Song::bbs` for bar, beat and sixteenth. Looked through every `bar_len()` in src/: the time selection's and a comp's status lines, a locator's Edit title, where an imported MIDI file's clips end in the Arrangement, and how recorded clips grow use them now too; what is left are lengths, the grid's choices, session clips and Network Sync's quantum
-- **To verify:** `bars_tests::the_control_bar_counts_the_rulers_bars` (both fields: shown, typed by part and whole, dragged), `bars_tests::bars_and_beats_turn_into_each_other`
-
-`src/controlbar.rs:343`: Example: 4/4 changes to 3/4 at beat 4. The ruler's bar 3 begins at beat 7, but with the insert marker there the position reads 2. 4. 1, and typing 3 into it goes to beat 8, beside the bar line.
-
-**Fix:** Show and read these two places through Song::bar_info (bar number, start and length), as the ruler does; only the loop's length may go on counting plain bars. Found by reading (lines 674 and 760 pass song.bar_len() to bbs_field), not tried.
-
-### - [x] 1323. No test covers the rule that keeps bar lines and steps "no nearer than a sixteenth" in GridLines::apart (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:14 UTC, commit `fd7e4dc7` (Cycle 15 second validation and GitHub build 52865857142)
-- **Fixed:** 2026-12-31 01:04 UTC. A test with a signature change that leaves a last step of an eighth of a sixteenth: the step, and the loop's end dragged against its start
-- **To verify:** `bars_tests::a_last_short_step_is_passed_over` (fails with the rule taken out of `GridLines::apart`)
-
-`src/arrange.rs:1`: The bar line tests of #1282 pass with that part taken out. Example: Someone simplifies the rule away; snapping then stops at two places a hair apart and no test tells.
-
-**Fix:** Add a case with a signature change that leaves a last step shorter than a sixteenth, and see it fail without the rule.
-
-### - [x] 1357. Showing a frozen track copies all its devices every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:34 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:48 UTC. The view reads the frozen track's devices where they are
-- **To verify:** `missing::portable_tests::a_frozen_tracks_view_copies_no_patch` (a 4 MB patch, the largest piece of memory a frame asks for)
-
-`src/missing.rs:471`: `frozen_chain_view` clones the whole device list, with plug-in patches and zones, only to draw its rows. The project's review rules forbid big copies each frame. Example: Select a frozen track with a plug-in whose saved patch is several MB. Every repaint copies those megabytes, and the window stutters while the track is shown.
-
-**Fix:** Collect the few fields the rows need from a borrow.
-
-### - [x] 1370. MIDI notes played during the count-in are recorded into the song, although recording should only start at the marker (audio takes skip the count-in) (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. A key played in the count-in is counted from the count-in's end: let go before it, it isn't recorded; held into the song, it is recorded from there. For session clips and Record switched off with keys down too. A count-in that is stopped or jumped out of is over: it clicked on at the next Play from before its end
-- **To verify:** `bars_tests::notes_in_the_count_in_are_not_recorded`
-
-`src/app.rs:4485`: It happens whenever Count-In is on and keys are played before the count ends. Example: Count-In is 1 bar, a MIDI track is armed and Record is pressed at the song start. Two warm-up notes during the count have negative beats, so `record_into` makes a clip with a negative start, which the repair moves to 0 and the notes sound at the start of the song. At a later marker they land in the bar before it and alter what is there.
-
-**Fix:** In `live_key` and `record_played`, skip notes that begin before `rt.count_in_end`, or clip them to it.
-
-### - [x] 1371. Ctrl+X can silently delete notes that are not on screen instead of cutting the picked clip (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. Delete, Cut, Copy, Duplicate and the 0 key ask one question, `App::notes_in_hand`: notes are picked, the note editor is shown and has the keys. Paste of notes and the menus' ticks go by the same
-- **To verify:** `picks_tests::cut_takes_notes_only_in_the_note_editor`
-
-`src/app.rs:5596`: `copy` only checks that the detail mode is Clip, while Delete also checks that the panel is shown (`show_detail`) and has the focus (`pr_focus`). Example: Select notes in a clip, close the bottom panel, then press Ctrl+X to cut the selected clip. The clip stays, its selected notes disappear unseen, and Paste gives notes rather than the clip.
-
-**Fix:** Use the same condition as `delete_selected`.
-
-### - [x] 1372. "Duplicate" in a note's right-click menu duplicates the whole clip, not the picked notes (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. With notes in hand Duplicate copies them right after themselves and picks the copies, from the menu, Ctrl+D and the command
-- **To verify:** `picks_tests::duplicate_repeats_the_picked_notes`
-
-`src/detail.rs:2447`: The menu item, and Ctrl+D while editing notes, call `duplicate_selected` (src/app.rs:3705), which never looks at the note selection. Example: Pick four notes in the piano roll, right-click and choose Duplicate. The notes stay as they were, and a copy of the entire clip appears in the next slot (possibly with a new scene) or later in the Arrangement.
-
-**Fix:** When notes are being edited and picked, copy those notes directly after themselves.
-
-### - [x] 1373. An Arrangement clip pasted into a Session slot loses its cut: it plays from the clip's beginning and at its full length (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. An Arrangement clip pasted into a slot plays the same piece: `ArrClip::into_session_clip` turns its cut into start and end markers (and keeps a looping clip's place in its loop). All three branches that put one in a slot use it
-- **To verify:** `picks_tests::a_piece_pasted_into_a_slot_plays_that_piece` (audio and MIDI, looping or not, cut or not)
-
-`src/app.rs:5822`: The Session branches of `paste` store only the inner clip and drop the Arrangement clip's `offset` and `len`. Example: Split an 8-bar audio clip at bar 5, copy the right half, switch to the Session View and paste it into a slot. The slot plays bars 1 to 8 rather than bars 5 to 8.
-
-**Fix:** Turn the offset and length into the clip's start and end markers when pasting into a slot.
-
-### - [x] 1374. After Bounce Track in Place on a MIDI track with take lanes, clicking a take lane can silence part of the track (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. Bounce Track in Place and Flatten let go of the take lanes (`Track::drop_takes`); a freeze keeps them, as Unfreeze brings the clips back
-- **To verify:** `picks_tests::a_rendered_track_lets_go_of_its_takes`
-
-`src/app.rs:6022`: The track becomes audio but its take lanes keep their MIDI clips, and `comp_take` puts one in place of the bounced audio; `flatten_track` (around line 6504) leaves them too. Example: Record two MIDI takes on a track, Bounce Track in Place, then click a clip in the still visible take lane. The bounced audio in that range is replaced by a MIDI clip on an audio track, which makes no sound.
-
-**Fix:** Clear the take lanes, or refuse to comp them, once the bounce or flatten is permanent.
-
-### - [x] 1375. A track the person named themselves can be renamed when something is dropped on it (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. `model::is_default_name`: a number, then the kind. Both places use it, for clips and for devices
-- **To verify:** `picks_tests::a_track_keeps_a_name_the_person_gave_it`
-
-`src/app.rs:3078`: `name_track_after` treats any name ending in " Audio" or " MIDI" as a default name, and `place_device` (around line 3999) does the same with " MIDI". Example: A track is named "Room Audio". Dropping kick.wav on it renames the track to something like "3 kick"; dropping an instrument on "Drums MIDI" loses that name too.
-
-**Fix:** Match the whole default name, a number followed by the kind.
-
-### - [x] 1376. The count-in has the wrong length and accents when the marker is after a time signature change (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. The count-in starts whole bars of the song before the marker, each as long as it is there
-- **To verify:** `bars_tests::a_count_in_counts_the_songs_bars` (Record pressed, the clicks and which are high)
-
-`src/app.rs:2719`: `play_with_count_in` multiplies the number of bars by `bar_len()`, which is the bar of the Set's first signature. Example: The Set starts in 4/4 and changes to 3/4 at bar 5. Recording from bar 9 with a 1-bar count-in counts four beats, starting in the middle of a 3/4 bar, so the accented click is not on the beat before the entry.
-
-**Fix:** Step back whole bars from the marker with `bar_info` or the bar lines, in the signature in force there.
-
-### - [x] 1377. Capture MIDI can put a phrase off the downbeat in a Set with a time signature change (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. A phrase played along with the song begins on the bar line drawn there, its clip in bars of that length. What was kept for it is the place in the song; the engine's own clock was, which runs on when the playhead jumps
-- **To verify:** `bars_tests::capture_begins_on_the_songs_bar` (keys played, also after a jump)
-
-`src/app.rs:2591`: It finds the phrase's bar by dividing by the first signature's bar length. Example: The song goes from 4/4 to 3/4 at beat 4 and plays while a phrase is played starting exactly on the bar line at beat 7. Capture rounds down to beat 4, so the clip begins with three empty beats and its bars do not line up with the song's.
-
-**Fix:** When the notes were played along with the song, take the bar start from `bar_info` at the first note's beat.
-
-### - [x] 1378. The Arrangement's time ruler shows wrong minutes and seconds in a Set with tempo automation (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. The ruler's ticks go by the tempo lane, each counted on from the one before
-- **To verify:** `bars_tests::the_time_ruler_follows_the_tempo_lane` (the labels' places, also scrolled)
-
-`src/arrange.rs:1868`: `time_ruler` counts every beat at the Set's base tempo and ignores the tempo lane on Main. Example: The Set is at 120 BPM and its tempo lane drops to 60 from bar 9. The music at bar 17 is reached after 48 seconds, but the ruler shows 0:32 there.
-
-**Fix:** Place and label the ticks with `model::secs_between` and `beat_after`, which follow the lane.
-
-### - [x] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2026-12-31 (separate reviewer), partial:** The code is right for notes, seams and waveforms, but the named test `app::bars_tests::an_arrangement_clip_is_drawn_as_it_plays` covers notes and seams only: with the audio half of the fix taken out (`heard` in `draw_clip_body_at`, src/arrange.rs:127, wrapping at the clip's whole length again) it still passes. A temporary test of the waveform (level per beat against `clip_pos`, clip lane and take lane) passes with the fix and fails without it. To finish: add that test to src/bars_tests.rs; it is ready in C:/Users/BKSN/AppData/Local/Temp/claude/s/340494432355/scratchpad/A16/probe.rs.
 - **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
 - **Fixed:** 2026-12-31 01:04 UTC. A clip in the Arrangement or a take lane is drawn through `clip_pos` and `ClipPasses` (its passes, worked out the same way), its seams where a pass ends; a clip without Loop is drawn to its End. The clip editors keep drawing the clip's own timeline
 - **To verify:** `bars_tests::an_arrangement_clip_is_drawn_as_it_plays` (loop start, start and end markers, offset, both kinds of lane, compared with `clip_pos`)
@@ -254,79 +123,29 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Map beats with `clip_pos` in the picture and place the seams where the loop really wraps.
 
-### - [x] 1380. A clip envelope on a device inside a rack cannot be shown, edited or cleared by itself (Medium)
+### - [ ] 1414. Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. The Envelopes tab's chooser lists and finds devices at any depth, through `Device::each_named`, which the Arrangement's chooser uses too
-- **To verify:** `picks_tests::an_envelope_on_a_device_in_a_rack_can_be_cleared`
+- **Status:** Open
+- **Found:** 2026-12-31 03:53 UTC, commit `79b99495` (Cycle 16 validation)
 
-`src/detail.rs:1182`: The Envelopes tab's Device chooser and its check at line 1149 look only at the track's own devices, while the engine plays envelopes in rack chains too and the Arrangement's chooser lists them (`device_auto_choices`). Example: Draw a filter cutoff envelope in a clip, then choose Group on that device. The envelope goes on moving the filter, but the Envelopes tab goes back to Clip Volume and no longer offers the device. The only way to stop the envelope is Clear All Envelopes, which takes the clip's others too.
+`src/dialogs.rs:1007`: Example: A Set at 120 BPM whose tempo lane drops to 60 from bar 9, 16 bars long: it exports 48 seconds, but the dialog says 32.0 s plus the tail. Found by reading, not tried.
 
-**Fix:** List and look up devices at any depth, as the Arrangement does.
+**Fix:** Bars as Song::bar_of(e) - Song::bar_of(s), seconds as model::secs_between(song, s, e), worked out before export_opts is borrowed.
 
-### - [x] 1381. The track status display shows a wrong pass count and pie for a looping clip whose loop or start marker is not at 0 (Low)
+### - [ ] 1415. The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way) (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. The pass, the pie and the length come from the same passes; a one-shot counts down what plays of it
-- **To verify:** `bars_tests::the_status_display_counts_the_loop`
+- **Status:** Open
+- **Found:** 2026-12-31 03:53 UTC, commit `79b99495` (Cycle 16 validation)
 
-`src/session.rs:395`: It divides the elapsed beats by the clip's whole length, although the loop repeats every `length - loop_start`; a one-shot's time left likewise ignores the Start and End markers. Example: An 8-beat clip loops from beat 4 to 8. It repeats every 4 beats, but the pie goes round once in 8 and the pass count drifts further behind with every pass.
+`src/session.rs:405`: Example: The Set is at 120 BPM and the tempo lane stands at 60: a one-shot with 8 beats left shows 0:04 but plays for 8 seconds. Found by reading, not tried.
 
-**Fix:** Work it out from `clip_pos` and the loop span, and use `once_len` for one-shots.
+**Fix:** Use the running tempo (self.rv.tempo while playing), as detail.rs does for the devices.
 
-### - [x] 1382. A mapped knob or fader that sends the value already set still makes an empty Undo step and clears Redo (Low)
+### - [ ] 1419. Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. At the root: a step is made only when the Set differs from the one before (`commit_now` compares them), so nothing that sets what is already set makes one, clears Redo or marks the Set as changed - whatever command it came from, scripts included
-- **To verify:** `picks_tests::an_edit_that_changes_nothing_is_no_step` (a mapped fader, the Monitor button, a tuning, the time signature)
+- **Status:** Open
+- **Found:** 2026-12-31 03:53 UTC, commit `79b99495` (Cycle 16 validation)
 
-`src/app.rs:7718`: `set_mapping_value_on` always ends in `changed()`. The same mistake is in choosing what is already chosen: the Monitor button (src/arrange.rs:2788), the Track Tuning entries (src/session.rs around 1787 and 1796) and the time signature menu (src/arrange.rs around 1648). Example: Undo two edits, then a controller resends its current fader position, or the lit Monitor button is clicked. Nothing in the Set changes, but Redo is greyed out and the next Ctrl+Z appears to do nothing.
+`src/library.rs:626`: Example: By reading, not run: save a plug-in's default, change something in its own window that is no shown control, choose Reset to Defaults. The sound stays changed, though a new copy of the plug-in starts with the saved patch.
 
-**Fix:** Call `changed()` only when the value differs.
-
-### - [x] 1383. Some clip commands change an Arrangement clip that is not on screen while the Session View shows (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. `App::clip_out_of_sight` guards Split, Bounce to New Track, the 0 key, Create Fade, Quantize, Loop Selection, Rename and Snap to Scale; what the Clip View shows may still be edited. Every use of `selected_clip` in app.rs, actions.rs, editops.rs, convert.rs, command_run.rs and menus.rs was looked at
-- **To verify:** `picks_tests::clip_commands_leave_a_clip_that_is_not_shown` (each command, with the clip shown and not)
-
-`src/app.rs:5865`: Delete, Cut, Copy and Duplicate are guarded by `clip_is_elsewhere`, but `split_at_marker`, `bounce_to_new_track` and the 0 key (activate or deactivate) are not. Example: Select a clip in the Arrangement with the marker inside it, press Tab to go to the Session View, then press Ctrl+E or 0. The hidden Arrangement clip is split or deactivated with nothing visible changing.
-
-**Fix:** Apply the same guard to these commands.
-
-### - [x] 1393. Dragging a whole velocity zone against the left edge of the rack's zone editor makes it narrower on every frame until it collapses (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. The low end stops at 1, the lowest velocity saved, so the zone keeps its width
-- **To verify:** `rackview::overflow_tests::a_velocity_zone_keeps_its_width_at_the_edge` (dragged frame by frame)
-
-`src/rackview.rs:274`: The low end clamps to 0 but is saved as 1 while the high end stays at the width, so the next frame measures a zone one step smaller. Example: Zone 40-80 dragged left past the edge: frame 1 saves 1-40, frame 2 has w = 39 and saves 1-39, then 1-38, and so on. Within a second of holding, the chain answers almost no velocities. Just grabbing a full 1-127 zone and nudging it left also cuts its top.
-
-**Fix:** For the velocity mode clamp the move to 1..=127, or keep the width measured at the grab.
-
-### - [x] 1394. Settings > Audio > Turn audio off closes the engine directly, without finishing a running recording, stopping playback or releasing MIDI notes (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. The Settings button goes by the same switch as Options > Audio Engine On and turns it off through the same `audio_off`: the take ends in the Set, playback stops, hardware notes end. Found on the way: the audio came back by itself within three seconds of being turned off, as the screen's watch over a lost output opened it again; it leaves an output alone that was turned off
-- **To verify:** `picks_tests::settings_turn_the_audio_off_as_the_menu_does`
-
-`src/dialogs.rs:495`: The app's own `audio_on` flag also stays true, so the Options menu and the control bar still show the engine as on. Example: While recording, open Settings > Audio and click Turn audio off: the take is not put in the Set as #1261's fix does for the menu command, and external synth notes can hang. Options > Audio Engine On is still ticked, and choosing it turns the closed engine 'off' instead of on, so it takes a second click to get sound.
-
-**Fix:** Call `toggle_audio_engine()` (or a shared on/off function) here, and set `audio_on` when the engine is turned on again.
-
-### - [x] 1395. Stretch x2 or /2 on selected notes moves them to another place in the clip instead of stretching them where they are (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 00:50 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:25 UTC. The picked notes are scaled around the first of them
-- **To verify:** `stretching_picked_notes_leaves_them_in_place` in app.rs (x2 and /2, picked and not)
-
-`src/clippanel.rs:933`: Each note's start is multiplied from the clip's beat 0, not from the first selected note. Example: In a 4-bar clip select the notes of bar 3 (beats 8-12) and click x2: they land on beats 16-24, past the clip's end, and are not heard. With /2 they land on beats 4-6, on top of bar 2's notes.
-
-**Fix:** When notes are selected, scale each start around the earliest selected start.
+**Fix:** For a hosted plug-in, compare and take over fresh.state too, and load it into the running plug-in; or name in the message that only the controls went back.
