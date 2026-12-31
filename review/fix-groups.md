@@ -207,14 +207,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
 
-- #1432 (High): A warped clip from a Live Set drifts out of time after its last user-placed warp marker
-- #1433 (Medium): A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level
-- #1434 (Medium): A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed
+- #1432 (High - fixed, not yet verified): A warped clip from a Live Set drifts out of time after its last user-placed warp marker
+- #1433 (Medium - fixed, not yet verified): A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level
+- #1434 (Medium - fixed, not yet verified): A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed
 - #1435 (Medium): A sample from a library that moved can be replaced by another file of the same name
-- #1436 (Medium): Layered pads of a Live drum rack put their second sample on an unrelated pad
-- #1437 (Medium): Scenes from a Live Set lose their own tempo and time signature without a word
-- #1438 (Medium): Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly
-- #1439 (Medium): A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own
+- #1436 (Medium - fixed, not yet verified): Layered pads of a Live drum rack put their second sample on an unrelated pad
+- #1437 (Medium - fixed, not yet verified): Scenes from a Live Set lose their own tempo and time signature without a word
+- #1438 (Medium - fixed, not yet verified): Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly
+- #1439 (Medium - fixed, not yet verified): A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own
 
 ## 78. SFZ and SoundFont playback rules (1 Low)
 

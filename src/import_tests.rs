@@ -286,12 +286,15 @@ fn an_older_presets_network_sample_keeps_its_path() {
     let p = dir.join("Pluck.acpreset");
     std::fs::write(&p, serde_json::json!({"format": "ablecraft-preset", "version": 1, "name": "Pluck", "kind": "sampler", "params": [], "sample": far}).to_string()).unwrap();
     let mut app = App::for_tests();
-    let d = app.device_from_item(&BrowserItem::DevicePreset(p)).expect(&app.status);
+    let item = BrowserItem::DevicePreset(p);
+    let d = app.device_from_item(&item).expect(&app.status);
     let a = d.sample.expect("its sample's place");
     assert!(a.path == far && a.data.is_none());
     assert!(app.status.contains("pluck.wav"), "{}", app.status);
-    // (on Windows, where a network path hands over the sign-in, it was refused, not tried)
-    assert_eq!(crate::library::REFUSED.lock().unwrap().iter().any(|r| r == far), cfg!(windows));
+    // (on Windows, where a network path hands over the sign-in, it was refused, not tried; the list
+    // is one for the program, and another test opening a Set meanwhile empties it: a few tries)
+    let refused = (0..200).any(|_| app.device_from_item(&item).is_some() && crate::library::REFUSED.lock().unwrap().iter().any(|r| r == far));
+    assert_eq!(refused, cfg!(windows));
 }
 
 /// A Scala tuning written before UTF-8, with an accent in its description, loads (#1352).
@@ -376,4 +379,213 @@ fn a_file_chosen_for_another_set_is_left_alone() {
         assert_eq!((d.sample.is_some() || !d.zones.is_empty(), app.dirty), (!other, !other), "{kind}, another Set {other}: {}", app.status);
         assert_eq!(app.prefs.places, ["chosen"], "a choice that isn't for the Set");
     }
+}
+
+/// The app after opening a Live Set holding `inside`.
+fn opened_set(dir: &std::path::Path, inside: &str) -> App {
+    let p = dir.join("Whole.als");
+    std::fs::write(&p, format!("<Ableton><LiveSet>{inside}</LiveSet></Ableton>")).unwrap();
+    let mut app = App::for_tests();
+    app.open_path_now(&p);
+    assert!(app.status.starts_with("Opened"), "{}", app.status);
+    app
+}
+
+/// A Live Set's one track (`kind`: MidiTrack or AudioTrack) with `clip` in its first slot, its mixer
+/// holding `mixer` and its automation `envs`.
+fn one_track(kind: &str, clip: &str, mixer: &str, envs: &str) -> String {
+    format!(
+        r#"<Tracks><{kind} Id="1"><Name><EffectiveName Value="T"/><UserName Value=""/></Name><AutomationEnvelopes><Envelopes>{envs}</Envelopes></AutomationEnvelopes>
+        <DeviceChain><Mixer>{mixer}</Mixer><MainSequencer><ClipSlotList><ClipSlot Id="0"><ClipSlot><Value>{clip}</Value></ClipSlot></ClipSlot></ClipSlotList></MainSequencer></DeviceChain></{kind}></Tracks>"#
+    )
+}
+
+/// A warped clip of a Live Set goes on after its last marker at the tempo of the last two - the
+/// closing one Live writes 1/32 beat after the last pin - and before its first at that of the first
+/// two; on the average of all it drifted (#1432).
+#[test]
+fn a_warped_clip_goes_on_at_its_last_tempo() {
+    let dir = TestDir::new("als-1432");
+    let wav = tone(&dir, "loop1432.wav", 200.0);
+    let secs_at = |marks: &[(f64, f64)], beat: f64| {
+        let marks: String = marks.iter().map(|(s, b)| format!(r#"<WarpMarker SecTime="{s}" BeatTime="{b}"/>"#)).collect();
+        let clip = format!(
+            r#"<AudioClip Id="0" Time="0"><Name Value="Loop"/><Loop><LoopStart Value="0"/><LoopEnd Value="16"/><StartRelative Value="0"/><LoopOn Value="true"/></Loop><IsWarped Value="true"/>{}<WarpMarkers>{marks}</WarpMarkers></AudioClip>"#,
+            sample_ref(&wav)
+        );
+        let app = opened_set(&dir, &one_track("AudioTrack", &clip, "", ""));
+        crate::model::audio_secs(app.song.tracks[0].slots[0].as_ref().unwrap(), beat, app.song.tempo)
+    };
+    // (the write-up's: 2.2 s for the first four beats, then 128 BPM)
+    let tail = 0.03125 * 60.0 / 128.0;
+    let marks = [(0.0, 0.0), (2.2, 4.0), (2.2 + tail, 4.03125)];
+    for (beat, secs) in [(0.0, 0.0), (2.0, 1.1), (4.0, 2.2), (8.0, 2.2 + 4.0 * 60.0 / 128.0), (16.0, 2.2 + 12.0 * 60.0 / 128.0)] {
+        assert!((secs_at(&marks, beat) - secs).abs() < 1e-6, "beat {beat}: {} s, not {secs}", secs_at(&marks, beat));
+    }
+    // a small step of tempo, each marker within 2 ms of the average: 100 to 100.05 BPM
+    let slow = [(0.0, 0.0), (1.2, 2.0), (1.2 + 0.03125 * 60.0 / 100.05, 2.03125)];
+    let at16 = 1.2 + 14.0 * 60.0 / 100.05;
+    assert!((secs_at(&slow, 16.0) - at16).abs() < 1e-6, "{} not {at16}", secs_at(&slow, 16.0));
+    // before the first marker (beat 4 at 3 s, 60 BPM up to beat 6): beat 0 is 4 s earlier
+    let late = [(3.0, 4.0), (5.0, 6.0), (6.0, 8.0)];
+    assert!((secs_at(&late, 0.0) + 1.0).abs() < 1e-6, "{}", secs_at(&late, 0.0));
+    // a steady clip is as before: no pins, one tempo
+    assert!((secs_at(&[(0.0, 0.0), (8.0, 16.0)], 13.0) - 6.5).abs() < 1e-9);
+}
+
+/// A clip envelope drawn as one flat line comes in, from its one event far before the start or from
+/// two equal ones: the clip played at full level (#1433). A track's flat automation, which says what
+/// its fader does, stays out.
+#[test]
+fn a_flat_clip_envelope_is_heard() {
+    let dir = TestDir::new("als-1433");
+    let vol = r#"<Volume><Manual Value="1"/><AutomationTarget Id="77"/></Volume>"#;
+    let env = |tag: &str, events: &str| format!(r#"<{tag} Id="0"><EnvelopeTarget><PointeeId Value="77"/></EnvelopeTarget><Automation><Events>{events}</Events></Automation></{tag}>"#);
+    let one = r#"<FloatEvent Id="0" Time="-63072000" Value="0.5"/>"#;
+    let two = r#"<FloatEvent Id="0" Time="-63072000" Value="0.5"/><FloatEvent Id="1" Time="0" Value="0.5"/>"#;
+    let mut peaks = vec![];
+    for events in ["", one, two] {
+        let own = if events.is_empty() { String::new() } else { env("ClipEnvelope", events) };
+        let clip = format!(
+            r#"<AudioClip Id="0" Time="0"><Name Value="Loop"/><Loop><LoopStart Value="0"/><LoopEnd Value="0.5"/><StartRelative Value="0"/><LoopOn Value="false"/></Loop><IsWarped Value="false"/>{}<Envelopes><Envelopes>{own}</Envelopes></Envelopes></AudioClip>"#,
+            sample_ref(&tone(&dir, "loop1433.wav", 200.0))
+        );
+        let app = opened_set(&dir, &one_track("AudioTrack", &clip, vol, &env("AutomationEnvelope", one)));
+        let t = &app.song.tracks[0];
+        assert!(t.auto.is_empty(), "the track's flat automation: {:?}", t.auto);
+        let mut rt = crate::engine::Rt::new_offline(&app.song, 48_000.0);
+        rt.play();
+        rt.launch(t.uid, 0);
+        rt.render(12_000);
+        peaks.push(rt.out.iter().fold(0.0f32, |a, v| a.max(v.abs())));
+    }
+    assert!(peaks[0] > 0.1, "{peaks:?}");
+    for p in &peaks[1..] {
+        assert!((p / peaks[0] - 0.5).abs() < 0.02, "half as loud: {peaks:?}");
+    }
+}
+
+/// A Simpler of a Live Set plays the part of its sample it is set to, at its pitch, on its keys and
+/// velocities, and loops where the file says; a Sampler with several samples is transposed too, and
+/// a drum pad is tuned, its crop said (#1434).
+#[test]
+fn a_simpler_keeps_its_crop_loop_and_pitch() {
+    let dir = TestDir::new("als-1434");
+    // (24,000 frames)
+    let wav = tone(&dir, "long1434.wav", 440.0);
+    let pitch = r#"<Pitch><TransposeKey><Manual Value="-12"/></TransposeKey><TransposeFine><Manual Value="10"/></TransposeFine></Pitch>"#;
+    let part = |root: u8, more: &str| {
+        format!(
+            r#"<MultiSamplePart><KeyRange><Min Value="24"/><Max Value="96"/></KeyRange><VelocityRange><Min Value="10"/><Max Value="100"/></VelocityRange><RootKey Value="{root}"/><Detune Value="5"/><Volume Value="0.5011872"/>{more}{}</MultiSamplePart>"#,
+            sample_ref(&wav)
+        )
+    };
+    let crop = r#"<SampleStart Value="6000"/><SampleEnd Value="17999"/><SustainLoop><Start Value="12000"/><End Value="17999"/><Mode Value="1"/></SustainLoop>"#;
+    let whole = r#"<SampleStart Value="0"/><SampleEnd Value="23999"/><SustainLoop><Start Value="0"/><End Value="23999"/><Mode Value="0"/></SustainLoop>"#;
+    let simpler = |tag: &str, parts: &str| format!("<{tag}><Player><MultiSampleMap><SampleParts>{parts}</SampleParts></MultiSampleMap></Player>{pitch}</{tag}>");
+    let app = opened(&dir, &format!("{}{}{}", simpler("OriginalSimpler", &part(60, crop)), simpler("MultiSampler", &part(60, whole)), simpler("MultiSampler", &format!("{}{}", part(60, whole), part(72, crop)))));
+    let devs = &app.song.tracks[0].devices;
+    let got = |d: &Device, ids: &[&str]| ids.iter().map(|id| d.get(id).unwrap_or(f32::NAN)).collect::<Vec<_>>();
+    let ids = ["transpose", "fine_tune", "key_low", "key_high", "vel_low", "vel_high", "root_note"];
+    assert_eq!(got(&devs[0], &ids), [-12.0, 15.0, 24.0, 96.0, 10.0, 100.0, 60.0]);
+    assert!((devs[0].get("level").unwrap() + 6.0).abs() < 0.05);
+    let parts = ["start", "end", "loop_mode", "loop_start", "loop_end"];
+    let near = got(&devs[0], &parts).iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>();
+    assert_eq!(near, [25.0, 75.0, 1.0, 50.0, 75.0]);
+    // (one with the whole of its sample: nothing cropped, no loop)
+    assert_eq!(got(&devs[1], &parts), [0.0, 100.0, 0.0, 0.0, 100.0]);
+    assert_eq!(got(&devs[1], &ids[..2]), [-12.0, 15.0]);
+    // several samples: each zone a tuning of the sample's own and the device's
+    assert_eq!(devs[2].kind, "multi_sampler");
+    assert_eq!(devs[2].zones.iter().map(|z| z.tune.round()).collect::<Vec<_>>(), [-1185.0, -1185.0]);
+    // on a drum pad: its tuning, and what a pad can't do is said
+    let note = |n: u8| format!(r#"<BranchInfo><ReceivingNote Value="{}"/><SendingNote Value="60"/></BranchInfo>"#, 128 - n);
+    let rack = set_rack(
+        "DrumGroupDevice",
+        &[
+            set_chain("DrumBranch", "Kick", &[&simpler("OriginalSimpler", &part(60, crop))], &mixer("1", "0", true), &note(36)),
+            set_chain("DrumBranch", "Clap", &[&simpler("OriginalSimpler", &part(72, whole))], &mixer("1", "0", true), &note(39)),
+        ],
+    );
+    let app = opened(&dir, &rack);
+    let kit = &app.song.tracks[0].devices[0];
+    assert!((kit.pad_mix[36].tune + 11.85).abs() < 1e-3 && (kit.pad_mix[39].tune + 23.85).abs() < 1e-3, "{} {}", kit.pad_mix[36].tune, kit.pad_mix[39].tune);
+    assert!(app.status.contains("start, end and loop (on the drum pad Kick)") && !app.status.contains("drum pad Clap"), "{}", app.status);
+}
+
+/// Two layers on one pad of a Live drum rack: the first plays, the second is said to be left out -
+/// it went to the first empty pad, whose note then played a sound it never had (#1436).
+#[test]
+fn a_pads_second_layer_goes_to_no_other_pad() {
+    let dir = TestDir::new("als-1436");
+    let simpler = |name: &str| format!("<OriginalSimpler>{}</OriginalSimpler>", sample_ref(&tone(&dir, name, 300.0)));
+    let note = r#"<BranchInfo><ReceivingNote Value="90"/></BranchInfo>"#;
+    let chain = |name: &str, devs: &[&str], gain: &str| set_chain("DrumBranch", name, devs, &mixer(gain, "0", true), note);
+    let (body, noise) = (simpler("body1436.wav"), simpler("noise1436.wav"));
+    // (a synth layered first: the pad is the sampled chain's, whose level it has)
+    let rack = set_rack("DrumGroupDevice", &[chain("Tone", &["<Operator/>"], "0.1"), chain("Snare Body", &[&body, "<Reverb/>"], "0.5011872"), chain("Snare Noise", &[&noise, "<Chorus2/>"], "1")]);
+    let app = opened(&dir, &rack);
+    let set = (app.song.tracks[0].devices.first().cloned(), app.status.clone());
+    for (kit, status) in [set, dropped(&dir, "Kit.adg", &rack)] {
+        let kit = kit.filter(|d| d.kind == "drum_kit").expect("a kit");
+        let on: Vec<(usize, &str)> = kit.pads.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?.path.rsplit(['/', '\\']).next().unwrap()))).collect();
+        assert_eq!(on, [(38, "body1436.wav")]);
+        assert!((kit.pad_mix[38].vol + 6.0).abs() < 0.05, "{}", kit.pad_mix[38].vol);
+        assert_eq!(kit.chains.iter().flat_map(|c| &c.devices).map(|d| d.kind.as_str()).collect::<Vec<_>>(), ["room_reverb"], "only its own effects");
+        for said in ["Snare Noise (another layer on the drum pad Snare Body)", "Tone (another layer on the drum pad Snare Body)"] {
+            assert!(status.contains(said), "{status}");
+        }
+    }
+}
+
+/// The scenes' own tempos and time signatures (#1437) and the time signature changes along the
+/// arrangement (#1438) come in from a Live Set; those switched off don't.
+#[test]
+fn a_live_sets_scenes_and_bars_come_in() {
+    let dir = TestDir::new("als-1437");
+    let scene = |name: &str, tempo: &str, t_on: bool, sig: u32, s_on: bool| {
+        format!(r#"<Scene Id="0"><Name Value="{name}"/><Tempo Value="{tempo}"/><IsTempoEnabled Value="{t_on}"/><TimeSignatureId Value="{sig}"/><IsTimeSignatureEnabled Value="{s_on}"/></Scene>"#)
+    };
+    let scenes = [scene("", "120", false, 201, false), scene("Slow", "90", true, 200, false), scene("Fast", "140.5", true, 302, true), scene("Huge", "99999", true, 201, false)].concat();
+    let events = r#"<EnumEvent Id="0" Time="-63072000" Value="201"/><EnumEvent Id="1" Time="64" Value="200"/><EnumEvent Id="2" Time="76" Value="201"/><EnumEvent Id="3" Time="92" Value="201"/>"#;
+    let main = format!(
+        r#"<MainTrack><AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0"><EnvelopeTarget><PointeeId Value="9"/></EnvelopeTarget><Automation><Events><FloatEvent Id="0" Time="-63072000" Value="1"/></Events></Automation></AutomationEnvelope><AutomationEnvelope Id="1"><EnvelopeTarget><PointeeId Value="10"/></EnvelopeTarget><Automation><Events>{events}</Events></Automation></AutomationEnvelope></Envelopes></AutomationEnvelopes>
+        <DeviceChain><Mixer><Tempo><Manual Value="120"/><AutomationTarget Id="8"/></Tempo><TimeSignature><Manual Value="302"/><AutomationTarget Id="10"/></TimeSignature></Mixer></DeviceChain></MainTrack>"#
+    );
+    let mut app = opened_set(&dir, &format!("{}{main}<Scenes>{scenes}</Scenes>", one_track("MidiTrack", "", "", "")));
+    let got: Vec<_> = app.song.scenes.iter().map(|s| (s.name.as_str(), s.tempo, s.sig)).collect();
+    assert_eq!(got, [("1", None, None), ("Slow", Some(90.0), None), ("Fast", Some(140.5), Some((6, 8))), ("Huge", Some(crate::model::clamp_tempo(99_999.0)), None)]);
+    app.launch_scene(1);
+    assert_eq!(app.song.tempo, 90.0, "launched, the scene sets its tempo");
+    // 4/4 up to beat 64, four bars of 3/4, 4/4 again (the last event changes nothing)
+    assert_eq!((app.song.sig_num, app.song.sig_den), (4, 4));
+    let changes: Vec<_> = app.song.sig_changes.iter().map(|c| (c.beat, c.num, c.den)).collect();
+    assert_eq!(changes, [(64.0, 3, 4), (76.0, 4, 4)]);
+    assert_eq!(app.song.bar_info(77.0).0, 20, "16 bars, 4 of 3/4: beat 77 is in the 21st");
+}
+
+/// A Live Set's tempo-synced Delay keeps its note lengths: each of the file's eight, and a 5/16,
+/// which AbleCraft's list doesn't have, as long in ms (#1439).
+#[test]
+fn a_synced_delay_keeps_its_times() {
+    let dir = TestDir::new("als-1439");
+    let delay = |l: usize, r: usize, link: bool| {
+        format!(
+            "<Delay>{}{}{}{}</Delay>",
+            value("DelayLine_SyncL", "true"),
+            value("DelayLine_SyncedSixteenthL", &l.to_string()),
+            value("DelayLine_SyncedSixteenthR", &r.to_string()),
+            value("DelayLine_Link", if link { "true" } else { "false" })
+        )
+    };
+    let sixteenths = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 16.0];
+    let pairs: Vec<(usize, usize, bool)> = (0..8).map(|k| (k, 7 - k, false)).chain([(1, 4, true)]).collect();
+    let app = opened(&dir, &pairs.iter().map(|&(l, r, link)| delay(l, r, link)).collect::<String>());
+    for (d, &(l, r, link)) in app.song.tracks[0].devices.iter().zip(&pairs) {
+        // (at the Set's 120 BPM a sixteenth is 125 ms)
+        let (ms_l, ms_r) = crate::fx::echo_times(&d.params, 120.0);
+        assert!((ms_l - sixteenths[l] * 125.0).abs() < 0.01 && (ms_r - sixteenths[if link { l } else { r }] * 125.0).abs() < 0.01, "{l} {r}: {ms_l} {ms_r}");
+        assert_eq!(d.get("sync"), Some(if !link && (l == 4 || r == 4) { 0.0 } else { 1.0 }), "{l} {r}");
+    }
+    assert!(app.status.contains("synced 5/16 time"), "{}", app.status);
 }

@@ -67,7 +67,8 @@ fn path_child<'a, 'i>(n: roxmltree::Node<'a, 'i>, path: &str) -> Option<roxmltre
 /// The file's envelopes on this track that point at controls AbleCraft knows, as lanes.
 fn read_automation(tn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)]) -> Vec<AutoLane> {
     match child(tn, "AutomationEnvelopes").and_then(|e| child(e, "Envelopes")) {
-        Some(envs) => envelope_lanes(envs, "AutomationEnvelope", map, 0.0),
+        // (a flat one says what the control's own setting does)
+        Some(envs) => envelope_lanes(envs, "AutomationEnvelope", map, 0.0).into_iter().filter(|l| l.points.len() > 1 || l.points[0].beat > 0.0).collect(),
         None => vec![],
     }
 }
@@ -84,7 +85,8 @@ fn clip_envelopes(cn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)], s
     }
 }
 
-/// Envelopes (elements `tag` under `envs`) on known controls, as lanes; times moved by `shift`.
+/// Envelopes (elements `tag` under `envs`) on known controls, as lanes; times moved by `shift`. A flat
+/// one is one point: a clip's Volume drawn flat at half was dropped, and it played at full (#1433).
 fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, AutoConv)], shift: f64) -> Vec<AutoLane> {
     let mut out = vec![];
     for env in envs.children().filter(|c| c.has_tag_name(tag)) {
@@ -110,7 +112,7 @@ fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, 
         points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         // two points at one beat: the later wins (a step); identical neighbours are dropped
         points.dedup_by(|b, a| (a.beat - b.beat).abs() < 1e-9 && (a.value - b.value).abs() < 1e-6);
-        if points.len() >= 2 || points.first().is_some_and(|p| p.beat > 0.0) {
+        if !points.is_empty() {
             out.push(AutoLane { target: *target, points, unlinked: 0.0 });
         }
     }
@@ -208,6 +210,11 @@ enum Conv {
     Table(&'static [f32]),
 }
 
+/// The original's Delay's synced times, in sixteenths, by their number in the file.
+const DELAY_SIXTEENTHS: &[f64] = &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 16.0];
+/// Each of them as AbleCraft's choice (`SYNC_BEATS`); 5 the nearest.
+const DELAY_STEPS: &[f32] = &[2.0, 5.0, 7.0, 8.0, 8.0, 9.0, 10.0, 11.0];
+
 /// (The setting names are the ones the person's own Set uses, read from it; the meanings and
 /// units are those the original's manual gives for each control: dB, ms, Hz, %, ratios.)
 const PARAM_MAP: &[(&str, &str, &str, Conv)] = &[
@@ -245,6 +252,10 @@ const PARAM_MAP: &[(&str, &str, &str, Conv)] = &[
     // Delay / Echo
     ("Delay", "Feedback", "feedback", Conv::Scale(100.0)),
     ("Delay", "DelayLine_SyncL", "sync", Conv::Switch),
+    // its synced times: 1, 2, 3, 4, 5, 6, 8 and 16 sixteenths onto AbleCraft's note lengths (5 has
+    // none: see `synced_delay`)
+    ("Delay", "DelayLine_SyncedSixteenthL", "sync_l", Conv::Table(DELAY_STEPS)),
+    ("Delay", "DelayLine_SyncedSixteenthR", "sync_r", Conv::Table(DELAY_STEPS)),
     ("Delay", "DelayLine_TimeL", "time_l", Conv::Scale(1000.0)),
     ("Delay", "DelayLine_TimeR", "time_r", Conv::Scale(1000.0)),
     ("Delay", "DelayLine_Link", "link", Conv::Switch),
@@ -299,6 +310,11 @@ const PARAM_MAP: &[(&str, &str, &str, Conv)] = &[
     ("Drift", "Global_VolVelMod", "velocity", Conv::Scale(100.0)),
     // Simpler and Sampler (on AbleCraft's sampler): volume (dB), the amp envelope (ms; its
     // sustain a level), velocity
+    // and its transposition (semitones and cents; a Multi Sampler's goes to its zones)
+    ("OriginalSimpler", "Pitch/TransposeKey", "transpose", Conv::Scale(1.0)),
+    ("OriginalSimpler", "Pitch/TransposeFine", "fine_tune", Conv::Scale(1.0)),
+    ("MultiSampler", "Pitch/TransposeKey", "transpose", Conv::Scale(1.0)),
+    ("MultiSampler", "Pitch/TransposeFine", "fine_tune", Conv::Scale(1.0)),
     ("OriginalSimpler", "VolumeAndPan/Volume", "level", Conv::Scale(1.0)),
     ("OriginalSimpler", "VolumeAndPan/VolumeVelScale", "velocity", Conv::Scale(100.0)),
     ("OriginalSimpler", "VolumeAndPan/Envelope/AttackTime", "attack", Conv::Scale(1.0)),
@@ -510,6 +526,67 @@ fn sample_parts<'a, 'i>(dn: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 
     dn.descendants().filter(|x| x.has_tag_name("MultiSamplePart") && x.descendants().any(|d| d.has_tag_name("SampleRef"))).collect()
 }
 
+/// How far the Sampler (or Simpler) at `dn` is transposed, in semitones.
+fn device_pitch(dn: roxmltree::Node) -> f32 {
+    let of = |tag: &str| manual(dn, tag).and_then(|v| fin::<f32>(&v)).unwrap_or(0.0);
+    of("Pitch/TransposeKey").clamp(-48.0, 48.0) + of("Pitch/TransposeFine").clamp(-100.0, 100.0) / 100.0
+}
+
+/// Sampler `d` plays its one part `p` as the file does: its root, keys, velocities, tuning and level,
+/// and the stretch of the sample it plays and loops - it played the whole sample on every key
+/// (#1434). Gives what AbleCraft's Sampler has no control for.
+fn sampler_part(d: &mut Device, p: roxmltree::Node) -> Vec<&'static str> {
+    let sample = d.sample.clone().unwrap_or(AudioRef { path: String::new(), data: None });
+    let frames = part_frames(p, &sample);
+    let z = sample_zone(p, sample);
+    let mut left = vec![];
+    for (id, v) in [("root_note", z.root), ("key_low", z.key_lo), ("key_high", z.key_hi), ("vel_low", z.vel_lo), ("vel_high", z.vel_hi)] {
+        d.set(id, v as f32);
+    }
+    // (the part's cents beside the device's: past what Fine Tune reaches, whole semitones of them)
+    let cents = d.get("fine_tune").unwrap_or(0.0) + z.tune;
+    let whole = if cents.abs() > 100.0 { (cents / 100.0).trunc() } else { 0.0 };
+    d.set("transpose", (d.get("transpose").unwrap_or(0.0) + whole).clamp(-48.0, 48.0));
+    d.set("fine_tune", cents - whole * 100.0);
+    d.set("level", (d.get("level").unwrap_or(0.0) + z.gain_db).clamp(-48.0, 12.0));
+    if z.track == 0.0 {
+        d.set("key_track", 0.0);
+    } else if (z.track - 100.0).abs() > 0.5 {
+        left.push("a sample's key tracking in part");
+    }
+    if z.pan != 0.0 {
+        left.push("a sample's own pan");
+    }
+    let of = |n: Option<roxmltree::Node>, tag: &str| n.and_then(|n| num(n, tag)).unwrap_or(0.0).max(0.0);
+    let (start, end) = (of(Some(p), "SampleStart"), of(Some(p), "SampleEnd"));
+    let sus = child(p, "SustainLoop");
+    match frames {
+        Some(n) => {
+            let pct = |f: f64| (f / n * 100.0).clamp(0.0, 100.0) as f32;
+            d.set("start", pct(start));
+            // (its end is the last frame it plays)
+            if end > start && end < n - 1.0 {
+                d.set("end", pct(end));
+            }
+            if z.looped {
+                d.set("loop_mode", if sus.and_then(|l| num(l, "Mode")) == Some(2.0) { 2.0 } else { 1.0 });
+                d.set("loop_start", pct(of(sus, "Start")));
+                d.set("loop_end", pct(of(sus, "End") + 1.0));
+            }
+        }
+        // (in frames of a sample that isn't there, and whose length the file doesn't say)
+        None if start > 0.0 || end > 0.0 || z.looped => left.push("a missing sample's start, end and loop"),
+        None => {}
+    }
+    left
+}
+
+/// How many frames the sample of part `p` has: its own, else what the file says of it.
+fn part_frames(p: roxmltree::Node, a: &AudioRef) -> Option<f64> {
+    let said = || p.descendants().find(|x| x.has_tag_name("SampleRef")).and_then(|r| num(r, "DefaultDuration"));
+    a.data.as_ref().map(|d| d.frames() as f64).or_else(said).filter(|n| *n >= 1.0)
+}
+
 /// Part `p` of a Sampler as a zone playing `sample`: its keys, velocities, root, tuning, level, pan
 /// and the stretch of the sample it plays and loops.
 fn sample_zone(p: roxmltree::Node, sample: AudioRef) -> Zone {
@@ -586,6 +663,37 @@ fn color_of(n: roxmltree::Node) -> Option<[u8; 3]> {
     Some(palette_color(i))
 }
 
+/// Scene `i`: its name, and its own tempo and time signature when they are switched on - they were
+/// left out, and launching it changed neither (#1437). (The element names are believed to be these:
+/// `docs/TRY-OUTS.md`.)
+fn read_scene(s: roxmltree::Node, i: usize) -> Scene {
+    let name = short_name(val(s, "Name").unwrap_or(""));
+    let mut sc = Scene::new(if name.is_empty() { format!("{}", i + 1) } else { name });
+    let on = |tag: &str| val(s, tag) == Some("true");
+    sc.tempo = num(s, "Tempo").filter(|_| on("IsTempoEnabled")).map(clamp_tempo);
+    sc.sig = val(s, "TimeSignatureId").filter(|_| on("IsTimeSignatureEnabled")).and_then(|v| v.parse::<i64>().ok()).map(decode_sig);
+    sc
+}
+
+/// The time signature changes along the arrangement: the main track's envelope on its time signature
+/// (`id`), each event a signature from there on, the one before the start the Set's own. They were
+/// dropped, and every bar after the first change counted wrongly (#1438).
+fn read_sigs(main: roxmltree::Node, id: &str, song: &mut Song) {
+    let envs = child(main, "AutomationEnvelopes").and_then(|e| child(e, "Envelopes"));
+    let env = envs.and_then(|e| e.children().find(|c| child(*c, "EnvelopeTarget").and_then(|t| val(t, "PointeeId")) == Some(id)));
+    let Some(events) = env.and_then(|e| child(e, "Automation")).and_then(|a| child(a, "Events")) else { return };
+    let mut at: Vec<(f64, i64)> = events.children().filter_map(|e| Some((fin::<f64>(e.attribute("Time")?)?, fin::<f64>(e.attribute("Value")?)? as i64))).filter(|(t, _)| *t <= 1e6).collect();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (t, v) in at {
+        let (num, den) = decode_sig(v);
+        if t <= 1e-9 {
+            (song.sig_num, song.sig_den) = (num, den);
+        } else if song.sig_at(t) != (num, den) {
+            song.sig_changes.push(crate::model::SigChange { beat: t, num, den });
+        }
+    }
+}
+
 /// Parses the Set's XML. `dir` is the Set's folder (for samples given relative to it).
 pub fn parse_als(text: &str, dir: &Path, places: &[PathBuf]) -> Result<(Song, AlsNotes), String> {
     parse_als_with(text, dir, places, true)
@@ -609,6 +717,9 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             }
             if let Some(v) = manual(mixer, "TimeSignature").and_then(|v| v.parse::<i64>().ok()) {
                 (song.sig_num, song.sig_den) = decode_sig(v);
+            }
+            if let Some(id) = auto_id(mixer, "TimeSignature") {
+                read_sigs(m, &id, &mut song);
             }
         }
     // the arrangement's markers (locators) and loop
@@ -651,13 +762,13 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     }
     // scenes
     if let Some(sc) = child(live, "Scenes") {
-        let names: Vec<String> = sc.children().filter(|c| c.has_tag_name("Scene")).map(|s| short_name(val(s, "Name").unwrap_or(""))).collect();
+        let list: Vec<roxmltree::Node> = sc.children().filter(|c| c.has_tag_name("Scene")).collect();
         // (memory grows as tracks times scenes: a file past the limits is refused)
-        if names.len() > MAX_SCENES {
-            return Err(format!("This Live Set has {} scenes; AbleCraft opens Sets with up to {MAX_SCENES}.", names.len()));
+        if list.len() > MAX_SCENES {
+            return Err(format!("This Live Set has {} scenes; AbleCraft opens Sets with up to {MAX_SCENES}.", list.len()));
         }
-        if !names.is_empty() {
-            song.scenes = names.iter().enumerate().map(|(i, n)| Scene::new(if n.is_empty() { format!("{}", i + 1) } else { n.clone() })).collect();
+        if !list.is_empty() {
+            song.scenes = list.iter().enumerate().map(|(i, s)| read_scene(*s, i)).collect();
         }
     }
     let tracks = child(live, "Tracks").ok_or("Not a Live Set (no tracks in it)")?;
@@ -994,21 +1105,26 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             // (the rack's own pads, with their own notes: not a drum rack's inside a pad - #716)
             let branches = crate::library::own_drum_branches(dn);
             let mut mixes = vec![PadMix::default(); crate::fx::KIT_PADS];
-            let mut mixed = std::collections::HashSet::new();
-            for b in branches {
-                let Some(v) = crate::library::own_in_branch(b, "ReceivingNote").and_then(|x| x.attribute("Value")).and_then(|v| v.parse::<i32>().ok()) else { continue };
-                // (the file counts the notes down from 128)
-                let note = if v > 0 { 128 - v } else { v };
-                if !(0..128).contains(&note) {
+            let noted: Vec<(roxmltree::Node, i32)> = branches.into_iter().filter_map(|b| Some((b, crate::library::branch_note(b)?))).filter(|(_, n)| (0..128).contains(n)).collect();
+            for &(b, note) in &noted {
+                let name = branch_name(b, "Pad");
+                // (a pad plays one sample: the first chain with one on its note, as `rack_pads` has it.
+                // The others are said: their sample went to an unrelated pad, and their effects on
+                // this one - #1436)
+                let mut same = noted.iter().filter(|(_, n)| *n == note).map(|(b, _)| *b);
+                let first = same.clone().next();
+                let plays = same.find(|b| crate::library::branch_sample(*b).is_some()).or(first);
+                if plays != Some(b) {
+                    let on = plays.map(|p| branch_name(p, "Pad")).unwrap_or_default();
+                    notes.skipped_devices.push(format!("{name} (another layer on the drum pad {on})"));
                     continue;
                 }
-                // (the pad's own level, pan, on/off, solo and choke group - the first pad's of a note,
-                // as its sample is: a hi-hat turned down and a muted pad played at full level - #1348)
-                if let Some(i) = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).filter(|i| *i < mixes.len() && mixed.insert(*i)) {
+                // (the pad's own level, pan, on/off, solo and choke group: a hi-hat turned down and a
+                // muted pad played at full level - #1348)
+                if let Some(i) = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).filter(|i| *i < mixes.len()) {
                     let choke = crate::library::own_in_branch(b, "ChokeGroup").and_then(|c| c.attribute("Value")).and_then(fin::<f64>).unwrap_or(0.0);
-                    mixes[i] = PadMix { choke: choke.clamp(0.0, 16.0) as u8, ..branch_mix(b) };
+                    mixes[i] = PadMix { choke: choke.clamp(0.0, 16.0) as u8, tune: pad_pitch(b).clamp(-48.0, 48.0), ..branch_mix(b) };
                 }
-                let name = branch_name(b, "Pad");
                 let mut dropped = vec![];
                 let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
                 for inner in branch_devices(b) {
@@ -1018,6 +1134,11 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                         dropped.push(format!("{more} more sample{}", if more > 1 { "s" } else { "" }));
                     }
                     if matches!(t, "OriginalSimpler" | "MultiSampler" | "DrumCell" | "DrumSampler") || NOT_DEVICES.contains(&t) {
+                        // (a pad plays the whole of its sample - #1434)
+                        let on_pad = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).and_then(|i| d.pads.get(i)?.as_ref());
+                        if sample_parts(inner).first().is_some_and(|p| is_cropped(*p, on_pad)) {
+                            dropped.push("a cropped or looped sample's start, end and loop".into());
+                        }
                         continue;
                     }
                     read_device(inner, &mut holder, song, cx, notes, depth + 1);
@@ -1036,7 +1157,10 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         "multi_sampler" => {
             for p in parts {
                 if let Some(a) = p.descendants().find(|x| x.has_tag_name("SampleRef")).and_then(|sr| cx.sample_or_path(sr, notes)) {
-                    d.zones.push(sample_zone(p, a));
+                    let mut z = sample_zone(p, a);
+                    // (the device's own transposition: the Multi Sampler has it on each zone)
+                    z.tune += device_pitch(dn) * 100.0;
+                    d.zones.push(z);
                 }
             }
         }
@@ -1047,13 +1171,38 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             if let Some(sr) = src {
                 d.sample = cx.sample_or_path(sr, notes);
             }
-            if let Some(root) = part.and_then(|p| num(p, "RootKey")) {
-                d.set("root_note", root.clamp(0.0, 127.0) as f32);
+            if let Some(p) = part {
+                notes.skipped_devices.extend(sampler_part(&mut d, p).into_iter().map(str::to_string));
+            }
+        }
+        "tempo_echo" if tag == "Delay" => {
+            if let Some(why) = synced_delay(dn, &mut d, song.tempo) {
+                notes.skipped_devices.push(why);
             }
         }
         _ => {}
     }
     t.devices.push(d);
+}
+
+/// The original's Delay at `dn` with a side synced to 5 sixteenths, which AbleCraft's list doesn't
+/// have: both sides as long at the Set's `tempo`, in ms (#1439). Gives what the notes say of it.
+fn synced_delay(dn: roxmltree::Node, d: &mut Device, tempo: f64) -> Option<String> {
+    let steps = |side: &str| manual(dn, &format!("DelayLine_SyncedSixteenth{side}")).and_then(|v| fin::<f64>(&v)).and_then(|v| DELAY_SIXTEENTHS.get(v.max(0.0) as usize).copied());
+    let (l, r) = (steps("L")?, steps("R").or_else(|| steps("L"))?);
+    let r = if d.get("link") == Some(1.0) { l } else { r };
+    if d.get("sync") != Some(1.0) || (l != 5.0 && r != 5.0) {
+        return None;
+    }
+    let ms = |s: f64| (s / 4.0 * 60_000.0 / tempo) as f32;
+    // (past what the times reach, the nearest choice stays)
+    if ms(l).max(ms(r)) > 2_000.0 {
+        return Some("a Delay's 5/16 time (1/4 instead)".into());
+    }
+    d.set("sync", 0.0);
+    d.set("time_l", ms(l));
+    d.set("time_r", ms(r));
+    Some("a Delay's synced 5/16 time (in ms instead, at the Set's tempo)".into())
 }
 
 /// Chain `b`'s level, pan, on/off and solo, from its mixer.
@@ -1067,6 +1216,25 @@ fn branch_mix(b: roxmltree::Node) -> PadMix {
         solo: val(b, "IsSoloed") == Some("true"),
         ..Default::default()
     }
+}
+
+/// How far drum pad `b`'s sampler moves its sample from its own pitch, in semitones: its Transpose, the
+/// sample's Detune, and the note the pad sends it against the sample's root key.
+fn pad_pitch(b: roxmltree::Node) -> f32 {
+    let Some(dn) = b.descendants().find(|d| matches!(d.tag_name().name(), "OriginalSimpler" | "MultiSampler")) else { return 0.0 };
+    let Some(p) = sample_parts(dn).first().copied() else { return device_pitch(dn) };
+    let z = sample_zone(p, AudioRef { path: String::new(), data: None });
+    // (with no note given, the one its sample is at its own pitch on)
+    let sent = crate::library::own_in_branch(b, "SendingNote").and_then(|n| n.attribute("Value")).and_then(fin::<f32>).unwrap_or(z.root as f32);
+    device_pitch(dn) + z.tune / 100.0 + (sent - z.root as f32) * z.track / 100.0
+}
+
+/// Whether part `p` plays less than its whole sample `a`, or loops.
+fn is_cropped(p: roxmltree::Node, a: Option<&AudioRef>) -> bool {
+    let a = a.cloned().unwrap_or(AudioRef { path: String::new(), data: None });
+    let frames = part_frames(p, &a);
+    let z = sample_zone(p, a);
+    z.start > 0 || z.looped || (z.end > 0 && frames.is_some_and(|n| (z.end as f64) < n - 1.0))
 }
 
 /// What a drum pad keeps of its devices: the audio effects, and of a rack around its sampler the
@@ -1334,7 +1502,7 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
         c.warp = warped;
         if warped {
             // the warp markers (beats against seconds) pin the audio to the clip's beats, the
-            // clip's tempo from the first and last of them
+            // clip's tempo the one it goes on at after the last of them
             let marks: Vec<(f64, f64)> = cn
                 .descendants()
                 .filter(|d| d.has_tag_name("WarpMarker"))
@@ -1369,13 +1537,29 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
     Some(c)
 }
 
-/// A warped clip's tempo from its warp markers (seconds, beats): the beats per minute from the
-/// first marker to the last (two markers close together give a poor reading).
+/// The beats per minute from one warp marker (seconds, beats) to a later one.
+fn bpm_between(a: (f64, f64), b: (f64, f64)) -> Option<f64> {
+    let (ds, db) = (b.0 - a.0, b.1 - a.1);
+    (ds > 1e-6 && db > 1e-6).then(|| 60.0 * db / ds)
+}
+
+/// The one tempo a clip's warp markers restate, from the first to the last, when they do: each lies
+/// on that line, and the last two - Live's closing marker comes 1/32 beat after the last pin - go on
+/// along it (within 5 ms in 100 beats).
+fn steady_bpm(marks: &[(f64, f64)]) -> Option<f64> {
+    let (&first, &last) = (marks.first()?, marks.last()?);
+    let bpm = bpm_between(first, last)?;
+    let on = marks.iter().all(|&(s, b)| ((s - first.0) - (b - first.1) * 60.0 / bpm).abs() < 0.002);
+    let tail = marks.len() < 3 || bpm_between(marks[marks.len() - 2], last).is_none_or(|t| (t / bpm - 1.0).abs() < 1e-4);
+    (on && tail).then_some(bpm)
+}
+
+/// A warped clip's tempo from its warp markers (seconds, beats): the one it goes on at after the last,
+/// which is that of the last two - from the first to the last, a clip drifted out of time after the
+/// last marker the person had placed (#1432) - or the steady one they restate.
 pub fn clip_bpm(marks: &[(f64, f64)]) -> Option<f64> {
-    let (a, b) = (marks.first()?, marks.last()?);
-    let ds = b.0 - a.0;
-    let db = b.1 - a.1;
-    (ds > 1e-6 && db > 1e-6).then(|| clamp_tempo(60.0 * db / ds))
+    let last_two = || marks.windows(2).rev().find_map(|w| bpm_between(w[0], w[1]));
+    steady_bpm(marks).or_else(last_two).map(clamp_tempo)
 }
 
 /// The file's warp markers (seconds, beats) as AbleCraft's pins ([beat, second]) on a clip
@@ -1385,7 +1569,7 @@ pub fn clip_bpm(marks: &[(f64, f64)]) -> Option<f64> {
 pub fn warp_pins(marks: &[(f64, f64)], shift: f64, bpm: f64) -> Vec<[f64; 2]> {
     let Some(&(s0, b0)) = marks.first() else { return vec![] };
     let spb = 60.0 / bpm.max(1.0);
-    let steady = marks.iter().all(|&(s, b)| ((s - s0) - (b - b0) * spb).abs() < 0.002);
+    let steady = marks.len() < 2 || steady_bpm(marks).is_some();
     if steady && shift.abs() < 1e-9 && b0.abs() < 1e-9 && s0.abs() < 1e-6 {
         return vec![];
     }
@@ -1394,13 +1578,12 @@ pub fn warp_pins(marks: &[(f64, f64)], shift: f64, bpm: f64) -> Vec<[f64; 2]> {
     if pins.first().is_none_or(|p| p[0] > 1e-9) {
         // the clip's start: between the markers either side of it when some fell before it
         // (the line through the file's first marker at the average tempo put the audio up to
-        // the first kept marker out of time - #608), else on the line through the first marker
-        // at the clip's tempo
+        // the first kept marker out of time - #608), else on the line through the first two
         let before = all.iter().copied().filter(|p| p[0] < 0.0).max_by(|a, b| a[0].total_cmp(&b[0]));
         let at0 = match (before, pins.first()) {
             (Some(a), Some(b)) if b[0] - a[0] > 1e-9 => a[1] + (0.0 - a[0]) / (b[0] - a[0]) * (b[1] - a[1]),
             (Some(a), _) => a[1] - a[0] * spb,
-            (None, _) => s0 - (b0 + shift) * spb,
+            (None, _) => s0 - (b0 + shift) * marks.windows(2).find_map(|w| bpm_between(w[0], w[1])).map_or(spb, |b| 60.0 / b),
         };
         pins.insert(0, [0.0, at0]);
     }

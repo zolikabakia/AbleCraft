@@ -284,7 +284,8 @@ fn cycle_blend_plays_the_sample_that_has_cycles() {
 #[test]
 fn a_changed_response_makes_no_click() {
     use crate::convo::BLOCK;
-    let hum = |at: usize| (0..BLOCK).map(|i| (TAU * 100.0 * (at + i) as f32 / SR).sin() * 0.5).collect::<Vec<f32>>();
+    // (480 samples a wave)
+    let hum = |at: usize| (0..BLOCK).map(|i| (TAU * 100.0 * ((at + i) % 480) as f32 / SR).sin() * 0.5).collect::<Vec<f32>>();
     // (the bend of the sound from sample to sample: tiny for a hum, large at a jump)
     let bend = |x: &[f32]| x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max);
     // (every case that jumps is named, not only the first)
@@ -299,28 +300,39 @@ fn a_changed_response_makes_no_click() {
             };
             let mut p = device("convolution", SR, &set(from));
             p.set_offline(offline);
+            let mut unchanged = device("convolution", SR, &set(from));
+            unchanged.set_offline(true);
             let mut fresh = device("convolution", SR, &set(to));
             fresh.set_offline(true);
             let (mut steady, mut after, mut same) = (0f32, 0f32, 0f32);
             let mut last = [0.0f32; 2];
-            for k in 0..95 {
+            // (a response is built on a thread of its own, slower on a busy computer: played on until
+            // it is heard, and 55 blocks more)
+            let mut came = None;
+            for k in 0..4_000 {
+                if came.is_some_and(|c| k >= c + 55) {
+                    break;
+                }
                 if k == 35 {
                     p.set_param(id, to);
                 }
-                if (36..50).contains(&k) && !offline {
-                    // (a response is built on a thread of its own: time for it to come)
-                    std::thread::sleep(std::time::Duration::from_millis(25));
+                if k > 35 && came.is_none() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
                 }
                 let x = hum(k * BLOCK);
                 let y = through(p.as_mut(), &x)[0].clone();
+                let u = through(unchanged.as_mut(), &x)[0].clone();
+                if k >= 35 && came.is_none() && y.iter().zip(&u).any(|(a, b)| (a - b).abs() > 1e-4) {
+                    came = Some(k);
+                }
                 let z = through(fresh.as_mut(), &x)[0].clone();
                 let b = bend(&[&last[..], &y[..]].concat());
                 last = [y[BLOCK - 2], y[BLOCK - 1]];
                 match k {
+                    0..30 => {}
                     30..35 => steady = steady.max(b),
-                    35..90 => after = after.max(b),
-                    90.. => same = y.iter().zip(&z).map(|(a, b)| (a - b).abs()).fold(same, f32::max),
-                    _ => {}
+                    _ if came.is_none_or(|c| k < c + 50) => after = after.max(b),
+                    _ => same = y.iter().zip(&z).map(|(a, b)| (a - b).abs()).fold(same, f32::max),
                 }
             }
             let what = format!("{id} {from} to {to}, in a render: {offline}");
@@ -328,7 +340,7 @@ fn a_changed_response_makes_no_click() {
             // the hum is about as loud as full scale: a jump in it bends by up to that. A longer
             // response has nothing yet of the sound from before its reach; that part comes in as
             // sound comes in to any reverb)
-            if steady == 0.0 || after > 0.02 {
+            if came.is_none() || steady == 0.0 || after > 0.02 {
                 wrong.push(format!("{what}: a bend of {after}, {steady} before"));
             }
             if same > 1e-3 {

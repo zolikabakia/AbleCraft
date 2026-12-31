@@ -15,28 +15,34 @@ progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(
 
 **Fix:** Call it with the pipe server's process id before handing over (check by trying it).
 
-### - [ ] 1432. A warped clip from a Live Set drifts out of time after its last user-placed warp marker (High)
+### - [x] 1432. A warped clip from a Live Set drifts out of time after its last user-placed warp marker (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. A clip goes on after its last marker at the tempo of the last two, and before its first at that of the first two; the average is used only when all of them, the closing one too, lie on it
+- **To verify:** `import_tests::a_warped_clip_goes_on_at_its_last_tempo`
 
 `src/als.rs:1346`: `clip_bpm` averages the tempo from the first marker to the last. `audio_secs` then plays everything past the last pin at that average, but Live goes on at the tempo of the last segment, which its hidden closing marker 1/32 beat later gives. Example: Markers (0 s, beat 0), (2.2 s, beat 4) and Live's closing (2.2146 s, beat 4.03125) on a 16-beat loop. Live plays beats 4-16 at about 128 BPM. AbleCraft plays them at about 109 BPM, so the loop is further off with every beat.
 
 **Fix:** Use the slope of the last two markers for the stretch after the last pin (as `warp_bpm`, or as one more pin far out on that line), and the first segment's slope before the first one.
 
-### - [ ] 1433. A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level (Medium)
+### - [x] 1433. A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. A clip's envelope is kept with one point; a track's flat automation is left out, as its control says the same
+- **To verify:** `import_tests::a_flat_clip_envelope_is_heard` (rendered)
 
 `src/als.rs:113`: `envelope_lanes` keeps a lane only when it has two points or its first point is past beat 0. Live stores a flat envelope as one event far before the start (clamped to beat 0), or as two equal ones that the dedup merges into one. Example: A session clip whose Volume envelope is pulled down to a flat 0.5 has the single event Time=-63072000, Value=0.5. It becomes one point at beat 0, the lane is dropped, and the clip opens twice as loud as in Live.
 
 **Fix:** For clip envelopes keep a lane with a single point at beat 0; drop such a lane only for track automation, where the control's own setting says the same.
 
-### - [ ] 1434. A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed (Medium)
+### - [x] 1434. A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. `sampler_part` sets start, end, loop, keys, velocities, tuning and level from the part, and the device's Transpose is mapped (with its automation; on a Multi Sampler it goes to the zones). A drum pad gets its tuning; its crop, which a pad has no control for, is named in the notice, as is what a Sampler here can't do (a part's own pan, partial key tracking)
+- **To verify:** `import_tests::a_simpler_keeps_its_crop_loop_and_pitch`; a real file: `docs/TRY-OUTS.md`
 
 `src/als.rs:1043`: The one-part `sampler` case reads only the sample and its root key. The part's SampleStart/SampleEnd, SustainLoop, Detune and key and velocity ranges are dropped, and so is the device's Transpose, for which `PARAM_MAP` has no row (this also affects `multi_sampler`). Nothing is added to the notes. AbleCraft's sampler has `start`, `end`, `loop_*`, `transpose`, `fine_tune`, `key_*` and `vel_*` for all of these. Example: A Simpler set to -12 semitones, playing frames 40,000-60,000 of a long recording, opens an octave too high and plays the recording from its beginning.
 
@@ -51,37 +57,45 @@ progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(
 
 **Fix:** Try every ending, or the last several, longest first.
 
-### - [ ] 1436. Layered pads of a Live drum rack put their second sample on an unrelated pad (Medium)
+### - [x] 1436. Layered pads of a Live drum rack put their second sample on an unrelated pad (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. A second layer stays off every pad and is named in the notice; the pad's level and effects are those of the layer it plays
+- **To verify:** `import_tests::a_pads_second_layer_goes_to_no_other_pad` (a Set and a preset)
 
 `src/library.rs:418`: In `rack_pads`, when two branches listen to the same note, the second goes to `later` and fills the first empty pad from C1 up. That note then plays a sound it never had in Live, and the layer is missing from its own pad. Example: A drum rack has two chains on D1 (snare body and snare noise) and nothing on C1. After opening, D1 plays only the body, and C1 plays the snare noise.
 
 **Fix:** Don't move a branch whose note is taken to another note; layer it on its pad, or name it in the notes as left out. Only samples with no note of their own should fill empty pads.
 
-### - [ ] 1437. Scenes from a Live Set lose their own tempo and time signature without a word (Medium)
+### - [x] 1437. Scenes from a Live Set lose their own tempo and time signature without a word (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. `read_scene` reads Tempo and TimeSignatureId when their switches are on (the element names are believed: a real file is in `docs/TRY-OUTS.md`)
+- **To verify:** `import_tests::a_live_sets_scenes_and_bars_come_in`
 
 `src/als.rs:654`: `parse_als_with` reads only each scene's `Name`, although AbleCraft's `Scene` has `tempo` and `sig` fields for this. Launching such a scene no longer changes the Set's tempo or signature. Example: A live set has scene 2 at 90 BPM and scene 3 at 140 BPM. Opened in AbleCraft, launching either leaves the tempo at the Set's 120.
 
 **Fix:** Read the scene's Tempo and TimeSignatureId when their enabled switches are on (`clamp_tempo` and `decode_sig` do the conversion); check the element names on a real Set.
 
-### - [ ] 1438. Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly (Medium)
+### - [x] 1438. Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. `read_sigs` turns the main track's time signature envelope into the Set's signature and its changes
+- **To verify:** `import_tests::a_live_sets_scenes_and_bars_come_in`
 
 `src/als.rs:611`: Only the main track's fixed TimeSignature value is read. Its automation envelope, where the changes are kept, isn't turned into `song.sig_changes`, and the notes don't mention it. Example: A song in 4/4 with a 3/4 bridge at beat 64 opens as 4/4 throughout. Bar numbers, the metronome's accents and bar snapping are off from beat 64 on.
 
 **Fix:** Read that envelope's events through `decode_sig` into `sig_changes`.
 
-### - [ ] 1439. A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own (Medium)
+### - [x] 1439. A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:03 UTC. The synced times are mapped by a table; 5/16, which AbleCraft doesn't have, becomes the same time in ms, and the notice says so
+- **To verify:** `import_tests::a_synced_delay_keeps_its_times`
 
 `src/als.rs:247`: `PARAM_MAP` carries the Delay's Sync switch and its millisecond times, but not its synced note values. `sync_l` and `sync_r` stay at their defaults (choices 5 and 7), and nothing is noted. Example: A Delay with Sync on and both sides set to 1/16 opens with Sync on but two different default times, left and right, so the echoes fall in another rhythm.
 

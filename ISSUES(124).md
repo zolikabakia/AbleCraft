@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 60 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 67 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 63 | Nothing to verify yet |
+| Open, not fixed (here) | 56 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -372,14 +372,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1432 | Files | High | A warped clip from a Live Set drifts out of time after its last user-placed warp marker | Open | 2026-12-31 04:18 |  |  |
-| 1433 | Files | Medium | A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level | Open | 2026-12-31 04:18 |  |  |
-| 1434 | Files | Medium | A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed | Open | 2026-12-31 04:18 |  |  |
+| 1432 | Files | High | A warped clip from a Live Set drifts out of time after its last user-placed warp marker | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
+| 1433 | Files | Medium | A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
+| 1434 | Files | Medium | A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1435 | Files | Medium | A sample from a library that moved can be replaced by another file of the same name | Open | 2026-12-31 04:18 |  |  |
-| 1436 | Files | Medium | Layered pads of a Live drum rack put their second sample on an unrelated pad | Open | 2026-12-31 04:18 |  |  |
-| 1437 | Files | Medium | Scenes from a Live Set lose their own tempo and time signature without a word | Open | 2026-12-31 04:18 |  |  |
-| 1438 | Files | Medium | Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly | Open | 2026-12-31 04:18 |  |  |
-| 1439 | Files | Medium | A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own | Open | 2026-12-31 04:18 |  |  |
+| 1436 | Files | Medium | Layered pads of a Live drum rack put their second sample on an unrelated pad | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
+| 1437 | Files | Medium | Scenes from a Live Set lose their own tempo and time signature without a word | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
+| 1438 | Files | Medium | Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
+| 1439 | Files | Medium | A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1443 | Files | Medium | Separate Stems freezes the window while it works on a long recording | Open | 2026-12-31 04:18 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1440 | Files | Low | On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files | Open | 2026-12-31 04:18 |  |  |

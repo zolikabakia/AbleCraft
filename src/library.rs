@@ -410,12 +410,17 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path, places: &[PathBuf]) -
         for b in branches {
             // (its sample, not the first file named in it: the preset a device came from is one too,
             // and a pad with only a synth has none - #1346)
-            let Some((abs, rel)) = b.descendants().find(|d| d.has_tag_name("SampleRef")).and_then(sample_of) else { continue };
-            let note = own_in_branch(b, "ReceivingNote").and_then(|d| d.attribute("Value")).and_then(|v| v.parse::<i32>().ok()).map(|v| if v > 0 { 128 - v } else { v });
+            let Some((abs, rel)) = branch_sample(b) else { continue };
+            let pad = branch_note(b).and_then(|n| n.checked_sub(crate::fx::KIT_BASE_NOTE as i32)).filter(|i| (0..crate::fx::KIT_PADS as i32).contains(i));
+            // (a second layer on a pad stays out, and the import says so: it went to the first empty
+            // pad, and that note played a sound it never had - #1436)
+            if pad.is_some_and(|i| pads[i as usize].is_some()) {
+                continue;
+            }
             let Some(a) = load(&abs, &rel) else { continue };
-            match note.and_then(|n| n.checked_sub(crate::fx::KIT_BASE_NOTE as i32)).filter(|i| (0..crate::fx::KIT_PADS as i32).contains(i)) {
-                Some(i) if pads[i as usize].is_none() => pads[i as usize] = Some(a),
-                _ => later.push(a),
+            match pad {
+                Some(i) => pads[i as usize] = Some(a),
+                None => later.push(a),
             }
         }
     } else {
@@ -458,6 +463,16 @@ pub(crate) fn own_drum_branches<'a, 'i>(root: roxmltree::Node<'a, 'i>) -> Vec<ro
     let own = |of: roxmltree::Node<'a, 'i>| -> Vec<_> { of.descendants().filter(|n| is_drum_branch(n) && !n.ancestors().skip(1).take_while(|a| *a != of).any(|a| is_drum_branch(&a))).collect() };
     let inside = own(root);
     if inside.is_empty() { branches_beside(root).map(own).unwrap_or_default() } else { inside }
+}
+
+/// The note pad branch `b` listens to (the file counts the notes down from 128).
+pub(crate) fn branch_note(b: roxmltree::Node) -> Option<i32> {
+    own_in_branch(b, "ReceivingNote")?.attribute("Value")?.parse::<i32>().ok().map(|v| if v > 0 { 128 - v } else { v })
+}
+
+/// Where the sample pad branch `b` plays is.
+pub(crate) fn branch_sample(b: roxmltree::Node) -> Option<(Option<String>, Option<String>)> {
+    b.descendants().find(|d| d.has_tag_name("SampleRef")).and_then(sample_paths)
 }
 
 /// Pad branch `b`'s own `tag` element (its ReceivingNote): not one of a drum rack inside its pad.
