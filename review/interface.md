@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(124).md).
+progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -111,213 +111,29 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [x] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
+### - [ ] 1572. Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-31 (separate reviewer), broken:** Works for a track frozen with this version (test fails with the fix out), but a Set whose track was frozen before #1337 (commit 3890a2a9) kept no panner on the frozen track, so Track::unfreeze (src/model.rs:4521) takes its Surround Panner as one the person took off and drops it for good; its automation lane stays behind, aimed at nothing. Shown by a test run: track with Gain and Surround Panner, frozen, live devices emptied as the old version did, saved, opened, unfrozen: only Gain comes back. Fix: note at Freeze that the panners were kept live (a field with a serde default of false), and drop or replace a panner at Unfreeze only when it is set; add this case to the test.
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 04:49 UTC. Unfreeze (now `Track::unfreeze`) keeps the Surround Panner's settings and lanes as they are, and one taken off stays off
-- **Fixed:** 2026-12-31 09:25 UTC. A Set notes how its tracks were frozen (`Track::freeze_rules`, 0 in older files). Unfreeze pairs the live panners with the kept ones by id, else in order, and takes one off only when it was really taken off: with this version's Freeze, or when some of an older track's panners are still there. An older Set's track, frozen without its panner, gets it back with its automation
-- **To verify:** `frozen_tests::an_older_sets_frozen_track_unfreezes_whole` (older freeze with no panner kept, one kept and moved, one taken off), beside `picks_tests::a_panner_moved_while_frozen_stays_moved`
+- **Status:** Open
+- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
 
-`src/app.rs:6605`: The panner stays live and editable on a frozen track, but `unfreeze_track` puts back all the old devices and all the old device automation. Example: 5.1 Set, freeze a track with a Surround Panner, move the panner to the rear and hear it there, then unfreeze. The panner jumps back to where it was before the freeze.
+`src/app.rs:7963`: Example: A device with 50 ms latency sits on one track. The click and the music are heard 50 ms late, the performer plays to them, and the take plays back 50 ms after the others.
 
-**Fix:** Carry the kept panner's settings and lanes over to the restored panner.
+**Fix:** The same as for #1506, using `pdc_total`.
 
-### - [x] 1494. Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9) (Low)
+### - [ ] 1573. Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
-- **Fixed:** 2026-12-31 10:27 UTC. Every such text is on a ground of its own or moved until it reads (4.5:1): "Missing: file" in a clip and a missing sample's row, the script error's line number, a number being typed in the control bar. Siblings found and fixed: the name dragged out of the browser, the "+" of a dragged Session clip
-- **To verify:** `view_tests::what_is_missing_and_typed_reads_in_every_theme`, `scripteditor::tests::the_script_window_reads_in_every_theme`
+- **Status:** Open
+- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
 
-`src/missing.rs:113`: Example: In VectorCraft Medium Light, open a Set with a sample that wasn't found: the file's name on the clip can't be read.
+`src/app.rs:5688`: Example: A track's plug-in didn't load. Export with stems says "Exported 3 files to ..." and nothing more, while the single mix of the same Set says the plug-in isn't in it (tried).
 
-**Fix:** Pass them through missing_ink or theme::ink with their ground.
+**Fix:** Merge `x.silent` into `all.silent` in the same way (each once), and test it.
 
-### - [x] 1495. A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track (Low)
+### - [ ] 1574. The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
-- **Fixed:** 2026-12-31 09:25 UTC. Opening a Set gives an older version's frozen MIDI track Monitor Auto, once (`freeze_rules` 1), so a Monitor chosen afterwards stays
-- **To verify:** `frozen_tests::an_older_sets_frozen_midi_track_is_not_monitored`
+- **Status:** Open
+- **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
 
-`src/app.rs:6203`: Found by reading. Example: Open such a Set with a microphone connected: the live input is still heard through the frozen track until it is unfrozen or its Monitor is changed.
+`src/model.rs:2477`: Example: 2/4 with a change to 5/4 at beat 12.5, grid 1/4: the line after beat 12 is given as 13, not 12.5, and after 16.5 (change at 17) as 17.5. A clip or the marker moved there lands beside the bar line drawn.
 
-**Fix:** In Song::fix, a frozen track whose original is MIDI gets Monitor Auto (Unfreeze restores the original's).
-
-### - [x] 1496. looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
-- **Fixed:** 2026-12-31 09:25 UTC. Test only: after each look around an edit is made and undone, and the view must stay; the mouse wheel over the pads is tried too
-- **To verify:** `view_tests::looking_around_in_a_device_is_no_edit`, which fails when `show_in_device` leaves the kept step out
-
-`src/view_tests.rs:330`: Example: The kept step is no longer updated: Undo of a later edit also jumps back to the pad shown before, and no test tells.
-
-**Fix:** After each click make an edit and undo it, and check that the view stays; add a wheel case.
-
-### - [x] 1519. An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:00 UTC. An assistant's version put beside a script goes when another script is opened
-- **To verify:** `scripteditor::tests::a_version_put_beside_goes_with_its_script`
-
-`src/script.rs:630`: `Doc::replace`, which opens an example or a saved script, leaves `proposal` set, and no question is asked because the newly opened script counts as saved. Save then writes it over that script's file, also without asking, as the name is its own. Example: While script A is open, an assistant sends `script_write {mode: "beside"}`. The person opens saved script B; the panel still offers "An AI assistant's version, put beside yours". They click Use It, then Save: B's text is replaced by the version meant for A, in the editor and in B's file, with no question.
-
-**Fix:** Clear `proposal` in `Doc::replace`, and an open `Ask::Beside` with it.
-
-### - [x] 1525. A missing plug-in's placeholder cuts off the start of the plug-in's name (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. The name is cut on the right only, at the on/off button
-- **To verify:** `view_tests::what_is_missing_and_typed_reads_in_every_theme`
-
-`src/missing.rs:138`: The text is drawn 8 px from the title's left edge, but `title.shrink2(vec2(22.0, 0.0))` shrinks the clip rectangle by 22 px on both sides, so the first 14 px are never painted. Example: Open a Set that uses 'Valhalla Room' on a computer without it. The placeholder's title loses its first letter or two, so the name of the plug-in to install can't be read properly.
-
-**Fix:** Clip only the right side, where the remove button is, e.g. `Rect::from_min_max(title.min, pos2(title.right() - 22.0, title.bottom()))`.
-
-### - [x] 1551. A clip dragged sideways and then onto another track leaves the first track's automation shifted for good (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. The points a dragged clip carried go back to where the drag began when it leaves for another track
-- **To verify:** `arrange::menu_delete_tests::a_clip_gone_to_another_track_puts_the_automation_back`
-
-`src/arrange.rs:1026`: While the clip is on its own lane, `move_clip_automation` moves the points under it; when it crosses to another track, `arr_move_auto.clear()` drops the record without putting them back. Example: Lock Envelopes is off and track 1 has volume automation under a clip at bar 5. Drag the clip right to bar 9, then down onto track 2 and let go. Track 1's points stay four bars late, although the comment there says they stay with the first track.
-
-**Fix:** Move the noted points back to where they were when the drag began, then clear the record.
-
-### - [x] 1552. Just pressing a clip's right edge in the Arrangement can change its length, without any movement (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. One helper for every such handle (`widgets::grabbed`): nothing moves until the pointer has gone 2 px, and the handle keeps its distance from it. The clip's right edge, the loop's ends, and the note editor's loop, Start and End
-- **To verify:** `arrange::menu_delete_tests::a_press_on_an_edge_moves_nothing`, `view_tests::a_press_on_the_note_rulers_handles_moves_nothing`
-
-`src/arrange.rs:1088`: The edge senses only drags, so the drag starts on the press, and `ArrResize` at once sets the end to `snap(pointer_beat)`, at least one grid step (up to a beat) after the start. The loop brace's ends (`LoopStart`/`LoopEnd`, from line 1126) and the note editor's loop ends and Start/End flags (`src/detail.rs:2058`, 2062, 2095, 2115) do the same. Example: With a one-beat grid, a clip ends at beat 7.6. Click its right edge once without moving: the end jumps to beat 8 and an undo step is made. A half-beat clip grows to a whole beat and cuts into the clip after it on release.
-
-**Fix:** Keep the grab offset and change nothing until the pointer has moved, as the fade handle does with its 2 px.
-
-### - [x] 1553. An audio recording is lost for good when its file can't be written (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:00 UTC. A take that can't be written beside the Set goes into AbleCraft's own Recorded folder, and is said to; when that fails too the clip keeps the sound, it is tried again every half minute and at each save, and saving, closing and opening another Set say that a recording has no file yet
-- **To verify:** `app::recording_tests::a_take_whose_file_cannot_be_written_is_kept`
-
-`src/app.rs:7844`: `take_to_clip` gets the take after it has already been removed from the engine; if `write_render` fails it shows a notice and returns `None`, and every caller then drops the audio. A take that is written but can't be read back (`load_audio(..).ok()?`) vanishes without any notice. Example: The Set lies on a USB stick that is full or was pulled out. Record a five-minute vocal and press Stop: "Couldn't save the recording" appears, no clip is made, and the audio is gone although the computer's own disk had room.
-
-**Fix:** On failure try AbleCraft's own folder (`app_dir()/Recorded`), and keep the take in memory to be saved again if that fails too.
-
-### - [x] 1554. On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 09:25 UTC. When a Set written this run can't be read back, the renders all stay
-- **To verify:** `frozen_tests::a_set_that_cant_be_read_keeps_the_renders`
-
-`src/app.rs:5148`: `sweep_renders` finds out what is used by reading back each Set file written this run, but `filter_map(... .ok())` skips a file that can't be read, so its renders count as unused and are deleted. Example: In a new Set, freeze a track (the render goes to AbleCraft's own folder), save the Set to a USB stick, choose File > New, pull the stick out and quit. The Set file can't be read, so the render is deleted, and the frozen track is silent when the Set is opened again.
-
-**Fix:** When any written Set can't be read, delete nothing (or keep the names each Set used when it was written).
-
-### - [x] 1555. A duplicated scene stops tracks that the original scene leaves playing (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. The copy takes the stop buttons taken out with it
-- **To verify:** `picks_tests::a_duplicated_scene_keeps_its_stop_buttons`
-
-`src/app.rs:3076`: `duplicate_scene` copies the clips, tempo, signature and name, but not the removed stop buttons (`no_stop`); the new row gets ordinary stop buttons from `insert_scene_at`. Example: Remove the stop button of the drum track's empty slot in scene 2, so the drums play on when scene 2 is launched. Duplicate scene 2 and launch the copy: the drums stop.
-
-**Fix:** Copy each track's `no_stop[s]` to `no_stop[s + 1]`.
-
-### - [x] 1556. Capture MIDI can throw away a long held note and everything before it, although the playing never paused (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:00 UTC. The pause that ends what Capture MIDI takes is counted from where the last of the notes before it ends
-- **To verify:** `app::recording_tests::capture_midi_keeps_a_note_held_under_a_short_one`
-
-`src/app.rs:2686`: The phrase cut measures the gap from the end of the note that started just before, not from the latest end of any note so far. Example: In 4/4, hold a bass note for four bars, tap a short note in bar 1 and play the next note in bar 4. The gap from the tapped note is over two bars, so the captured clip begins at the bar 4 note and the bass note is missing.
-
-**Fix:** Keep a running maximum of the note ends and compare the next start with that.
-
-### - [x] 1557. Pasting a clip in the Arrangement while the song plays makes playback jump (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. An edit moves the insert marker without moving the song while it plays (`move_insert_marker`). Select Track Content did the same
-- **To verify:** `picks_tests::pasting_while_it_plays_plays_on`
-
-`src/app.rs:6024`: `paste` calls `set_position(start + len)` to move the insert marker past the pasted clip, and `set_position` also locates the running engine. Example: The song plays at bar 20 and the insert marker is at bar 5. Press Ctrl+V to paste a four-bar clip: the clip lands at bar 5 and playback leaps from bar 20 to bar 9.
-
-**Fix:** While playing, move only `start_marker`.
-
-### - [x] 1558. A quick drag on a clip envelope point can add a new point instead of moving the one grabbed (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. What was pressed counts, not where the pointer is by the time the drag is known: envelope points and Alt lines in the clip, and in the Arrangement the automation lines and a time selection's start
-- **To verify:** `view_tests::a_quick_flick_takes_the_envelope_point_pressed`, `arrange::menu_delete_tests::a_quick_flick_begins_where_it_was_pressed`
-
-`src/detail.rs:1442`: The Envelopes tab looks for a point near the pointer's position when the drag is recognised, which is already several pixels from the press, while a point is only found within 7 px. Alt+drag picks its line segment (line 1386) the same way. Example: Press on an envelope point and flick the mouse 20 px sideways within one frame. `near(pos)` finds nothing, so a second point is added at the pointer and dragged, and the original point stays where it was.
-
-**Fix:** Use the pointer's `press_origin()`, as the MPE editor does since #443.
-
-### - [x] 1559. The clip panel's Legato button squashes notes to almost nothing in a clip with Loop off whose End marker lies past the loop's length (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. Legato goes by where the clip ends, its End marker with Loop off
-- **To verify:** `clippanel::edge_tests::legato_goes_to_the_end_marker`
-
-`src/clippanel.rs:1009`: It takes `nc.length` as the clip's end, while such a clip plays on to its End marker. This is a separate copy of the mistake recorded for Span's Legato in transform.rs (#1540). Example: MIDI clip with Loop off, length 4 beats, End at 8, and one-beat notes at 0, 2, 5 and 7. Press Legato: the note at 7 has no next note, so its length becomes max(4 - 7, 0.0625) = 1/16 beat instead of 1 beat. With a last note at 3, it stops at beat 4 instead of 8.
-
-**Fix:** Use `crate::model::clip_end(nc)`.
-
-### - [x] 1560. The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:00 UTC. Morph is drawn as working in the Vowel type too
-- **To verify:** `effect_tests::morph_is_idle_only_where_it_does_nothing`
-
-`src/device_modes.rs:46`: In Vowel, Morph picks the vowel (`vowel_formants(morph, f)` in fx.rs:614). `idle` only knows type 4. Example: Add an Auto Filter and set Filter Type to Vowel. Morph is drawn grey with "Does nothing right now: Only with the Morph filter type", yet turning it changes the vowel heard and the curve shown.
-
-**Fix:** Do not call `morph` idle for type 9 either, and mention Vowel in the text.
-
-### - [x] 1561. Letting go of a browser drag over the browser, the Info View or the History panel can still replace a Drum Kit pad that is scrolled out of sight beneath it (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. Pads and chains take a drop only where they show
-- **To verify:** `view_tests::nothing_is_dropped_on_a_pad_or_chain_out_of_sight`
-
-`src/kitview.rs:218`: The drop test only asks whether the pointer is inside the pad's rectangle, not whether that part of the pad shows. The rack's chain has the same mistake (rackview.rs:502), where a device is added to the chain. Example: With Full-Height Browser on and a kit's Chain List and Pad Panel open, scroll the Device View right until the pads lie under the browser. Drag a sample from the browser, change your mind and let go over the browser at the height of the Device View. The hidden pad there gets the sample in place of its own.
-
-**Fix:** Test the pointer against the rectangle intersected with `ui.clip_rect()`, or use `ui.rect_contains_pointer`.
-
-### - [x] 1562. In the light themes, what is typed into a control bar number (tempo, position and so on) can hardly be read (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. Drawn as #1494's
-- **To verify:** `view_tests::what_is_missing_and_typed_reads_in_every_theme`
-
-`src/controlbar.rs:280`: `type_in` draws fixed white text on `theme::g(20)`, which is a light grey in those themes. Example: Choose PhotoCraft Pro (Light) and type a tempo in the control bar. The digits are white on about (201,201,201), a contrast of about 1.7:1.
-
-**Fix:** Use `theme::on_fill(theme::g(20))` or `g(255)`.
-
-### - [x] 1563. For an Arrangement clip after a time signature change, the clip panel counts Start, End, Position and Length in bars of the Set's first signature, and shows that signature under Signature (line 534) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
-- **Fixed:** 2026-12-31 10:27 UTC. A clip with no signature of its own counts in the one in force where it lies: the panel's fields, the note editor's lines and status, the clip envelopes' grid, MPE and the note tools
-- **To verify:** `bars_tests::a_clip_past_a_signature_change_counts_in_that_one`
-
-`src/clippanel.rs:313`: `clip_bar_len` ignores where the clip lies, although `run_note_tool` in the same file (lines 156-159) uses the signature in force there. The note editor's bar lines and status line have the same mistake (detail.rs:2007 and 2835). Example: A Set starts in 4/4 and changes to 3/4 at bar 9. Select a 3-beat clip at bar 9 with no signature of its own: the panel shows 4/4 and a length of 0.3.0 instead of 3/4 and 1.0.0. Dragging a bar field moves it by 4 beats, and the editor's bar lines miss the ruler's.
-
-**Fix:** Use one helper that gives the clip's own signature, else the one at its place in the Arrangement.
+**Fix:** End `around`'s step at the next signature change, for note values and for bars.
