@@ -484,6 +484,320 @@ fn an_edited_rack_chain_still_lets_its_notes_end() {
     }
 }
 
+/// The notes still sounding after everything `ear` was told so far.
+fn down(ear: &Heard) -> Vec<u8> {
+    let mut v: Vec<u8> = vec![];
+    for &(on, note) in ear.lock().unwrap().iter() {
+        if on {
+            v.push(note);
+        } else if let Some(k) = v.iter().position(|p| *p == note) {
+            v.remove(k);
+        }
+    }
+    v.sort_unstable();
+    v
+}
+
+fn press(rt: &mut Rt, uid: u64, on: bool, pitch: u8) {
+    rt.live.push(LiveEv { track: uid, on, pitch, vel: 100, id: pitch as u32 });
+}
+
+/// A MIDI effect that goes while it holds notes ends them: deleted, put on another track, into a
+/// rack or behind another effect, its rack or its chain deleted; and a key still down ends as it
+/// comes up (#1501). Each edit is handed to the engine as the app does.
+#[test]
+fn a_midi_effect_that_goes_lets_its_notes_go() {
+    type Edit = fn(&mut Song);
+    let ways: [(&str, Edit); 5] = [
+        ("deleted", |s| drop(s.tracks[0].devices.remove(0))),
+        ("put on another track", |s| {
+            let d = s.tracks[0].devices.remove(0);
+            s.tracks[1].devices.insert(0, d);
+        }),
+        ("put into a rack", |s| {
+            let mut rack = s.device("rack").unwrap();
+            rack.chains = vec![Chain { devices: vec![s.tracks[0].devices.remove(0)], ..Default::default() }];
+            s.tracks[0].devices.insert(0, rack);
+        }),
+        ("put behind the Pitch", |s| s.tracks[0].devices.swap(0, 1)),
+        ("switched off", |s| s.tracks[0].devices[0].on = false),
+    ];
+    let effects: [(&str, &[(&str, f32)]); 6] = [
+        ("midi_latch", &[]),
+        ("midi_chord", &[("type", 3.0)]),
+        ("midi_echo", &[("sync", 0.0), ("time_ms", 40.0), ("feedback", 90.0), ("repeats", 3.0), ("pitch", 1.0)]),
+        ("midi_arp", &[("rate", 8.0), ("gate", 100.0)]),
+        ("midi_repeat", &[("rate", 8.0), ("gate", 100.0)]),
+        ("midi_length", &[("sync", 0.0), ("length", 2_000.0)]),
+    ];
+    for (kind, params) in effects {
+        for racked in [false, true] {
+            for (what, edit) in ways {
+                let mut s = set(2);
+                let mut fx = s.device(kind).unwrap();
+                for (k, v) in params {
+                    fx.set(k, *v);
+                }
+                // (an octave up behind it: its notes end where they sound)
+                let mut pitch = s.device("midi_pitch").unwrap();
+                pitch.set("semi", 12.0);
+                if racked {
+                    let mut rack = s.device("rack").unwrap();
+                    rack.chains = vec![Chain { devices: vec![fx], ..Default::default() }];
+                    fx = rack;
+                }
+                s.tracks[0].devices.insert(0, pitch);
+                s.tracks[0].devices.insert(0, fx);
+                s.fix();
+                let mut rt = Rt::new(&s, SR);
+                let uid = s.tracks[0].uid;
+                let ear = listen(&mut rt, &s, 0);
+                press(&mut rt, uid, true, 60);
+                blocks(&mut rt, SECOND / 4);
+                // (Latch and Note Length hold on to a key let go; the others to one held)
+                let up = matches!(kind, "midi_latch" | "midi_length");
+                if up {
+                    press(&mut rt, uid, false, 60);
+                    blocks(&mut rt, 4);
+                }
+                assert!(!down(&ear).is_empty() && down(&ear).iter().all(|p| *p >= 72), "{kind}: it sounds: {:?}", down(&ear));
+                edit(&mut s);
+                s.fix();
+                rt.sync(&s);
+                blocks(&mut rt, 4);
+                if !up {
+                    press(&mut rt, uid, false, 60);
+                    blocks(&mut rt, 4);
+                }
+                assert!(down(&ear).is_empty(), "{kind}, in a rack {racked}, {what}: {:?} hang", down(&ear));
+            }
+        }
+    }
+    // a chain of a rack deleted, and the rack's own chain with the synth behind the effect
+    for deeper in [false, true] {
+        let mut s = set(1);
+        let mut rack = s.device("rack").unwrap();
+        let (latch, other) = (s.device("midi_latch").unwrap(), s.device("midi_velocity").unwrap());
+        rack.chains = if deeper {
+            let synth = s.tracks[0].devices.pop().unwrap();
+            vec![Chain { devices: vec![latch, synth], ..Default::default() }]
+        } else {
+            vec![Chain { devices: vec![other], key_lo: 100, ..Default::default() }, Chain { devices: vec![latch], ..Default::default() }]
+        };
+        s.tracks[0].devices.insert(0, rack);
+        s.fix();
+        let mut rt = Rt::new(&s, SR);
+        let uid = s.tracks[0].uid;
+        let ear = Heard::default();
+        let devs = &mut rt.tracks.get_mut(&uid).unwrap().devs;
+        let synth = if deeper { &mut devs[0].chains[0].devs[1] } else { devs.last_mut().unwrap() };
+        synth.plugin = Box::new(Ear(ear.clone(), Default::default()));
+        press(&mut rt, uid, true, 60);
+        blocks(&mut rt, 4);
+        press(&mut rt, uid, false, 60);
+        blocks(&mut rt, 4);
+        assert_eq!(down(&ear), [60], "latched");
+        if deeper {
+            s.tracks[0].devices[0].chains[0].devices.remove(0);
+        } else {
+            s.tracks[0].devices[0].chains.remove(1);
+        }
+        rt.sync(&s);
+        blocks(&mut rt, 4);
+        assert!(down(&ear).is_empty(), "with its instrument in the chain {deeper}: {:?}", down(&ear));
+    }
+}
+
+/// A MIDI effect put in, or switched on, while a key or a clip's note is down lets that note end;
+/// so does a rack whose zones leave it out, and a Pitch put in behind an effect that plays notes of
+/// its own (#1502).
+#[test]
+fn a_midi_effect_that_comes_lets_the_notes_down_end() {
+    for kind in ["midi_arp", "midi_repeat", "midi_latch", "midi_length", "midi_chance", "midi_bounce", "midi_echo", "midi_strum", "midi_humanize", "midi_random", "rack"] {
+        for (clips, switched) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut s = set(1);
+            let mut fx = s.device(kind).unwrap();
+            fx.set("chance", 0.0);
+            if kind == "rack" {
+                fx.chains = vec![Chain { devices: vec![s.device("midi_velocity").unwrap()], key_lo: 100, ..Default::default() }];
+            }
+            fx.on = !switched;
+            if switched {
+                s.tracks[0].devices.insert(0, fx.clone());
+            }
+            if clips {
+                s.tracks[0].arrangement = vec![ArrClip::new(0.0, 8.0, clip(&[(60, 0.0, 1.0)], 8.0))];
+            }
+            s.fix();
+            let mut rt = Rt::new(&s, SR);
+            let uid = s.tracks[0].uid;
+            let ear = listen(&mut rt, &s, 0);
+            if clips {
+                rt.play();
+            } else {
+                press(&mut rt, uid, true, 60);
+            }
+            blocks(&mut rt, SECOND / 4);
+            assert_eq!(down(&ear), [60], "{kind}: the note is down");
+            if switched {
+                s.tracks[0].devices[0].on = true;
+            } else {
+                s.tracks[0].devices.insert(0, fx);
+            }
+            s.fix();
+            rt.sync(&s);
+            blocks(&mut rt, 4);
+            if !clips {
+                press(&mut rt, uid, false, 60);
+            }
+            blocks(&mut rt, SECOND);
+            assert!(down(&ear).is_empty(), "{kind}, the clip's note {clips}, switched on {switched}: {:?} hang", down(&ear));
+        }
+    }
+    for kind in ["midi_arp", "midi_repeat", "midi_bounce"] {
+        let mut s = set(1);
+        let mut fx = s.device(kind).unwrap();
+        fx.set("rate", 8.0);
+        fx.set("gate", 100.0);
+        s.tracks[0].devices.insert(0, fx);
+        s.fix();
+        let mut rt = Rt::new(&s, SR);
+        let uid = s.tracks[0].uid;
+        let ear = listen(&mut rt, &s, 0);
+        press(&mut rt, uid, true, 60);
+        // (into the first bounce, a beat after the key)
+        blocks(&mut rt, SECOND / 2 + 10);
+        if kind == "midi_bounce" {
+            press(&mut rt, uid, false, 60);
+            blocks(&mut rt, 1);
+        }
+        assert_eq!(down(&ear), [60], "{kind}: its own note");
+        let mut pitch = s.device("midi_pitch").unwrap();
+        pitch.set("semi", 12.0);
+        s.tracks[0].devices.insert(1, pitch);
+        s.fix();
+        rt.sync(&s);
+        press(&mut rt, uid, false, 60);
+        blocks(&mut rt, SECOND * 3);
+        assert!(down(&ear).is_empty(), "{kind}, a Pitch put in behind it: {:?} hang", down(&ear));
+    }
+}
+
+/// A rack's chain that never got a note isn't told it ended: a clip's soft note going up leaves the
+/// loud key of the same pitch sounding in the other velocity zone; nor does a note Velocity's Gate
+/// left out end the one that got through (#1510).
+#[test]
+fn a_note_off_ends_only_its_own_note() {
+    let mut s = set(1);
+    let synth = s.tracks[0].devices.pop().unwrap();
+    let mut rack = s.device("rack").unwrap();
+    let mut chain = |lo, hi| {
+        let mut d = synth.clone();
+        d.uid = s.device("duo_synth").unwrap().uid;
+        Chain { devices: vec![d], vel_lo: lo, vel_hi: hi, ..Default::default() }
+    };
+    rack.chains = vec![chain(1, 63), chain(64, 127)];
+    s.tracks[0].devices = vec![rack];
+    let mut soft = clip(&[(60, 0.0, 1.0)], 8.0);
+    soft.notes[0].vel = 30;
+    s.tracks[0].arrangement = vec![ArrClip::new(0.0, 8.0, soft)];
+    s.fix();
+    let mut rt = Rt::new(&s, SR);
+    let uid = s.tracks[0].uid;
+    let ears = [Heard::default(), Heard::default()];
+    for (c, e) in rt.tracks.get_mut(&uid).unwrap().devs[0].chains.iter_mut().zip(&ears) {
+        c.devs[0].plugin = Box::new(Ear(e.clone(), Default::default()));
+    }
+    press(&mut rt, uid, true, 60);
+    rt.play();
+    blocks(&mut rt, SECOND / 4);
+    assert_eq!((down(&ears[0]), down(&ears[1])), (vec![60], vec![60]), "each chain has its own");
+    // (the clip's note ends a beat in, the key is held on)
+    blocks(&mut rt, SECOND / 2);
+    assert_eq!((down(&ears[0]), down(&ears[1])), (vec![], vec![60]), "the clip's ended, the key sounds on");
+    press(&mut rt, uid, false, 60);
+    blocks(&mut rt, 4);
+    assert!(down(&ears[1]).is_empty(), "and ends as it comes up");
+
+    let mut s = set(1);
+    let mut gate = s.device("midi_velocity").unwrap();
+    gate.set("mode", 2.0);
+    gate.set("in_lo", 64.0);
+    gate.set("in_hi", 127.0);
+    s.tracks[0].devices.insert(0, gate);
+    s.fix();
+    let mut rt = Rt::new(&s, SR);
+    let uid = s.tracks[0].uid;
+    let ear = listen(&mut rt, &s, 0);
+    rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 100, id: 5 });
+    rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 20, id: 6 });
+    blocks(&mut rt, 2);
+    rt.live.push(LiveEv { track: uid, on: false, pitch: 60, vel: 0, id: 6 });
+    blocks(&mut rt, 2);
+    assert_eq!(down(&ear), [60], "the note the Gate left out ends nothing");
+}
+
+/// The sustain pedal down as an instrument stops running is up when it runs again, as the pedal
+/// coming up meanwhile never reached it: a key played then ends as it is let go (#1526). Every
+/// instrument, switched off and on, on the track and in a rack's chain muted and back.
+#[test]
+fn a_pedal_down_doesnt_outlast_the_instrument_stopping() {
+    let kinds: Vec<&str> = ["subtractive_synth", "sampler"].iter().chain(crate::model::OWN_INSTRUMENT_KINDS).copied().filter(|k| !matches!(*k, "ext_inst" | "drum_kit")).collect();
+    assert!(kinds.len() > 10 && kinds.contains(&"multi_sampler") && kinds.contains(&"fm_synth"), "{kinds:?}");
+    let tone = Arc::new(crate::model::AudioData::new(SR, vec![(0..48_000 * 12).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()]));
+    let mut held_by_the_pedal = 0;
+    for kind in kinds {
+        for racked in [false, true] {
+            let end = |pedal: bool, stop: bool| -> f32 {
+                let mut s = set(1);
+                let mut d = s.device(kind).unwrap();
+                d.set("release", 5.0);
+                let audio = crate::model::AudioRef { path: "tone.wav".into(), data: Some(tone.clone()) };
+                match kind {
+                    "multi_sampler" | "cycle_blend" => d.zones = vec![crate::model::Zone::whole(audio, 60)],
+                    _ => d.sample = Some(audio),
+                }
+                if racked {
+                    let mut rack = s.device("rack").unwrap();
+                    rack.chains = vec![Chain { devices: vec![d], ..Default::default() }];
+                    d = rack;
+                }
+                s.tracks[0].devices = vec![d];
+                s.fix();
+                let mut rt = Rt::new_offline(&s, SR);
+                let uid = s.tracks[0].uid;
+                let pedal_to = |rt: &mut Rt, v| rt.live_midi.push((uid, [0xB0, 64, v], false, 0));
+                if pedal {
+                    pedal_to(&mut rt, 127);
+                }
+                blocks(&mut rt, 2);
+                if stop {
+                    let run = |s: &mut Song, on: bool| if racked { s.tracks[0].devices[0].chains[0].mute = !on } else { s.tracks[0].devices[0].on = on };
+                    run(&mut s, false);
+                    rt.sync(&s);
+                    if !racked {
+                        pedal_to(&mut rt, 0);
+                    }
+                    blocks(&mut rt, 2);
+                    run(&mut s, true);
+                    rt.sync(&s);
+                }
+                press(&mut rt, uid, true, 60);
+                blocks(&mut rt, SECOND / 8);
+                press(&mut rt, uid, false, 60);
+                blocks(&mut rt, SECOND);
+                rt.tracks.get_mut(&uid).unwrap().peak = [0.0; 2];
+                blocks(&mut rt, SECOND / 8);
+                rt.tracks[&uid].peak[0]
+            };
+            let (plain, held, stopped) = (end(false, false), end(true, false), end(true, true));
+            held_by_the_pedal += usize::from(held > plain * 2.0 + 1e-3);
+            assert!(stopped <= plain * 1.1 + 1e-4, "{kind}, in a rack {racked}: {stopped} sounds on, {plain} without the pedal");
+        }
+    }
+    assert!(held_by_the_pedal > 8, "the pedal holds notes at all: {held_by_the_pedal}");
+}
+
 /// A hosted instrument in a rack lets go of a held note when it stops running - the rack or the
 /// device switched off, its chain muted or left out by another's Solo - as its note-off won't
 /// reach it (#1425).

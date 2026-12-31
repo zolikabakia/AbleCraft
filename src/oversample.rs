@@ -289,7 +289,12 @@ impl Plugin for Oversampled {
         self.inner.display_points(out);
     }
     fn tail_samples(&self) -> usize {
-        CENTER + self.inner.tail_samples().div_ceil(2)
+        // (0, not known, stays 0: an effect that doesn't say how long it rings was cut off after
+        // the oversampler's own few samples as Hi-Quality went off - #1509)
+        match self.inner.tail_samples() {
+            0 => 0,
+            t => CENTER + t.div_ceil(2),
+        }
     }
     fn gain_reduction_db(&self) -> f32 {
         self.inner.gain_reduction_db()

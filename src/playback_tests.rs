@@ -715,6 +715,325 @@ fn a_plug_ins_control_goes_back_to_its_own_value() {
     }
 }
 
+/// A plug-in given another patch (Reset to Defaults, and its Undo) while an envelope has one of its
+/// controls: let go, the control stands where the new patch has it, not where the old one did
+/// (#1513).
+#[test]
+fn a_new_patch_is_where_a_control_goes_back_to() {
+    use crate::plugins::stand_in;
+    /// Takes a patch, and stands at 0.25 in its first control then.
+    struct Patched(Box<dyn Plugin>, &'static str, f32);
+    impl Plugin for Patched {
+        fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+            self.0.info()
+        }
+        fn prepare(&mut self, sr: f32, m: usize, c: usize) {
+            self.0.prepare(sr, m, c)
+        }
+        fn reset(&mut self) {}
+        fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+        fn set_param(&mut self, id: &str, v: f32) -> bool {
+            self.0.set_param(id, v)
+        }
+        fn param(&self, id: &str) -> Option<f32> {
+            self.0.param(id)
+        }
+        fn load_state(&mut self, _: &[u8]) -> bool {
+            self.0.set_param(self.1, self.2)
+        }
+    }
+    stand_in::register();
+    let mut s = steady(1);
+    s.quant = 0.0;
+    let mut d = s.device("stereo_utility").unwrap();
+    d.kind = stand_in::ID.into();
+    let (uid, dev) = (s.tracks[0].uid, d.uid);
+    let k = d.params.iter().position(|v| *v == 0.0).unwrap_or(0);
+    s.tracks[0].devices = vec![d];
+    s.tracks[0].slots[0].as_mut().unwrap().envelopes = vec![AutoLane { target: AutoTarget::Device { dev, param: k as u8 }, points: vec![AutoPoint { beat: 0.0, value: 0.9, curve: 0.0 }], unlinked: 0.0 }];
+    s.fix();
+    let mut rt = Rt::new(&s, SR);
+    let run = &mut rt.tracks.get_mut(&uid).unwrap().devs[0];
+    let pi = &run.plugin.info().params[k];
+    let (old, new) = (pi.from_normalized(0.7), pi.from_normalized(0.25));
+    let inner = std::mem::replace(&mut run.plugin, crate::fx::create("gain").unwrap());
+    run.plugin = Box::new(Patched(inner, pi.id, new));
+    run.plugin.set_param(pi.id, old);
+    rt.launch(uid, 0);
+    out(&mut rt, 640);
+    let d = &mut s.tracks[0].devices[0];
+    (d.patch_no, d.state) = (d.patch_no + 1, Some(vec![1]));
+    rt.sync(&s);
+    out(&mut rt, 640);
+    rt.stop_track(uid);
+    out(&mut rt, 640);
+    let now = rt.tracks[&uid].devs[0].plugin.param(pi.id).unwrap();
+    assert!((now - new).abs() < 1e-4, "{}: {now}, not the new patch's {new} (the old one's was {old})", pi.id);
+}
+
+/// A Compressor keyed by a track that is deleted plays as one without a key, not held down for good
+/// by that track's last block (#1503).
+#[test]
+fn a_deleted_key_track_lets_go() {
+    for on_return in [false, true] {
+        let mut s = steady(2);
+        s.quant = 0.0;
+        let key = s.tracks[1].uid;
+        s.tracks[1].slots[0].as_mut().unwrap().gain_db = 12.0;
+        let mut comp = s.device("compressor").unwrap();
+        comp.set("threshold", -40.0);
+        comp.set("ratio", 20.0);
+        comp.sidechain = Some(key);
+        if on_return {
+            if s.returns.is_empty() {
+                s.add_return();
+            }
+            s.returns[0].devices = vec![comp];
+            s.tracks[0].sends = vec![1.0; s.returns.len()];
+        } else {
+            s.tracks[0].devices = vec![comp];
+        }
+        s.fix();
+        let level = |rt: &mut Rt| out(rt, 48_000 * 2).iter().rev().take(4_800).fold(0f32, |m, v| m.max(v.abs()));
+        let mut rt = Rt::new(&s, SR);
+        rt.launch_scene(0);
+        level(&mut rt);
+        s.tracks.remove(1);
+        s.fix();
+        rt.sync(&s);
+        let left = level(&mut rt);
+        assert!(!rt.sc_bus.contains_key(&key), "its last block isn't kept");
+        // (as in the Set opened afresh)
+        let mut fresh = Rt::new(&s, SR);
+        fresh.launch_scene(0);
+        let want = level(&mut fresh);
+        assert!((left - want).abs() < want * 0.02, "on a return {on_return}: {left}, not {want}");
+    }
+}
+
+/// A deactivated clip moves nothing: neither its volume envelope nor its notes' expression reach
+/// what is played live over it, in the Arrangement and in the Session (#1508).
+#[test]
+fn a_deactivated_clips_envelopes_and_expression_do_nothing() {
+    for session in [false, true] {
+        let level = |active: bool| {
+            let mut s = super::cycle14_tests::set(1);
+            s.quant = 0.0;
+            s.tracks[0].monitor = 0;
+            let mut c = super::cycle14_tests::clip("off", &[(30, 0.0, 8.0)], 8.0);
+            c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 0.0, value: 0.0, curve: 0.0 }], unlinked: 0.0 }];
+            c.notes[0].expr.n = [1, 0, 0];
+            c.notes[0].expr.pts[0][0] = [0.0, 12.0];
+            let uid = s.tracks[0].uid;
+            if session {
+                s.tracks[0].slots[0] = Some(c);
+            } else {
+                s.tracks[0].arrangement = vec![ArrClip::new(0.0, 8.0, c)];
+            }
+            s.fix();
+            let mut rt = Rt::new(&s, SR);
+            if session {
+                rt.launch(uid, 0);
+            } else {
+                rt.play();
+            }
+            rt.render(256);
+            // (switched off while it plays, as the 0 key does)
+            let c = if session { s.tracks[0].slots[0].as_mut().unwrap() } else { &mut s.tracks[0].arrangement[0].clip };
+            c.active = active;
+            rt.sync(&s);
+            rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 9 });
+            let v = out(&mut rt, 9_600);
+            (v.iter().fold(0f32, |m, v| m.max(v.abs())), rt.tracks[&uid].expr_on || !rt.tracks[&uid].note_expr.is_empty())
+        };
+        let (on, off) = (level(true), level(false));
+        assert!(on.0 < 1e-3 && on.1, "switched on, the envelope fades it out and the note bends: {on:?}");
+        assert!(off.0 > 0.01 && !off.1, "in the Session {session}: {off:?}");
+    }
+}
+
+/// What waits to start or stop when the playhead is moved comes on a bar line from there (#1511):
+/// a clip, a scene, a group's row, a track's Stop, all clips' Stop, a take.
+#[test]
+fn moving_the_playhead_keeps_a_launch_on_the_bar() {
+    let ways: [RtWay; 6] = [
+        ("a clip", |rt, u| rt.launch(u, 1)),
+        ("a scene", |rt, _| rt.launch_scene(1)),
+        ("a group's row", |rt, u| rt.launch_row(1, &[u])),
+        ("a track's Stop", |rt, u| rt.stop_track(u)),
+        ("Stop Clips", |rt, _| rt.stop_all_clips()),
+        ("a take", |rt, u| rt.begin_slot_rec(u, 2, false)),
+    ];
+    for (what, go) in ways {
+        for (quant, to) in [(4.0, 10.0), (4.0, 7.5), (8.0, 1.25), (1.0, 2.25)] {
+            let mut s = steady(1);
+            s.quant = quant;
+            let uid = s.tracks[0].uid;
+            let mut rt = Rt::new(&s, SR);
+            rt.launch(uid, 0);
+            out(&mut rt, 24_000 + 6_400);
+            let from = rt.tracks[&uid].playing.unwrap();
+            go(&mut rt, uid);
+            rt.locate(to);
+            // (where the playhead is when it happens)
+            let mut at = None;
+            for _ in 0..24_000 * 9 / 64 {
+                let (beat, clock) = (rt.beat, rt.clock);
+                rt.render(64);
+                let now = match what {
+                    "a take" => Some(rt.slot_rec_from[&uid]).filter(|f| *f < rt.clock),
+                    _ if rt.tracks[&uid].playing != Some(from) => Some(rt.tracks[&uid].playing.map_or(clock, |p| p.started_at)),
+                    _ => None,
+                };
+                if let Some(when) = now {
+                    at = Some(beat + when - clock);
+                    break;
+                }
+            }
+            let at = at.unwrap_or_else(|| panic!("{what}: it never came"));
+            let off = (at / quant).round() * quant - at;
+            // (a Stop is seen a block late)
+            assert!(off.abs() < 0.004 && at >= to - 1e-6, "{what}, every {quant} beats, moved to {to}: at beat {at}");
+        }
+    }
+}
+
+/// With the metronome off, one bar's count-in clicks four times and not on the recording's first
+/// beat; with it on, that beat clicks too (#1512).
+#[test]
+fn the_count_in_stops_before_the_take() {
+    for (metronome, want) in [(false, 4), (true, 5)] {
+        for (tempo, block) in [(120.0, 64), (121.0, 64), (97.0, 100)] {
+            let mut app = App::for_tests();
+            app.song = steady(1);
+            app.song.tempo = tempo;
+            app.metronome = metronome;
+            app.prefs.count_in_bars = 1;
+            app.changed();
+            app.finish_edit();
+            app.play_with_count_in();
+            let mut rt = app.engine.lock();
+            rt.sr = SR;
+            let (mut clicks, mut was) = (0, 0.0);
+            while rt.beat < 0.5 {
+                rt.render(block);
+                clicks += usize::from(rt.click_env > was);
+                was = rt.click_env;
+            }
+            assert_eq!(clicks, want, "metronome {metronome}, {tempo} BPM");
+        }
+    }
+}
+
+/// A tempo that changes while an audio clip plays - a step or a slope of the tempo lane, the Set's
+/// tempo turned by hand - doesn't make it jump: a clip that isn't warped plays on at its own speed,
+/// a warped one's sound stays whole, live and in an export (#1504).
+#[test]
+fn a_changing_tempo_leaves_no_jump_in_an_audio_clip() {
+    let n = 48_000 * 40;
+    let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+    // (from 120 up to 140 at beat 30, at once or over six beats)
+    let up = |s: &mut Song, over: f64| {
+        let norm = |bpm: f64| (0..=1_000_000).map(|i| i as f32 / 1_000_000.0).find(|v| crate::model::norm_to_tempo(*v) >= bpm).unwrap();
+        s.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![pt(0.0, norm(120.0)), pt(30.0, norm(120.0)), pt(30.0 + over, norm(140.0))], unlinked: 0.0 }];
+    };
+    for warped in [false, true] {
+        // a slow rise (a place in the file is a level) or a low tone
+        let ch: Vec<f32> = (0..n).map(|i| if warped { (i as f32 / SR * 80.0 * std::f32::consts::TAU).sin() * 0.5 } else { i as f32 / n as f32 }).collect();
+        let data = Arc::new(AudioData::new(SR, vec![ch]));
+        let set = || {
+            let mut s = steady(1);
+            let mut c = Clip::midi("a", [0, 0, 0], 76.0);
+            c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(data.clone()) });
+            (c.looping, c.warp, c.warp_bpm, c.warp_mode) = (false, warped, 110.0, 1);
+            s.tracks[0].slots[0] = Some(c.clone());
+            s.tracks[0].arrangement = vec![ArrClip::new(0.0, 76.0, c)];
+            s.quant = 0.0;
+            s
+        };
+        // the biggest step from one sample to the next over 14..19 s, the change at 15 s inside
+        let worst = |v: &[f32]| {
+            let v = &v[14 * 48_000..19 * 48_000];
+            assert!(v.iter().any(|x| x.abs() > 0.05), "it is heard");
+            v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max)
+        };
+        let ways = ["steady", "a step", "a slope", "by hand", "by hand, in the Session", "an export"];
+        let steps: Vec<f32> = ways.iter().map(|way| {
+            let mut s = set();
+            match *way {
+                "a step" | "an export" => up(&mut s, 0.0),
+                "a slope" => up(&mut s, 6.0),
+                _ => {}
+            }
+            if *way == "an export" {
+                let dir = crate::test_dir::TestDir::new("tempo-1504");
+                let path = dir.join("x.wav");
+                (s.loop_start, s.loop_len) = (0.0, 40.0);
+                export_with(&s, path.to_str().unwrap(), &ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.0, range: ExportRange::Loop, ..Default::default() }).unwrap();
+                let v: Vec<f32> = hound::WavReader::open(&path).unwrap().into_samples::<f32>().map(|x| x.unwrap()).collect();
+                return worst(&v.chunks(2).map(|f| f[0]).collect::<Vec<_>>());
+            }
+            let mut rt = Rt::new_offline(&s, SR);
+            if way.ends_with("Session") {
+                rt.launch(s.tracks[0].uid, 0);
+            } else {
+                rt.play();
+            }
+            let mut v = out(&mut rt, 15 * 48_000);
+            if way.starts_with("by hand") {
+                s.tempo = 140.0;
+                rt.sync(&s);
+            }
+            v.extend(out(&mut rt, 5 * 48_000));
+            if !warped {
+                // (still at its own speed: a second of the file each second)
+                let rate = (v[18 * 48_000] - v[17 * 48_000]) / (v[2 * 48_000] - v[48_000]);
+                assert!((rate - 1.0).abs() < 0.01, "{way}: its speed is {rate}");
+            }
+            worst(&v)
+        }).collect();
+        for (way, step) in ways.iter().zip(&steps) {
+            assert!(*step <= steps[0] * 1.6 + 1e-6, "warped {warped}, {way}: a jump of {step}, {} with a steady tempo", steps[0]);
+        }
+    }
+}
+
+/// The second half of a clip cut in two goes on where the first one stopped, with the tempo changed
+/// before the cut (#1504).
+#[test]
+fn a_clip_cut_after_a_tempo_change_plays_on() {
+    let n = 48_000 * 40;
+    let data = Arc::new(AudioData::new(SR, vec![(0..n).map(|i| i as f32 / n as f32).collect()]));
+    let play = |cut: bool| {
+        let mut s = steady(1);
+        let mut c = Clip::midi("a", [0, 0, 0], 76.0);
+        c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(data.clone()) });
+        c.looping = false;
+        let whole = ArrClip::new(0.0, 76.0, c);
+        s.tracks[0].arrangement = if cut {
+            let (a, b) = whole.split(20.0);
+            vec![a, b]
+        } else {
+            vec![whole]
+        };
+        let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        s.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![pt(0.0, 0.3), pt(8.0, 0.3), pt(8.0, 0.5)], unlinked: 0.0 }];
+        s.fix();
+        let mut rt = Rt::new_offline(&s, SR);
+        rt.play();
+        let mut v = vec![];
+        while rt.beat < 24.0 {
+            rt.render(64);
+            v.push(rt.out[0]);
+        }
+        v
+    };
+    let (whole, cut) = (play(false), play(true));
+    // (a hundredth of a second of the file)
+    let off = whole.iter().zip(&cut).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    assert!(off < 480.0 / n as f32 * whole[100] / (100.0 * 64.0 / n as f32), "{off}");
+}
+
 type Sent = Vec<(usize, [u8; 3])>;
 
 /// A track (its Monitor on In) that plays a synth on port 1, channel 3: by MIDI To, or through an

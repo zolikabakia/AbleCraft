@@ -94,6 +94,7 @@ impl Plugin for DrumSampler {
     }
     fn reset(&mut self) {
         self.v = [Voice::default(); VOICES];
+        self.events.clear();
         self.filt.iter_mut().for_each(Biquad::reset);
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {

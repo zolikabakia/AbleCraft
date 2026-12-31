@@ -453,6 +453,8 @@ impl Plugin for FmSynth {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        // (the pedal up and nothing waiting, here and in the others - #1526)
+        self.ev.let_go();
         self.v = [FmVoice::default(); MAX_VOICES];
     }
     fn all_notes_off(&mut self) {
@@ -630,6 +632,7 @@ impl Plugin for WavetableSynth {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        self.ev.let_go();
         for v in self.v.iter_mut() {
             v.env = Adsr::default();
             v.f.reset();
@@ -771,6 +774,7 @@ impl Plugin for EPiano {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        self.ev.let_go();
         self.v = [EpVoice::default(); MAX_VOICES];
     }
     fn all_notes_off(&mut self) {
@@ -912,6 +916,7 @@ impl Plugin for MalletSynth {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        self.ev.let_go();
         self.v = [MalVoice::default(); MAX_VOICES];
     }
     fn all_notes_off(&mut self) {
@@ -1046,6 +1051,7 @@ impl Plugin for StringSynth {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        self.ev.let_go();
         for v in self.v.iter_mut() {
             v.on = false;
             v.buf.iter_mut().for_each(|x| *x = 0.0);
@@ -1282,6 +1288,7 @@ impl Plugin for DrumSynth {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        self.ev.let_go();
         self.v = [DrumVoice::default(); 8];
         self.hp.reset();
         self.bp.reset();

@@ -352,6 +352,10 @@ impl Plugin for MultiSampler {
     }
     fn reset(&mut self) {
         self.v = [Voice::default(); VOICES];
+        // (the pedal too: its coming up may never arrive - #1526)
+        self.pedal = false;
+        self.pedal_held.clear();
+        self.events.clear();
     }
     fn set_transport(&mut self, t: &soundcraft_dsp::Transport) {
         self.tempo = t.tempo.max(1.0);
