@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(106).md`](../ISSUES(106).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(119).md`](../ISSUES(119).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 04:26 UTC: every finding of `ISSUES(106).md` in its group.
+As of 2026-12-31 04:25 UTC: every finding of `ISSUES(119).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -154,11 +154,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1417 (Low): The doc comment of with_errors now stands above MIDI_LIMIT: MIDI_LIMIT and with_frozen (#1390, #1391) were put between the comment and its function
 
-## 88. Checks that measure or pass on nothing (1 Low)
+## 88. Checks that measure or pass on nothing (1 Medium, 1 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
 - #1418 (Low): The two tests of #1368 say they show the Speaker Cabinet's Far microphone losing its bounce at 96 kHz, but both pass with its tail_samples taken out: the filters ring past the bounce, so the effect was never rested early for any sound one can hear
+- #1486 (Medium): The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed
 
 ## 66. Session launch, stop and recording state (1 Medium)
 
@@ -180,13 +181,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1428 (High): A script can crash AbleCraft, and unsaved work is lost
 
-## 99. Commands act on what is shown and picked (3 Medium)
+## 99. Commands act on what is shown and picked (5 Medium)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1429 (Medium): An assistant's `select` with only a scene doesn't really pick the scene
 - #1469 (Medium): A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack
 - #1474 (Medium): A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does
+- #1475 (Medium): Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything
+- #1476 (Medium): With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played
 
 ## 73. Tool arguments (2 Low)
 
@@ -222,12 +225,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1455 (Medium): Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths
 - #1456 (Medium): Slice to New MIDI Track can leave silence at the start of play and on every loop pass
 
-## 79. Files keep everything and say what is missing (2 Low)
+## 79. Files keep everything and say what is missing (1 Medium, 2 Low)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
 - #1442 (Low): Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded
 - #1463 (Low): The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder
+- #1487 (Medium): `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file
 
 ## 98. Musical time in devices and the window kept free (2 Medium)
 
@@ -243,7 +247,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1444 (Low): Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence
 - #1453 (Low): Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in
 
-## 85. Note, envelope and marker editing (3 Medium, 1 Low)
+## 85. Note, envelope and marker editing (5 Medium, 1 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
@@ -251,6 +255,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1454 (Medium): A Groove Pool groove can silence a clip's last or first note on every loop pass
 - #1462 (Low): Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop
 - #1465 (Medium): A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement
+- #1483 (Medium): Humanize can silence notes at the edges of a clip
+- #1484 (Medium): With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length
 
 ## 82. Voices, tails and state in devices (3 Medium, 1 Low)
 
@@ -295,3 +301,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
 - #1468 (Medium): With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped
+
+## 100. Panels: readable, scrolling and only edits count (4 Medium, 3 Low)
+
+**Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
+
+- #1477 (Medium): Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed
+- #1478 (Medium): Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window
+- #1479 (Medium): In the light themes, what a script prints is almost invisible in the Script window
+- #1480 (Low): In the light themes, the warning that a rack's plug-in is missing can hardly be read
+- #1481 (Medium): Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along
+- #1482 (Low): Pressing the crossfader's handle moves it towards B at once
+- #1485 (Low): Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp

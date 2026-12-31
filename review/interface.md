@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(119).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -239,3 +239,102 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/arrange.rs:792`: The picks are only cleared when the clicked clip isn't among them, a rule that only a drag of the whole group needs. Example: Ctrl+click clips A, B and C, then click A on its own to work on it alone and press Delete. All three clips are deleted.
 
 **Fix:** On a plain click always clear the other picks, and keep them only when a drag starts.
+
+### - [ ] 1475. Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/rackview.rs:495`: This happens with Add Device and with a drop from the browser (line 515). Example: A chain holds a synth and Room Reverb. Pick another synth from Add Device: it is inserted at `c.devices.len()`, after the reverb. The comment in `extract_chain` (line 709) says that with two instruments in a row only the last is heard, so the first synth is lost and the new one plays without the reverb.
+
+**Fix:** Use the rule tracks use (`Track::put_device`): the new instrument replaces the old one and sits after the MIDI effects, before the audio effects.
+
+### - [ ] 1476. With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/rackview.rs:80`: The engine keeps `hit_chain` after the notes end, and this block selects it again on every frame, also after a click or Add Chain. Example: Turn Auto on, play a note that chain 1 takes, stop playing, then click chain 2. `nd.sel_chain` becomes 2, and on the next frame `ci (1) != d.sel_chain (2)` sets it back to 1. Chain 2's devices can't be edited until Auto is switched off.
+
+**Fix:** Follow only when the probe's chain changes (remember the last one followed), or when a new note arrives.
+
+### - [ ] 1477. Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/kitview.rs:210`: Clicking a pad or a chain (line 362) and scrolling the pads (lines 143 and 180) set `*changed`, and the selection and shown bank are part of the Set that `commit_now` compares. The rack does the same for chains and device tabs (rackview.rs 167 and 553). Example: Press Ctrl+Z twice, then click another pad to look at its settings. The click becomes a new undo step, so Redo is gone, and closing the Set asks to save changes although nothing you hear has changed.
+
+**Fix:** Write these view-only fields to both the Set and the kept copy, as `show_playing_chain` does for Auto Select (#79).
+
+### - [ ] 1478. Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/dialogs.rs:1268`: The box is at most 520 points wide, but the text is drawn on one line without wrapping or cutting. The width also counts bytes, so names with accents or non-Latin letters get a box that is too wide. Example: An error that names a long file path is shown with `notify`. The box starts about 536 points from the right edge, so everything past roughly 80 characters, often the reason itself, lies outside the window.
+
+**Fix:** Lay the text out wrapped to the box's width and size the box from that layout.
+
+### - [ ] 1479. In the light themes, what a script prints is almost invisible in the Script window (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/scripteditor.rs:365`: Print lines have a fixed light grey (D8D8D8), and the colours for keywords, text, numbers and app calls (lines 96-100) are fixed colours chosen for a dark ground. Example: Choose PhotoCraft Pro (Light), whose panel is near white, and run the example that lists the tracks: the output is light grey on near white. Strings (8FC86A) and `app` (E8C44A) in the code are also hard to read.
+
+**Fix:** Use `TEXT()` for printed lines and pass the word colours through `theme::ink` against the editor's ground.
+
+### - [ ] 1480. In the light themes, the warning that a rack's plug-in is missing can hardly be read (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/rackview.rs:586`: It is drawn in the fixed amber `MISSING_COL`, which has almost no contrast with a light ground. The device tab (line 548), the Script window's "Replace?" question (scripteditor.rs 268) and the Console's warnings (console.rs 273) use the same colour. Example: Choose PhotoCraft Pro (Light Gray): amber E8A838 on its grey panel B8B8B8 has a contrast of about 1.05 to 1. In the Script window the question whether to replace an unsaved script is practically invisible, with only the Replace and Cancel buttons showing.
+
+**Fix:** Pass it through `theme::readable` against the ground it is drawn on.
+
+### - [ ] 1481. Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/browser.rs:2196`: The key handler only calls `select_browser_row`, and nothing in the file scrolls to a row. Example: Open Samples with more rows than fit, click the first one and hold Down. After the last visible row the selection goes on below the edge, so you hear or load items you can't see.
+
+**Fix:** Remember that the selection moved by key and scroll that row into view when the list is drawn.
+
+### - [ ] 1482. Pressing the crossfader's handle moves it towards B at once (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/controlbar.rs:1098`: The handle is drawn from its left edge, but the pointer's position is used as if it were that left edge, so its middle is 7 points off. Example: With the crossfader in the middle, click the centre of the handle without moving. The value becomes 0.5 + 7 / (slot width - 14), so the mix shifts towards B.
+
+**Fix:** Subtract half the handle's width (7) from the pointer position, or keep the offset where it was grabbed.
+
+### - [ ] 1483. Humanize can silence notes at the edges of a clip (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/clippanel.rs:974`: It moves each start by a random amount and only stops it at 0, so a note can land past the clip's end, or before the loop start. Related to #1445 (Quantize) and #1454 (Groove), but in its own code. Example: A looping one-bar clip has a note just before beat 4, with a 1/4 grid and Humanize at 50 %. A push of up to half a beat puts it past `length`, where it never plays. With the loop starting at beat 2, a note on beat 2 pushed earlier is missed on every loop pass.
+
+**Fix:** Keep a note that was inside the played part inside it (between loop start or 0 and the clip's end).
+
+### - [ ] 1484. With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/clippanel.rs:425`: Dragging Start and Set Start (line 406) limit it by `nc.length` only, not by the clip's own End marker, which may be earlier or later. Example: Loop off, length 16 beats, End at beat 4: drag Start to beat 8. `clip_end` then gives Start + 1/16 beat, so the launched clip stops almost at once. With End at beat 32, Set Start while the clip plays at beat 24 puts Start at 15.75 instead.
+
+**Fix:** With Loop off, limit Start to just before `clip_end`, and let `clip_end` and the engine accept a Start past the loop length.
+
+### - [ ] 1485. Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/drumbusview.rs:46`: They are drawn by `value_box` and `toggle_box`, which never call `map_spot` as `param_cell` does, although the Lessons say every knob can be mapped. Example: Put Drum Bus on a track and press Ctrl+M. Drive gets an orange map overlay, but Trim, Output and Dry/Wet get none, so clicking them can't start a mapping.
+
+**Fix:** Call `map_spot` with `MapTarget::DeviceParam` for each of them.

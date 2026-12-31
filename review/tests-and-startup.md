@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
+progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(119).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -36,3 +36,21 @@ result is returned or logged, and buffered log lines can be lost.
 `src/effect_tests.rs:365`: Example: Someone removes SpeakerCab::tail_samples and no test tells.
 
 **Fix:** Take the Far microphone out of the tests' and tail_samples' wording, or give the test a very quiet click (0.0001 at 96 kHz), which does lose its sound.
+
+### - [ ] 1486. The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:25 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/stress.rs:698`: `run_export` tests `peak.is_nan()`, which can never be true: `export_by` finds the peak with `f32::max`, which drops NaN, and `gain_to_db` turns NaN into the lowest level and infinity into `f32::MAX`. Nothing checks `engine::faults` for the export's engine either. Example: A device gives NaN only when rendering offline or at 96 kHz. The export thread writes the file, the peak comes back as the lowest level or that of the good samples, the size is over 128 bytes, and the run passes.
+
+**Fix:** Have `export_by` report non-finite samples and crashed devices (or read the written file back here), and also refuse a non-finite or absurdly high peak.
+
+### - [ ] 1487. `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:25 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/main.rs:342`: `engine::export_with` returns only the length and the peak, and nothing reads `engine::faults` for its engine, so `export_set` can't know; `--make-demo3` (line 510) has the same gap. Example: A synth panics on a note halfway through the song. The engine catches it and switches the synth off, so that track is silent from there on. A script calling `ablecraft --export mix.wav song.ablecraft` gets code 0 and passes the incomplete file on.
+
+**Fix:** Have the export return the devices that crashed, then name them and end with a non-zero code.
