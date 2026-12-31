@@ -18,8 +18,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1520 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 6 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Fixed, not yet verified (here) | 41 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 11 | Nothing to verify yet |
 | Numbered findings | 1577 | 1520 fully verified (96 %) |
 
@@ -303,7 +303,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1537 | Instruments and effects | High | The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once | Fixed in part | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
+| 1537 | Instruments and effects | High | The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 12:20 |  |
 | 1567 | Tests and startup | Medium | `--export` refuses a Set for samples the export would never play | Fixed in part | 2026-12-31 08:43 | 2026-12-31 10:27 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |

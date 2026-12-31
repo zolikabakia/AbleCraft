@@ -688,20 +688,100 @@ fn a_held_note_waits_for_cycle_blends_sample() {
 /// Clean circuit put out up to a hundred thousand million times full scale (#1537).
 #[test]
 fn a_filter_thrown_over_octaves_never_bursts() {
-    for sr in [44_100.0, 48_000.0, 96_000.0] {
-        let x = crate::dsp_common::test_util::sine(220.0, sr, 96_000);
-        for (ty, slope, base, amount) in [(0.0, 0.0, 1_200.0, 100.0), (0.0, 1.0, 5_000.0, 50.0), (1.0, 0.0, 1_200.0, 100.0), (2.0, 1.0, 1_200.0, 100.0), (3.0, 0.0, 1_200.0, 100.0)] {
-            // (the LFO: Triangle, Saw Down, Square, Random; then none, Frequency turned instead)
-            for shape in [1.0, 2.0, 3.0, 4.0, -1.0f32] {
-                let mut p = device("auto_filter", sr, &[("type", ty), ("slope", slope), ("freq", base), ("lfo_amount", if shape < 0.0 { 0.0 } else { amount }), ("lfo_shape", shape.max(0.0)), ("lfo_rate", 7.0)]);
-                let mut most = 0f32;
-                for (k, part) in x.chunks(960).enumerate() {
-                    if shape < 0.0 {
-                        p.set_param("freq", if k % 2 == 0 { 60.0 } else { 19_000.0 });
+    let types = crate::fx::info("auto_filter").unwrap().params[0].choices.len();
+    assert_eq!(types, 10, "every type is here");
+    let mut runs = vec![];
+    for sr in [44_100.0, 48_000.0, 96_000.0, 192_000.0f32] {
+        for ty in 0..types {
+            // (the circuits are the first four types')
+            for circuit in 0..if ty < 4 { crate::fx::FILTER_CIRCUITS.len() } else { 1 } {
+                for (slope, base, amount) in [(0.0, 1_200.0, 100.0), (1.0, 5_000.0, 50.0f32)] {
+                    // (every LFO shape; then none, Frequency turned fast instead, at two paces)
+                    for shape in 0..crate::fx::info("auto_filter").unwrap().params[6].choices.len() + 2 {
+                        for res in [0.0, 25.0, 70.0, 100.0f32] {
+                            runs.push((sr, ty, circuit, (slope, base, amount), shape, res));
+                        }
                     }
-                    most = through(p.as_mut(), part).iter().flatten().fold(most, |m, v| m.max(v.abs()));
                 }
-                assert!(most.is_finite() && most < 4.0, "type {ty}, LFO shape {shape} at {sr}: {most}");
+            }
+        }
+    }
+    let shapes = crate::fx::info("auto_filter").unwrap().params[6].choices.len();
+    let bad: Vec<String> = crate::par::map(&runs, |&(sr, ty, circuit, (slope, base, amount), shape, res)| {
+        let x = crate::dsp_common::test_util::sine(220.0, sr, sr as usize / 2);
+        let thrown = shape >= shapes;
+        let mut p = device("auto_filter", sr, &[("type", ty as f32), ("circuit", circuit as f32), ("slope", slope), ("freq", base), ("res", res), ("lfo_amount", if thrown { 0.0 } else { amount }), ("lfo_shape", if thrown { 0.0 } else { shape as f32 }), ("lfo_rate", 7.0)]);
+        let mut most = 0f32;
+        for (k, part) in x.chunks(if shape == shapes { 64 } else { 960 }).enumerate() {
+            if thrown {
+                p.set_param("freq", if k % 2 == 0 { 26.0 } else { 19_900.0 });
+            }
+            most = through(p.as_mut(), part).iter().flatten().fold(most, |m, v| m.max(v.abs()));
+        }
+        // (a filter resting on the tone gives half of its Q, twice through half of Q times Q)
+        let q = crate::fx::res_to_q(res).max(1.0);
+        let still = if ty >= 5 || matches!(ty, 2 | 3) { 1.0 } else if slope > 0.5 { q * q } else { q };
+        (!most.is_finite() || most > 0.5 * still + 2.5).then(|| format!("type {ty}, circuit {circuit}, slope {slope}, LFO shape {shape}, Resonance {res} at {sr}: {most}"))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(bad.is_empty(), "{} of {}: {:#?}", bad.len(), runs.len(), &bad[..bad.len().min(40)]);
+}
+
+/// At rest, and turned slowly, the DJ, Notch + Low-pass and Vowel types are the filters they were:
+/// second-order sections, there designed anew every 16 samples (#1537).
+#[test]
+fn the_filter_types_sound_as_they_did() {
+    use soundcraft_dsp::biquad::{Biquad, FilterType::*};
+    let x: Vec<f32> = tone(330.0, 48_000).iter().zip(tone(2_900.0, 48_000)).map(|(a, b)| (a + b) * 0.5).collect();
+    for ty in [5usize, 8, 9] {
+        for steep in [false, true] {
+            // (Frequency from, and to by the end; the DJ filter below its middle, then above it)
+            for (from, to) in [(300.0, 300.0), (6_000.0, 6_000.0), (200.0, 600.0), (3_000.0, 9_000.0f32)] {
+                let mut p = device("auto_filter", SR, &[("type", ty as f32), ("slope", steep as u8 as f32), ("freq", from), ("res", 60.0), ("morph", 30.0), ("lfo_amount", 0.0)]);
+                let mut f = [Biquad::design(LowPass, 1_000.0, 0.707, 0.0, SR); 3];
+                let (mut worst, mut loud) = (0f32, 0f32);
+                for (k, part) in x.chunks(64).enumerate() {
+                    let hz = from * (to / from).powf(k as f32 * 64.0 / x.len() as f32);
+                    p.set_param("freq", hz);
+                    let q = crate::fx::res_to_q(60.0);
+                    match ty {
+                        5 => {
+                            let (kind, cut) = crate::fx::dj_filter(hz).unwrap();
+                            f[..2].iter_mut().for_each(|f| f.set(kind, cut, 0.707, 0.0, SR));
+                        }
+                        8 => {
+                            f[0].set(Notch, hz, q, 0.0, SR);
+                            f[1..].iter_mut().for_each(|f| f.set(LowPass, (hz * 2.0).min(SR * 0.45), 0.707, 0.0, SR));
+                        }
+                        _ => {
+                            let (a, b) = crate::fx::vowel_formants(0.3, hz);
+                            f[0].set(BandPass, a.min(SR * 0.45), 4.0 + 0.6 * 12.0, 0.0, SR);
+                            f[1].set(BandPass, b.min(SR * 0.45), 4.0 + 0.6 * 12.0, 0.0, SR);
+                        }
+                    }
+                    let got = through(p.as_mut(), part);
+                    for (x, y) in part.iter().zip(&got[0]) {
+                        let want = match ty {
+                            5 => {
+                                let y = f[0].process_sample(*x);
+                                if steep { f[1].process_sample(y) } else { y }
+                            }
+                            8 => {
+                                let y = f[0].process_sample(*x);
+                                let y = f[1].process_sample(y);
+                                if steep { f[2].process_sample(y) } else { y }
+                            }
+                            _ => f[0].process_sample(*x) + 0.7 * f[1].process_sample(*x),
+                        };
+                        (worst, loud) = (worst.max((want - y).abs()), loud.max(want.abs()));
+                    }
+                }
+                assert!(loud > 0.01, "something passes");
+                // (moving, it glides where it went in steps of 64 here: a hair apart)
+                let most = if from == to { 1e-4 } else { 0.02 };
+                assert!(worst < most, "type {ty}, steep {steep}, {from} to {to} Hz: {worst} apart");
             }
         }
     }
@@ -856,4 +936,48 @@ fn morph_is_idle_only_where_it_does_nothing() {
         assert_eq!(crate::device_modes::idle(&d, "morph").is_none(), does, "type {ty}");
     }
     assert_eq!(used, 2, "Morph and Vowel");
+}
+
+/// A filter designed anew holds what it held: thrown between 20 Hz and 20 kHz it never bursts, of
+/// any kind, at any rate (#1537). (The filter all devices share, in vendor/soundcraft-dsp.)
+#[test]
+fn a_filter_thrown_about_never_bursts() {
+    use soundcraft_dsp::biquad::{Biquad, FilterType::*};
+    for sr in [44_100.0f32, 48_000.0, 192_000.0] {
+        for kind in [LowPass, HighPass, BandPass, Notch, Peak, LowShelf, HighShelf, AllPass, LowPass1, HighPass1] {
+            for q in [0.5, 0.707, 14.0f32] {
+                for every in [1usize, 16, 64, 333, 5_000] {
+                    let mut f = Biquad::design(kind, 1_000.0, q, 6.0, sr);
+                    let mut most = 0f32;
+                    for i in 0..sr as usize {
+                        if i % every == 0 {
+                            f.set(kind, if i / every % 2 == 0 { 20.0 } else { 20_000.0 }, q, 6.0, sr);
+                        }
+                        most = most.max(f.process_sample((std::f32::consts::TAU * 220.0 * i as f32 / sr).sin() * 0.5).abs());
+                    }
+                    assert!(most < 2.5 + 2.0 * q, "{kind:?}, Q {q}, every {every} at {sr}: {most}");
+                }
+            }
+        }
+    }
+}
+
+/// Designed anew a hair away, time and again, the filter plays on as the one left alone.
+#[test]
+fn a_filter_moved_a_hair_plays_on() {
+    use soundcraft_dsp::biquad::{Biquad, FilterType::*};
+    for kind in [LowPass, HighPass, BandPass, Notch, Peak, LowShelf, HighShelf, AllPass] {
+        for hz in [40.0f32, 900.0, 15_000.0] {
+            let mut still = Biquad::design(kind, hz, 2.0, 6.0, 48_000.0);
+            let mut moved = still;
+            for i in 0..48_000 {
+                if i % 32 == 0 {
+                    moved.set(kind, if i % 64 == 0 { hz } else { hz * 1.000_01 }, 2.0, 6.0, 48_000.0);
+                }
+                let x = (std::f32::consts::TAU * 330.0 * i as f32 / 48_000.0).sin() * 0.5;
+                let (a, b) = (still.process_sample(x), moved.process_sample(x));
+                assert!((a - b).abs() < 2e-3, "{kind:?} at {hz}: {a} and {b} at {i}");
+            }
+        }
+    }
 }

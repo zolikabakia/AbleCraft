@@ -233,3 +233,77 @@ fn the_samplers_decay_shapes_the_sound() {
         assert!(differs(&short, &long), "{kind}: Decay changes nothing");
     }
 }
+
+/// No filter of any effect or instrument bursts out when its frequency is thrown from one end to the
+/// other and back, fast or slowly, with everything that resonates turned up, in whatever mode: at most a
+/// few times as loud as it is resting at either end (#1537).
+#[test]
+fn no_filter_bursts_when_it_is_thrown() {
+    let mut runs = vec![];
+    for info in crate::fx::all_devices() {
+        if crate::fx::is_midi_fx(info.id) || crate::fx::is_modulator(info.id) || info.id == "ext_fx" || info.id == "ext_inst" {
+            continue;
+        }
+        // (a filter's frequency, not a rate)
+        let hz: Vec<usize> = info.params.iter().enumerate().filter(|(_, p)| matches!(p.unit, soundcraft_dsp::Unit::Hz) && p.max >= 1_000.0).map(|(k, _)| k).collect();
+        if hz.is_empty() {
+            continue;
+        }
+        let modes: Vec<(usize, usize)> = std::iter::once((usize::MAX, 0)).chain(info.params.iter().enumerate().flat_map(|(k, p)| (0..p.choices.len().min(12)).map(move |c| (k, c)))).collect();
+        for &k in &hz {
+            for &mode in &modes {
+                for res in [false, true] {
+                    runs.push((info.id, k, mode, res));
+                }
+            }
+        }
+    }
+    assert!(runs.len() > 200, "{}", runs.len());
+    let bad: Vec<String> = crate::par::map(&runs, |&(kind, k, (mk, mc), res)| {
+        let info = crate::fx::info(kind).unwrap();
+        let pi = &info.params[k];
+        let peak = |throw: Option<usize>, rest: f32| -> f32 {
+            let Some(mut p) = crate::fx::create(kind) else { return 0.0 };
+            p.prepare(SR, 64, 2);
+            p.set_sample(Some(sample()));
+            if mk < info.params.len() {
+                p.set_param(info.params[mk].id, mc as f32);
+            }
+            if res {
+                for r in info.params.iter().filter(|r| r.id.contains("res") && !r.id.contains("preset") || r.id == "q" || r.id.ends_with("_q")) {
+                    p.set_param(r.id, r.max);
+                }
+            }
+            p.set_param(pi.id, rest);
+            let mut most = 0f32;
+            for b in 0..300usize {
+                if let Some(every) = throw {
+                    p.set_param(pi.id, if (b / every) % 2 == 0 { pi.min } else { pi.max });
+                }
+                let pos = b * 64;
+                p.set_transport(&Transport { playing: true, tempo: 120.0, numerator: 4, denominator: 4, samples: pos as i64, seconds: pos as f64 / SR as f64, quarters: pos as f64 / SR as f64 * 2.0, ..Default::default() });
+                if info.is_instrument && b == 0 {
+                    for n in [36, 48, 60, 64] {
+                        p.note_on(0, n, 100);
+                    }
+                }
+                let mut io: Vec<Vec<f32>> = vec![(0..64).map(|i| if info.is_instrument { 0.0 } else { (std::f32::consts::TAU * 220.0 * (pos + i) as f32 / SR).sin() * 0.5 }).collect(); 2];
+                p.process(&mut io, 64);
+                most = io.iter().flatten().fold(most, |m, v| if v.is_finite() { m.max(v.abs()) } else { f32::INFINITY });
+            }
+            most
+        };
+        let still = [pi.min, pi.max, (pi.min.max(1.0) * pi.max).sqrt(), 220.0f32.clamp(pi.min, pi.max)].map(|f| peak(None, f)).into_iter().fold(0f32, f32::max);
+        [1usize, 5, 19]
+            .into_iter()
+            .filter_map(|every| {
+                let most = peak(Some(every), pi.min);
+                (most > still * 4.0 + 1.0).then(|| format!("{kind} {} ({} {mc}, resonance {res}), thrown every {every}: {most:.1}, resting {still:.2}", pi.id, info.params.get(mk).map_or("-", |p| p.id)))
+            })
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(bad.is_empty(), "{} of {}: {:#?}", bad.len(), runs.len() * 3, &bad[..bad.len().min(60)]);
+}

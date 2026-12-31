@@ -55,11 +55,28 @@ pub struct ResonantBody {
     p: Params,
     sr: f32,
     st: [[(f32, f32); 8]; 2],
+    /// The pitch (radians a sample) and decay a sample each mode rang with last.
+    rang: [[(f32, f32); 8]; 2],
 }
 impl ResonantBody {
     pub fn new() -> Self {
-        Self { p: Params::new(&BODY_INFO), sr: 48000.0, st: [[(0.0, 0.0); 8]; 2] }
+        Self { p: Params::new(&BODY_INFO), sr: 48000.0, st: [[(0.0, 0.0); 8]; 2], rang: [[(0.0, 0.0); 8]; 2] }
     }
+}
+
+/// A ringing mode's last two samples as it moves from one pitch and decay to another
+/// (`(radians, decay)` a sample), as loud and at the same place in its swing as it was. The same
+/// two samples are a far louder ring at a lower pitch: a Tune thrown about grew without end (#1537).
+fn ring_on((y1, y2): (f32, f32), was: (f32, f32), now: (f32, f32)) -> (f32, f32) {
+    let ((w0, r0), (w1, r1)) = (was, now);
+    if was == now || r0 <= 0.0 || r1 <= 0.0 || (y1 == 0.0 && y2 == 0.0) {
+        return (y1, y2);
+    }
+    let (s0, c0) = (w0 as f64).sin_cos();
+    let (s1, c1) = (w1 as f64).sin_cos();
+    // the other part of the swing, a quarter behind
+    let q = (y1 as f64 * c0 - r0 as f64 * y2 as f64) / s0.max(1e-9);
+    (y1, ((y1 as f64 * c1 - q * s1) / r1 as f64) as f32)
 }
 impl Plugin for ResonantBody {
     basics!(BODY_INFO);
@@ -69,6 +86,7 @@ impl Plugin for ResonantBody {
     }
     fn reset(&mut self) {
         self.st = [[(0.0, 0.0); 8]; 2];
+        self.rang = [[(0.0, 0.0); 8]; 2];
     }
     fn tail_samples(&self) -> usize {
         (self.sr * 5.0) as usize
@@ -98,6 +116,8 @@ impl Plugin for ResonantBody {
                 // the body is as loud and as clean at any Tune and sample rate as it is at 220 Hz
                 // and 48 kHz - 34 dB up there, 49 dB at 40 Hz - #1249)
                 let at_220 = TAU * (220.0 * ratio).min(21_600.0) / 48_000.0;
+                self.st[c][k] = ring_on(self.st[c][k], self.rang[c][k], (w, r));
+                self.rang[c][k] = (w, r);
                 *m = (2.0 * r * w.cos(), -r * r, amp * (1.0 - r) * 3.0 * w.sin() / at_220.sin());
             }
         }

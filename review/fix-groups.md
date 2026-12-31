@@ -6,7 +6,7 @@ the record of each finding's status. A group keeps its number for good, so the r
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 11:40 UTC: every finding of `ISSUES(57).md` in its group.
+As of 2026-12-31 12:20 UTC: every finding of `ISSUES(57).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -159,7 +159,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1537 (High - fixed in part): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
+- #1537 (High - fixed, not yet verified): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
 
 ## 91. Recording keeps the take (1 Medium)
 

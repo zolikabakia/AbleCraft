@@ -272,6 +272,49 @@ pub fn circuit_svf(st: &mut [f32; 2], x: f32, g: f32, k: f32, kind: usize, circu
     }
 }
 
+/// A state-variable filter whose tuning glides from sample to sample. However fast that moves, its two
+/// integrators never hold more than they were given: a second-order section designed anew with the old
+/// one's state in it burst out (#1537). At rest it is the same filter as that.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Swept {
+    s: [f64; 2],
+    /// the tuning now (0: not tuned yet)
+    g: f64,
+}
+
+impl Swept {
+    /// The step from sample to sample that brings the tuning to `f` Hz in `n` of them (the first
+    /// tuning is there at once).
+    pub(crate) fn aim(&mut self, f: f32, sr: f32, n: usize) -> f64 {
+        let g = (std::f64::consts::PI * f.clamp(1.0, sr * 0.45) as f64 / sr as f64).tan();
+        if self.g <= 0.0 {
+            self.g = g;
+        }
+        (g - self.g) / n.max(1) as f64
+    }
+
+    /// The next sample as [low, band, high], the tuning `step` on and damped by `k` (1 / Q; the band
+    /// times `k` is as loud as the sound at the middle, the sound less that the notch).
+    #[inline(always)]
+    pub(crate) fn next(&mut self, x: f64, step: f64, k: f64) -> [f64; 3] {
+        self.g += step;
+        let g = self.g;
+        let [s1, s2] = self.s;
+        let hp = (x - (k + g) * s1 - s2) / (1.0 + g * (k + g));
+        let v1 = g * hp;
+        let bp = v1 + s1;
+        let v2 = g * bp;
+        let lp = v2 + s2;
+        self.s = [bp + v1, lp + v2];
+        if !lp.is_finite() {
+            // (a sample that is no number doesn't stay in it)
+            self.s = [0.0; 2];
+            return [0.0; 3];
+        }
+        [lp, bp, hp]
+    }
+}
+
 pub fn res_to_q(res: f32) -> f32 {
     0.5 + (res / 100.0).powf(2.0) * 14.0
 }
@@ -279,13 +322,12 @@ pub fn res_to_q(res: f32) -> f32 {
 struct AutoFilter {
     p: Params,
     sr: f32,
-    f: [Biquad; 2],
-    /// the second stage (24 dB slope)
-    f2: [Biquad; 2],
+    /// per channel, the up to three filters of the DJ, Notch + Low-pass and Vowel types
+    swept: [[Swept; 3]; 2],
+    /// per channel, how much of the low-pass, the high-pass and the sound itself the DJ filter gives
+    dj: [Option<[f64; 3]>; 2],
     /// the Morph filter's state (two stages, two channels: two integrators each)
     svf: [[[f32; 2]; 2]; 2],
-    /// a third filter per channel (the Vowel's second formant, Notch + Low-pass's low-pass)
-    f3: [Biquad; 2],
     /// the Comb's delay lines and where they write
     comb: [Vec<f32>; 2],
     comb_pos: [usize; 2],
@@ -313,8 +355,7 @@ struct AutoFilter {
 
 impl AutoFilter {
     fn new() -> Self {
-        let b = Biquad::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0);
-        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, f: [b, b], f2: [b, b], svf: [[[0.0; 2]; 2]; 2], f3: [b, b], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
+        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, swept: Default::default(), dj: [None; 2], svf: [[[0.0; 2]; 2]; 2], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
     }
 }
 
@@ -341,13 +382,8 @@ impl Plugin for AutoFilter {
         self.reset();
     }
     fn reset(&mut self) {
-        for f in self.f.iter_mut().chain(self.f2.iter_mut()) {
-            f.reset();
-        }
+        (self.swept, self.dj) = Default::default();
         self.svf = [[[0.0; 2]; 2]; 2];
-        for f in self.f3.iter_mut() {
-            f.reset();
-        }
         for c in self.comb.iter_mut() {
             c.fill(0.0);
         }
@@ -559,12 +595,28 @@ impl AutoFilter {
         let sr = self.sr;
         match ty {
             5 => {
-                let Some((k, cut)) = dj_filter(f) else { return };
-                self.f[c].set(k, cut.min(sr * 0.45), 0.707, 0.0, sr);
-                self.f2[c].set(k, cut.min(sr * 0.45), 0.707, 0.0, sr);
-                for s in buf {
-                    let y = self.f[c].process_sample(*s);
-                    *s = if steep { self.f2[c].process_sample(y) } else { y };
+                // one filter whose low-pass goes over into its high-pass, through the sound as it is
+                // in the middle: the cutoff and the blend both glide
+                let ([one, two, _], blend) = (&mut self.swept[c], &mut self.dj[c]);
+                let (to, cut) = match dj_filter(f) {
+                    Some((FilterType::HighPass, cut)) => ([0.0, 1.0, 0.0], cut),
+                    Some((_, cut)) => ([1.0, 0.0, 0.0], cut),
+                    // (in the middle it stands where it was)
+                    None => ([0.0, 0.0, 1.0], if one.g > 0.0 { 0.0 } else { 20_000.0 }),
+                };
+                let steps = if cut > 0.0 { [one.aim(cut, sr, buf.len()), two.aim(cut, sr, buf.len())] } else { [0.0; 2] };
+                let was = blend.unwrap_or(to);
+                *blend = Some(to);
+                let part = 1.0 / buf.len().max(1) as f64;
+                for (i, s) in buf.iter_mut().enumerate() {
+                    let t = (i + 1) as f64 * part;
+                    let w: [f64; 3] = std::array::from_fn(|j| was[j] + (to[j] - was[j]) * t);
+                    let mut y = *s as f64;
+                    for (stage, step) in [&mut *one, &mut *two].into_iter().zip(steps).take(if steep { 2 } else { 1 }) {
+                        let [lp, _, hp] = stage.next(y, step, 1.0 / 0.707);
+                        y = w[0] * lp + w[1] * hp + w[2] * y;
+                    }
+                    *s = y as f32;
                 }
             }
             6 => {
@@ -600,22 +652,26 @@ impl AutoFilter {
                 }
             }
             8 => {
-                self.f[c].set(FilterType::Notch, f, q, 0.0, sr);
-                self.f3[c].set(FilterType::LowPass, (f * 2.0).min(sr * 0.45), 0.707, 0.0, sr);
-                self.f2[c].set(FilterType::LowPass, (f * 2.0).min(sr * 0.45), 0.707, 0.0, sr);
+                let [notch, one, two] = &mut self.swept[c];
+                let k = 1.0 / q as f64;
+                let (step, low) = (notch.aim(f, sr, buf.len()), [one.aim(f * 2.0, sr, buf.len()), two.aim(f * 2.0, sr, buf.len())]);
                 for s in buf {
-                    let y = self.f3[c].process_sample(self.f[c].process_sample(*s));
-                    *s = if steep { self.f2[c].process_sample(y) } else { y };
+                    let x = *s as f64;
+                    let mut y = x - k * notch.next(x, step, k)[1];
+                    for (stage, step) in [&mut *one, &mut *two].into_iter().zip(low).take(if steep { 2 } else { 1 }) {
+                        y = stage.next(y, step, 1.0 / 0.707)[0];
+                    }
+                    *s = y as f32;
                 }
             }
             _ => {
                 let (f1, f2) = vowel_formants(morph, f);
-                let vq = 4.0 + res / 100.0 * 12.0;
-                self.f[c].set(FilterType::BandPass, f1.min(sr * 0.45), vq, 0.0, sr);
-                self.f3[c].set(FilterType::BandPass, f2.min(sr * 0.45), vq, 0.0, sr);
+                let k = 1.0 / (4.0 + res as f64 / 100.0 * 12.0);
+                let [one, two, _] = &mut self.swept[c];
+                let steps = (one.aim(f1, sr, buf.len()), two.aim(f2, sr, buf.len()));
                 for s in buf {
-                    let x = *s;
-                    *s = self.f[c].process_sample(x) + 0.7 * self.f3[c].process_sample(x);
+                    let x = *s as f64;
+                    *s = (k * (one.next(x, steps.0, k)[1] + 0.7 * two.next(x, steps.1, k)[1])) as f32;
                 }
             }
         }
