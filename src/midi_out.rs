@@ -37,10 +37,10 @@ impl MidiOut {
                 let mut names = vec![];
                 // (the ports listed once, each connected from that list, as the inputs are: a
                 // port plugged in or out meanwhile can't shift the numbers - #491)
-                let list = crate::midi_in::list_ports(midir::MidiOutput::new("AbleCraft").ok(), "MIDI Out");
+                let list = crate::midi_in::list_ports(midir::MidiOutput::new(crate::midi_in::CLIENT).ok(), "MIDI Out");
                 for (port, name) in list {
-                    let Ok(out) = midir::MidiOutput::new("AbleCraft") else { continue };
-                    if let Ok(c) = out.connect(&port, "ablecraft-out") {
+                    let Ok(out) = midir::MidiOutput::new(crate::midi_in::CLIENT) else { continue };
+                    if let Ok(c) = out.connect(&port, crate::midi_in::OUT_PORT) {
                         conns.push(c);
                         names.push(name);
                     }

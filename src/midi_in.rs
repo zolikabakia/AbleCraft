@@ -40,11 +40,44 @@ pub struct MidiIn {
 /// connected from the same list (a port plugged in or out meanwhile can't shift the numbers).
 pub(crate) fn list_ports<T: midir::MidiIO>(io: Option<T>, label: &str) -> Vec<(T::Port, String)> {
     let Some(m) = io else { return vec![] };
-    m.ports().into_iter().enumerate().map(|(k, p)| {
+    let ports: Vec<_> = m.ports().into_iter().enumerate().map(|(k, p)| {
         let name = m.port_name(&p).unwrap_or_else(|_| format!("{label} {}", k + 1));
         (p, name)
-    }).collect()
+    }).collect();
+    named_ports(ports)
 }
+
+/// The system's `ports` as AbleCraft shows and keeps them. Its own are left out: on Linux every port
+/// it opens is one others can join, so after a rescan it heard what it sent (#1514). The numbers at
+/// the end of a Linux name go too (`port_name`); ports left alike are told apart by a counter.
+fn named_ports<P>(ports: Vec<(P, String)>) -> Vec<(P, String)> {
+    let own = [IN_PORT, OUT_PORT].map(|port| format!("{CLIENT}:{port}"));
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut out = vec![];
+    for (p, n) in ports.into_iter().filter(|(_, n)| !own.iter().any(|o| n.starts_with(o.as_str()))) {
+        let name = port_name(&n).to_string();
+        let k = seen.entry(name.clone()).or_insert(0);
+        *k += 1;
+        out.push((p, if *k == 1 { name } else { format!("{name} ({k})") }));
+    }
+    out
+}
+
+/// A MIDI port's name without the client and port numbers Linux puts at its end ("X-Touch:X-Touch
+/// MIDI 1 28:0"): they are given out as devices are plugged in, so a name kept with them matched
+/// nothing after the next start (#1522). Names kept before are read through this too.
+pub fn port_name(name: &str) -> &str {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match name.rsplit_once(' ') {
+        Some((n, at)) if !n.is_empty() && at.split_once(':').is_some_and(|(c, p)| number(c) && number(p)) => n,
+        _ => name,
+    }
+}
+
+/// AbleCraft's name for the system's MIDI, and those of the ports it opens there.
+pub(crate) const CLIENT: &str = "AbleCraft";
+const IN_PORT: &str = "ablecraft-in";
+pub(crate) const OUT_PORT: &str = "ablecraft-out";
 
 impl MidiIn {
     /// Opens every MIDI input port there is (none is fine: the list is just empty).
@@ -54,9 +87,9 @@ impl MidiIn {
         let mut ports = vec![];
         // (the ports listed once, each connected from that list: a port plugged in or out
         // meanwhile can't shift the numbers, so none is opened twice or skipped)
-        let list = list_ports(midir::MidiInput::new("AbleCraft").ok(), "MIDI In");
+        let list = list_ports(midir::MidiInput::new(CLIENT).ok(), "MIDI In");
         for (port, name) in list {
-            let Ok(mut inp) = midir::MidiInput::new("AbleCraft") else { continue };
+            let Ok(mut inp) = midir::MidiInput::new(CLIENT) else { continue };
             // clock, start, stop and song position come through (for Sync); sysex and
             // active sensing do not
             inp.ignore(midir::Ignore::SysexAndActiveSense);
@@ -64,7 +97,7 @@ impl MidiIn {
             let idx = ports.len();
             if let Ok(c) = inp.connect(
                 &port,
-                "ablecraft-in",
+                IN_PORT,
                 move |stamp, msg, _| {
                     let at = now_us();
                     if !msg.is_empty() {
@@ -381,6 +414,26 @@ impl MpeIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AbleCraft's own ports, which Linux lists with everybody's, are left out both ways (#1514); a
+    /// port keeps its name whatever numbers it gets, and two alike are told apart (#1522). Names of
+    /// the other systems stay as they are.
+    #[test]
+    fn ports_are_named_the_same_each_time() {
+        let names = |ports: &[&str]| named_ports(ports.iter().enumerate().map(|(k, n)| (k, n.to_string())).collect());
+        let got = names(&["Midi Through:Midi Through Port-0 14:0", "AbleCraft:ablecraft-out 130:0", "X-Touch:X-Touch MIDI 1 28:0", "AbleCraft:ablecraft-in 129:0", "X-Touch:X-Touch MIDI 1 32:0"]);
+        let want = [(0, "Midi Through:Midi Through Port-0"), (2, "X-Touch:X-Touch MIDI 1"), (4, "X-Touch:X-Touch MIDI 1 (2)")];
+        assert_eq!(got.iter().map(|(k, n)| (*k, n.as_str())).collect::<Vec<_>>(), want, "each with its own port");
+        assert_eq!(names(&["X-Touch:X-Touch MIDI 1 32:0"])[0].1, got[1].1, "plugged in after another one");
+        for other in ["MIDIIN2 (X-Touch)", "Keys 2", "Launch Pad 4:x", "USB 1:", "12:0", "AbleCraft Synth"] {
+            assert_eq!(names(&[other]), [(0, other.to_string())]);
+        }
+        // (these are the names the ports are opened under)
+        for (file, call) in [("src/midi_in.rs", concat!("IN_", "PORT,\n")), ("src/midi_out.rs", concat!("&port, crate::midi_in::OUT_", "PORT)"))] {
+            let text = crate::test_dir::repo_text(file).expect(file).replace("\r\n", "\n");
+            assert!(text.contains(call) && text.contains(concat!("list_", "ports(midir::Midi")), "{file}");
+        }
+    }
 
     /// An external Start, Continue, Stop or Song Position wakes the window at once (EXT sync
     /// acts on them then); only the clock's ticks and active sensing don't.

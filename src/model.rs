@@ -2448,7 +2448,9 @@ fn bar_at(first: f64, sigs: &[SigChange], beat: f64) -> (i64, f64, f64) {
         if c.beat > beat + 1e-9 {
             break;
         }
-        bars += ((c.beat - seg_start) / seg_len).round().max(0.0) as i64;
+        // (a bar cut short is a bar, however short: rounded, one under half counted for none, and
+        // the next had its number too - #1546)
+        bars += ((c.beat - seg_start) / seg_len - 1e-3).ceil().max(0.0) as i64;
         seg_start = c.beat;
         seg_len = (c.num.max(1) as f64 * 4.0 / c.den.max(1) as f64).max(0.0625);
     }
@@ -2464,6 +2466,8 @@ fn bar_at(first: f64, sigs: &[SigChange], beat: f64) -> (i64, f64, f64) {
 /// song's start, a clip snapped beside the bar lines - #1282.)
 pub struct GridLines {
     grid: f64,
+    /// Every so many bars; none: a note value, counted from each bar line
+    bars: Option<i64>,
     bar: f64,
     sigs: Vec<SigChange>,
 }
@@ -2473,18 +2477,22 @@ impl GridLines {
     fn around(&self, beat: f64) -> (f64, f64) {
         let bar = |b: f64| bar_at(self.bar, &self.sigs, b);
         let (idx, start, len) = bar(beat.max(0.0));
-        if self.grid < self.bar - 1e-9 {
+        let Some(n) = self.bars else {
             let a = start + ((beat.max(0.0) - start) / self.grid + 1e-9).floor() * self.grid;
             return (a, (a + self.grid).min(start + len));
-        }
+        };
         // (a grid of 1, 2, 4... bars, whatever their length: every nth bar from the first)
-        let n = (self.grid / self.bar).round().max(1.0) as i64;
         let mut a = start;
         for _ in 0..idx.rem_euclid(n) {
             a = bar((a - 1e-6).max(0.0)).1;
         }
         let end = (0..n).fold(a, |b, _| b + bar(b).2);
         (a, end)
+    }
+
+    /// Whether the grid is whole bars.
+    pub fn in_bars(&self) -> bool {
+        self.bars.is_some()
     }
 
     /// The line nearest `beat` (none is before the start).
@@ -3212,6 +3220,18 @@ impl Song {
             }
         }
         self.tempo_lane = TEMPO_LANE;
+        // (a MIDI To kept with the numbers Linux gave its port: named without them now - #1522)
+        let plain = |t: &mut Track| {
+            if t.kind == TrackKind::Midi {
+                t.output = crate::midi_in::port_name(&t.output).to_string();
+            }
+        };
+        for t in &mut self.tracks {
+            plain(t);
+            if let Some(f) = t.frozen.as_deref_mut() {
+                plain(f);
+            }
+        }
         // (a MIDI track frozen before Freeze put its Monitor to Auto: In is for its keyboard, and
         // the audio track it is while frozen played the sound card's input. Once: set to In by
         // hand since, it stays so - #1495)
@@ -3691,9 +3711,17 @@ impl Song {
         (bar + over, beats, six)
     }
 
-    /// The arrangement's grid lines for a grid of `grid` beats, to snap to.
+    /// The arrangement's grid lines for a grid of `grid` beats, to snap to: whole bars from the
+    /// length of the Set's first bar on.
     pub fn grid_lines(&self, grid: f64) -> GridLines {
-        GridLines { grid, bar: self.bar_len(), sigs: self.sig_changes.clone() }
+        let bar = self.bar_len();
+        GridLines { bars: (grid >= bar - 1e-9).then(|| (grid / bar).round().max(1.0) as i64), ..self.note_lines(grid) }
+    }
+
+    /// The lines of a note value of `grid` beats, however long the Set's first bar is: a half note in
+    /// a Set that begins in 2/4 is half a bar once it is in 4/4 (#1550).
+    pub fn note_lines(&self, grid: f64) -> GridLines {
+        GridLines { grid, bars: None, bar: self.bar_len(), sigs: self.sig_changes.clone() }
     }
 
     /// The arrangement's bar lines.

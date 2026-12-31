@@ -493,12 +493,24 @@ pub fn saved_places() -> Vec<std::path::PathBuf> {
 
 impl Prefs {
     pub fn load() -> Self {
-        let mut p = with_store(|s| s.get().clone());
-        p.click_div = click_rhythm(p.click_div);
+        let p = with_store(|s| s.get().clone()).opened();
         set_locations(&p);
         p.apply_performance();
         p
     }
+
+    /// Settings as saved, brought up to date: the metronome's Rhythm as one of its choices, and the
+    /// MIDI ports kept by name as they are named now (`midi_in::port_name`).
+    fn opened(mut self) -> Self {
+        self.click_div = click_rhythm(self.click_div);
+        for list in [&mut self.midi_off, &mut self.mpe_ports, &mut self.clock_out, &mut self.sync_in, &mut self.surface_in, &mut self.grid_in] {
+            for n in list {
+                *n = crate::midi_in::port_name(n).to_string();
+            }
+        }
+        self
+    }
+
 
     /// Hands the Performance settings to the audio engine.
     pub fn apply_performance(&self) {
@@ -534,6 +546,26 @@ impl Prefs {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// The MIDI ports a Linux copy kept with their system numbers - in the settings, and as a track's
+    /// MIDI To in a Set - are found again under the names they have without them (#1522).
+    #[test]
+    fn midi_ports_kept_with_their_numbers_are_found_again() {
+        let kept = |n: &str| vec![format!("{n}:{n} MIDI 1 28:0"), "Fader Box".to_string()];
+        let p = Prefs { midi_off: kept("a"), mpe_ports: kept("b"), clock_out: kept("c"), sync_in: kept("d"), surface_in: kept("e"), grid_in: kept("f"), ..Prefs::default() }.opened();
+        for (list, n) in [(&p.midi_off, "a"), (&p.mpe_ports, "b"), (&p.clock_out, "c"), (&p.sync_in, "d"), (&p.surface_in, "e"), (&p.grid_in, "f")] {
+            assert_eq!(*list, [format!("{n}:{n} MIDI 1"), "Fader Box".to_string()]);
+        }
+        let mut s = crate::model::Song::empty();
+        let (m, a) = (s.add_track(crate::model::TrackKind::Midi, 0), s.add_track(crate::model::TrackKind::Audio, 1));
+        s.tracks[m].output = "Synth:Synth MIDI 1 24:0".into();
+        s.tracks[a].output = "Group 1:2".into();
+        let dir = crate::test_dir::TestDir::new("ports-1522");
+        let f = dir.join("s.ablecraft");
+        std::fs::write(&f, serde_json::to_string(&s).unwrap()).unwrap();
+        let s = crate::app::load_set(&f).unwrap();
+        assert_eq!((s.tracks[m].output.as_str(), s.tracks[a].output.as_str()), ("Synth:Synth MIDI 1", "Group 1:2"));
+    }
 
     /// A '1 Bar' metronome saved before (as that bar's beats) comes back as one bar of the
     /// signature in force; the other choices stay.
