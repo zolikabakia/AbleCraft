@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(136).md`](ISSUES(136).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(135).md`](ISSUES(135).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-31 this list holds 1277 findings: 61 High, 625 Medium, 589 Low and 2 Info.
+On 2026-12-31 this list holds 1278 findings: 61 High, 626 Medium, 589 Low and 2 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).
@@ -1161,7 +1161,7 @@ of the commit that took the finding off the open list (named after it).
 | 1193 | Low | Installing from the source folder can record a version the installed program doesn't have | 2026-12-30 15:01 | 2026-12-30 16:37 | Validation 2026-12-30 (separate reviewer): On Fedora (WSL): test `desktop::install_script_tests::a_source_install_records_the_programs_version`, checked to fail with the earlier install.sh. |
 | 1309 | Low | The Linux install reports success but installs nothing usable when the chosen folder already holds a folder named `ablecraft` | 2026-12-30 22:14 | 2026-12-30 23:13 | Validation 2026-12-30 (separate reviewer): Test `desktop::install_script_tests::a_folder_in_the_programs_place_stops_the_install`, checked to fail with the folder check, or the clearing up of the old misplaced program, taken out of install.sh (run on Linux in WSL). |
 
-## CI (24)
+## CI (25)
 
 | # | Priority | Finding | Fixed | Verified | How verified |
 |---|---|---|---|---|---|
@@ -1181,6 +1181,7 @@ of the commit that took the finding off the open list (named after it).
 | 634 | Medium | Re-running an older main run can publish an older commit as the Latest release | 2026-12-13 01:30 | 2026-12-23 22:40 | Validation 2026-12-23 (separate reviewer): Release history: v0.3.600-38f5d50's run finished after v0.3.601-c508334's (published 18:29 against 18:24 UTC, 2026-12-23) and was left latest=false, while the newest commit's release (v0.3.642-5310291) is Latest. |
 | 1186 | Medium | Re-running a release that was interrupted can report success while the release stays hidden | 2026-12-30 15:43 | 2026-12-30 16:37 | Validation 2026-12-30 (separate reviewer): On Fedora (WSL): test `packaging_tests::a_release_is_published_and_marked_or_the_job_fails`, checked to fail with `--draft=false` taken out. |
 | 1190 | Medium | One failed GitHub API call leaves the newest build not marked Latest, with no message | 2026-12-30 15:43 | 2026-12-30 16:37 | Validation 2026-12-30 (separate reviewer): On Fedora (WSL): test `packaging_tests::a_release_is_published_and_marked_or_the_job_fails`, checked to fail with the asking again taken out. |
+| 1306 | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | 2026-12-30 23:43 | 2026-12-31 03:27 | Validation 2026-12-31 (separate reviewer): GitHub build 52876753395 (commit bb675cee), the second one after the fix: all nine building and test jobs restored their cache and compiled only `ablecraft` (1 crate, or 2 with its tests) instead of about 440; the ten caches take 5.6 GB together, and the build took 22 minutes instead of about an hour. The separate reviewer had checked the code and its two tests before (each failed with its parts taken out) |
 | 106 | Low | Two quick pushes to a new branch can make two fix-list issues | 2026-12-08 18:18 | 2026-12-12 | CI runs: the seven branches made since the fix (fix/linux-ci-tests to update/2026-12-12, several pushed minutes apart) each have exactly one fix-list issue, all labelled fix-list, and main's runs keep updating issue #1 (checked with gh on 2026-12-12) |
 | 637 | Low | The release job's checkout leaves its write token on disk (#429 again) | 2026-12-13 01:30 | 2026-12-15 | CI run 49138280942 (Build, commit `75ed0b4`): the release job's checkout ran with persist-credentials: false, the token was only in a temporary credentials file the checkout removed afterwards ("Removing credentials config"), and the release was still published with GH_TOKEN (v0.3.166) Re-checked 2026-12-18 by the proof checkup (a separate review): fails with its fix taken out, passes with it. Checked again in the run's log: the credentials file is removed after the checkout and the release (v0.3.166-75ed0b4) is published with GH_TOKEN. |
 | 635 | Low | The Review run fails on every Dependabot branch | 2026-12-13 01:30 | 2026-12-16 16:35 | CI runs 49847905306 and 49847871654 (Review, Dependabot branches `dependabot/github_actions/taiki-e/install-action-2.91.1` and `.../dtolnay/rust-toolchain-...`, PRs #46 and #47): the fix-list step skipped, clippy, audit and tests passed, the runs green |

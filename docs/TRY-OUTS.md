@@ -112,7 +112,6 @@ shows which it is.
 | 430 | Two pushes to main a few minutes apart, while the first one's release is uploading. | The first release has all its files. |
 | 1185 | While the newest commit's release job waits, re-run an older Build run on main. | The newest commit still gets its release, marked Latest. |
 | 1398, 1399 | On GitHub: open a Build run that failed to compile and look at its Summary. Then look at a green run after GitHub updated its runner image. | The failed run's Summary lists each compiler error as an annotation. After an image update the "vendor-cache" step says no cache was found and makes a new one, once. |
-| 1306 | After a push whose Build run is green, look at the caches list (Actions > Caches). In the next Build run, open each job's first "vendor-cache" step and its build step. | Ten caches named `vendor-...`, some hundred MB each and under 10 GB together. In the second run the step says the cache was restored, and the build compiles only `ablecraft`. |
 | 1310 | Push to a branch and delete it on GitHub while its Review run is still going. | Its "fix list" issue stays closed. |
 | 15 | Happens by itself if a build ever fails before compiling (for example a download fails). | The error shown is the real one, not "No such file". |
 

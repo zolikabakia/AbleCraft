@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(136).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(135).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 132 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed and verified (in `FIXED.md`) | 1278 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 131 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
 | Open, not fixed (here) | 3 | Nothing to verify yet |
-| Numbered findings | 1413 | 1277 fully verified (90 %) |
+| Numbered findings | 1413 | 1278 fully verified (90 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-31 the list holds 12 High, 71 Medium and 53 Low findings
-and 0 Info: 96 open, 1 fixed in part and 39 fixed and not yet verified
+move the finding to `FIXED.md`. On 2026-12-31 the list holds 12 High, 70 Medium and 53 Low findings
+and 0 Info: 3 open, 1 fixed in part and 131 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -373,7 +373,6 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1322 | CI | High | The test a_kept_build_spares_vendor_and_never_ablecraft fails on every GitHub test job | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 00:14 |  |
-| 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 23:43 |  |
 | 1399 | CI | Medium | A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name | Fixed, not yet verified | 2026-12-31 00:56 | 2026-12-31 02:43 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
@@ -427,6 +426,6 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Song model and editing](review/song-model-and-editing.md) (7)
 - [Tests and startup](review/tests-and-startup.md) (5)
 - [Build and release](review/build-and-release.md) (20)
-- [CI](review/ci.md) (7)
+- [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)
 - [Code quality](review/code-quality.md) (13)

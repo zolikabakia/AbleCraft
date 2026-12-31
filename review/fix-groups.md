@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(136).md`](../ISSUES(136).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(135).md`](../ISSUES(135).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 00:54 UTC: every finding of `ISSUES(136).md` in its group.
+As of 2026-12-31 00:54 UTC: every finding of `ISSUES(135).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -127,7 +127,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Each commit gets its own release, published and marked Latest by a check that fails loudly.
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
-- #1306 (Medium - fixed, not yet verified): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
+- #1306 (Medium - fixed and verified): The Rust cache holds nothing, so every CI job compiles all dependencies from scratch
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
 ## 94. The time ruler and its tests (6 Medium, 2 Low)

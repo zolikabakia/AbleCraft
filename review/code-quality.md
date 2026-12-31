@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(136).md`](../ISSUES(136).md).
+progress and the Work list of every finding are in [`ISSUES(135).md`](../ISSUES(135).md).
 
 ### - [x] 1401. The doc comment on port() describes the struct Out below it (Low)
 
