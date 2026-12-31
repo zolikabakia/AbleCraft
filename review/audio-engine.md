@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(46).md`](../ISSUES(46).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -44,3 +44,147 @@ count a busy lock as an input underrun.
 `src/engine.rs:6847`: The input stream's error handler only adds a message, so `input_stream` stays set and `input_open()` keeps saying true. `audio_input_tick` therefore never opens it again; the output has `output_lost` for this. Example: An armed audio track records from a USB microphone, which is unplugged and plugged in again. The input stays dead, and every later take is silent or empty until the track is disarmed so that the input closes, or the input is chosen again in Settings.
 
 **Fix:** Flag a lost input in the handler, drop `input_stream` in `take_problems` and let the app reopen it.
+
+### - [ ] 1324. Exporting stems while any return is soloed gives silent files (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:7941`: `stem_song` clears Solo on the tracks and mutes the returns, but leaves `r.solo` on, so `Song::solo_heard` still sees a soloed return and turns every track's own output off. `render_track` was fixed for the same thing (#1122), this sibling was not. Example: Solo return A and export with 'Main mix and each track'. In each stem Set `any_ret` is true and `any_track` is false, so `heard` is all false, and `mix_out` runs with `off` set. The returns are muted too, so every track file is silence and the export still reports success.
+
+**Fix:** Set `r.solo = false` in the returns loop, as `render_track` does.
+
+### - [ ] 1325. Every render, and every newly loaded device, still starts devices on craft-libs effects at their default settings and glides to the Set's values (#968 again) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:5947`: `CraftFx::prepare` snaps to the parameters it has, but `sync_devices_from` calls `p.prepare(..)` straight after creating the device and only sends the Set's parameters afterwards (line 6039). The #968 test sets the gain before `prepare`, an order the engine never uses. Example: Export a Set with a Gain device at -96 dB and sound at beat 0. `prepare` snaps to 0 dB, then `set_param` only marks the device dirty, so the first block glides from full level to silence: about 20 ms of full-level sound. Trim with Phase Invert on crossfades from the un-inverted sound for 10 ms, and Pitch Shifter's Mix glides down from 100 %.
+
+**Fix:** Send the parameters before `prepare`, or reset a newly made built-in effect once its parameters are in, and test it through `Rt::new_offline`.
+
+### - [ ] 1326. After the playhead is moved while playing, clips launched with 1 Beat, 1/2 or finer quantization start off the beat (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:3514`: `quantized` uses the arrangement position only for whole-bar steps and the session clock for smaller ones, but `locate` moves `beat` without moving `clock`. A loop whose length isn't a multiple of the step shifts them apart the same way. Example: While playing, click the ruler at beat 4 when the session clock is at 7.6, then launch a clip with 1 Beat quantization. It starts at clock 8.0, which is arrangement beat 4.4. It plays 0.4 beats off the metronome and the arrangement, and stays there.
+
+**Fix:** Work the sub-bar step out from `self.beat` too: `self.clock + (next step at or after beat - beat)`, with the loop end handled as in `next_bars_at`.
+
+### - [ ] 1327. Giving a clip that has been playing for a while a follow action, or switching Follow Actions on, makes the track race through its clips, and a one-shot clip in the chain silences it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:4412`: `follow_at` is worked out from the clip's original start with no lower limit, so it can lie far in the past. The next clip is then given that past time as its own start, so its action is overdue as well. Example: A 4-beat looping clip has played for 100 beats and Follow Action is set to Next. The action is queued at beat 4, and the next clip starts with `started_at` = 4, already due at 8. Each 64-sample block jumps to another clip, about 25 jumps in a row. If one of them doesn't loop, `play_part` finds `c0 >= end` and stops the track.
+
+**Fix:** When `follow_at` is before this block, move it on by whole follow periods to the first one at or after `c0`.
+
+### - [ ] 1328. MPE Control does nothing for the instruments that take per-note expression, which are the ones it is meant for (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:4733`: The note's bend, slide and pressure go to them through `tr.note_expr` and `note_expression_id`, while `mpe_control` only shapes the controller messages in `ctl`. An MPE port's per-note messages are even filtered out of `ctl` for these instruments. Example: Put MPE Control with Bend 0 % and Pressure 0 % in front of a Duo Synth or a granular instrument. Play it from an MPE keyboard, or play a clip with drawn note expression. Every note still bends and reacts to pressure in full.
+
+**Fix:** Apply the Bend, Slide and Pressure amounts and curves to the `note_expr` entries as well, on the track and in rack chains.
+
+### - [ ] 1329. A device control moved by a session clip's envelope stays where the envelope left it after the clip stops, then jumps back at the next unrelated edit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:4738`: `apply_device_auto` writes the value into the plug-in and its cache, and nothing restores the Set's value when the clip or the envelope stops applying. Only the next sync does. Volume, pan and sends do go back at once, because `mix_out` reads the static value. Example: A clip's envelope closes a filter to 200 Hz at its end and the clip is stopped, or another clip without that envelope is launched. The filter stays at 200 Hz although its knob in the Set says 5 kHz. Moving any other knob later syncs the Set, and the filter jumps open.
+
+**Fix:** Remember which controls an envelope drove last block, and set those no longer driven back to the track's own values.
+
+### - [ ] 1330. Playing a hardware synth through a track sends only the notes: the keyboard's pitch bend, mod wheel, sustain pedal and pressure never reach it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:4661`: `send_midi_out` is given `cc_msgs`, which holds only CC Control's messages. The `live_midi` messages and the clip's note expression are added later, to `ctl`, which goes only to the instruments inside AbleCraft. The External Instrument call at line 4668 has the same gap. Example: Set a MIDI track's MIDI To to a synth's port, or add an External Instrument, and play it from a keyboard. Holding the sustain pedal or moving the pitch wheel changes nothing on the synth.
+
+**Fix:** Pass the track's live controller and expression messages to `send_midi_out` as well, in their place among the notes.
+
+### - [ ] 1331. With Chase MIDI Notes on, a long note that began before the arrangement loop is heard on the first pass only (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:4191`: The loop's wrap ends every held note (line 4169), but `chase_now` depends on `chase_pending`, which only a start or a locate sets. Example: A pad note runs from beat 0 to 16, the loop is 4 to 8, and playback starts at beat 4. The pad is chased in and sounds for the first pass. At the wrap it is cut off, and it stays silent on every later pass.
+
+**Fix:** Also chase when `wrapped` is true, from the loop start.
+
+### - [ ] 1332. Starting or jumping into the middle of a note with a Chance below 100 % always plays it, even at 0 % (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:7022`: `chase_notes` never looks at `nt.prob`, while `emit_notes` rolls it. It also ignores the note's Velocity Range. Example: An arrangement clip has a 4-beat note at beat 0 with Chance 0 %. Playing from beat 0 leaves it silent, but playing from beat 1 with Chase MIDI Notes on makes it sound for three beats.
+
+**Fix:** Apply the same `chance_roll(g, nt.pitch) >= nt.prob` test and `range_vel` in `chase_notes`; the roll depends only on position and pitch, so it gives the same answer.
+
+### - [ ] 1333. Hardware that follows AbleCraft's MIDI clock is never told to stop when the output comes back at another sample rate during playback (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:3790`: `rebuild_at` replaces the engine with a stopped one whose `clock_running` is false, so `send_clock` never sees running turn into stopped and sends no Stop. `release_midi_out` ends notes only. Example: A drum machine follows AbleCraft's clock while it plays through a 48 kHz interface. The interface is unplugged and the output reopens at 44.1 kHz. AbleCraft's transport is now stopped, but the drum machine only loses its clock and is still in play, waiting or free-running depending on the model.
+
+**Fix:** When `clock_running` is true, send MIDI Stop to `clock_ports` before the engine is replaced.
+
+### - [ ] 1334. On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:7266`: `at_rate` takes the first supported format that matches, and cpal's ALSA list runs from the fewest channels up, so it picks a one-channel setup and `push` copies it to both sides. Its last resort (`at_rate(None)`) can likewise pick an 8-bit format that the `match` below refuses, though the default format with conversion would work. Example: The output card runs at 44.1 kHz only, and the input's default is stereo at 48 kHz but it also offers 1 to 2 channels at 44.1 kHz. The input opens with one channel, so a stereo recording has the same sound left and right.
+
+**Fix:** Among the matching formats, ask for the default's channel count and a sample format the `match` handles, and otherwise keep the default.
+
+### - [ ] 1335. On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:7590`: The input also refuses F64, which the output takes. Example: Pick an ALSA hardware output that offers S16 and S24_LE but not S32 or float. The default comes back as I24, `open` fails with 'unsupported sample format', and AbleCraft says to connect speakers and retries every 3 seconds, although 16-bit would have played.
+
+**Fix:** Handle `cpal::I24` (and F64 on the input), or choose the best supported format among those handled.
+
+### - [ ] 1336. Unticking a port's Sync box, or switching the audio engine off, while playing leaves the hardware on that port without a MIDI Stop (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:3960`: `apply_clock_ports` just replaces `clock_ports`, and `send_clock` sends only to the ports in the new list, or clears `clock_running` when it is empty. Switching the engine off calls `rt.stop()` and closes the output at once, so usually no block runs to send the Stop. A port ticked during playback gets clock ticks but no Start for the same reason. Example: A drum machine follows AbleCraft's clock. Untick its Sync box during playback: the ticks end with no Stop, so it stays in play, waiting or free-running depending on the model. Tick it again: ticks arrive without Start or Continue, so a stopped drum machine stays silent until the transport is restarted.
+
+**Fix:** Send Stop to ports leaving the list and Start or Continue to ports joining it, and send Stop directly when the engine is switched off.
+
+### - [ ] 1337. In a 5.1 Set, freezing, bouncing or consolidating a track with a Surround Panner bakes its place in the room into a stereo file (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:7997`: `render_track` takes the mixer's part out of the render but leaves `s.surround` on, so the panner's gains and the stereo fold-down are rendered in. Example: Main Out is 5.1 and a track is panned to the back of the room, then frozen. The render is the fold-down of its rear channels, with left and right partly mixed and at a lower level. The frozen track, which has no devices, plays that from the front speakers.
+
+**Fix:** Set `s.surround = false` in `render_track`, and check that the panner's place is kept for the rendered audio.
+
+### - [ ] 1338. A count-in from the Set's start clicks every beat with the weak sound, so its bar's first beat isn't marked (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/engine.rs:4974`: `song.bar_info(b + 1e-7)` holds places before beat 0 to bar 0, so `bar_start` is 0 and never equals a negative `b`. The transport and `next_bars_at` were corrected for negative beats (#1216, #1218), the click was not. Example: Record with a one-bar count-in from bar 1 in 4/4. The clicks at -4, -3, -2 and -1 all use the off-beat pitch, while the same count-in from bar 3 accents its first beat.
+
+**Fix:** For `b < 0`, count the bar lines back from 0 by the first signature, as the transport does at line 4225.
+
+### - [ ] 1339. Switching Channel EQ's Low Cut on or off can click (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 00:23 UTC, commit `f6caacae` (Cycle 16 medium review)
+
+`src/craftfx.rs:341`: The filter is simply skipped while the toggle is off, and it keeps the state it had when it was last used. Switched back on, it starts from that old state, with no crossfade in either direction. Example: Automate or click Low Cut on a bass track while it plays. The low end is removed or restored between two samples, and on switching on the filter also rings out the bass from the last time it ran, heard as a thump.
+
+**Fix:** Crossfade the filtered and plain sound over a few milliseconds, as `run_then` does for Trim, and reset the filter once it is fully off.
