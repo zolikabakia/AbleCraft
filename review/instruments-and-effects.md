@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -25,3 +25,57 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 1526. Notes on a Multi Sampler can hang after the device or its track stops running while the sustain pedal is down (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/multisamp.rs:353`: `reset()` clears only the voices, not `pedal`, `pedal_held` or the queued events, and the engine calls it from `silence_stopped` when the device stops running. A pedal-up sent meanwhile never arrives, so `pedal` stays true. Example: Hold the sustain pedal, switch the Multi Sampler off, let the pedal up, then switch it on again. Every note-off is now put in `pedal_held`, so each key played rings on (a looped zone for good) until the pedal is pressed and released again.
+
+**Fix:** Also set `pedal = false` and clear `pedal_held` and `events` in `reset()`. The instruments in src/inst.rs have the same gap: their `reset` doesn't call `ev.let_go()`.
+
+### - [ ] 1537. The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/fx.rs:491`: In the Clean circuit the filter's divisor `d` is glided in a straight line from `dv(g0)` to `dv(g1)` over 16 samples while `g` glides too. In a wide jump the glided divisor is many times larger than the true 1 / (1 + g(k + g)), so the filter is unstable for those samples. Example: Low-pass, Clean, Frequency 1200 Hz (the default), LFO Shape Square, LFO Amount 100 %, on a 0.5 sine at 220 Hz. At each edge the cutoff goes between 75 Hz and 19.2 kHz. A Python port of the loop (not the Rust code itself) peaked at about 1.6e11 at 44.1 kHz and 9e4 at 48 kHz with Resonance 25. Base 5000 Hz with LFO Amount 50 % peaked at 5e6 at 48 kHz. The Random and Saw Down shapes, and an automated Frequency jump, take the same path. The existing test sweeps a sine LFO only, so it misses this.
+
+**Fix:** Work the divisor out from the gliding `g` every sample, as `circuit_svf` does (or do so whenever g1/g0 is large), and test Square, Random and Saw LFOs at 100 % at 44.1 and 48 kHz.
+
+### - [ ] 1538. Dense grain textures pulse in level instead of sounding steady once a voice wants more grains than its share of the pool (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/grain.rs:860`: `spawn` drops every grain past `grain_share()`, so the share is used up in one burst, then nothing starts until that burst ends, and the pattern repeats every Grain Size. Example: Grain Player or Grain Cloud, Density 200, Grain Size 1000 ms, a chord of four notes: each voice wants 200 grains and may have 64. They all start in the first 0.32 s of each second, then none do for 0.68 s. A simulation of the smooth window gives a level swinging between about 0.85 and 7.4 (some 19 dB) once a second. With two notes it swings about 6.6 dB.
+
+**Fix:** When rate x size is over the share, lower the voice's spawn rate to share / size, so the grains it may have are spread evenly.
+
+### - [ ] 1539. With Lookahead on (the default), the Saturating Limiter clicks 3 ms before a loud hit (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/fx4.rs:1697`: `self.env = target` drops the gain in a single sample as soon as the peak enters the lookahead, while the delayed sound coming out is still the quiet part before it. Lookahead off has no such early step. Example: Saturation 0, Ceiling -0.3 dB, a 60 Hz bass at 0.8 with a drum hit adding 1.6 on top. In a Python port, the output steps by 0.156 between two samples 3 ms before the hit, where the bass's own largest step is 0.006. That is an audible click ahead of every loud hit.
+
+**Fix:** Ramp the gain down across the lookahead (for example, smooth the window minimum with a moving average as long as the lookahead), so it arrives at the needed gain just as the peak does.
+
+### - [ ] 1541. Turning or automating Delay on the Stereo Widener crackles while sound plays (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/fx5.rs:397`: The delay is worked out once a block and the read jumps straight to it, with no glide or cross-fade; `Params` doesn't smooth values either. Time Align (`src/fx3.rs` line 77), the Triple Filter Delay's times (`src/fx3.rs` line 295), Multi Drive's Feedback Time (`src/fx4.rs` line 883) and the Dual Reverb's Predelay and Size (`src/fx4.rs` line 1003) do the same. Example: Stereo Widener on a held 200 Hz tone at 48 kHz, Delay dragged or automated from 0 to 20 ms: each block that brings a new value moves the right side's read by tens of samples at once. A 1 ms step is 48 samples, about a fifth of the tone's cycle, so the right side jumps and clicks at every step.
+
+**Fix:** Cross-fade over some milliseconds from the old delay to the new one, as the Tempo Echo's Fade does. #1367 fixed the same kind of click in the Convolution Reverb.
+
+### - [ ] 1542. Stutter Repeat never repeats anything when Interval is no longer than Grid (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/fx3.rs:818`: Every Interval line calls `line()`, which starts catching a new slice (`rec = 0`), so the slice is thrown away at or before the moment it is complete. #1364 fixed the same symptom for Gate, but not for Interval. Example: Interval 1/16 with Grid 1/16 (the default Grid), Chance 100 %, Mode Insert: each slice finishes exactly as the next line restarts it, so the sound passes through unchanged and the device appears to do nothing. Interval 1/32 with Grid 1/16, and 1/8 with 1/8, do the same.
+
+**Fix:** Ignore a line while a slice is still being caught or its Gate of repeats is playing, or hold the slice to a part of the Interval.

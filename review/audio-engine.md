@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -68,3 +68,120 @@ count a busy lock as an input underrun.
 `src/engine.rs:7590`: The input also refuses F64, which the output takes. Example: Pick an ALSA hardware output that offers S16 and S24_LE but not S32 or float. The default comes back as I24, `open` fails with 'unsupported sample format', and AbleCraft says to connect speakers and retries every 3 seconds, although 16-bit would have played.
 
 **Fix:** Handle `cpal::I24` (and F64 on the input), or choose the best supported format among those handled.
+
+### - [ ] 1501. Deleting (or moving to another track or rack) a MIDI effect while it holds notes leaves those notes sounding until Stop (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:6257`: `sync_devices` puts the removed device aside without sending the note-offs it holds (`latched`, `pending`, `sounding`, `became`); `let_go` only runs for a device that is still in the chain but switched off. Example: MIDI Latch before a synth: play and release a chord, so Latch holds it. Delete Latch from the chain. The synth never gets the note-offs and the chord drones on. The same happens with Chord removed while a key is down: only the root's note-off arrives and the added chord tones hang.
+
+**Fix:** When a sync drops or moves a MIDI effect, collect its note-offs (as `let_go` does, chains included) and give them to the track's next block, or let the following instruments' notes go.
+
+### - [ ] 1502. Adding or switching on a timed MIDI effect while a key or clip note is down makes that note hang (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:5710`: `midi_fx_timed_apply` swallows note-offs whose note-on it never saw: Chance (line 2292) drops any pitch not in `down`, and the Arpeggiator, Note Repeat, Latch and Note Length drop them too. Example: Hold a key on a synth track and switch an Arpeggiator (or Chance, Latch, Note Length, Note Repeat) on, then release the key. The effect consumes the note-off, the synth never receives it, and the original note sounds until Stop.
+
+**Fix:** Pass a note-off through when the effect has no record of its note-on, or let the track's sounding notes go when a sync adds or switches on a timed MIDI effect.
+
+### - [ ] 1503. Deleting a track that keys a sidechain leaves the listening device keyed for good by the deleted track's last 64 samples (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:3393`: `sc_wanted` is built from the devices' `sidechain` ids, which `delete_track` doesn't clear, so `sync_with` keeps that `sc_bus` buffer and nothing writes to it again. Example: A Compressor on Bass is sidechained to Kick. Delete the Kick track while a kick is sounding. The Compressor gets the same loud 64-sample block as its key in every block, so Bass stays ducked until the sidechain is changed or the Set is reopened.
+
+**Fix:** Keep and create `sc_bus` entries only for ids that are still tracks of the Set (or silence the others), so the device gets no key.
+
+### - [ ] 1504. Audio clips jump or crackle when the tempo changes while they play (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:7387`: `warped_sample` works out the elapsed seconds as all the clip's beats so far times 60 over the tempo of this moment, as if that tempo had held since the clip began. An unwarped clip's read position therefore jumps, and a warped clip's grain windows change phase at every step of a ramp. Example: An unwarped clip starts at beat 0 and the tempo lane steps from 120 to 121 BPM at beat 100. The read position goes from 50.0 s to 49.59 s, an audible skip back of 0.41 s. On a ramp the recording also changes pitch, though unwarped audio should ignore the tempo. Exports have the same fault.
+
+**Fix:** Work out elapsed seconds over the tempo lane from the clip's start (`secs_between`), or keep a running position per playing clip.
+
+### - [ ] 1505. One track with a negative Track Delay puts every return and every grouped track out of time with the rest (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:1121`: `delay_samples` adds the Set's wait to every track and return, and `track_delay` applies it at each stage. Sound passing through two of them (track then return, track then group, or Audio To) waits twice. Example: Set one track's Track Delay to -50 ms. An ungrouped track reaches Main 50 ms late as intended, but its reverb on a return comes 100 ms late, and a track inside a group also plays 100 ms late: 50 ms behind the ungrouped tracks.
+
+**Fix:** Add the wait once per path: leave it out for returns and for tracks fed by others, whose input has already waited, and delay only a fed track's own sound by it.
+
+### - [ ] 1506. With a negative Track Delay in the Set, the metronome runs ahead of the music (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:5159`: The other tracks wait for the early one (`delay_samples`), but the click waits only `pdc.total`, which doesn't include that wait. Example: One track is set to -100 ms Track Delay and the metronome is on. Every track at 0 ms plays 100 ms late, while the click plays on time, so all of them sound 100 ms behind the beat and a performer following the click records out of step with what they hear.
+
+**Fix:** Add the Set's Track Delay wait to `click_lag`, and to the line's reserved room.
+
+### - [ ] 1507. An export or stem of a Set with a negative Track Delay starts with silence and loses the same length at its end (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:8264`: `take_rendered` (and the 5.1 branch of `render_until`) skips only `pdc_total`, not the wait that `delay_samples` gives every other track. `render_track` avoids this by clearing the delays, `export_by` doesn't. Example: One track has -200 ms Track Delay. Export the loop range with a tail of 0: the file begins with 200 ms in which only the early track can sound, everything else sits 200 ms late, and the last 200 ms of the range is cut off, so the file no longer loops or lines up with the Set.
+
+**Fix:** Skip the Set's Track Delay wait as well as `pdc_total`.
+
+### - [ ] 1508. A deactivated clip still moves the track's controls and bends its notes (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:2548`: `clip_env_at` returns the clip under the playhead without looking at `active`, so its volume, pan, send and device envelopes are applied, and its notes' expression goes to the instrument. `play_part` treats the same clip as silent. Example: Deactivate an Arrangement clip whose volume envelope fades to 0 and whose notes have pitch bends, then play the track live from a keyboard over that place. The live notes fade out and are bent by the clip that is switched off.
+
+**Fix:** Leave out clips that aren't active in `clip_env_at`, for both the Session and the Arrangement branch.
+
+### - [ ] 1509. Switching Hi-Quality off cuts the ringing of an effect that doesn't report a tail (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/oversample.rs:292`: The engine gives such an effect 4 seconds to ring out only when `tail_samples()` is 0 (engine.rs:6333), but the wrapper returns `CENTER` plus the inner tail, so 23 instead of 0. The old instance then gets 87 samples, already deep in its fade-out. Example: An Auto Filter (any type but Comb, which reports 0) at high resonance and a low cutoff runs in Hi-Quality. Switch Hi-Quality off while it rings. The old instance plays on for under 2 ms at about 4 % level, so the ringing stops with a click; switching Hi-Quality on lets it ring for up to 4 seconds.
+
+**Fix:** Return 0 from the wrapper when the inner effect reports 0, or have the engine ask whether a tail is known. The existing test only switches Hi-Quality on.
+
+### - [ ] 1510. A note-off for a note the instrument never received can cut another held note of the same pitch (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:671`: In `deliver_notes`, a note-off whose id isn't in `sounding` falls back to the oldest note of that pitch, removes its record, and so also skips the check that would hold the note-off back. Racks send every note-off to every chain and Velocity's Gate passes blocked notes' note-offs, so this does come up. Example: A rack has two velocity-zoned chains with samplers that know notes only by pitch. Hold C3 hard live (loud chain only) while a clip plays a soft C3 (soft chain only). When the clip's note ends, its note-off also reaches the loud chain, matches the live note by pitch, and silences it with the key still down.
+
+**Fix:** When the note-off has an id, fall back only to records with id 0, and send nothing when no note matches.
+
+### - [ ] 1511. A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:3789`: `launch` and `queue_row` store the start as a session-clock time worked out from the playhead's place then; `locate` moves the playhead but leaves `queued` as it was. Example: In 4/4 with 1 Bar quantization, launch a clip at beat 1: it is queued 3 beats ahead. Click the ruler at beat 10. The clip starts 3 beats later at beat 13, one beat into a bar, and stays off the bar lines and the metronome.
+
+**Fix:** In `locate`, work the queued launches' and stops' times out again from the new position with their quantization (and `slot_rec_from` likewise).
+
+### - [ ] 1512. With the metronome off, a count-in clicks once too often, on the first beat of the recording (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:5133`: `counting` is decided by the block's start, but the click is looked for up to the block's end, so the block that crosses `count_in_end` also clicks on the end itself. Example: Metronome off, one bar of count-in, Record. The last count-in block starts a few samples before the marker and runs past it, so `b` equals `count_in_end` and is below `a_lim`. A fifth click plays on beat 1 of the take and can be picked up by an open microphone.
+
+**Fix:** While only the count-in is clicking, skip a click at or after `count_in_end`.
+
+### - [ ] 1513. After Reset to Defaults (or its Undo) on a hosted plug-in, a control under automation can go back to the old patch's value (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/engine.rs:6320`: The `patch_no` branch loads the new state and refills `cache`, but leaves `rest`, where `drive` keeps the control's value from before the envelope took it. Example: A clip envelope moves a plug-in's cutoff. While it plays, Reset to Defaults loads the default patch. If the Set's own value for that control doesn't change, `drive` finds `r.1 == here` when the clip stops and sends the old patch's cutoff to the reset plug-in.
+
+**Fix:** When a new patch is loaded, refresh `rest` for the driven controls from the plug-in's new values.

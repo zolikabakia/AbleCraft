@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
+progress and the Work list of every finding are in [`ISSUES(95).md`](../ISSUES(95).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -149,3 +149,21 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/view_tests.rs:330`: Example: The kept step is no longer updated: Undo of a later edit also jumps back to the pad shown before, and no test tells.
 
 **Fix:** After each click make an edit and undo it, and check that the view stays; add a wheel case.
+
+### - [ ] 1519. An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/script.rs:630`: `Doc::replace`, which opens an example or a saved script, leaves `proposal` set, and no question is asked because the newly opened script counts as saved. Save then writes it over that script's file, also without asking, as the name is its own. Example: While script A is open, an assistant sends `script_write {mode: "beside"}`. The person opens saved script B; the panel still offers "An AI assistant's version, put beside yours". They click Use It, then Save: B's text is replaced by the version meant for A, in the editor and in B's file, with no question.
+
+**Fix:** Clear `proposal` in `Doc::replace`, and an open `Ask::Beside` with it.
+
+### - [ ] 1525. A missing plug-in's placeholder cuts off the start of the plug-in's name (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/missing.rs:138`: The text is drawn 8 px from the title's left edge, but `title.shrink2(vec2(22.0, 0.0))` shrinks the clip rectangle by 22 px on both sides, so the first 14 px are never painted. Example: Open a Set that uses 'Valhalla Room' on a computer without it. The placeholder's title loses its first letter or two, so the name of the plug-in to install can't be read properly.
+
+**Fix:** Clip only the right side, where the remove button is, e.g. `Rect::from_min_max(title.min, pos2(title.right() - 22.0, title.bottom()))`.

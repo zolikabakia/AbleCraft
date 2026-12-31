@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(53).md`](../ISSUES(53).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(95).md`](../ISSUES(95).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 08:13 UTC: every finding of `ISSUES(53).md` in its group.
+As of 2026-12-31 08:29 UTC: every finding of `ISSUES(95).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -45,13 +45,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
 
-## 33. Plug-in hosting (2 Medium, 1 Low)
+## 33. Plug-in hosting (2 Medium, 2 Low)
 
 **Shared fix:** Run the plug-in shutdown on every exit path and keep folder settings set on purpose.
 
 - #183 (Low - fixed in part): After a plug-in was loaded, a window error is lost and the exit code is 0
 - #727 (Medium - fixed, not yet verified): The fix for the window going black after a plug-in editor opens or closes works only on Windows
 - #788 (Medium - fixed, not yet verified): On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own (#727's fix)
+- #1523 (Low): On a keyboard that isn't QWERTY, the computer MIDI keyboard plays other notes while a plug-in's window is in front than it does in AbleCraft's own window
 
 ## 6. Interface details (3 Low)
 
@@ -96,11 +97,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #700 (Low - fixed, not yet verified): On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it)
 - #1356 (Low - fixed, not yet verified): On Windows, opening a Set from Explorer while the program runs may leave its window behind the others
 
-## 64. Script window (1 Low)
+## 64. Script window (1 Medium, 1 Low)
 
 **Shared fix:** one sandboxed script engine behind both the window and the assistant's tools: one undo step, a trial run, limits
 
 - #1045 (Low - fixed, not yet verified): a Script window where the person and the AI write and run the same scripts
+- #1519 (Medium): An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script
 
 ## 70. Audio devices that go away or change (4 Medium)
 
@@ -111,11 +113,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (1 Medium)
+## 76. Plug-in hosting (2 Medium)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
+- #1535 (Medium): Using the other format of a missing plug-in leaves the old one's automation behind in the Set
 
 ## 89. Release publishing (2 Low)
 
@@ -124,13 +127,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
-## 65. Renders for freeze, bounce, export and consolidate (1 Medium, 2 Low)
+## 65. Renders for freeze, bounce, export and consolidate (1 High, 1 Medium, 2 Low)
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
 - #1471 (Medium - fixed in part): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
 - #1495 (Low): A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track
 - #1496 (Low): looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads
+- #1504 (High): Audio clips jump or crackle when the tempo changes while they play
 
 ## 88. Checks that measure or pass on nothing (1 Low)
 
@@ -157,8 +161,116 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1498 (Low): Stems are thrown away when Collect All and Save is used while they are being separated: the clip is matched by its sample's path too, which Collect All changes
 - #1499 (Low): When the track was frozen while its stems were separated, the message says the clip is no longer there instead of that the track was frozen: a frozen track holds its render, so the clip isn't found first
 
-## 100. Panels: readable, scrolling and only edits count (1 Low)
+## 100. Panels: readable, scrolling and only edits count (2 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
 - #1494 (Low): Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9)
+- #1525 (Low): A missing plug-in's placeholder cuts off the start of the plug-in's name
+
+## 68. Notes and controllers in the engine (1 High, 3 Medium)
+
+**Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
+
+- #1501 (High): Deleting (or moving to another track or rack) a MIDI effect while it holds notes leaves those notes sounding until Stop
+- #1502 (Medium): Adding or switching on a timed MIDI effect while a key or clip note is down makes that note hang
+- #1510 (Medium): A note-off for a note the instrument never received can cut another held note of the same pitch
+- #1526 (Medium): Notes on a Multi Sampler can hang after the device or its track stops running while the sustain pedal is down
+
+## 71. Per-block work and modulation (2 Medium, 1 Low)
+
+**Shared fix:** No allocation per block.
+
+- #1503 (Medium): Deleting a track that keys a sidechain leaves the listening device keyed for good by the deleted track's last 64 samples
+- #1508 (Medium): A deactivated clip still moves the track's controls and bends its notes
+- #1513 (Low): After Reset to Defaults (or its Undo) on a hosted plug-in, a control under automation can go back to the old patch's value
+
+## 101. Track Delay (1 High, 2 Medium)
+
+**Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
+
+- #1505 (High): One track with a negative Track Delay puts every return and every grouped track out of time with the rest
+- #1506 (Medium): With a negative Track Delay in the Set, the metronome runs ahead of the music
+- #1507 (Medium): An export or stem of a Set with a negative Track Delay starts with silence and loses the same length at its end
+
+## 97. Effects: held sound, tails and stereo (1 High, 3 Medium, 1 Low)
+
+**Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
+
+- #1509 (Low): Switching Hi-Quality off cuts the ringing of an effect that doesn't report a tail
+- #1538 (Medium): Dense grain textures pulse in level instead of sounding steady once a voice wants more grains than its share of the pool
+- #1539 (High): With Lookahead on (the default), the Saturating Limiter clicks 3 ms before a loud hit
+- #1541 (Medium): Turning or automating Delay on the Stereo Widener crackles while sound plays
+- #1542 (Medium): Stutter Repeat never repeats anything when Interval is no longer than Grid
+
+## 66. Session launch, stop and recording state (1 Medium)
+
+**Shared fix:** Launches, stops and Set changes finish what is running first.
+
+- #1511 (Medium): A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts
+
+## 69. MIDI clock, metronome and position (1 Medium)
+
+**Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
+
+- #1512 (Medium): With the metronome off, a count-in clicks once too often, on the first beat of the recording
+
+## 102. MIDI ports on Linux (2 Medium)
+
+**Shared fix:** Own ports are left out and a port is known by its name, not its number.
+
+- #1514 (Medium): On Linux, Rescan MIDI Inputs makes AbleCraft hear its own MIDI output, so notes sent to a synth come back in and play again
+- #1522 (Medium): On Linux, MIDI port settings can be forgotten when a device is plugged in again
+
+## 74. Network Sync and assistant connection (1 Medium)
+
+**Shared fix:** Compare positions in a unit both sides share.
+
+- #1515 (Medium): A copy that joins Network Sync can still switch a running session to its own tempo when the session's copies started at about the same time (#601 again)
+
+## 103. Assistant and script requests (3 Medium, 3 Low)
+
+**Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
+
+- #1516 (Medium): A click meant for one assistant request can allow the next one, which the person never read
+- #1517 (Medium): A negative number from an assistant or script is taken as "not given", so the wrong thing is changed without an error
+- #1518 (Medium): When an assistant gives both a scene and an Arrangement clip number, the Session clip is changed and the clip number is ignored without a word
+- #1520 (Low): Misspelt or wrongly typed settings are still ignored for two tools, so #1076's fix is incomplete
+- #1521 (Low): Launching a deactivated clip tells the assistant to do something it can't
+- #1524 (Low): The control server's access token is written to the log
+
+## 96. Live Sets, racks and presets come in whole (3 Medium, 3 Low)
+
+**Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
+
+- #1527 (Low): A warped Live clip whose steady tempo is outside 20 to 999 BPM plays at the wrong speed
+- #1528 (Medium): A Live Delay with one side synced and the other in milliseconds imports with both sides in one mode, and nothing is said
+- #1529 (Low): Macros 9 to 16 of a Live 11 or 12 rack are dropped without a word
+- #1530 (Medium): The clip envelopes of an unwarped audio clip may run at the wrong speed
+- #1531 (Low): Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows
+- #1534 (Medium): A looped Live Sampler with several samples loops one frame short, so short loops play sharp
+
+## 78. SFZ and SoundFont playback rules (2 Medium)
+
+**Shared fix:** Read the opcodes as the format says.
+
+- #1532 (Medium): An SFZ region tuned by more than a semitone plays out of tune
+- #1533 (Medium): A SoundFont with more than 512 MB of samples loses zones without a word
+
+## 80. Audio to notes, grooves and tempo lanes (1 Medium)
+
+**Shared fix:** Use the clip as it is heard.
+
+- #1536 (Medium): Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard
+
+## 81. Filters, gain and tuning in devices (1 High)
+
+**Shared fix:** Account for loop delay and gain.
+
+- #1537 (High): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
+
+## 85. Note, envelope and marker editing (1 Medium)
+
+**Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
+
+- #1540 (Medium): Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end
