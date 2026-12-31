@@ -62,6 +62,16 @@ fn index_of(d: &Device, id: &str) -> Option<usize> {
 }
 
 impl App {
+    /// Control `i` of device `d`, drawn at `r`, can be mapped to a key or a controller: called for
+    /// each one a panel draws itself (`param_cell` does it for its own - #1485).
+    pub(crate) fn param_spot(&mut self, r: Rect, d: &Device, i: usize) {
+        // (a mapping and a modulator keep a control by a one-byte number: past the 256th it
+        // wrapped round onto another control, so none is offered there - #694)
+        if let Ok(k) = u8::try_from(i) {
+            self.map_spot(r, MapTarget::DeviceParam(d.uid, k));
+        }
+    }
+
     /// One control of a device in `cell`: its name, a knob (or a switch, or a drop-down) and its
     /// value. A control that does nothing in the device's current mode is dimmed, and the Info
     /// View says why (src/device_modes.rs).
@@ -69,12 +79,8 @@ impl App {
     pub(crate) fn param_cell(&mut self, ui: &mut egui::Ui, p: &Painter, cell: Rect, d: &Device, nd: &mut Device, i: usize, changed: &mut bool) {
         let Some(info) = d.info() else { return };
         let Some(pi) = info.params.get(i) else { return };
-        // (a mapping and a modulator keep a control by a one-byte number: past the 256th it
-        // wrapped round onto another control, so none is offered there - #694)
         let key = u8::try_from(i).ok();
-        if let Some(k) = key {
-            self.map_spot(cell, MapTarget::DeviceParam(d.uid, k));
-        }
+        self.param_spot(cell, d, i);
         let name_y = cell.top() + 6.0;
         let idle = crate::device_modes::idle(d, pi.id);
         let name_col = if idle.is_some() { crate::theme::g(96) } else { DIM() };
@@ -290,6 +296,9 @@ impl App {
             p.text(tr.center(), Align2::CENTER_CENTER, tag, tiny(), Color32::BLACK);
             let hit = Rect::from_min_max(pos2(fx - 5.0, wave.top()), pos2(fx + 5.0, wave.bottom()));
             let fr = ui.interact(hit, Id::new(("grain_flag", d.uid, id)), Sense::click_and_drag());
+            if let Some(i) = index_of(d, id) {
+                self.param_spot(hit, d, i);
+            }
             if fr.hovered() || fr.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
@@ -464,6 +473,9 @@ impl App {
             let vc = if v.abs() > 0.01 { ACCENT() } else { Color32::from_rgb(80, 200, 220) };
             p.text(pos2(cr.right() - 4.0, cr.center().y), Align2::RIGHT_CENTER, format!("{v:.0}"), tiny(), vc);
             let resp = ui.interact(cr, Id::new(("gs_mod", d.uid, k, target)), Sense::click_and_drag());
+            if let Some(i) = index_of(d, &id) {
+                self.param_spot(cr, d, i);
+            }
             if resp.hovered() || resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                 p.rect_stroke(cr, crate::theme::rr(2.0), Stroke::new(1.0, crate::theme::g(90)), StrokeKind::Inside);

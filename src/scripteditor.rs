@@ -88,10 +88,10 @@ fn write_in(dir: &std::path::Path, name: &str, text: &str) -> Result<String, Str
     Ok(n)
 }
 
-/// The editor's colours for each kind of word, the line author marks, and the error mark.
+/// The editor's colour for each kind of word, readable on its ground in every theme (#1479).
 fn tok_color(k: crate::script::Tok) -> Color32 {
     use crate::script::Tok;
-    match k {
+    let col = match k {
         Tok::Plain => crate::widgets::TEXT(),
         Tok::Keyword => Color32::from_rgb(0xF0, 0x8A, 0x3C),
         Tok::Builtin => Color32::from_rgb(0xB9, 0x91, 0xF2),
@@ -99,8 +99,10 @@ fn tok_color(k: crate::script::Tok) -> Color32 {
         Tok::Str => Color32::from_rgb(0x8F, 0xC8, 0x6A),
         Tok::Num => Color32::from_rgb(0x6F, 0xB4, 0xEE),
         Tok::Comment => crate::widgets::DIM(),
-    }
+    };
+    crate::theme::ink(col, crate::widgets::WIN())
 }
+/// The colours of the marks beside the lines each author wrote.
 const PERSON_COL: Color32 = Color32::from_rgb(0x4F, 0xB0, 0x7A);
 const ASSISTANT_COL: Color32 = Color32::from_rgb(0x9B, 0x7C, 0xF0);
 
@@ -265,7 +267,7 @@ impl App {
         });
         if let Some(ask) = &self.script.ask {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(ask.question()).color(crate::missing::MISSING_COL));
+                ui.label(RichText::new(ask.question()).color(crate::missing::missing_ink(ui.visuals().panel_fill)));
                 if ui.button("Replace").clicked() {
                     act.answer = Some(true);
                 }
@@ -320,13 +322,13 @@ impl App {
             Some(r) => r.status(),
             None => self.script.note.clone().or_else(|| self.script.result.clone()).unwrap_or_else(|| "Luau. app.<action>{...} runs AbleCraft's actions; print(...) writes below.".into()),
         };
-        let col = if self.script.error.is_some() && self.script.run.is_none() && self.script.note.is_none() { crate::widgets::RED } else { crate::widgets::DIM() };
+        let col = if self.script.error.is_some() && self.script.run.is_none() && self.script.note.is_none() { crate::theme::ink(crate::widgets::RED, ui.visuals().panel_fill) } else { crate::widgets::DIM() };
         ui.add(egui::Label::new(RichText::new(status).color(col).size(11.0)).truncate());
         // an assistant's version beside the person's
         if let Some(p) = self.script.doc.proposal.clone() {
             egui::Frame::new().stroke(egui::Stroke::new(1.0, ASSISTANT_COL)).inner_margin(egui::Margin::same(6)).corner_radius(3.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("An AI assistant's version, put beside yours (it didn't overwrite your typing)").color(ASSISTANT_COL).size(11.0));
+                    ui.label(RichText::new("An AI assistant's version, put beside yours (it didn't overwrite your typing)").color(crate::theme::ink(ASSISTANT_COL, ui.visuals().panel_fill)).size(11.0));
                     if ui.button("Use It").on_hover_text("Replaces your script with the assistant's version").clicked() {
                         act.use_beside = true;
                     }
@@ -360,9 +362,8 @@ impl App {
         egui::ScrollArea::both().id_salt(("script_output", popped)).auto_shrink([false, false]).stick_to_bottom(true).max_height(out_h).show_rows(ui, row_h, n, |ui, range| {
             for l in &self.script.output[range] {
                 let col = match l.kind {
-                    OutKind::Error => crate::widgets::RED,
-                    OutKind::Change => crate::widgets::TEXT(),
-                    OutKind::Print => Color32::from_rgb(0xD8, 0xD8, 0xD8),
+                    OutKind::Error => crate::theme::ink(crate::widgets::RED, ui.visuals().panel_fill),
+                    OutKind::Change | OutKind::Print => crate::widgets::TEXT(),
                     OutKind::Info => crate::widgets::DIM(),
                 };
                 ui.add(egui::Label::new(RichText::new(&l.text).monospace().color(col)).extend());
@@ -568,6 +569,69 @@ mod tests {
         assert_eq!(app.script.doc.text, EXAMPLES[1].1);
         app.script_keep_draft(&path);
         assert!(!path.exists());
+    }
+
+    /// In every theme: the code's words, what a script prints, its error and the question before
+    /// text is replaced all read on their ground (#1479, #1480) - the Console's warnings and errors
+    /// too.
+    #[test]
+    fn the_script_window_reads_in_every_theme() {
+        use crate::script::Tok;
+        let _turn = crate::theme::tests::turn();
+        let was = crate::theme::current();
+        for i in 0..crate::theme::count() {
+            let mut app = app_with_set();
+            // (after the app is made: making one sets its own preferences' theme)
+            crate::theme::set(i);
+            assert_eq!(crate::theme::is_dark(), crate::theme::dark_at(i));
+            let name = crate::theme::full_name(i);
+            app.script.doc.person_edit("local a = app.tracks() -- c\nprint(\"text\", 12)".into());
+            app.script.output = [(OutKind::Print, "printed"), (OutKind::Error, "an error"), (OutKind::Change, "a change")].map(|(kind, text)| crate::scriptview::OutLine { kind, text: text.into() }).into();
+            app.script.ask = Some(Ask::Example(0));
+            let mut h = crate::testui::Harness::new(500.0, 700.0);
+            crate::theme::apply(&h.ctx);
+            for _ in 0..2 {
+                h.frame(vec![], &mut |ui: &mut egui::Ui| {
+                    app.script_contents(ui, false);
+                });
+            }
+            let ground = h.ctx.global_style().visuals.panel_fill;
+            let reads = |text: &str, on: Color32| {
+                // (a word of the code is a piece of its own; the hint below names "print" too)
+                let piece = h.inks.iter().find(|t| t.0 == text).or_else(|| h.inks.iter().find(|t| t.0.contains(text)));
+                let ink = piece.unwrap_or_else(|| panic!("{name}: {text} in {:?}", h.painted)).1;
+                assert!(crate::theme::contrast(ink, on) >= 4.49, "{name}: {text}: {ink:?} on {on:?}");
+            };
+            for text in ["printed", "an error", "a change", Ask::Example(0).question().as_str()] {
+                reads(text, ground);
+            }
+            for text in ["local", "\"text\"", "12", "print"] {
+                reads(text, crate::widgets::WIN());
+            }
+            for t in [Tok::Keyword, Tok::Builtin, Tok::App, Tok::Str, Tok::Num] {
+                assert!(crate::theme::contrast(tok_color(t), crate::widgets::WIN()) >= 4.49, "{name}");
+            }
+            // (every test's lines come into the one Console, 5000 at once now and then: found by a word
+            // of their own, and logged again when they were pushed out before they were drawn)
+            app.console.find = "ink1479".into();
+            for _ in 0..20 {
+                crate::console::push(log::Level::Error, "ink1479 went wrong".into());
+                crate::console::push(log::Level::Warn, "ink1479 a warning".into());
+                h.frame(vec![], &mut |ui: &mut egui::Ui| {
+                    app.console_contents(ui, false);
+                });
+                if h.shows("ink1479 went wrong") && h.shows("ink1479 a warning") {
+                    break;
+                }
+            }
+            let reads = |text: &str| {
+                let ink = h.inks.iter().find(|t| t.0 == text).unwrap_or_else(|| panic!("{name}: {text} in {:?}", h.painted)).1;
+                assert!(crate::theme::contrast(ink, ground) >= 4.49, "{name}: {text}: {ink:?} on {ground:?}");
+            };
+            reads("ink1479 went wrong");
+            reads("ink1479 a warning");
+        }
+        crate::theme::set(was);
     }
 
     /// Use It on an assistant's version asks before it takes the place of a script saved nowhere;

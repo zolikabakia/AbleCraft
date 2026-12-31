@@ -789,7 +789,9 @@ impl App {
                     }
                 } else if resp.clicked() || (resp.drag_started() && !body_drag && !range_drag) {
                     self.arr_sel = None;
-                    if !self.sel.multi().contains(&(ti, ci)) {
+                    // (a drag of one of the picked clips moves them all; a click picks it alone:
+                    // Delete took the others too - #1474)
+                    if resp.clicked() || !self.sel.multi().contains(&(ti, ci)) {
                         self.sel.multi_mut().clear();
                     }
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));

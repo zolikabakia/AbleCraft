@@ -24,8 +24,12 @@ struct DevRt {
     quiet: u32,
     uid: u64,
     kind: String,
-    /// a rack: the chain that last took a new note (Auto Select follows it)
+    /// a rack: the chain that last took a new note (Auto Select follows it), and how many times one
+    /// did
     hit_chain: Option<usize>,
+    hits: u32,
+    /// a hosted plug-in: the number of the patch it runs with (`Device::patch_no`)
+    patch_no: u32,
     /// a drum kit: its own return chains, and the pads played apart (pad, its effects chain,
     /// its sends to the returns)
     returns: Vec<ChainRt>,
@@ -571,8 +575,9 @@ pub struct Probe {
     /// MIDI Monitor: its latest events (pitch, velocity, on) and the notes held now
     pub notes: Vec<(u8, u8, bool)>,
     pub held: Vec<u8>,
-    /// a rack: the chain that last took a new note
+    /// a rack: the chain that last took a new note, and how many times one did
     pub chain: Option<usize>,
+    pub chain_hits: u32,
     /// a granular instrument: where its grains play now (position 0..1, level), flattened
     pub points: Vec<f32>,
 }
@@ -3220,10 +3225,17 @@ impl Rt {
         self.tracks.values_mut().find_map(|tr| find_dev_mut(&mut tr.devs, uid))
     }
 
-    /// A hosted plug-in's complete internal state (an opaque blob), taken just before the Set is
-    /// saved so it can be restored when the Set reopens. May allocate: never called in realtime.
+    /// What a hosted plug-in's patch is now, whichever its number.
+    #[cfg(test)]
     pub fn hosted_state(&mut self, uid: u64) -> Option<Vec<u8>> {
         self.device_mut(uid)?.plugin.save_state()
+    }
+
+    /// A hosted plug-in's complete internal state (an opaque blob), when it runs with its patch
+    /// number `no` (`Device::patch_no`): taken just before the Set is saved so it can be restored when
+    /// the Set reopens. May allocate: never called in realtime.
+    pub fn hosted_patch(&mut self, uid: u64, no: u32) -> Option<Vec<u8>> {
+        self.device_mut(uid).filter(|d| d.patch_no == no)?.plugin.save_state()
     }
 
     /// Takes the UI's latest song: reuses running instruments/effects by device id, creates new
@@ -3577,7 +3589,7 @@ impl Rt {
             scope.extend_from_slice(&d.scope[d.scope_pos..]);
             scope.extend_from_slice(&d.scope[..d.scope_pos]);
         }
-        let p = Probe { scope, gr: d.gr, peak: d.peak, peak_lr: d.peak_lr, modv: d.mod_out, notes: d.mfx.log.clone(), held: d.mfx.down.clone(), chain: d.hit_chain, points: d.points.clone() };
+        let p = Probe { scope, gr: d.gr, peak: d.peak, peak_lr: d.peak_lr, modv: d.mod_out, notes: d.mfx.log.clone(), held: d.mfx.down.clone(), chain: d.hit_chain, chain_hits: d.hits, points: d.points.clone() };
         d.gr = 0.0;
         d.peak = 0.0;
         d.peak_lr = [0.0; 2];
@@ -6257,7 +6269,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
                         if crate::plugins::is_hosted(&d.kind) {
                             dr.rest = vec![(0.0, None); dr.plugin.info().params.len()];
                         }
@@ -6272,6 +6284,16 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         dr
                     }
                 };
+                // a plug-in given another patch while it runs (Reset to Defaults, and its Undo): it
+                // takes that, and the Set's values count as sent, as when it is made (#1419)
+                if dr.patch_no != d.patch_no {
+                    dr.patch_no = d.patch_no;
+                    if let Some(st) = d.state.as_deref().filter(|_| crate::plugins::is_hosted(&d.kind))
+                        && dr.plugin.load_state(st)
+                    {
+                        dr.cache = dr.plugin.info().params.iter().zip(&d.params).map(|(_, v)| *v).collect();
+                    }
+                }
                 // Hi-Quality switched (a new instance, the other way round): the old one rings its
                 // tail out beside the new one instead of stopping dead
                 if let Some(p) = old.iter().position(|x| x.uid == d.uid && x.kind == d.kind && x.hq != hq && !x.instrument) {
@@ -7067,6 +7089,7 @@ fn apply_midi_rack(d: &mut DevRt, events: &mut Vec<Ev>, cc: &mut dyn FnMut([u8; 
     d.mfx.scratch = input;
     if hit.is_some() {
         d.hit_chain = hit;
+        d.hits = d.hits.wrapping_add(1);
     }
 }
 
@@ -7281,6 +7304,7 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
     }
     if hit.is_some() {
         d.hit_chain = hit;
+        d.hits = d.hits.wrapping_add(1);
     }
 }
 

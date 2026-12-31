@@ -281,6 +281,54 @@ fn a_change_in_a_plug_ins_window_is_asked_about() {
     }
 }
 
+/// Reset to Defaults brings back the patch the saved default holds, into the running plug-in, though
+/// the controls it shows are where they were; Undo gives it the patch it had, Redo the default's
+/// again; with nothing to put back it says so. In a rack or not, its number goes along (#1419).
+#[test]
+fn reset_brings_back_the_saved_patch() {
+    let dir = crate::test_dir::TestDir::new("reset-1419");
+    crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = Some(dir.to_path_buf()));
+    let (mut app, t, uid) = with_plugin();
+    device_menu(&mut app, "Save as Default Preset");
+    device_menu(&mut app, "Reset to Defaults");
+    assert!(app.status.contains("already"), "{}", app.status);
+    assert!(app.undo.is_empty() || app.song.tracks[t].devices[0].patch_no == 0);
+    let made = stand_in::made();
+    let is = |app: &App, p: &str, what: &str| assert_eq!(patch(app, uid).as_deref(), Some(p), "{what}");
+    pick(&app, uid, b"other");
+    device_menu(&mut app, "Reset to Defaults");
+    is(&app, "mine", "Reset");
+    assert!(app.status.contains("your saved default"), "{}", app.status);
+    app.undo();
+    is(&app, "other", "Undo");
+    app.redo();
+    is(&app, "mine", "Redo");
+    app.undo();
+    pick(&app, uid, b"third");
+    device_menu(&mut app, "Reset to Defaults");
+    is(&app, "mine", "Reset again");
+    app.undo();
+    is(&app, "third", "the patch picked since");
+    assert_eq!(stand_in::made(), made, "always the one running");
+    // saved and opened again, it has the patch it runs with
+    let mut saved = app.song.clone();
+    app.take_hosted_states(&mut saved);
+    assert_eq!(saved.tracks[t].devices[0].state.as_deref(), Some(&b"third"[..]));
+    // an assistant's reset does the same
+    app.mcp.ctx = Some(egui::Context::default());
+    (app.prefs.mcp_level, app.prefs.mcp_confirm) = (3, false);
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "reset_device", "arguments": {"track": t, "device": 0}}});
+    let said = app.mcp_handle(&call).unwrap().to_string();
+    app.finish_edit();
+    is(&app, "mine", &said);
+    // (the Set holds that patch now: another picked in the plug-in's window since is put back too)
+    pick(&app, uid, b"fourth");
+    let said = app.mcp_handle(&call).unwrap().to_string();
+    app.finish_edit();
+    is(&app, "mine", &said);
+    crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = None);
+}
+
 /// Every place that gives copied devices ids of their own is one known here: either it has taken
 /// the plug-ins' patches as they are now, or what it copies comes from elsewhere than the open Set.
 /// A new command that copies devices uses `App::own_devices` or `App::own_track` (#1266: the

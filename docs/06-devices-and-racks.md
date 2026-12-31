@@ -81,7 +81,12 @@ and Solo. Instrument racks layer or split sounds; effect racks run effects in pa
 - **Zones**: each chain listens to a key range, a velocity range and a part of the **Chain
   Selector**; edges can fade (crossfade between chains).
 - **Macros**: eight knobs; **Map** mode links a macro to any control inside the rack, each with
-  its own Min / Max. **Auto** picks the chain that took the last note.
+  its own Min / Max. **Auto** picks a chain as it takes a note; one you click stays picked until
+  the next.
+- **Add Device** (or a drop from the browser) puts an instrument in the place of the one the chain
+  has, before its audio effects, and an effect at the end.
+- A rack's devices can be mapped to keys and controllers like a track's own, and a mapping stays on
+  its device when you group it.
 - The **Chain Mixer** (the round button in a rack track's title) shows the chains as mixer
   columns beside the track.
 - Right-click a device > **Group** makes a rack of it; **Ungroup** takes the devices back out;

@@ -217,7 +217,7 @@ impl crate::app::App {
     }
 
     /// The Console's own row of controls and its lines, docked or in its window.
-    fn console_contents(&mut self, ui: &mut egui::Ui, popped: bool) -> ConsoleAct {
+    pub(crate) fn console_contents(&mut self, ui: &mut egui::Ui, popped: bool) -> ConsoleAct {
         let now = added();
         if now != self.console.copied_at {
             self.console.copy = lines();
@@ -268,9 +268,10 @@ impl crate::app::App {
         // (only the lines in view are laid out: thousands of lines cost nothing)
         area.show_rows(ui, row_h, rows.len(), |ui, range| {
             for l in &rows[range] {
+                let ground = ui.visuals().panel_fill;
                 let col = match l.level {
-                    log::Level::Error => crate::widgets::RED,
-                    log::Level::Warn => crate::missing::MISSING_COL,
+                    log::Level::Error => crate::theme::ink(crate::widgets::RED, ground),
+                    log::Level::Warn => crate::missing::missing_ink(ground),
                     log::Level::Info => crate::widgets::TEXT(),
                     _ => crate::widgets::DIM(),
                 };
@@ -304,7 +305,7 @@ impl crate::app::App {
 
 /// What the Console's controls asked for in a frame (applied after it is drawn).
 #[derive(Default)]
-struct ConsoleAct {
+pub(crate) struct ConsoleAct {
     files: bool,
     save: bool,
     pop: bool,

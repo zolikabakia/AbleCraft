@@ -1316,6 +1316,11 @@ pub struct Device {
     /// the running plug-in when the Set is saved, loaded into the fresh instance when it reopens.
     #[serde(default)]
     pub state: Option<Vec<u8>>,
+    /// Which patch of the plug-in's this is, counted up when an edit gives it another (Reset to
+    /// Defaults): the running plug-in takes `state` when it runs with another number, so Undo and
+    /// Redo bring back the patch of each step (#1419).
+    #[serde(default, skip_serializing_if = "first_patch")]
+    pub patch_no: u32,
     /// A modulator's mapping: the device (by id) and control (by index) it moves.
     #[serde(default)]
     pub mod_target: Option<(u64, u8)>,
@@ -1495,6 +1500,31 @@ impl Device {
         }
     }
 
+    /// Device `d` put into a rack's chain `chain` by the rule tracks have (`Track::put_device`): an
+    /// instrument takes the place of the one there, before the audio effects (put last, it was
+    /// heard without them, and the one before not at all - #1475). Where it went.
+    pub fn put_in_chain(&mut self, chain: usize, d: Device) -> usize {
+        if d.is_instrument() {
+            while let Some(k) = self.chains[chain].devices.iter().position(Device::is_instrument) {
+                self.take_from_chain(chain, k);
+            }
+        }
+        let at = place_in_chain(&self.chains[chain].devices, d.role(), None);
+        self.chains[chain].devices.insert(at, d);
+        self.macros_after_device_insert(chain, at);
+        at
+    }
+
+    /// Device `at` taken out of a rack's chain `chain`: the macro mappings on it go, and those on
+    /// the devices after it stay on theirs.
+    pub fn take_from_chain(&mut self, chain: usize, at: usize) -> Device {
+        self.macro_maps.retain(|m| !(m.chain == chain && m.dev == at));
+        for m in self.macro_maps.iter_mut().filter(|m| m.chain == chain && m.dev > at) {
+            m.dev -= 1;
+        }
+        self.chains[chain].devices.remove(at)
+    }
+
     /// A rack's chain taken out: the macro mappings on it go and those after it move up a
     /// place, and the chain picked stays the same one (one above it going moves the pick up; the
     /// picked one going starts the next at its first device).
@@ -1664,6 +1694,7 @@ impl Device {
             show_preset_name: true,
             hq: false,
             state: None,
+            patch_no: 0,
             mod_target: None,
             mod_more: vec![],
             shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![],
@@ -1930,6 +1961,10 @@ pub enum MapTarget {
     Volume(u64),
     Pan(u64),
     Send(u64, u8),
+}
+
+fn first_patch(no: &u32) -> bool {
+    *no == 0
 }
 
 /// What a mapped key does to a device control: a list steps to its next choice (round and
@@ -2920,7 +2955,6 @@ impl Track {
             return Err(format!("{} is frozen: unfreeze it to change its devices.", self.name));
         }
         let name = d.display_name();
-        let midi_fx = |x: &Device| crate::fx::is_midi_fx(&x.kind);
         match d.role() {
             DeviceRole::Instrument => {
                 if self.kind != TrackKind::Midi {
@@ -2932,27 +2966,17 @@ impl Track {
                 let gone: Vec<u64> = self.devices.iter().filter(|x| x.is_instrument() || also.contains(&x.uid)).flat_map(device_uids_deep).collect();
                 self.devices.retain(|x| !x.is_instrument() && !also.contains(&x.uid));
                 forget_devices(self, &gone);
-                let i = self.devices.iter().take_while(|x| midi_fx(x)).count();
-                self.devices.insert(i, d);
-                Ok(i)
             }
             DeviceRole::MidiEffect => {
                 if self.kind != TrackKind::Midi {
                     return Err(format!("{name} is a MIDI effect: it goes on a MIDI track."));
                 }
-                let i = self.devices.iter().take_while(|x| midi_fx(x)).count();
-                self.devices.insert(i, d);
-                Ok(i)
             }
-            DeviceRole::Other => {
-                // (never in front of the MIDI effects or the instrument: it works on sound)
-                let first = self.devices.iter().position(|x| !midi_fx(x) && !x.is_instrument()).unwrap_or(self.devices.len());
-                let after_notes = self.devices.iter().rposition(|x| midi_fx(x) || x.is_instrument()).map_or(0, |k| k + 1).max(first.min(self.devices.len()));
-                let i = at.unwrap_or(self.devices.len()).clamp(after_notes.min(self.devices.len()), self.devices.len());
-                self.devices.insert(i, d);
-                Ok(i)
-            }
+            DeviceRole::Other => {}
         }
+        let i = place_in_chain(&self.devices, d.role(), at);
+        self.devices.insert(i, d);
+        Ok(i)
     }
 
     /// Device `from` moved to place `to` in the chain, as the app lets one move: the chain stays
@@ -4035,6 +4059,19 @@ impl Song {
         self.tracks.iter_mut().chain(self.returns.iter_mut()).chain(std::iter::once(&mut self.master))
     }
 
+    /// The device with id `uid`, wherever it is: on any track, a return or Main, in a rack's chain
+    /// or a kit's return at any depth. What finds a device by its id does it here or with
+    /// `find_device_mut` (mappings looked at the tracks' own devices alone, and stopped working
+    /// once the device was grouped - #1469).
+    pub fn find_device(&self, uid: u64) -> Option<&Device> {
+        self.all_tracks().find_map(|t| find_device_deep(&t.devices, uid))
+    }
+
+    /// `find_device`, to change it.
+    pub fn find_device_mut(&mut self, uid: u64) -> Option<&mut Device> {
+        self.all_tracks_mut().find_map(|t| find_device_deep_mut(&mut t.devices, uid))
+    }
+
     /// End of the last arrangement clip, in beats.
     pub fn arrangement_end(&self) -> f64 {
         self.tracks
@@ -4610,6 +4647,19 @@ pub fn device_uids_deep(d: &Device) -> Vec<u64> {
     let mut out = vec![];
     d.each_inside(&mut |d| out.push(d.uid));
     out
+}
+
+/// Where a device of `role` goes among `devs`, a track's or a rack chain's: an instrument (in the
+/// place of the one there) and a MIDI effect after the MIDI effects, anything else at `at` or the
+/// end, never in front of what makes the notes and the sound it works on.
+fn place_in_chain(devs: &[Device], role: DeviceRole, at: Option<usize>) -> usize {
+    let midi_fx = |x: &Device| crate::fx::is_midi_fx(&x.kind);
+    if role != DeviceRole::Other {
+        return devs.iter().take_while(|x| midi_fx(x)).count();
+    }
+    let first = devs.iter().position(|x| !midi_fx(x) && !x.is_instrument()).unwrap_or(devs.len());
+    let after_notes = devs.iter().rposition(|x| midi_fx(x) || x.is_instrument()).map_or(0, |k| k + 1).max(first);
+    at.unwrap_or(devs.len()).clamp(after_notes, devs.len())
 }
 
 /// Devices `gone` left track `t`: their automation lanes and clip envelopes go, and no
@@ -5634,7 +5684,7 @@ mod time_tests {
 }
 
 fn unreachable_device(uid: u64) -> Device {
-    Device { uid, kind: "gain".into(), info: String::new(), on: true, params: vec![], preset: String::new(), sample: None, folded: false, pads: vec![], zones: vec![], pad_mix: vec![], sel_pad: 0, pad_view: 36, pads_by_note: true, show_chains: false, show_pad_panel: true, show_preset_name: true, hq: false, state: None, mod_target: None, mod_more: vec![], shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![], chains: vec![], macro_maps: vec![], sel_chain: 0, sel_in_chain: 0, macro_vars: vec![], plugin: None }
+    Device { uid, kind: "gain".into(), info: String::new(), on: true, params: vec![], preset: String::new(), sample: None, folded: false, pads: vec![], zones: vec![], pad_mix: vec![], sel_pad: 0, pad_view: 36, pads_by_note: true, show_chains: false, show_pad_panel: true, show_preset_name: true, hq: false, state: None, patch_no: 0, mod_target: None, mod_more: vec![], shown_params: vec![], sidechain: None, auto_select: false, kit_returns: vec![], chains: vec![], macro_maps: vec![], sel_chain: 0, sel_in_chain: 0, macro_vars: vec![], plugin: None }
 }
 
 #[cfg(test)]

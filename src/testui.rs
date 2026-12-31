@@ -57,6 +57,8 @@ pub struct Harness {
     pub painted: Vec<String>,
     /// The same texts, each with where it was painted.
     pub placed: Vec<(String, Rect)>,
+    /// The same texts, a piece for each colour they are drawn in.
+    pub inks: Vec<(String, egui::Color32)>,
     /// Every filled rectangle painted on the last frame, and every line.
     pub rects: Vec<(Rect, egui::Color32)>,
     pub lines: Vec<([egui::Pos2; 2], egui::Color32)>,
@@ -75,7 +77,7 @@ impl Harness {
         // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
         // components - src/craftdrag.rs - which take no press without it)
         crate::craftui::install(&ctx);
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), rects: Vec::new(), lines: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -89,6 +91,7 @@ impl Harness {
         out.textures_delta.clear();
         self.nodes.clear();
         self.placed.clear();
+        self.inks.clear();
         self.rects.clear();
         self.lines.clear();
         self.picked.clear();
@@ -111,7 +114,13 @@ impl Harness {
 
     fn take_shape(&mut self, s: &egui::Shape) {
         match s {
-            egui::Shape::Text(t) => self.placed.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+            egui::Shape::Text(t) => {
+                self.placed.push((t.galley.text().to_string(), t.visual_bounding_rect()));
+                for s in &t.galley.job.sections {
+                    let own = if s.format.color == egui::Color32::PLACEHOLDER { t.fallback_color } else { s.format.color };
+                    self.inks.push((t.galley.job.text[s.byte_range.start.0..s.byte_range.end.0].to_string(), t.override_text_color.unwrap_or(own)));
+                }
+            }
             egui::Shape::Rect(r) => self.rects.push((r.rect, r.fill)),
             egui::Shape::LineSegment { points, stroke } => self.lines.push((*points, stroke.color)),
             egui::Shape::Vec(v) => v.iter().for_each(|s| self.take_shape(s)),

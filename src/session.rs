@@ -402,7 +402,7 @@ impl App {
                         let beats = if (len - len.round()).abs() < 1e-6 { format!("{}", len.round() as i64) } else { format!("{len:.2}") };
                         tp.text(pos2(x + cw * 0.83, cy), Align2::CENTER_CENTER, beats, small(), num_col);
                     } else {
-                        let left = ((crate::model::once_len(c) - (self.rv.clock - ps.started_at)).max(0.0) * 60.0 / self.song.tempo) as i64;
+                        let left = ((crate::model::once_len(c) - (self.rv.clock - ps.started_at)).max(0.0) * 60.0 / self.tempo_now()) as i64;
                         tp.text(pos2(st.left() + 2.0, st.center().y), Align2::LEFT_CENTER, format!("{}:{:02}", left / 60, left % 60), tiny(), TEXT());
                     }
                 }
@@ -666,6 +666,12 @@ impl App {
         self.drop_zones.push((col, DropTarget::Track(TrackRef::Master)));
         self.track_header(ui, &painter, Rect::from_min_size(col.min, vec2(col.width(), HEADER_H)), TrackRef::Master, right_area);
         self.mixer_strip(ui, &painter, Rect::from_min_max(pos2(x, area.top() + HEADER_H), col.max), TrackRef::Master, right_area);
+    }
+
+    /// The tempo now: the one it plays at (the tempo lane's or a scene's under way), or the Set's
+    /// own while stopped.
+    pub(crate) fn tempo_now(&self) -> f64 {
+        if self.rv.playing && self.rv.tempo > 0.0 { self.rv.tempo } else { self.song.tempo }
     }
 
     /// The Session View's columns: each shown track, followed by its chains when its Chain

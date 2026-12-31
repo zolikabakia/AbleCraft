@@ -32,6 +32,7 @@ impl App {
             let cur = nd.params.get(i).copied().unwrap_or(0.0).round() as usize;
             for (k, name) in crate::fx2::DRUMBUS_DRIVE_TYPES.iter().enumerate() {
                 let br = Rect::from_min_size(pos2(x0 + 4.0, body.top() + row - 2.0 + k as f32 * 15.0), vec2(col_w - 16.0, 13.0));
+                self.param_spot(br, d, i);
                 if toggle_box(ui, Id::new(("dbtype", d.uid, k)), br, cur == k, name, ACCENT()).on_hover_text("The drive's curve: Soft rounds gently, Medium pushes harder, Hard all but clips.").clicked() {
                     nd.set("drive_type", k as f32);
                     *changed = true;
@@ -47,6 +48,7 @@ impl App {
         if let Some(i) = idx(d, "comp") {
             let on = nd.params.get(i).copied().unwrap_or(0.0) >= 0.5;
             let br = Rect::from_min_size(pos2(x0 + 4.0, (trim_y + 25.0).min(body.bottom() - 15.0)), vec2(col_w - 16.0, 14.0));
+            self.param_spot(br, d, i);
             if toggle_box(ui, Id::new(("dbcomp", d.uid)), br, on, "Comp", ACCENT()).on_hover_text("A fixed bus compressor before the drive, for drums that sit tighter.").clicked() {
                 nd.set("comp", if on { 0.0 } else { 1.0 });
                 *changed = true;
@@ -99,6 +101,7 @@ impl App {
                 let ax = out_r.right() + 3.0;
                 let tri = vec![pos2(ax, ay), pos2(ax + 9.0, ay - 5.0), pos2(ax + 9.0, ay + 5.0)];
                 let ar = Rect::from_min_max(pos2(ax - 1.0, out_r.top() - 4.0), pos2(ax + 12.0, out_r.bottom() + 4.0));
+                self.param_spot(ar, d, i);
                 let resp = ui.interact(ar, Id::new(("dbout", d.uid)), Sense::CLICK | Sense::DRAG);
                 p.add(egui::Shape::convex_polygon(tri, if resp.hovered() || resp.dragged() { Color32::WHITE } else { crate::theme::g(190) }, Stroke::NONE));
                 if let Some(x) = drag_or_reset(&resp, v, |_, d| pi.clamp(pi.from_normalized((t - d.y / out_r.height()).clamp(0.0, 1.0))), pi.min..=pi.max, pi.default) {
@@ -124,6 +127,7 @@ impl App {
     pub(crate) fn value_box(&mut self, ui: &mut egui::Ui, r: Rect, d: &Device, nd: &mut Device, i: usize, changed: &mut bool) {
         let p = ui.painter().clone();
         let Some(pi) = d.info().and_then(|inf| inf.params.get(i)) else { return };
+        self.param_spot(r, d, i);
         let v = nd.params.get(i).copied().unwrap_or(pi.default);
         let resp = ui.interact(r, Id::new(("dvbox", d.uid, i)), Sense::CLICK | Sense::DRAG);
         let fill = if d.on { crate::theme::lerp(ACCENT(), crate::theme::g(40), 0.15) } else { crate::theme::g(60) };

@@ -4,7 +4,8 @@
 
 **Settings > Link, Tempo & MIDI** lists every MIDI port. A ticked input plays the monitored
 tracks; **Sync** on an input makes AbleCraft follow its clock (the **EXT** button in the control
-bar turns following on); **Sync** on an output sends clock, start, stop and song position.
+bar turns following on: Start plays from the beginning, Continue goes on where it stopped or where a
+Song Position put it); **Sync** on an output sends clock, start, stop and song position.
 
 - Pitch bend, mod wheel, pressure and the sustain pedal reach the instruments; AbleCraft's own
   instruments add vibrato from the mod wheel and pressure.

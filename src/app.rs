@@ -2619,19 +2619,56 @@ impl App {
         START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
     }
 
+    /// Moments of playing (the song's beat then, None while stopped; the steady clock in seconds) in
+    /// beats, each measured from the one before: along with the song by the beats it went on - at
+    /// whatever tempo it played; by the Set's own, notes played with a tempo lane came out at
+    /// another spacing (#1470) - round its loop too. Where the song jumped or stopped between them,
+    /// by the clock, at the tempo it had there.
+    fn capture_beats(&self, moments: impl Iterator<Item = (Option<f64>, f64)>) -> Vec<f64> {
+        let song = &self.song;
+        let mut out: Vec<f64> = vec![];
+        let mut last: Option<(Option<f64>, f64)> = None;
+        for (beat, secs) in moments {
+            let at = match (last, out.last()) {
+                (Some((was, then)), Some(at)) => {
+                    let secs = (secs - then).max(0.0);
+                    at + match was {
+                        None => secs * song.tempo / 60.0,
+                        Some(from) => {
+                            let by_clock = crate::model::beat_after(song, from, secs) - from;
+                            let mut on = beat.map_or(f64::NAN, |b| b - from);
+                            if song.loop_on && song.loop_len > 0.0 {
+                                on += ((by_clock - on) / song.loop_len).round().max(0.0) * song.loop_len;
+                            }
+                            let could = |bpm: f64| secs * bpm / 60.0;
+                            if on >= could(*crate::model::TEMPO.start()) - 0.05 && on <= could(*crate::model::TEMPO.end()) + 0.05 { on.max(0.0) } else { by_clock }
+                        }
+                    }
+                }
+                _ => secs * song.tempo / 60.0,
+            };
+            out.push(at);
+            last = Some((beat, secs));
+        }
+        out
+    }
+
     /// Capture MIDI: turns what was just played on the keyboard into a clip, even though
     /// recording was off. The last phrase (notes after the last gap of 2+ bars) is kept.
     pub fn capture_midi(&mut self) {
         let bar = self.song.bar_len();
         let buf = std::mem::take(&mut self.capture_buf);
-        // (times on the steady clock, made beats here, all by the tempo now; each note's place in
-        // the song kept beside it)
-        let tempo = self.song.tempo;
-        let beats = |secs: f64| secs * tempo / 60.0;
+        // (times on the steady clock, made beats here; each note's place in the song kept beside
+        // it)
+        let playing_at = {
+            let rt = self.engine.lock();
+            rt.playing.then_some(rt.beat)
+        };
+        let mut beats = self.capture_beats(buf.iter().map(|e| (e.0, e.4)).chain([(playing_at, self.idle_secs())]));
+        let now = beats.pop().unwrap_or(0.0);
         let mut notes: Vec<(Note, Option<f64>)> = vec![];
         let mut open: HashMap<u8, (f64, Option<f64>, u8)> = HashMap::new();
-        for (t, p, on, v, s) in &buf {
-            let s = beats(*s);
+        for ((t, p, on, v, _), s) in buf.iter().zip(beats) {
             if *on {
                 open.insert(*p, (s, *t, *v));
             } else if let Some((s0, t0, v0)) = open.remove(p) {
@@ -2639,7 +2676,6 @@ impl App {
             }
         }
         // (keys still held end here: a phrase ending on a held chord lost it - #1151)
-        let now = beats(self.idle_secs());
         for (p, (s0, t0, v0)) in open {
             notes.push((Note { pitch: p, start: s0, len: (now - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
         }
@@ -5145,12 +5181,14 @@ impl App {
     /// the open Set; or, with `to`, the open Set and the step at that place of the undo (true) or
     /// redo list.
     fn keep_leaving_patches(&mut self, to: Option<(bool, usize)>) {
-        fn hosted(s: &Song) -> HashSet<u64> {
+        // (each with the number of its patch: one given another by an edit leaves the old one -
+        // #1419)
+        fn hosted(s: &Song) -> HashSet<(u64, u32)> {
             let mut out = HashSet::new();
             for d in s.all_tracks().flat_map(|t| &t.devices) {
                 d.each_inside(&mut |d| {
                     if crate::plugins::is_hosted(&d.kind) {
-                        out.insert(d.uid);
+                        out.insert((d.uid, d.patch_no));
                     }
                 });
             }
@@ -5167,14 +5205,14 @@ impl App {
         let Some(next) = next else { return };
         let stay = hosted(next);
         going.retain(|u| !stay.contains(u));
-        let patches: HashMap<u64, Vec<u8>> = going.into_iter().filter_map(|u| Some((u, self.hosted_patch(u)?))).collect();
+        let patches: HashMap<(u64, u32), Vec<u8>> = going.into_iter().filter_map(|u| Some((u, self.hosted_patch(u)?))).collect();
         if patches.is_empty() {
             return;
         }
         for s in self.undo.iter_mut().chain(self.redo.iter_mut()).chain([&mut self.committed, &mut self.song]) {
             for d in s.all_tracks_mut().flat_map(|t| t.devices.iter_mut()) {
                 d.each_deep(&mut |d| {
-                    if let Some(p) = patches.get(&d.uid) {
+                    if let Some(p) = patches.get(&(d.uid, d.patch_no)) {
                         d.state = Some(p.clone());
                     }
                 });
@@ -5182,9 +5220,10 @@ impl App {
         }
     }
 
-    /// The patch hosted plug-in `uid` has now, from its running instance.
-    fn hosted_patch(&self, uid: u64) -> Option<Vec<u8>> {
-        let state = self.engine.lock().hosted_state(uid);
+    /// The patch hosted plug-in `uid` has now, from its running instance, when it runs with its
+    /// patch number `no`.
+    fn hosted_patch(&self, (uid, no): (u64, u32)) -> Option<Vec<u8>> {
+        let state = self.engine.lock().hosted_patch(uid, no);
         #[cfg(test)]
         let state = state.or_else(|| TEST_HOSTED_STATE.with(|t| t.borrow().get(&uid).cloned()));
         state
@@ -5207,7 +5246,7 @@ impl App {
                 if !crate::plugins::is_hosted(&d.kind) {
                     return;
                 }
-                if let Some(s) = self.hosted_patch(d.uid) {
+                if let Some(s) = self.hosted_patch((d.uid, d.patch_no)) {
                     d.state = Some(s);
                 }
                 // (and what it is, for a computer without it: Sets saved before the name was
@@ -6010,10 +6049,16 @@ impl App {
         self.changed();
     }
 
+    /// Where a locator set now goes: at the play position, or the insert marker. A count-in before
+    /// the song's start is before beat 0, where a locator can't be seen or reached: at 0 (#1473).
+    fn locator_beat(&self) -> f64 {
+        if self.rv.playing { self.rv.beat.max(0.0) } else { self.start_marker }
+    }
+
     pub fn add_locator(&mut self) {
-        let b = if self.rv.playing { self.rv.beat } else { self.start_marker };
+        let b = self.locator_beat();
         // (to the nearest quarter of the bar it is in)
-        let (_, start, bar) = self.song.bar_info(b.max(0.0));
+        let (_, start, bar) = self.song.bar_info(b);
         let b = start + ((b - start) / bar * 4.0).round() / 4.0 * bar;
         let n = self.song.locators.len() + 1;
         self.song.locators.push(Locator { beat: b, name: format!("Locator {n}") });
@@ -6745,7 +6790,7 @@ impl App {
             let name = self.song.locators.remove(i).name;
             self.notify(&format!("Deleted locator {name}"));
         } else {
-            let cur = if self.rv.playing { self.rv.beat } else { self.start_marker };
+            let cur = self.locator_beat();
             // new locators are numbered, like the original's
             let mut n = self.song.locators.len() + 1;
             while self.song.locators.iter().any(|l| l.name == n.to_string()) {
@@ -7107,9 +7152,7 @@ impl App {
             MapTarget::Play => self.play_from_marker(),
             MapTarget::Stop => self.stop_pressed(),
             MapTarget::DeviceOn(du) | MapTarget::DeviceParam(du, _) => {
-                let song = &mut self.song;
-                let dev = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).flat_map(|t| t.devices.iter_mut()).find(|d| d.uid == du);
-                let Some(d) = dev else { return };
+                let Some(d) = self.song.find_device_mut(du) else { return };
                 match t {
                     MapTarget::DeviceOn(_) => d.on = !d.on,
                     MapTarget::DeviceParam(_, k) => {
@@ -7126,7 +7169,7 @@ impl App {
     }
 
     /// One clock message from an input set to Sync: ticks set the tempo, Start plays from the
-    /// beginning, Continue from where Song Position put it, Stop stops.
+    /// beginning, Continue from where it stopped or Song Position put it, Stop stops.
     pub fn follow_clock(&mut self, port: usize, m: [u8; 3], stamp: u64, at: u64) {
         if !self.ext_sync {
             return;
@@ -7160,11 +7203,9 @@ impl App {
                     self.play();
                 }
             }
-            Some(SyncMessage::Continue) => {
-                if !self.engine.lock().playing {
-                    self.play();
-                }
-            }
+            // (it went back to the insert marker, with the other gear going on where it stopped -
+            // #1468)
+            Some(SyncMessage::Continue) => self.continue_play(),
             Some(SyncMessage::Stop) => self.stop(),
             // song position: sixteenths from the start
             Some(SyncMessage::Position(spp)) => self.set_position(spp as f64 / 4.0),
@@ -7906,8 +7947,7 @@ impl App {
         let song = &mut self.song;
         match t {
             MapTarget::DeviceParam(du, k) => {
-                let dev = song.tracks.iter_mut().chain(song.returns.iter_mut()).chain(std::iter::once(&mut song.master)).flat_map(|x| x.devices.iter_mut()).find(|d| d.uid == du);
-                let Some(d) = dev else { return };
+                let Some(d) = song.find_device_mut(du) else { return };
                 let Some(pi) = d.info().and_then(|i| i.params.get(k as usize)) else { return };
                 if let Some(v) = d.params.get_mut(k as usize) {
                     let nv = pi.from_normalized(norm);
@@ -7941,7 +7981,7 @@ impl App {
         let song = &self.song;
         let all = || song.tracks.iter().chain(song.returns.iter()).chain(std::iter::once(&song.master));
         let tname = |u: u64| all().find(|x| x.uid == u).map(|x| x.name.clone()).unwrap_or_else(|| "(gone)".into());
-        let dev = |du: u64| all().flat_map(|x| x.devices.iter()).find(|d| d.uid == du);
+        let dev = |du: u64| song.find_device(du);
         match t {
             MapTarget::Slot(u, s) => format!("{}: Slot {}", tname(u), s + 1),
             MapTarget::Scene(s) => format!("Scene {}", s + 1),
@@ -8428,7 +8468,7 @@ impl App {
             let edits = ed.idle();
             edited |= ed.state_changed();
             // (a plug-in in a rack too)
-            let dev = song.all_tracks_mut().find_map(|t| crate::model::find_device_deep_mut(&mut t.devices, *uid));
+            let dev = song.find_device_mut(*uid);
             let there = dev.is_some();
             if let Some(d) = dev {
                 for (pid, v) in edits {
@@ -9580,6 +9620,9 @@ mod patch_tests;
 #[cfg(test)]
 #[path = "song_edit_tests.rs"]
 mod song_edit_tests;
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod view_tests;
 
 #[cfg(test)]
 mod app_tests {

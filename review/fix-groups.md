@@ -117,7 +117,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
-- #1419 (Low): Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs
+- #1419 (Low - fixed, not yet verified): Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs
 
 ## 89. Release publishing (2 Low)
 
@@ -131,9 +131,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
 
 - #1379 (Medium - fixed, not yet verified): An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays
-- #1414 (Low): Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane
-- #1415 (Low): The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way)
-- #1473 (Low): A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached
+- #1414 (Low - fixed, not yet verified): Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane
+- #1415 (Low - fixed, not yet verified): The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way)
+- #1473 (Low - fixed, not yet verified): A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached
 
 ## 65. Renders for freeze, bounce, export and consolidate (2 High, 4 Medium, 2 Low)
 
@@ -191,10 +191,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1429 (Medium - fixed, not yet verified): An assistant's `select` with only a scene doesn't really pick the scene
-- #1469 (Medium): A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack
-- #1474 (Medium): A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does
-- #1475 (Medium): Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything
-- #1476 (Medium): With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played
+- #1469 (Medium - fixed, not yet verified): A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack
+- #1474 (Medium - fixed, not yet verified): A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does
+- #1475 (Medium - fixed, not yet verified): Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything
+- #1476 (Medium - fixed, not yet verified): With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played
 
 ## 73. Tool arguments (2 Low)
 
@@ -299,22 +299,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1466 (Medium - fixed, not yet verified): Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard
-- #1470 (Medium): Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo
+- #1470 (Medium - fixed, not yet verified): Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo
 
 ## 69. MIDI clock, metronome and position (1 Medium)
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
-- #1468 (Medium): With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped
+- #1468 (Medium - fixed, not yet verified): With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped
 
 ## 100. Panels: readable, scrolling and only edits count (4 Medium, 3 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
-- #1477 (Medium): Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed
-- #1478 (Medium): Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window
-- #1479 (Medium): In the light themes, what a script prints is almost invisible in the Script window
-- #1480 (Low): In the light themes, the warning that a rack's plug-in is missing can hardly be read
-- #1481 (Medium): Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along
-- #1482 (Low): Pressing the crossfader's handle moves it towards B at once
-- #1485 (Low): Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp
+- #1477 (Medium - fixed, not yet verified): Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed
+- #1478 (Medium - fixed, not yet verified): Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window
+- #1479 (Medium - fixed, not yet verified): In the light themes, what a script prints is almost invisible in the Script window
+- #1480 (Low - fixed, not yet verified): In the light themes, the warning that a rack's plug-in is missing can hardly be read
+- #1481 (Medium - fixed, not yet verified): Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along
+- #1482 (Low - fixed, not yet verified): Pressing the crossfader's handle moves it towards B at once
+- #1485 (Low - fixed, not yet verified): Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp

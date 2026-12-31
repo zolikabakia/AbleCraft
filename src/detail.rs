@@ -505,7 +505,7 @@ impl App {
         }
         if tresp.double_clicked() {
             nd.folded = !nd.folded;
-            changed = true;
+            self.show_in_device(d.uid, |x| x.folded = nd.folded);
         }
         if d.info.is_empty() {
             // what the device does (src/device_about.rs), then how to handle it
@@ -654,7 +654,7 @@ impl App {
                 DevAct::Ungroup => out = Some(3),
                 DevAct::Fold => {
                     nd.folded = true;
-                    changed = true;
+                    self.show_in_device(d.uid, |x| x.folded = true);
                 }
                 DevAct::PresetName => {
                     nd.show_preset_name = !nd.show_preset_name;
@@ -665,14 +665,17 @@ impl App {
                     self.status = format!("{}: Hi-Quality {}", device_title(&d.kind), if nd.hq { "on - it runs at twice the sample rate" } else { "off" });
                     changed = true;
                 }
-                DevAct::Reset => match crate::library::reset_device(&mut nd) {
-                    crate::library::Reset::Done { saved } => {
-                        changed = true;
-                        self.notify(&format!("{} reset to {}", d.display_name(), if saved { "your saved default" } else { "its defaults" }));
+                DevAct::Reset => {
+                    self.take_patches(std::iter::once(&mut nd));
+                    match crate::library::reset_device(&mut nd) {
+                        crate::library::Reset::Done { saved } => {
+                            changed = true;
+                            self.notify(&format!("{} reset to {}", d.display_name(), if saved { "your saved default" } else { "its defaults" }));
+                        }
+                        crate::library::Reset::Already => self.status = format!("{} is at its defaults already", d.display_name()),
+                        crate::library::Reset::Nothing => self.notify(&format!("{} has no controls to reset", d.display_name())),
                     }
-                    crate::library::Reset::Already => self.status = format!("{} is at its defaults already", d.display_name()),
-                    crate::library::Reset::Nothing => self.notify(&format!("{} has no controls to reset", d.display_name())),
-                },
+                }
                 DevAct::SaveDefault => {
                     let mut now = d.clone();
                     self.take_patches(std::iter::once(&mut now));
@@ -730,7 +733,7 @@ impl App {
                 let sr = self.engine.lock().sr;
                 let mut live = vec![];
                 // (the tempo and the bar's length where the song is)
-                let tempo = if self.rv.playing && self.rv.tempo > 0.0 { self.rv.tempo } else { self.song.tempo };
+                let tempo = self.tempo_now();
                 let time = (tempo, self.song.bar_info(self.rv.beat).2);
                 let edits = crate::devview::device_display(ui, dr, &nd, self.probes.get(&d.uid), sr, time, &mut live);
                 for (k, v) in edits {
@@ -1029,8 +1032,15 @@ impl App {
             }
         }
         if changed {
-            if let Some(dst) = self.song.track_mut(tr).and_then(|t| t.devices.get_mut(di)) {
-                *dst = nd;
+            if let Some(t) = self.song.track_mut(tr).filter(|t| di < t.devices.len()) {
+                // (a device taken out of a rack or a kit, or replaced there: its lanes, envelopes
+                // and the modulators aimed at it go too, as one of the track's own - #721)
+                let now = crate::model::device_uids_deep(&nd);
+                let gone: Vec<u64> = crate::model::device_uids_deep(&t.devices[di]).into_iter().filter(|u| !now.contains(u)).collect();
+                t.devices[di] = nd;
+                if !gone.is_empty() {
+                    crate::model::forget_devices(t, &gone);
+                }
             }
             self.changed();
         }

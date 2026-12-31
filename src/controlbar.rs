@@ -1094,9 +1094,18 @@ impl App {
             let hx = slot.left() + self.song.xfader * (slot.width() - 14.0);
             p.rect_filled(Rect::from_min_size(pos2(hx, slot.top() - 3.0), vec2(14.0, slot.height() + 6.0)), crate::theme::rr(2.0), ACCENT());
             let was = self.song.xfader;
+            // (held where it was taken hold of, and by its middle for a press beside it: read as its
+            // left edge, a press moved it towards B - #1482)
+            let grab_id = Id::new("xfader_grab");
+            if resp.drag_started() || resp.clicked() {
+                let press = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+                let grab = press.map(|p| p.x - hx).filter(|g| (0.0..=14.0).contains(g)).unwrap_or(7.0);
+                ui.ctx().data_mut(|m| m.insert_temp(grab_id, grab));
+            }
             if (resp.dragged() || resp.clicked())
                 && let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
-                    self.song.xfader = ((pos.x - slot.left()) / (slot.width() - 14.0)).clamp(0.0, 1.0);
+                    let grab = ui.ctx().data(|m| m.get_temp::<f32>(grab_id)).unwrap_or(7.0);
+                    self.song.xfader = ((pos.x - grab - slot.left()) / (slot.width() - 14.0)).clamp(0.0, 1.0);
                 }
             if resp.double_clicked() {
                 self.song.xfader = 0.5;

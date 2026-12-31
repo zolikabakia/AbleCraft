@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 94 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 111 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 29 | Nothing to verify yet |
+| Open, not fixed (here) | 12 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -309,31 +309,31 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1379 | Interface | Medium | An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays | Fixed, not yet verified | 2026-12-31 00:40 | 2026-12-31 04:49 |  |
 | 1465 | Interface | Medium | A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
 | 1466 | Interface | Medium | Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
-| 1468 | Interface | Medium | With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped | Open | 2026-12-31 04:26 |  |  |
-| 1469 | Interface | Medium | A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack | Open | 2026-12-31 04:26 |  |  |
-| 1470 | Interface | Medium | Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo | Open | 2026-12-31 04:26 |  |  |
+| 1468 | Interface | Medium | With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:50 |  |
+| 1469 | Interface | Medium | A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:50 |  |
+| 1470 | Interface | Medium | Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:50 |  |
 | 1471 | Interface | Medium | Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
-| 1474 | Interface | Medium | A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does | Open | 2026-12-31 04:26 |  |  |
-| 1475 | Interface | Medium | Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything | Open | 2026-12-31 04:31 |  |  |
-| 1476 | Interface | Medium | With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played | Open | 2026-12-31 04:31 |  |  |
-| 1477 | Interface | Medium | Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed | Open | 2026-12-31 04:31 |  |  |
-| 1478 | Interface | Medium | Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window | Open | 2026-12-31 04:31 |  |  |
-| 1479 | Interface | Medium | In the light themes, what a script prints is almost invisible in the Script window | Open | 2026-12-31 04:31 |  |  |
-| 1481 | Interface | Medium | Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along | Open | 2026-12-31 04:31 |  |  |
+| 1474 | Interface | Medium | A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:50 |  |
+| 1475 | Interface | Medium | Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1476 | Interface | Medium | With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1477 | Interface | Medium | Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1478 | Interface | Medium | Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1479 | Interface | Medium | In the light themes, what a script prints is almost invisible in the Script window | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1481 | Interface | Medium | Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
 | 1483 | Interface | Medium | Humanize can silence notes at the edges of a clip | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:14 |  |
 | 1484 | Interface | Medium | With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 04:49 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1414 | Interface | Low | Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane | Open | 2026-12-31 03:53 |  |  |
-| 1415 | Interface | Low | The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way) | Open | 2026-12-31 03:53 |  |  |
-| 1419 | Interface | Low | Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs | Open | 2026-12-31 03:53 |  |  |
+| 1414 | Interface | Low | Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 05:50 |  |
+| 1415 | Interface | Low | The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way) | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 05:50 |  |
+| 1419 | Interface | Low | Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 05:50 |  |
 | 1472 | Interface | Low | Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
-| 1473 | Interface | Low | A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached | Open | 2026-12-31 04:26 |  |  |
-| 1480 | Interface | Low | In the light themes, the warning that a rack's plug-in is missing can hardly be read | Open | 2026-12-31 04:31 |  |  |
-| 1482 | Interface | Low | Pressing the crossfader's handle moves it towards B at once | Open | 2026-12-31 04:31 |  |  |
-| 1485 | Interface | Low | Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp | Open | 2026-12-31 04:31 |  |  |
+| 1473 | Interface | Low | A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 05:50 |  |
+| 1480 | Interface | Low | In the light themes, the warning that a rack's plug-in is missing can hardly be read | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1482 | Interface | Low | Pressing the crossfader's handle moves it towards B at once | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
+| 1485 | Interface | Low | Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp | Fixed, not yet verified | 2026-12-31 04:31 | 2026-12-31 05:50 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1446 | Instruments and effects | Medium | Grain Stream's Grain Random control does next to nothing | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
 | 1447 | Instruments and effects | Medium | Pitch Correct makes low voices warble at high sample rates | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |

@@ -12,6 +12,12 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 /// The colour of "missing" marks: an amber warning.
 pub const MISSING_COL: Color32 = Color32::from_rgb(232, 168, 56);
 
+/// The colour of "missing" words on `ground`: the amber, darker on a light one until it reads
+/// (#1480).
+pub fn missing_ink(ground: Color32) -> Color32 {
+    crate::theme::ink(MISSING_COL, ground)
+}
+
 /// The placeholder's width in the device chain.
 pub const PLACEHOLDER_W: f32 = 250.0;
 
@@ -161,7 +167,7 @@ impl App {
             Missing::WontLoad => "Plug-in didn't load",
             Missing::HostingOff => "Plug-ins are off",
         };
-        line(head.to_string(), MISSING_COL, egui::FontId::proportional(12.5));
+        line(head.to_string(), missing_ink(PANEL2()), egui::FontId::proportional(12.5));
         let mut what = String::new();
         if !tag.format.is_empty() {
             what += &format!("{} plug-in", tag.format);

@@ -1804,6 +1804,7 @@ impl App {
             let w = list.width();
             let mut last_group: Option<String> = None;
             let mut open_dev: Option<String> = None;
+            let follow = ui.ctx().data_mut(|m| m.remove_temp::<bool>(Id::new("browser_follow"))).is_some();
             for &(ri, nested, has_kids) in &display {
                 let r = &rows[ri];
                 let mut indent = 0.0;
@@ -1857,6 +1858,9 @@ impl App {
                 // from the row's place)
                 let (rr, place) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
                 let sel = self.is_browser_sel(r);
+                if sel && follow {
+                    ui.scroll_to_rect(rr, None);
+                }
                 let resp = crate::craftpress::press(ui, place.id.with("row"), rr, &r.name, crate::craftpress::Kind::ListItem, Some(sel), true);
                 if sel {
                     ui.painter().rect_filled(rr, 0.0, SEL_FILL());
@@ -2194,6 +2198,9 @@ impl App {
                 None => 0,
             };
             self.select_browser_row(&rows[visible[next].0]);
+            // (the list scrolls to it as it is drawn: past the last row in view, the selection went
+            // on unseen - #1481)
+            ui.ctx().data_mut(|m| m.insert_temp(Id::new("browser_follow"), true));
             return;
         }
         let Some(i) = cur else { return };

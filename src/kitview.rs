@@ -113,7 +113,7 @@ impl App {
                 } else {
                     nd.show_pad_panel = !nd.show_pad_panel;
                 }
-                *changed = true;
+                self.show_in_device(d.uid, |x| (x.show_chains, x.show_pad_panel) = (nd.show_chains, nd.show_pad_panel));
             }
             self.hint(&resp, name, help);
         }
@@ -140,7 +140,7 @@ impl App {
                         let start = (note / 4 * 4).min(crate::fx::KIT_PADS - 16) as u8;
                         if start != nd.pad_view {
                             nd.pad_view = start;
-                            *changed = true;
+                            self.show_in_device(d.uid, |x| x.pad_view = start);
                         }
                     }
             }
@@ -177,7 +177,7 @@ impl App {
                 let v = (view as i32 + 4 * steps as i32).clamp(0, crate::fx::KIT_PADS as i32 - 16) as u8;
                 if v != nd.pad_view {
                     nd.pad_view = v;
-                    *changed = true;
+                    self.show_in_device(d.uid, |x| x.pad_view = v);
                 }
             }
         }
@@ -207,7 +207,7 @@ impl App {
             p.with_clip_rect(name_r.shrink(1.0)).text(name_r.center(), Align2::CENTER_CENTER, wrap2(&label, 11), FontId::proportional(11.0), tcol);
             if nresp.clicked() {
                 nd.sel_pad = i;
-                *changed = true;
+                self.show_in_device(d.uid, |x| x.sel_pad = i);
                 if name.is_some() {
                     live.push((note, true));
                     live.push((note, false));
@@ -359,7 +359,7 @@ impl App {
                 p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 4.0, nr.center().y), Align2::LEFT_CENTER, pad_name(d, i).unwrap_or_default(), tiny(), crate::theme::on_fill(band));
                 if nresp.clicked() {
                     nd.sel_pad = i;
-                    *changed = true;
+                    self.show_in_device(d.uid, |x| x.sel_pad = i);
                 }
                 self.hint(&nresp, "Chain", "This pad's chain. Click to select the pad.");
                 cx += 110.0;

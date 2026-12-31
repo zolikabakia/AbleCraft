@@ -9,7 +9,7 @@
 //! to itself.
 
 use egui::{Color32, CornerRadius, FontId, Rect, Sense, Stroke, pos2, vec2};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 /// A Craft-suite colour scheme: the surfaces and text it is drawn with.
 #[derive(Clone, Copy)]
@@ -260,7 +260,34 @@ fn built() -> &'static [Built] {
     &ALL
 }
 
-static THEME: AtomicU8 = AtomicU8::new(0);
+/// The theme in use, and Appearance > Brightness (-1..1) and Saturation (0..1.5) as f32 bits.
+struct InUse {
+    theme: AtomicU8,
+    brightness: AtomicU32,
+    saturation: AtomicU32,
+}
+
+impl InUse {
+    const fn new() -> Self {
+        Self { theme: AtomicU8::new(0), brightness: AtomicU32::new(0), saturation: AtomicU32::new(0x3f80_0000) }
+    }
+}
+
+#[cfg(not(test))]
+static IN_USE: InUse = InUse::new();
+
+#[cfg(not(test))]
+fn in_use<R>(f: impl FnOnce(&InUse) -> R) -> R {
+    f(&IN_USE)
+}
+
+/// Each test has its own: making an App sets them, and took a test through the themes back to the
+/// first one halfway (#1479).
+#[cfg(test)]
+fn in_use<R>(f: impl FnOnce(&InUse) -> R) -> R {
+    thread_local!(static IN_USE: InUse = const { InUse::new() });
+    IN_USE.with(f)
+}
 
 pub fn count() -> usize {
     THEMES.len()
@@ -292,11 +319,11 @@ pub fn index_of(full: &str) -> usize {
 }
 
 pub fn set(i: usize) {
-    THEME.store(if i < count() { i as u8 } else { 0 }, Ordering::Relaxed);
+    in_use(|u| u.theme.store(if i < count() { i as u8 } else { 0 }, Ordering::Relaxed));
 }
 
 pub fn current() -> usize {
-    THEME.load(Ordering::Relaxed) as usize
+    in_use(|u| u.theme.load(Ordering::Relaxed)) as usize
 }
 
 /// AbleCraft's own look (greys exactly as drawn, light drop-down menus).
@@ -308,20 +335,18 @@ pub fn is_dark() -> bool {
     built()[current()].dark
 }
 
-/// Appearance > Brightness (-1..1) and Saturation (0..1.5), stored as f32 bits.
-static BRIGHTNESS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static SATURATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
-
 /// Sets the Appearance trims that apply over every theme.
 pub fn set_adjust(brightness: f32, saturation: f32) {
     let b = if brightness.is_finite() { brightness.clamp(-1.0, 1.0) } else { 0.0 };
     let s = if saturation.is_finite() { saturation.clamp(0.0, 1.5) } else { 1.0 };
-    BRIGHTNESS.store(b.to_bits(), Ordering::Relaxed);
-    SATURATION.store(s.to_bits(), Ordering::Relaxed);
+    in_use(|u| {
+        u.brightness.store(b.to_bits(), Ordering::Relaxed);
+        u.saturation.store(s.to_bits(), Ordering::Relaxed);
+    });
 }
 
 pub(crate) fn adjust_now() -> (f32, f32) {
-    (f32::from_bits(BRIGHTNESS.load(Ordering::Relaxed)), f32::from_bits(SATURATION.load(Ordering::Relaxed)))
+    in_use(|u| (f32::from_bits(u.brightness.load(Ordering::Relaxed)), f32::from_bits(u.saturation.load(Ordering::Relaxed))))
 }
 
 /// `c` with its colourfulness scaled by `s` (0 = grey, 1 = as is).

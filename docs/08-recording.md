@@ -40,7 +40,8 @@ the Arrangement View. Turn them on with the track's right-click menu > **Show Ta
 ## Capture MIDI
 
 **Capture MIDI** (Ctrl+Shift+C) turns what you just played into a clip even with Record off -
-handy after a good improvisation.
+handy after a good improvisation. Played along with the song, the notes keep their place in its
+beats, tempo changes and all.
 
 ## Latency
 

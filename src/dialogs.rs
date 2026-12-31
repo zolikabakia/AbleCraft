@@ -991,9 +991,11 @@ impl App {
         }
         let mut go = false;
         let mut close = false;
-        let bar = self.song.bar_len();
-        let end = self.song.arrangement_end();
-        let (loop_start, loop_len, tempo) = (self.song.loop_start, self.song.loop_len, self.song.tempo);
+        // (each range's bars and seconds, by the signature changes and the tempo lane: by the first
+        // bar and the Set's own tempo, a slower part was promised too short - #1414)
+        let length = |s: f64, e: f64| ((self.song.bar_of(e) - self.song.bar_of(s)).round(), crate::model::secs_between(&self.song, s, e));
+        let whole = length(0.0, self.song.arrangement_end().max(self.song.bar_info(0.0).2));
+        let looped = length(self.song.loop_start, self.song.loop_start + self.song.loop_len);
         // a craft form (src/craftdlg.rs) in AbleCraft's colours; Escape cancels
         use crate::engine::ExportFormat;
         use craft_ui::contract::Entry;
@@ -1001,12 +1003,11 @@ impl App {
         crate::craftdlg::carrier("export").show(ctx, |ui| {
             crate::craftdlg::form(ui, "Export Audio", "Export...", &mut go, &mut close, |ui| {
                 crate::craftdlg::choice(ui, "Render", &mut o.range, &[Entry::new(ExportRange::Whole, "Whole song"), Entry::new(ExportRange::Loop, "Loop region")]);
-                let (s, e) = match o.range {
-                    ExportRange::Whole => (0.0, end.max(bar)),
-                    ExportRange::Loop => (loop_start, loop_start + loop_len),
+                let (bars, secs) = match o.range {
+                    ExportRange::Whole => whole,
+                    ExportRange::Loop => looped,
                 };
-                let secs = (e - s) * 60.0 / tempo + o.tail_secs as f64;
-                let bars = ((e - s) / bar).round();
+                let secs = secs + o.tail_secs as f64;
                 crate::craftdlg::note_row(ui, "Length", &format!("{bars} {}, {secs:.1} s with the tail", if bars == 1.0 { "bar" } else { "bars" }));
                 let rates: Vec<Entry<u32>> = [44_100u32, 48_000, 88_200, 96_000].iter().map(|r| Entry::new(*r, format!("{r} Hz"))).collect();
                 crate::craftdlg::select(ui, "Sample rate", &mut o.sr, &rates);
@@ -1258,18 +1259,24 @@ impl App {
             t0
         };
         let age = now - t0;
-        if age > 2.6 {
+        // (a long message stays longer: a second more for every 20 letters past 60)
+        let stay = 2.0 + (msg.chars().count().saturating_sub(60) as f64 / 20.0).min(10.0);
+        if age > stay + 0.6 {
             self.toast = None;
             return;
         }
-        let alpha = if age > 2.0 { (1.0 - (age - 2.0) / 0.6) as f32 } else { 1.0 };
+        let alpha = if age > stay { (1.0 - (age - stay) / 0.6) as f32 } else { 1.0 };
         let screen = ctx.content_rect();
         let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("toast")));
-        let w = (msg.len() as f32 * 6.6 + 24.0).min(520.0);
-        let r = Rect::from_min_size(pos2(screen.right() - w - 16.0, screen.bottom() - 58.0), vec2(w, 26.0));
+        // (its text in lines, and the box as big as they are: on one line, all past the window's
+        // edge couldn't be read - #1478)
+        let col = Color32::from_rgba_unmultiplied(235, 235, 235, (255.0 * alpha) as u8);
+        let text = lp.layout(msg, small(), col, (screen.width() - 56.0).clamp(60.0, 496.0));
+        let size = text.size() + vec2(24.0, 12.0);
+        let r = Rect::from_min_size(pos2(screen.right() - size.x - 16.0, screen.bottom() - 32.0 - size.y), size);
         lp.rect_filled(r, crate::theme::rr(4.0), Color32::from_rgba_unmultiplied(60, 60, 60, (235.0 * alpha) as u8));
         lp.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), crate::theme::rr(1.0), Color32::from_rgba_unmultiplied(255, 168, 38, (255.0 * alpha) as u8));
-        lp.text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, msg, small(), Color32::from_rgba_unmultiplied(235, 235, 235, (255.0 * alpha) as u8));
+        lp.galley(r.min + vec2(10.0, 6.0), text, col);
     }
 }
 

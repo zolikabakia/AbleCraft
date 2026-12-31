@@ -1821,6 +1821,10 @@ impl App {
                 self.mcp.started_export = Some(rx);
                 return None;
             }
+            // (a plug-in's patch as it is now, for Reset to compare its saved default with)
+            if name == "reset_device" {
+                self.keep_hosted_states();
+            }
             if name == "save_set" {
                 let _ = std::fs::create_dir_all(&dir);
                 // (each hosted plug-in's patch as it is now, as File > Save takes it - not the one

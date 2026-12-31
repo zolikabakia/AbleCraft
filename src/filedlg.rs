@@ -94,18 +94,8 @@ impl App {
     /// Changes the device with id `uid` (wherever it is in the Set) and marks the Set changed.
     pub(crate) fn edit_device(&mut self, uid: u64, f: impl FnOnce(&mut Device)) {
         // (the returns and the Main track too: a Convolution Reverb usually sits on a return)
-        let mut f = Some(f);
-        let mut found = false;
-        for t in self.song.all_tracks_mut() {
-            if let Some(d) = crate::model::find_device_deep_mut(&mut t.devices, uid) {
-                if let Some(f) = f.take() {
-                    f(d);
-                }
-                found = true;
-                break;
-            }
-        }
-        if found {
+        if let Some(d) = self.song.find_device_mut(uid) {
+            f(d);
             self.changed();
             return;
         }

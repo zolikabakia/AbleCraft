@@ -75,13 +75,16 @@ impl App {
             *changed = true;
         }
         self.hint(&asr, "Auto Select", "When on, the chain list selects whichever chain takes the notes you play (by its key and velocity zones and the Chain Selector), so its devices show up as you play.");
-        if d.auto_select
-            && let Some(ci) = self.probes.get(&d.uid).and_then(|pr| pr.chain).filter(|ci| *ci < d.chains.len())
-                && ci != d.sel_chain {
-                    nd.sel_chain = ci;
-                    nd.sel_in_chain = 0;
-                    self.show_playing_chain(d.uid, ci);
-                }
+        if let Some(pr) = self.probes.get(&d.uid) {
+            // (only when a chain takes a note: following the last one all the time, a chain picked
+            // by hand was let go of on the next frame - #1476)
+            let (chain, hits) = (pr.chain.filter(|ci| *ci < d.chains.len()), pr.chain_hits);
+            let new = ui.ctx().data_mut(|m| std::mem::replace(m.get_temp_mut_or(Id::new(("rk_followed", d.uid)), 0), hits)) != hits;
+            if let Some(ci) = chain.filter(|ci| d.auto_select && new && *ci != d.sel_chain) {
+                (nd.sel_chain, nd.sel_in_chain) = (ci, 0);
+                self.show_playing_chain(d.uid, ci);
+            }
+        }
         // what the chain list shows: the mix (On, Solo, volume, pan), or one kind of zone
         let mode_id = Id::new(("rk_mode", d.uid));
         let mut mode: u8 = ui.ctx().data(|dd| dd.get_temp(mode_id).unwrap_or(0));
@@ -162,9 +165,8 @@ impl App {
             p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 6.0, nr.center().y), Align2::LEFT_CENTER, &ch.name, small(), if ch.mute { DIM() } else { TEXT() });
             if resp.clicked()
                 && let Some(k) = chain_k {
-                    nd.sel_chain = k;
-                    nd.sel_in_chain = 0;
-                    *changed = true;
+                    (nd.sel_chain, nd.sel_in_chain) = (k, 0);
+                    self.show_playing_chain(d.uid, k);
                 }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                 if ui.button("Duplicate Chain").clicked() {
@@ -485,23 +487,17 @@ impl App {
                 }
             });
         });
-        self.hint(&adr, "Add Device", "Puts an instrument or effect at the end of this chain. A rack with an instrument in any chain plays notes; otherwise it works on the track's sound.");
+        self.hint(&adr, "Add Device", "Puts an instrument or effect in this chain: an instrument in the place of the one it has, before the audio effects; an effect at the end. A rack with an instrument in any chain plays notes; otherwise it works on the track's sound.");
         if let Some(k) = new_kind {
             let uid = self.song.uid();
             if let Some(dv) = Device::new(uid, &k) {
-                if let Some(kc) = chain_in(d, nd, ci)
-                    && let Some(c) = nd.chains.get_mut(kc) {
-                        // MIDI effects go before the instrument, the rest at the end
-                        let at = if crate::fx::is_midi_fx(&k) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
-                        c.devices.insert(at, dv);
-                        nd.sel_in_chain = at;
-                        nd.macros_after_device_insert(kc, at);
-                    }
+                if let Some(kc) = chain_in(d, nd, ci) {
+                    nd.sel_in_chain = nd.put_in_chain(kc, dv);
+                }
                 *changed = true;
             }
         }
-        // an instrument or effect dragged in from the browser joins this chain (MIDI effects
-        // before the instrument, the rest at the end)
+        // an instrument or effect dragged in from the browser joins this chain
         if let (Some(item), Some(pp)) = (egui::DragAndDrop::payload::<crate::app::BrowserItem>(ui.ctx()).map(|a| (*a).clone()), ui.input(|i| i.pointer.hover_pos()))
             && devs_r.contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
                 p.rect_stroke(devs_r.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), egui::StrokeKind::Inside);
@@ -510,12 +506,8 @@ impl App {
                     // them out too)
                     // (nor an External Audio Effect or Instrument: they work only on a track - #596)
                     if let Some(dv) = self.device_from_item(&item).filter(|dv| !matches!(dv.kind.as_str(), "rack" | "drum_kit") && crate::fx::chain_ok(&dv.kind))
-                        && let Some(k) = chain_in(d, nd, ci)
-                        && let Some(c) = nd.chains.get_mut(k) {
-                            let at = if crate::fx::is_midi_fx(&dv.kind) { c.devices.iter().take_while(|x| crate::fx::is_midi_fx(&x.kind)).count() } else { c.devices.len() };
-                            c.devices.insert(at, dv);
-                            nd.sel_in_chain = at;
-                            nd.macros_after_device_insert(k, at);
+                        && let Some(k) = chain_in(d, nd, ci) {
+                            nd.sel_in_chain = nd.put_in_chain(k, dv);
                             *changed = true;
                         }
                     egui::DragAndDrop::clear_payload(ui.ctx());
@@ -537,6 +529,7 @@ impl App {
             p.rect_filled(tr, crate::theme::rr(2.0), if sel { crate::theme::g(70) } else { crate::theme::g(44) });
             let dot = pos2(tr.left() + 8.0, tr.center().y);
             p.circle_filled(dot, 4.0, if dv.on { ACCENT() } else { crate::theme::g(80) });
+            self.map_spot(Rect::from_center_size(dot, vec2(12.0, 12.0)), crate::model::MapTarget::DeviceOn(dv.uid));
             let onr = crate::craftpress::press_sense(ui, Id::new(("rk_on", d.uid, ci, di)), Rect::from_center_size(dot, vec2(12.0, 12.0)), "Device On", Sense::click());
             if onr.clicked()
                 && let Some((a, b)) = dev_place(nd, dv.uid) {
@@ -545,12 +538,12 @@ impl App {
                 }
             // (a plug-in that isn't here is named in amber)
             let gone = crate::plugins::is_hosted(&dv.kind) && dv.info().is_none();
-            let ncol = if gone { crate::missing::MISSING_COL } else if dv.on { TEXT() } else { DIM() };
+            let ncol = if gone { crate::missing::missing_ink(if sel { crate::theme::g(70) } else { crate::theme::g(44) }) } else if dv.on { TEXT() } else { DIM() };
             p.with_clip_rect(tr.shrink(1.0)).text(pos2(tr.left() + 16.0, tr.center().y), Align2::LEFT_CENTER, &name, tiny(), ncol);
             let resp = crate::craftpress::press_sense(ui, Id::new(("rk_dev", d.uid, ci, di)), Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), "Device", Sense::click());
             if resp.clicked() {
                 nd.sel_in_chain = di;
-                *changed = true;
+                self.show_in_device(d.uid, |x| x.sel_in_chain = di);
             }
             egui::Popup::context_menu(&resp).style(crate::menus::dark_menu).show(|ui| {
                 if ui.button("Delete").clicked() {
@@ -560,11 +553,7 @@ impl App {
             });
         }
         if let Some((ci, di)) = drop_dev.and_then(|u| dev_place(nd, u)) {
-            nd.chains[ci].devices.remove(di);
-            nd.macro_maps.retain(|m| !(m.chain == ci && m.dev == di));
-            for m in nd.macro_maps.iter_mut().filter(|m| m.chain == ci && m.dev > di) {
-                m.dev -= 1;
-            }
+            nd.take_from_chain(ci, di);
             nd.sel_in_chain = nd.sel_in_chain.min(nd.chains[ci].devices.len().saturating_sub(1));
             *changed = true;
             return;
@@ -583,8 +572,9 @@ impl App {
                     crate::plugins::Missing::HostingOff => "plug-ins are off in this run",
                 };
                 let text = format!("Plug-in missing: {} - {why}. Its sound and settings are kept in the Set.", crate::missing::plugin_label(dv));
-                let g = ui.painter().layout(text, tiny(), crate::missing::MISSING_COL, grid.width() - 8.0);
-                p.galley(pos2(grid.left() + 4.0, grid.top() + 4.0), g, crate::missing::MISSING_COL);
+                let col = crate::missing::missing_ink(crate::theme::g(30));
+                let g = ui.painter().layout(text, tiny(), col, grid.width() - 8.0);
+                p.galley(pos2(grid.left() + 4.0, grid.top() + 4.0), g, col);
             }
             return;
         };
@@ -610,6 +600,7 @@ impl App {
         for (k, pi) in info.params.iter().enumerate().skip(first * rows).take(shown * rows) {
             let (c, r) = (k / rows - first, k % rows);
             let cell = Rect::from_min_size(pos2(grid.left() + c as f32 * 58.0, grid.top() + r as f32 * 56.0), vec2(56.0, 54.0));
+            self.param_spot(cell, dv, k);
             let mapped: Vec<u8> = d.macro_maps.iter().filter(|m| m.chain == ci && m.dev == di && m.param == k).map(|m| m.mac).collect();
             p.with_clip_rect(cell).text(pos2(cell.center().x, cell.top() + 6.0), Align2::CENTER_CENTER, pi.name, tiny(), DIM());
             let v = dv.params.get(k).copied().unwrap_or(pi.default);
@@ -684,17 +675,20 @@ impl App {
 const _: () = assert!(RACK_VIEW_W > 400.0);
 
 impl App {
-    /// Auto Select: rack `uid`'s chain list shows chain `ci`, the one taking the notes played.
-    /// What the list shows, not an edit: set in the Set and in the last kept step alike - no undo
-    /// step, no unsaved mark - so playing across key-split chains doesn't push the person's
-    /// edits out of the history.
+    /// Rack `uid`'s chain list shows chain `ci`: the one taking the notes played (Auto Select), or
+    /// the one clicked.
     pub(crate) fn show_playing_chain(&mut self, uid: u64, ci: usize) {
+        self.show_in_device(uid, |x| (x.sel_chain, x.sel_in_chain) = (ci, 0));
+    }
+
+    /// Changes what device `uid` shows - the pad or chain picked, the pads in view, folded or not -
+    /// which is no edit: it is set in the Set and in the last kept step alike, so there is no undo
+    /// step and no unsaved mark. Playing across key-split chains pushed the person's edits out of
+    /// the history (#79), and a click on another pad took Redo away (#1477).
+    pub(crate) fn show_in_device(&mut self, uid: u64, show: impl Fn(&mut Device)) {
         for song in [&mut self.song, &mut self.committed] {
-            for t in song.all_tracks_mut() {
-                if let Some(x) = crate::model::find_device_deep_mut(&mut t.devices, uid) {
-                    x.sel_chain = ci;
-                    x.sel_in_chain = 0;
-                }
+            if let Some(d) = song.find_device_mut(uid) {
+                show(d);
             }
         }
     }

@@ -627,7 +627,8 @@ pub fn save_default_preset(d: &crate::model::Device) -> Result<(), String> {
 /// What "Reset to Defaults" did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reset {
-    /// The controls went back; `saved`: to the settings saved with "Save as Default Preset".
+    /// The controls (and a plug-in's whole patch, when its saved default holds one) went back;
+    /// `saved`: to the settings saved with "Save as Default Preset".
     Done { saved: bool },
     /// They were there already: nothing changed.
     Already,
@@ -643,7 +644,9 @@ pub fn can_reset(d: &crate::model::Device) -> bool {
 /// "Reset to Defaults": every control of `d` back to where a fresh copy of the device starts -
 /// the settings saved with "Save as Default Preset" when there are some, otherwise the device's
 /// own defaults. Its sample, pads, zones, chains and mappings stay. Changes nothing (and so
-/// adds no undo step) when the controls are there already or there are none.
+/// adds no undo step) when the controls are there already or there are none. A plug-in's saved
+/// default is its whole patch, more than the controls it shows: that goes back too, compared with
+/// `d.state` - its patch as it is now, taken by the caller (#1419).
 pub fn reset_device(d: &mut crate::model::Device) -> Reset {
     let Some(info) = d.info().filter(|i| !i.params.is_empty()) else { return Reset::Nothing };
     let mut fresh = d.clone();
@@ -651,11 +654,16 @@ pub fn reset_device(d: &mut crate::model::Device) -> Reset {
     // (says "your saved default" only when one was read: a damaged file is skipped and the
     // device's own defaults used)
     let saved = apply_default_preset(&mut fresh);
+    let patch = fresh.state != d.state;
     let same = fresh.params.len() == d.params.len() && fresh.params.iter().zip(&d.params).all(|(a, b)| (a - b).abs() < 1e-6);
-    if same {
+    if same && !patch {
         return Reset::Already;
     }
     d.params = fresh.params;
+    if patch {
+        d.state = fresh.state;
+        d.patch_no += 1;
+    }
     Reset::Done { saved }
 }
 
