@@ -95,10 +95,12 @@ count a busy lock as an input underrun.
 
 **Fix:** Add the Set's Track Delay wait to `click_lag`, and to the line's reserved room.
 
-### - [ ] 1575. The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's (Low)
+### - [x] 1575. The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
+- **Fixed:** 2026-12-31 12:20 UTC. A hosted plug-in is named by its own saved name and format (`missing::plugin_label`)
+- **To verify:** `app::picks_tests::stems_say_which_plug_in_is_missing` (its preset is Warm Hall, the message says Gone Verb (CLAP))
 
 `src/engine.rs:8499`: Example: A gone "Gone Synth" with the preset Electro Kit: "Electro Kit on 1 Drums isn't in it: it didn't load here" (tried). Nobody can tell which plug-in to install.
 

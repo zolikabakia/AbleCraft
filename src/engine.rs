@@ -8611,7 +8611,9 @@ fn not_running(rt: &Rt, song: &Song) -> Vec<String> {
     fn walk(ds: &[Device], there: &HashMap<u64, (String, bool)>, track: &str, out: &mut Vec<String>) {
         for d in ds.iter().filter(|d| d.on) {
             if !there.contains_key(&d.uid) {
-                out.push(format!("{} on {track} isn't in it: it didn't load here", d.display_name()));
+                // (a plug-in by its own name, not its preset's: that is what to install - #1575)
+                let name = if crate::plugins::is_hosted(&d.kind) { crate::missing::plugin_label(d) } else { d.display_name() };
+                out.push(format!("{name} on {track} isn't in it: it didn't load here"));
             }
             for c in d.chains.iter().chain(&d.kit_returns) {
                 walk(&c.devices, there, track, out);

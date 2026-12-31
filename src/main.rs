@@ -339,12 +339,14 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
         None if cli.demo3 => demo_song3::song(),
         None => model::demo_song(),
     };
+    // (asked only for what plays in it)
+    let mix = missing::in_mix(&song);
     // (no plug-in scan saved yet: it is made first, and waited for)
-    if hosts_any(&song) && !plugins::wait_for_list(PLUGIN_SCAN_MOST) {
+    if hosts_any(&mix) && !plugins::wait_for_list(PLUGIN_SCAN_MOST) {
         return Err(failed("the first plug-in scan didn't end; start AbleCraft once to see which plug-in holds it up".into()));
     }
-    let samples = missing::samples_missing_in_mix(&song).into_iter().map(|s| format!("sample not found: {s}"));
-    let gone: Vec<String> = samples.chain(missing::plugins_not_installed(&song).into_iter().map(|p| format!("plug-in not installed: {p}"))).collect();
+    let samples = missing::samples_missing(&mix).into_iter().map(|s| format!("sample not found: {s}"));
+    let gone: Vec<String> = samples.chain(missing::plugins_not_installed(&mix).into_iter().map(|p| format!("plug-in not installed: {p}"))).collect();
     if !gone.is_empty() {
         let list = gone.join("\n");
         if !cli.skip_missing {
@@ -1596,6 +1598,28 @@ mod cli_tests {
         s.tracks[t].arrangement[1].clip.active = true;
         let e = run(&s).unwrap_err();
         assert!(e.contains("off.wav") && !["original", "slot", "take"].iter().any(|n| e.contains(&format!("{n}.wav"))), "{e}");
+        // a device that is off - on its own, in a rack that is, or in a rack that isn't - with its sample
+        // gone; on, it is asked for
+        s.tracks[t].arrangement[1].clip.active = false;
+        let m = s.add_track(model::TrackKind::Midi, 1);
+        let mut sampler = s.device("sampler").unwrap();
+        sampler.sample = clip("device.wav").audio;
+        for (rack_on, on) in [(None, false), (Some(false), true), (Some(true), false), (None, true), (Some(true), true)] {
+            let mut d = sampler.clone();
+            d.on = on;
+            if let Some(rack_on) = rack_on {
+                let mut rack = s.device("rack").unwrap();
+                (rack.on, rack.chains) = (rack_on, vec![model::Chain { devices: vec![d], ..Default::default() }]);
+                d = rack;
+            }
+            s.tracks[m].devices = vec![d];
+            let said = run(&s);
+            if on && rack_on != Some(false) {
+                assert!(said.as_ref().is_err_and(|e| e.contains("device.wav")), "in a rack {rack_on:?}, on {on}: {said:?}");
+            } else {
+                assert!(said.is_ok(), "in a rack {rack_on:?}, on {on}: {said:?}");
+            }
+        }
     }
 
     /// `--export` and `--make-demo3` of a Set with a device that crashes, or gives sound that is no

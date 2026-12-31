@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1520 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 46 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 9 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 7 | Nothing to verify yet |
 | Numbered findings | 1577 | 1520 fully verified (96 %) |
 
 Separately:
@@ -286,7 +286,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 12:20 |  |
-| 1575 | Audio engine | Low | The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's | Open | 2026-12-31 11:40 |  |  |
+| 1575 | Audio engine | Low | The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
@@ -296,7 +296,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
 | 1572 | Interface | Medium | Takes are not moved back by Delay Compensation when a device with latency is in the Set either; older than this cycle, seen by reading only (measured for an early track, see #1506) | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
-| 1573 | Interface | Medium | Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped | Open | 2026-12-31 11:40 |  |  |
+| 1573 | Interface | Medium | Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 1574 | Interface | Medium | The Arrangement's grid lines run on past a time signature change that cuts a bar short, instead of ending on the change (older than this cycle) | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
@@ -304,7 +304,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1537 | Instruments and effects | High | The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 12:20 |  |
-| 1567 | Tests and startup | Medium | `--export` refuses a Set for samples the export would never play | Fixed in part | 2026-12-31 08:43 | 2026-12-31 10:27 |  |
+| 1567 | Tests and startup | Medium | `--export` refuses a Set for samples the export would never play | Fixed, not yet verified | 2026-12-31 08:43 | 2026-12-31 12:20 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 1576 | Tests and startup | Low | Six tests of cycle 18's fixes leave out a part that could break unnoticed | Open | 2026-12-31 11:40 |  |  |

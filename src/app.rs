@@ -5685,9 +5685,12 @@ impl App {
             match r {
                 Ok(x) => {
                     n += 1;
-                    for t in x.trouble {
-                        if !all.trouble.contains(&t) {
-                            all.trouble.push(t);
+                    // (and what is missing from them: only the crashed were said - #1573)
+                    for (from, to) in [(x.trouble, &mut all.trouble), (x.silent, &mut all.silent)] {
+                        for t in from {
+                            if !to.contains(&t) {
+                                to.push(t);
+                            }
                         }
                     }
                 }

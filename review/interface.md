@@ -122,10 +122,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** The same as for #1506, using `pdc_total`.
 
-### - [ ] 1573. Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped (Medium)
+### - [x] 1573. Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
+- **Fixed:** 2026-12-31 12:20 UTC. What is missing from the parts is put together like what crashed in them, each once
+- **To verify:** `app::picks_tests::stems_say_which_plug_in_is_missing`
 
 `src/app.rs:5688`: Example: A track's plug-in didn't load. Export with stems says "Exported 3 files to ..." and nothing more, while the single mix of the same Set says the plug-in isn't in it (tried).
 

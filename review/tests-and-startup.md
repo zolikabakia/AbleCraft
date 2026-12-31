@@ -28,13 +28,14 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 1567. `--export` refuses a Set for samples the export would never play (Medium)
+### - [x] 1567. `--export` refuses a Set for samples the export would never play (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2026-12-31 (separate reviewer), partial:** Test `cli_tests::an_export_misses_only_what_would_play` fails with every sample asked for, and with switched-off clips asked for; the real program agrees for takes, Session clips and frozen originals. But a switched-off device still holds the export up, though it never plays: a Sampler that is off with a missing file gives `sample not found` and code 1 (src/missing.rs:74), and so does a plug-in that is off and not installed once a scan is saved (`not_installed_in`, src/missing.rs:48; the test runs without scanning and can't see it). Fix: leave out devices with `on` false, and what is inside a rack that is off, in both, for the export only
 - **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
 - **Fixed:** 2026-12-31 10:27 UTC. Only samples of the arrangement's switched-on clips and of the devices are asked for: no takes, Session clips or frozen originals
-- **To verify:** `cli_tests::an_export_misses_only_what_would_play`
+- **Fixed again:** 2026-12-31 12:20 UTC. Devices that are off, and what is in a rack that is off, are left out of what the export asks for: samples, plug-ins, and the wait for the plug-in scan (`missing::in_mix`)
+- **To verify:** `cli_tests::an_export_misses_only_what_would_play`; for the rest: `cli_tests::an_export_misses_only_what_would_play`, `missing::tests::what_is_missing_is_named`
 
 `src/main.rs:332`: `samples_missing` goes through `Song::audio_refs`, which includes unused take lanes, Session slots and the kept original of a frozen track, while the export renders only the arrangement. Example: A track is frozen, its render is there, and the original loop was moved away since. `ablecraft --export mix.wav song.ablecraft` stops with "sample not found: loop.wav" and writes nothing, although the mix would be complete. An old take whose file is gone does the same.
 

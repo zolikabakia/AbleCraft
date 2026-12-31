@@ -177,9 +177,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
-- #1567 (Medium - fixed in part): `--export` refuses a Set for samples the export would never play
-- #1573 (Medium): Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped
-- #1575 (Low): The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's
+- #1567 (Medium - fixed, not yet verified): `--export` refuses a Set for samples the export would never play
+- #1573 (Medium - fixed, not yet verified): Exporting "Main mix and each track" doesn't say that a plug-in is missing from the files: only `trouble` is put together from the parts, the new `silent` list is dropped
+- #1575 (Low - fixed, not yet verified): The export's message about a missing plug-in gives the device's shown name, which is its preset's when it has one, not the plug-in's
 
 ## 90. Copies and stranded comments (1 Low)
 

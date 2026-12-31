@@ -526,6 +526,27 @@ fn stems_are_heard_while_a_return_is_soloed() {
     }
 }
 
+/// Export with "Main mix and each track" says which plug-in didn't load, once, by its own name and
+/// not its preset's, beside the files it still wrote (#1573, #1575).
+#[test]
+fn stems_say_which_plug_in_is_missing() {
+    let dir = crate::test_dir::TestDir::new("stems-1573");
+    let mut app = app();
+    app.export_stems_to(dir.to_path_buf(), "wav");
+    assert!(app.status.starts_with("Exported ") && !app.status.contains("not all of it"), "{}", app.status);
+    let mut d = app.song.device("stereo_utility").unwrap();
+    (d.kind, d.preset) = ("clap:test.gone-1573".into(), "Warm Hall".into());
+    d.plugin = Some(crate::model::PluginTag { name: "Gone Verb".into(), vendor: String::new(), format: "CLAP".into() });
+    app.song.tracks[1].devices = vec![d];
+    let name = app.song.tracks[1].name.clone();
+    app.changed();
+    app.finish_edit();
+    app.export_stems_to(dir.to_path_buf(), "wav");
+    let said = app.status.clone();
+    assert!(said.starts_with("Exported ") && said.contains(&format!("Gone Verb (CLAP) on {name} isn't in it")), "{said}");
+    assert!(said.matches("Gone Verb").count() == 1 && !said.contains("Warm Hall"), "{said}");
+}
+
 /// In a 5.1 Set a track frozen, or bounced in place, sounds from where its Surround Panner put it,
 /// its automation and its clips' envelopes too; the render itself is the plain stereo sound (#1337).
 #[test]

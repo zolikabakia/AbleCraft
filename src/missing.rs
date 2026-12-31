@@ -69,17 +69,27 @@ pub fn samples_missing(song: &Song) -> Vec<String> {
     out
 }
 
-/// `samples_missing` for a file made of the arrangement: only what plays in it. An old take, a
-/// Session clip, a clip switched off and a frozen track's kept original aren't in it (#1567).
-pub fn samples_missing_in_mix(song: &Song) -> Vec<String> {
+/// `song` with only what plays in a file made of its arrangement, to ask what of that isn't here: an
+/// old take, a Session clip, a clip or a device switched off - with all that is inside it - and a
+/// frozen track's kept original aren't in it (#1567).
+pub fn in_mix(song: &Song) -> Song {
+    fn switched_on(ds: &mut Vec<Device>) {
+        ds.retain(|d| d.on);
+        for d in ds {
+            for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
+                switched_on(&mut c.devices);
+            }
+        }
+    }
     let mut mix = song.clone();
     for t in mix.all_tracks_mut() {
         t.slots.clear();
         t.takes.clear();
         t.frozen = None;
         t.arrangement.retain(|a| a.clip.active);
+        switched_on(&mut t.devices);
     }
-    samples_missing(&mix)
+    mix
 }
 
 /// A file's name from a path saved on any system (a Windows path read on Linux too).
@@ -330,6 +340,21 @@ mod tests {
         rack.chains = vec![Chain { devices: vec![d.clone()], ..Chain::default() }];
         app.song.tracks[t].devices = vec![d, rack];
         assert_eq!(not_installed_in(&app.song, &[]), vec!["Surge XT (VST3)".to_string()]);
+        // (nothing an export needs once it is off, on its own or in a rack that is - #1567)
+        for racked in [false, true] {
+            let mut s = app.song.clone();
+            let t = s.tracks.iter_mut().find(|t| t.devices.iter().any(|d| d.kind == SURGE)).unwrap();
+            let k = t.devices.iter().position(|d| d.kind == SURGE).unwrap();
+            if racked {
+                let mut rack = Song::empty().device("rack").unwrap();
+                rack.chains = vec![Chain { devices: vec![t.devices[k].clone()], ..Default::default() }];
+                t.devices[k] = rack;
+            }
+            assert_eq!(not_installed_in(&in_mix(&s), &[]).len(), 1, "racked {racked}: on, it plays");
+            s.tracks.iter_mut().for_each(|t| t.devices.iter_mut().for_each(|d| d.on = false));
+            assert!(not_installed_in(&in_mix(&s), &[]).is_empty(), "racked {racked}: off");
+            assert_eq!(not_installed_in(&s, &[]).len(), 1, "opening the Set says it all the same");
+        }
         assert!(not_installed_in(&app.song, &[SURGE.to_string()]).is_empty(), "installed: nothing to say");
         let a = app.song.add_track(TrackKind::Audio, 1);
         let mut c = crate::model::Clip::midi("loop", [1, 2, 3], 4.0);
