@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(89).md`](../ISSUES(89).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(200).md`](../ISSUES(200).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 20:49 UTC: every finding of `ISSUES(89).md` in its group.
+As of 2026-12-31 21:12 UTC: every finding of `ISSUES(200).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (5 High, 8 Medium, 5 Low)
+## 2. Release packaging (5 High, 9 Medium, 9 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -32,6 +32,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
+- #1657 (Low): An incremental build can ship outdated licence texts in `--licences` and the About window
+- #1664 (Medium): `sh install.sh --dir Apps` can install into the wrong place when the person's shell exports CDPATH. `cd "$2" && pwd` then searches CDPATH first and also prints the folder it found, so `bin_dir` holds two lines and may name another folder than the one `mkdir -p` just made
+- #1671 (Low): Saying No to the installer can still leave a new empty folder behind
+- #1672 (Low): `sh install.sh --dir FOLDER --remove` installs AbleCraft instead of removing it
+- #1673 (Low): With an XDG folder variable that isn't a whole path, the installer writes into the folder it was started from
 
 ## 46. Imported and collected files (1 High)
 
@@ -111,25 +116,44 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (2 Medium)
+## 76. Plug-in hosting (2 Medium, 2 Low)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1587 (Medium): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
+- #1685 (Low): Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good
+- #1714 (Low): A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does
 
-## 89. Release publishing (2 Low)
+## 89. Release publishing (4 Low)
 
 **Shared fix:** Each commit gets its own release, published and marked Latest by a check that fails loudly.
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
+- #1675 (Low): A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours
+- #1676 (Low): The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name
 
-## 88. Checks that measure or pass on nothing (1 Low)
+## 88. Checks that measure or pass on nothing (2 Medium, 14 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
 - #1579 (Low): No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass
+- #1652 (Low): Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0
+- #1653 (Low): A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring
+- #1655 (Low): Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good
+- #1656 (Low): The random-edit fuzz tests a track deletion that the app never makes
+- #1658 (Low): Setting both golden variables records every device again, not only the ones named
+- #1660 (Low): The fuzz's `check` accepts a Set in which a track has the same id as Main
+- #1661 (Low): The stress report's table of edits counts edits that did nothing
+- #1665 (Medium): The Linux feature check can say "all checks passed" although an MCP call was refused
+- #1666 (Medium): The check's own `[level 0-3] [confirm 0/1]` arguments give a false FAIL for anything but level 3 with confirm 0
+- #1667 (Low): The MCP check can end in a Python traceback instead of its verdict, losing the failures it already collected
+- #1668 (Low): A failed `initialize` is not counted as a failure
+- #1669 (Low): The script says it checks that the undo's answer is "Undone.", but it never does
+- #1670 (Low): A mistyped or failed step doesn't stop the run, although the header says "A step it doesn't know stops the run"
+- #1674 (Low): The Windows program check fails a good build when its folder's path has an apostrophe
+- #1709 (Low): The filter-burst test passes a filter that gives infinity or NaN even at rest
 
 ## 101. Track Delay (1 Medium)
 
@@ -148,27 +172,30 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1595 (Medium): A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word
 - #1596 (Medium): A Live Drum Rack's macros are lost without being named, along with their mappings and automation
 
-## 91. Recording keeps the take (2 Medium, 1 Low)
+## 91. Recording keeps the take (2 Medium, 2 Low)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1578 (Low): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)
 - #1613 (Medium): Recordings that could not be written to disk in one Set stay pending after another Set is opened
 - #1618 (Medium): Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot"
+- #1713 (Low): Capture MIDI loses a note when the same pitch is held on two channels or two keyboards
 
-## 68. Notes and controllers in the engine (1 High, 2 Medium)
+## 68. Notes and controllers in the engine (1 High, 2 Medium, 1 Low)
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
 - #1580 (Medium): A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame
 - #1582 (Medium): MIDI Humanize can silence a looping sustained note shortly after it restarts
 - #1607 (High): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
+- #1680 (Low): CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track
 
-## 71. Per-block work and modulation (1 Medium)
+## 71. Per-block work and modulation (1 Medium, 1 Low)
 
 **Shared fix:** No allocation per block.
 
 - #1581 (Medium): Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch
+- #1681 (Low): A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout
 
 ## 67. Delay Compensation for keys and cue (1 Medium)
 
@@ -176,12 +203,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1583 (Medium): Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait
 
-## 69. MIDI clock, metronome and position (2 Medium)
+## 69. MIDI clock, metronome and position (2 Medium, 1 Low)
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
 - #1584 (Medium): Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait
 - #1589 (Medium): AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port
+- #1679 (Low): The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames
 
 ## 66. Session launch, stop and recording state (1 Medium)
 
@@ -189,33 +217,47 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1585 (Medium): Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track
 
-## 65. Renders for freeze, bounce, export and consolidate (2 High, 1 Medium)
+## 65. Renders for freeze, bounce, export and consolidate (2 High, 1 Medium, 1 Low)
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
 - #1586 (High): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
 - #1606 (High): Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note
 - #1608 (Medium): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
+- #1716 (Low): Export settings chosen for a stems export can be forgotten at the next start
 
-## 74. Network Sync and assistant connection (1 Medium)
+## 74. Network Sync and assistant connection (1 Medium, 2 Low)
 
 **Shared fix:** Compare positions in a unit both sides share.
 
 - #1588 (Medium): With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself
+- #1684 (Low): An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting
+- #1691 (Low): A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: "
 
-## 104. Export from the command line (1 Medium)
+## 104. Export from the command line (1 Medium, 2 Low)
 
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
 - #1591 (Medium): `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain
+- #1654 (Low): `ablecraft --screenshot` ends with exit code 0 when no picture was written
+- #1662 (Low): On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected
 
-## 79. Files keep everything and say what is missing (3 Medium)
+## 79. Files keep everything and say what is missing (3 Medium, 9 Low)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
 - #1592 (Medium): Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so
 - #1593 (Medium): Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings
 - #1600 (Medium): Saving a device preset or an extracted groove fails when the device or clip has a very long name
+- #1632 (Low): Cycle Blend doesn't say when a source's sample file is missing
+- #1639 (Low): Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so
+- #1641 (Low): Locate Missing Samples reports success when nothing was missing
+- #1642 (Low): Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`)
+- #1682 (Low): Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing
+- #1683 (Low): Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo
+- #1692 (Low): A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4
+- #1694 (Low): On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from
+- #1715 (Low): Save a Copy says it worked although the copy names recordings that have no file
 
 ## 78. SFZ and SoundFont playback rules (1 Medium)
 
@@ -229,41 +271,60 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1598 (Medium): On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to
 
-## 80. Audio to notes, grooves and tempo lanes (3 Medium)
+## 80. Audio to notes, grooves and tempo lanes (3 Medium, 2 Low)
 
 **Shared fix:** Use the clip as it is heard.
 
 - #1599 (Medium): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
 - #1609 (Medium): Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch
 - #1610 (Medium): Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note
+- #1630 (Low): Slicing a long sample merges everything after the 92nd slice into one, without saying so
+- #1710 (Low): Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it
 
-## 82. Voices, tails and state in devices (1 Medium)
+## 82. Voices, tails and state in devices (1 Medium, 4 Low)
 
 **Shared fix:** Release and level followers behave as their settings say.
 
 - #1601 (Medium): A ringing drum hit is cut dead with a click when Decay is turned or automated down
+- #1701 (Low): High notes on Mallet Physics can tick as their pitch bends
+- #1704 (Low): The Duo Synth's `reset` leaves the sustain pedal, the notes it holds and the queued notes as they were, while the instruments in src/inst.rs call `ev.let_go()` there (#1526)
+- #1705 (Low): Turning the grain Position to 100 % plays the start of the sample instead of its end
+- #1707 (Low): High notes on the Duo Synth's Harmonic engine can tick as their pitch bends
 
-## 81. Filters, gain and tuning in devices (1 Medium)
+## 81. Filters, gain and tuning in devices (1 Medium, 3 Low)
 
 **Shared fix:** Account for loop delay and gain.
 
 - #1602 (Medium): The Auto Filter's Comb type can crackle or sound gritty while its frequency moves
+- #1700 (Low): A fast sweep of the Auto Filter's Morph type can sound stepped
+- #1703 (Low): The later part of a long impulse response is resampled roughly
+- #1706 (Low): Some effects move at a different speed at another sample rate
 
-## 85. Note, envelope and marker editing (2 Medium)
+## 85. Note, envelope and marker editing (2 Medium, 7 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1603 (Medium): Span's Legato cuts a sounding note short at a switched-off note
 - #1617 (Medium): Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does
+- #1634 (Low): Fit to Scale can leave two identical notes on top of each other
+- #1638 (Low): Dragging a short looped clip's End down can make it longer
+- #1695 (Low): Legato on part of a melody runs the last selected note over the notes after it
+- #1699 (Low): Strum leaves a hole where a chord has a switched-off note
+- #1708 (Low): Glue throws away the expression of the notes it joins on
+- #1718 (Low): A right-click in the velocity or chance lane changes the notes under it
+- #1719 (Low): Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it
 
-## 97. Effects: held sound, tails and stereo (2 Medium)
+## 97. Effects: held sound, tails and stereo (2 Medium, 3 Low)
 
 **Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
 
 - #1604 (Medium): The Bus Compressor holds the sound down after a pause, however long the pause was
 - #1605 (Medium): Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound
+- #1696 (Low): Spectral Blur can play old sound when its Low Freq or High Freq is opened up again
+- #1697 (Low): Pump clicks at the start of each step on a held sound
+- #1698 (Low): Stutter Repeat sounds gritty when Pitch is turned down
 
-## 99. Commands act on what is shown and picked (4 Medium)
+## 99. Commands act on what is shown and picked (5 Medium, 5 Low)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
@@ -271,15 +332,95 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1612 (Medium): Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation
 - #1614 (Medium): Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection
 - #1619 (Medium): After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device
+- #1622 (Medium): Edit > Duplicate is greyed out for things the command can duplicate
+- #1644 (Low): On macOS the system menu bar never greys or ticks anything
+- #1650 (Low): The shortcuts shown for the three clip editors don't do what their menu entries do
+- #1717 (Low): Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place
+- #1720 (Low): Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked
+- #1725 (Low): After dragging a clip's edge, Paste can go to a different track from the clip just worked on
 
-## 83. Song model checks and references (1 Medium)
+## 83. Song model checks and references (2 Medium, 2 Low)
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
 - #1615 (Medium): Group on a device silently stops the modulation on it
+- #1621 (Medium): Extract Chain silently loses the automation and macro control of the chain's devices
+- #1711 (Low): After a take lane is deleted, the next one can get a name that another lane on the track already has
+- #1721 (Low): A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more
 
-## 92. Clips and views drawn (1 Medium)
+## 92. Clips and views drawn (3 Medium, 6 Low)
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
 - #1616 (Medium): A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off
+- #1626 (Medium): The status bar's Clip Overview shows the wrong part of the sound for an audio clip that uses only part of its file
+- #1627 (Medium): The Auto Pan's display draws the wrong wave for five of its seven Waveform choices
+- #1628 (Low): The Clip Overview cuts off a clip that plays past its loop length
+- #1631 (Low): Dragging the S or E flag makes the region jump when Sample Start is above Sample End
+- #1648 (Low): The dynamics display draws a curve the device doesn't follow in two cases
+- #1649 (Low): The Tempo Echo's display puts Ping Pong repeats at the wrong times when the two sides differ
+- #1702 (Low): The grain instruments can show grains playing outside the chosen part of the sample
+- #1722 (Low): On the Main track's automation lane the chooser lists Pan under "Devices"
+
+## 100. Panels: readable, scrolling and only edits count (2 Medium, 8 Low)
+
+**Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
+
+- #1620 (Medium): The picked choice of a segmented control becomes unreadable while the pointer is on it
+- #1625 (Medium): Nudging a drum pad's Transpose can jump it by up to two octaves
+- #1643 (Low): The recovery question reads wrongly for one minute, hour or day
+- #1645 (Low): Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end
+- #1646 (Low): Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad"
+- #1647 (Low): Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View
+- #1659 (Low): Table headings in the PDF manual wrap onto a second line although the page has room
+- #1693 (Low): In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling
+- #1723 (Low): Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names
+- #1724 (Low): A picked track's name plate in the Arrangement stays light blue in every theme
+
+## 93. Panels: everything can be reached (2 Medium, 3 Low)
+
+**Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
+
+- #1623 (Medium): Places at the bottom of the browser's sidebar can't be reached when they don't fit
+- #1624 (Medium): Added folders don't show up under Samples, though the Sound Libraries window says they do
+- #1629 (Low): Hiding a filter group from the browser's menu leaves its picked tags active in the count
+- #1633 (Low): The manual's search never looks in the Device Reference
+- #1640 (Low): The MIDI Mappings window asks for a restart that isn't needed
+
+## 86. Script editor (3 Low)
+
+**Shared fix:** The editor keeps the text safe and shows what matters.
+
+- #1635 (Low): Running a saved script from the list can do nothing without a word
+- #1636 (Low): A newly opened script shows the previous script's result
+- #1637 (Low): The question before replacing a saved script can name a script that doesn't exist
+
+## 90. Copies and stranded comments (10 Low)
+
+**Shared fix:** One helper for each copy; each comment above what it describes.
+
+- #1651 (Low): The Device Reference on GitHub is out of date, though its first lines say it always matches the program
+- #1663 (Low): A test's description stands over the wrong test
+- #1677 (Low): A leftover comment describes the wrong function and says the opposite of what the code does
+- #1678 (Low): The comment "GitHub issue bodies hold 65536 characters" sits behind the end of the `FIRST` lint list, where it makes no sense
+- #1712 (Low): A comment in the Feature Showcase describes a device that isn't there
+- #1726 (Low): The new hosts_any(song) (src/main.rs:372-379, one caller at :345) does what model::has_hosted(song) already does (src/model.rs:4765, through missing::uses_plugins, src/missing.rs:389): both ask whether any track, return or Main holds a hosted plug-in, inside racks and kit returns too
+- #1727 (Low): The same six-frame pointer gesture (move to a point, press, one move, an empty frame, release, an empty frame) is written out four times in new tests: src/arrange.rs:4127-4132, the local closure `flick` at src/arrange.rs:4205-4213, src/view_tests.rs:488-493, and as an event list at src/view_tests.rs:552-554. testui::Harness has drag() (src/testui.rs:136), but that moves in eight steps, so it can't stand in
+- #1728 (Low): a_new_patch_is_where_a_control_goes_back_to (src/playback_tests.rs:746-755) repeats the ten set-up lines of a_plug_ins_control_goes_back_to_its_own_value (src/playback_tests.rs:689-698) line for line: a steady(1) Set with quant 0, a stereo_utility turned into the stand-in plug-in, its first control at 0 picked, an envelope at 0.9 on it in slot 0, fix, Rt::new
+- #1729 (Low): The new a_changing_tempo_leaves_no_jump_in_an_audio_clip builds its tempo lane by hand (src/playback_tests.rs:934-939): a point maker `pt`, and `norm`, which finds a tempo's lane value by trying up to a million values. model::tempo_lane (src/model.rs:952, for tests) takes (beat, BPM, curve) and uses tempo_to_norm
+- #1730 (Low): The doc comment of the new test helper heard_at (src/convert.rs:521-523) says 'placed at `offset` for `len` beats or in a slot', but the function has no `len`: its parameters are c, offset, beats and of
+
+## 73. Tool arguments (4 Low)
+
+**Shared fix:** One argument check on every path, nested values too.
+
+- #1686 (Low): On the stdio MCP server, a settings tool called with nothing to change still reports success and adds an undo step, so the next `undo` appears to do nothing
+- #1687 (Low): When an assistant adds a clip to a scene slot that already holds one, the old clip is replaced and the answer only says the new one was put there
+- #1688 (Low): `add_clip` ignores `length_bars` when a `scene` is given and does not say so
+- #1689 (Low): `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25
+
+## 103. Assistant and script requests (1 Low)
+
+**Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
+
+- #1690 (Low): Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done

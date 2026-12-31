@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -253,3 +253,48 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/ablecraft-setup.iss:156`: CurStepChanged deletes the old program, but the old `AbleCraft.Set` registry command and the desktop shortcut are rewritten only when their tasks are ticked this time. Example: The first install has 'Open .ablecraft Sets with AbleCraft' and the desktop shortcut ticked. The update picks a new folder and the person unticks both. The old ablecraft.exe is deleted, while HKCU\Software\Classes\AbleCraft.Set\shell\open\command and the shortcut still name it, so both fail with a missing program.
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
+
+### - [ ] 1657. An incremental build can ship outdated licence texts in `--licences` and the About window (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`build.rs:157`: `licences()` reads every licence under `assets/` and `vendor/`, but only Cargo.lock, LICENSE and ATTRIBUTION.md are watched, and a font or a corrected licence file need not change Cargo.lock. Example: Add a font with its licence to `assets/`, or correct a LICENSE file in a vendored library, then run `cargo build` in an existing target folder. The build script doesn't run again, and the program carries the old `licences.txt` without the new text.
+
+**Fix:** Also print `rerun-if-changed` for each licence file that is read and for the fonts folder, so added files are noticed.
+
+### - [ ] 1664. `sh install.sh --dir Apps` can install into the wrong place when the person's shell exports CDPATH. `cd "$2" && pwd` then searches CDPATH first and also prints the folder it found, so `bin_dir` holds two lines and may name another folder than the one `mkdir -p` just made (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`assets/linux/install.sh:104`: Lines 13 and 15 have the same pattern for `here`. Example: `export CDPATH=.:$HOME` is set and the person runs `sh install.sh --dir Apps`. `cd` prints the path it resolved and `pwd` prints it again, so bin_dir is "/home/x/Apps\n/home/x/Apps". `mkdir -p` makes a folder with a newline in its name, the menu entry's Exec line is split over two lines so AbleCraft doesn't start from the menu, and install.conf remembers only the first line, so a later --remove looks in the wrong folder.
+
+**Fix:** `unset CDPATH` at the top of the script; the `cd "$(dirname "$0")"` lines in the other scripts are open to the same thing.
+
+### - [ ] 1671. Saying No to the installer can still leave a new empty folder behind (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`assets/linux/install.sh:103`: `mkdir -p "$2"` runs as soon as `--dir` is read, before the path is checked for characters it can't hold, before the program is looked for and before the person is asked. Example: `sh install.sh --dir ~/Apps/NewPlace` asks "Update AbleCraft ... ?" and the person answers N. Nothing is installed, but ~/Apps/NewPlace now exists. The same happens when the path holds a `$` and is refused.
+
+**Fix:** Make the folder only after the checks and the question (line 156 already does), and work out the absolute path without creating it.
+
+### - [ ] 1672. `sh install.sh --dir FOLDER --remove` installs AbleCraft instead of removing it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`assets/linux/install.sh:78`: Only the first argument is checked, so anything after `--dir FOLDER` or `--remove` is ignored without a word, although the script means to refuse options it doesn't know (#633). Example: A person who installed into ~/Apps/AbleCraft runs `sh install.sh --dir ~/Apps/AbleCraft --remove` to take it out. `$1` is `--dir`, so `--remove` is never looked at. The script asks to install again, or, run without a terminal, reinstalls at once and reports success.
+
+**Fix:** Refuse leftover arguments, more than two with `--dir` and more than one otherwise, with the usage line.
+
+### - [ ] 1673. With an XDG folder variable that isn't a whole path, the installer writes into the folder it was started from (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`assets/linux/install.sh:16`: Lines 16-20 take XDG_DATA_HOME and XDG_CONFIG_HOME as they are, while the program itself passes over a relative XDG_CONFIG_HOME, as the standard says (`app_dir_by` in src/prefs.rs). Example: XDG_CONFIG_HOME=.config and XDG_DATA_HOME=.local/share are set and install.sh runs in ~/Downloads/AbleCraft-1.0.1-linux-x86_64. The menu entry, icons and install.conf land inside that download folder. AbleCraft never shows in the app menu, and the next download's installer finds no earlier install and forgets the folder chosen with --dir.
+
+**Fix:** Use each variable only when it starts with `/`, else the default under $HOME.

@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -138,3 +138,30 @@ Also found by the review of part 1 (`src/engine.rs:4947`): Pressing Record while
 `src/engine.rs:8746`: Out or Sends Only, and for a bus that other tracks feed by Audio To. `stem_song` keeps the track's own output, so an Ext. Out track plays into the sound card pairs that an export doesn't write, and a Sends Only track reaches only the muted returns. For a bus it mutes the tracks that feed it, though it keeps the members of a group. Example: Two drum tracks have Audio To set to an audio track "Drum Bus", and a bass track is set to Ext. Out. Exporting the main mix and each track says all files were exported, but the files for Drum Bus and the bass hold only silence. The same drums put in a group give a group file with their sound.
 
 **Fix:** Send the stem's own track to Main when its output is Ext. Out or Sends Only (`render_track` already clears the output), and keep the tracks whose Audio To leads into it, as for a group's members.
+
+### - [ ] 1679. The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:4454`: `render_chunk` feeds it `n` samples of `in_buf`, but `in_buf` still holds the block before, whose length was different. After a short block it gets that block plus zeros, and after a long one the end is dropped. Example: With a 480-frame buffer (10 ms at 48 kHz) the blocks are seven of 64 and one of 32. The 32-frame block feeds only half of the 64 samples waiting, and the next one feeds 32 real samples and 32 zeros. Every 10 ms a piece of the input is lost and replaced by silence, which disturbs the levels the onset detection works from.
+
+**Fix:** Remember how many frames the last block put into `in_buf` and feed exactly those, or feed the follower after this block's input is read.
+
+### - [ ] 1680. CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:7596`: Each message is put in with `cctl.insert(0, ..)`, so the last one made comes first; line 7590 does the same for a MIDI effect rack in a chain. On a track they are appended in order. Example: CC A and CC B of a CC Control are both set to controller 74, with values 20 and 100. On a track the instrument ends at 100, because B comes last. Grouped into an instrument rack the same devices end at 20. Pairs that depend on order, such as an RPN's 101 then 100, also arrive the wrong way round.
+
+**Fix:** Count the messages inserted and put each at that index, so they stay in order in front of the block's other messages.
+
+### - [ ] 1681. A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/engine.rs:1387`: `TrackRt::new` gives a track's controller list (`ctl`) room for 64 messages, but `render_chunk` fills it with every message that `App::live_midi` queued since the last screen frame, plus CC Control's and the note expression's. `App::live_midi` puts no limit on how many it queues. Example: The window draws slowly for a moment while a controller's knobs and pitch wheel are moved, so more than 64 messages for one armed track are handed over in one screen frame. They all land in the next 64-frame block, the list grows past its room, and the audio callback allocates memory while it should be playing.
+
+**Fix:** Give the list the 512 places that a rack chain's list has (line 6550), and pass on no more than fit in one block.

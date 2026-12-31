@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -61,3 +61,93 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:922`: `cur` is an f32, and once 0.0005 of what is left is under half its smallest step it stops moving: 8 samples short at 2 s and 48 kHz, 16 at 4 s. Freeze counts more than 4 samples as still gliding, so it never goes over to its still, whole-sample read (#1362). Example: 48 kHz, Transition Repitch, the time turned from 500 ms to 2 s, then Freeze: the read stays 7.8125 samples short, between two samples and still moved by Wobble, so the frozen loop loses its highs with each pass.
 
 **Fix:** Keep `cur` in f64, or go straight to the target once it is a few samples away.
+
+### - [ ] 1696. Spectral Blur can play old sound when its Low Freq or High Freq is opened up again (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx4.rs:1399`: Bins outside the range are skipped, so their average `avg` stays as loud as it was when the range left them. Example: Blur 100 %, Low Freq automated from 20 Hz to 500 Hz during a loud bass part and back to 20 Hz in a quiet part: the old bass comes back at its former level and takes about a second to fade.
+
+**Fix:** Let the averages outside the range go on falling (or following the sound) while they are not heard.
+
+### - [ ] 1697. Pump clicks at the start of each step on a held sound (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx5.rs:337`: The gain drops from full to `1 - Depth` between one sample and the next; the code leaves out the glide there on purpose. Example: Pump at its default Depth of 80 % on a sustained bass or pad: at each step the gain jumps from 1.0 to 0.2 in one sample, a tick in time with the song.
+
+**Fix:** Take the level down over a millisecond or two.
+
+### - [ ] 1698. Stutter Repeat sounds gritty when Pitch is turned down (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx3.rs:850`: The repeats read the caught slice at `pos as usize`, whole samples only, while the other players read between two samples. Example: Pitch -12 on a clean tone or a cymbal: every sample is played twice, which adds harsh, out-of-tune highs that a lower pitch should not have. It is worse at -24 and -48.
+
+**Fix:** Read between the sample and the next one, wrapping at the slice's end.
+
+### - [ ] 1700. A fast sweep of the Auto Filter's Morph type can sound stepped (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx.rs:491`: Its tuning `g` is worked out once per 16 samples and held, while the ordinary types glide it sample by sample so there are 'no steps while it sweeps'; the Auto Wah holds its tuning the same way (src/fx5.rs:255). Example: Type Morph with high Resonance, LFO Amount 100 % at 20 Hz on a low, pure tone: the cutoff moves in steps 3,000 times a second, a faint buzz that the Low-Pass type doesn't have.
+
+**Fix:** Glide `g` across the stretch in both.
+
+### - [ ] 1701. High notes on Mallet Physics can tick as their pitch bends (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/inst.rs:885`: `mal_tune` switches a partial off or on at once as it crosses 0.45 of the sample rate, whatever its level is then. Example: Material 0 (wood), Brightness 100 %, a note near 1.2 kHz at 48 kHz with the mod wheel up: its fourth partial (17.6 times the note) goes in and out with the vibrato, a small step each time.
+
+**Fix:** Fade each partial out as it nears the limit, as the Electric Piano's bell does.
+
+### - [ ] 1703. The later part of a long impulse response is resampled roughly (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/convo.rs:433`: The read position is `i as f32 * ratio`, whose fraction shrinks to 1/32 or 1/16 of a sample hundreds of thousands of samples in, as #831 was for delay lines. Example: A 44.1 kHz response 8 s long in a 48 kHz Set: past 262,144 source samples (about 6 s) positions are rounded to 1/32 of a sample, which adds noise to the tail. It is coarser for longer responses at higher rates.
+
+**Fix:** Count the position in f64 and convert only the fraction.
+
+### - [ ] 1704. The Duo Synth's `reset` leaves the sustain pedal, the notes it holds and the queued notes as they were, while the instruments in src/inst.rs call `ev.let_go()` there (#1526) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/inst/duo.rs:296`: `CycleBlend::reset` (src/cycleblend.rs:608) has the same gap. The engine lets go of the notes first when a device stops, but not when it resets one after a bad sample or a fault. Example: The pedal is down when a Duo Synth faults, and it is then retried, which calls only `reset`. If the pedal came up in between, the synth still thinks it is down and later notes hang.
+
+**Fix:** Let go of the events and the pedal in both resets.
+
+### - [ ] 1705. Turning the grain Position to 100 % plays the start of the sample instead of its end (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/grain.rs:912`: The place is wrapped with `rem_euclid(rl)`, so exactly the region's end becomes its start. Example: Grain Player, Position 100 %, Spray 0, Scan 0: every grain begins at Sample Start, while at 99.9 % they begin at the end.
+
+**Fix:** Hold an unscanned position just inside the region's end before wrapping.
+
+### - [ ] 1706. Some effects move at a different speed at another sample rate (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/fx.rs:922`: Tempo Echo's Repitch glide goes a fixed 0.0005 of the way each sample; Vinyl's click smoothing (src/fx2.rs:754) and Spectral Blur's averaging per hop (src/fx4.rs:1380) are fixed the same way. Example: The same Set at 96 kHz: a Repitch time change glides in half the time and bends the repeats' pitch about twice as far as at 48 kHz.
+
+**Fix:** Work these out from the sample rate, keeping today's values at 48 kHz.
+
+### - [ ] 1707. High notes on the Duo Synth's Harmonic engine can tick as their pitch bends (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/inst/duo.rs:228`: A partial is dropped at once when it passes 0.45 of the sample rate, and the level correction changes with it, so the wave steps. Example: Harmonic engine, Shape 100 %, a note near 2.7 kHz at 48 kHz with vibrato: the eighth partial goes in and out several times a second, each time a step in the wave.
+
+**Fix:** Fade each partial out as it nears the limit, as the Electric Piano's bell does.

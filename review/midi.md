@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -60,3 +60,30 @@ progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(8
 `src/midi_in.rs:208`: `ClockFollow::tick` throws away every collected tick when two come less than 2 ms apart, so it never gathers the 25 it needs. Example: A program sends clock at 140 BPM once per 1024-sample audio buffer at 44.1 kHz (23 ms). Ticks are 17.9 ms apart, so some buffers hold two ticks with nearly the same time stamp. Each such pair clears the history, the count never reaches 25, and the Set's tempo stays where it was.
 
 **Fix:** Clear only on a long gap or a time that goes backwards, keep short gaps, and average over the whole span (guarding against a zero span).
+
+### - [ ] 1682. Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/midifile.rs:40`: `parse` only writes the reader's warnings to the log and drops its over-limit flag, so the import message can't pass them on. Example: A .mid file whose download stopped half way is imported. The lenient reader keeps the notes before the cut and warns that a track is shorter than its length says. The person reads "Imported 4 parts from song" and finds out only later that the second half of the song isn't there.
+
+**Fix:** Return the warnings with the file and add the first one to the "Imported ..." message.
+
+### - [ ] 1683. Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/midifile.rs:46`: `parse` reads the signature into `sig`, but the import in `src/editops.rs` uses only the tempo. Example: A 3/4 waltz is imported into a new 4/4 Set. The message gives the file's tempo but says nothing of 3/4, so the notes run across the wrong bar lines and the person isn't told why.
+
+**Fix:** Name the file's signature in the import message beside its tempo, or offer to use it.
+
+### - [ ] 1692. A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/midifile.rs:85`: The export leaves the file's signature list empty, although the import side reads one. Example: A 3/4 clip of four bars is exported and opened in another DAW or a notation program. With no signature in the file it is taken as 4/4, so the bar lines fall in the wrong places and the clip shows as three bars.
+
+**Fix:** Write the clip's signature, or the Set's where the clip has none, at the start of the file.

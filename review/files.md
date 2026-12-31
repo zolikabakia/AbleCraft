@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 ### - [x] 1356. On Windows, opening a Set from Explorer while the program runs may leave its window behind the others (Low)
 
@@ -117,3 +117,39 @@ progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(8
 `src/library.rs:544`: `free_path` strips forbidden characters but never limits the length, while names may be 256 characters and a file name holds 255. #1543 fixed this for recordings through `safe_file_name`. `sample_dir` in `src/sf2.rs:34` has the same gap: it adds 17 characters to the font's file name for a folder. Example: An imported clip has a 256-character name, or about 90 Japanese characters on Linux. Extract Groove ends with 'Couldn't save the groove: could not replace ...' and no groove is made or added to the Groove Pool. A SoundFont whose file name is 245 characters long can't be loaded at all, because its sample folder can't be created.
 
 **Fix:** Cut the base at a character boundary (120 bytes, as `safe_file_name` does) in both places. Windows' reserved names such as `CON` and `AUX` could be handled there too.
+
+### - [ ] 1659. Table headings in the PDF manual wrap onto a second line although the page has room (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/manual_pdf.rs:421`: `table` measures every cell in the regular font, but draws the first row in the wider SemiBold, so a column whose heading is its longest text comes out about 1 to 2 points too narrow. Example: The Measured Performance chapter (docs/performance.md): "Times realtime" is 60.7 points wide in SemiBold but its column leaves 59.0, so it breaks into two lines. "ms per second of audio", "Speed-up vs before" and "Share of a core" in Device Costs do the same (worked out from the fonts' own widths).
+
+**Fix:** Measure row 0 with `BOLD`, the font it is drawn in.
+
+### - [ ] 1694. On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/desktop.rs:198`: `register_in_background` only checks that `XDG_DATA_HOME` isn't empty and doesn't check `HOME` at all. `prefs::app_dir_by` already passes over relative XDG folders and empty variables (#1243). Example: AbleCraft is started from ~/Music with `XDG_DATA_HOME=share` set. It creates ~/Music/share/mime, share/applications and share/icons there. The desktop never sees them, so .ablecraft files stay unassociated, and another copy is left in each folder it is started from.
+
+**Fix:** Use `prefs::env_dir` for both and require `is_absolute()`.
+
+### - [ ] 1715. Save a Copy says it worked although the copy names recordings that have no file (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:5416`: `save_copy` neither tries to write the waiting takes nor mentions them, as `save_to` does. Example: A take could not be written to the recordings folder. Choose Save a Copy. The status reads "Saved a copy", and opening that copy later shows the recording as a missing file.
+
+**Fix:** Call `write_unsaved_takes` first and report what still has no file.
+
+### - [ ] 1716. Export settings chosen for a stems export can be forgotten at the next start (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:5626`: The stems path returns before the sample rate, bit depth, normalize and FLAC choices are stored and `prefs.save()` runs; only the mix path at 5631 does that. Example: Open Export, pick 96 kHz, 24 bit and FLAC, turn stems on and export. Restart the app and open Export again: the earlier settings are back. After a plain mix export they are kept.
+
+**Fix:** Store and save them before the two paths split.

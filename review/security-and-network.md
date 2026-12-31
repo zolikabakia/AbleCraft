@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the sources apart: the fallback (four SipHash outputs with random keys) is also 64 hex digits and different every call; `new_token` (src/mcp_live.rs:514) does use `getrandom::fill` at `f7375684`. Confirmable by reading only, unless the random source is made injectable.
@@ -27,3 +27,75 @@ practice, but it is not a cryptographic generator.
 `src/netsync.rs:279`: `take` ends the "fresh" state on the first packet from any copy, including another newcomer, so the running session's older start is then treated as a live one. Example: A is playing with run stamp 5. B and C are opened at about the same time with Start/Stop Sync on. C hears newcomer B first, which clears `fresh`, then hears A's packet with a newer run stamp. `run_events` goes up and C starts playing, although joining is meant to note the session's state without acting on it.
 
 **Fix:** For the transport, keep the joining state until a copy that already is the session (stamp 1 or more) has been heard or the join window has passed.
+
+### - [ ] 1684. An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/mcp_live.rs:604`: The bridge handles one line at a time and holds each until AbleCraft has answered, though AbleCraft itself can answer other calls meanwhile. Example: An assistant starts `export_audio` on a long Arrangement, which may take many minutes, and then sends `live_state` or a ping. The bridge doesn't read that line until the export has answered, so the assistant's program may take the server for dead and drop the connection.
+
+**Fix:** Send each request from a thread of its own and write the answers as they come, with one lock on the output.
+
+### - [ ] 1685. Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/plugins.rs:201`: `hold_lock` makes the file, but it is deleted only when the same copy also left a note of a hung plug-in, and neither a normal quit nor the next start removes it. Example: A person who uses CLAP or VST3 plug-ins starts AbleCraft every day. The first plug-in of each run makes the host scan, which creates a lock file under a new process id. No scan hangs, so nothing deletes them, and the folder gains one more stray file with nearly every run.
+
+**Fix:** In `take_hung`, also delete every lock file whose owner is gone, and remove this copy's own at an orderly quit.
+
+### - [ ] 1686. On the stdio MCP server, a settings tool called with nothing to change still reports success and adds an undo step, so the next `undo` appears to do nothing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/mcp.rs:660`: `set_tempo_key` (line 439) does the same, while `set_clip` refuses such a call. Example: An assistant adds a track, then calls `set_tempo_key` with no arguments and is told it worked. It calls `undo` to remove the track, but only the empty step is undone and the track is still there.
+
+**Fix:** Refuse the call when no setting is given, as `set_clip` does.
+
+### - [ ] 1687. When an assistant adds a clip to a scene slot that already holds one, the old clip is replaced and the answer only says the new one was put there (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/mcp.rs:555`: The Arrangement path of the same tool does say what it replaced. Example: Track 0, scene 0 holds the person's bass clip. An assistant calls `add_clip` for that slot, the bass clip goes, and the answer gives no hint of it, so neither the assistant nor the person knows to undo.
+
+**Fix:** Name the replaced clip in the Session answer too.
+
+### - [ ] 1688. `add_clip` ignores `length_bars` when a `scene` is given and does not say so (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/mcp.rs:549`: Example: An assistant calls `add_clip` with `scene: 0, length_bars: 8`. The clip is not made 8 bars long because of that setting, yet the call reports success, so the assistant goes on as if the length had been applied.
+
+**Fix:** Refuse the combination, or say in the answer that the length was not used and which setting to use instead.
+
+### - [ ] 1689. `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25 (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/mcp.rs:788`: Example: An assistant sends `set_clip_notes` with `bars: 0.125` to make a very short loop in a 4-bar clip. The notes change, the clip stays 4 bars long, and the call reports success.
+
+**Fix:** Clamp it the same way, or refuse it with the smallest length allowed.
+
+### - [ ] 1690. Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/command_run.rs:298`: `arrange.zoom_back` (line 283) does the same with no earlier zoom kept, because the check for "did anything change" covers only `edit.` and `create.` commands. Example: An empty Session slot is selected and an assistant runs `clip.crop`. `crop_session_clip` returns at once because the slot has no clip, but the command is reported as done and the assistant carries on as if the clip had been cropped.
+
+**Fix:** Set `did = false` in these branches when there is nothing to act on.
+
+### - [ ] 1691. A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: " (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/mcp_live.rs:438`: The note tools accept up to 100,000 notes a call, which is several MB of JSON, so the allowed size can't be reached. Example: An assistant writes a dense clip of about 30,000 notes with `set_clip_notes`, within the stated note limit. The JSON is over 1 MiB, the call fails with "AbleCraft answered 413: ", and nothing tells the assistant to split the notes over smaller calls.
+
+**Fix:** Name the limit in the 413 answer and make it fit the note limit, or lower the note limit to match.

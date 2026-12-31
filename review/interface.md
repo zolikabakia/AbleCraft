@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -218,3 +218,399 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/app.rs:7029`: The arrow keys call `sel.set_device` without letting the clip go, as `pick_device` does (#1269), and those commands look at the clip first. `start_hot_swap` (4088) does the same. Example: Select a clip, click an empty part of the device chain so that it has the keys, press Right to highlight a device, then press Delete. The clip is deleted and the highlighted device stays.
 
 **Fix:** Use `pick_device` in both places.
+
+### - [ ] 1620. The picked choice of a segmented control becomes unreadable while the pointer is on it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/craftui.rs:115`: The craft theme sets `state.selected_hover` to `SEL()` (the light selection colour) but `text.on_selected` to `TEXT()` (light grey), and craft-ui's Segmented fills a hovered picked segment with the first and writes its label in the second. Example: In AbleCraft's own theme, open Settings and rest the pointer on the picked segment of Graphics, Count-in or Record quantization (or Bit depth in Export). The fill turns (144,224,232) under (212,212,212) text, about 1:1 contrast, so the label vanishes.
+
+**Fix:** Derive `state.selected_hover` from `SELROW()` (a small step lighter), or pick a colour that `text.on_selected` reads on.
+
+### - [ ] 1621. Extract Chain silently loses the automation and macro control of the chain's devices (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/rackview.rs:725`: `extract_chain` moves the devices to a new track but not the old track's lanes that target them, and `remove_chain` (line 335) drops the chain's macro mappings. The message names only lost zones. Example: A rack chain holds a filter whose Frequency is automated in the Arrangement and mapped to Macro 1. After Extract Chain the lane is still on the old track, where it drives nothing, and Macro 1 no longer moves the filter. The filter stays at its stored value and the status says nothing about it.
+
+**Fix:** Move the lanes whose target is one of the moved devices to the new track, and name the dropped macro mappings in the message.
+
+### - [ ] 1622. Edit > Duplicate is greyed out for things the command can duplicate (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/menus.rs:416`: It is enabled only for a clip or a regular track, but `duplicate_selected` also handles a picked scene, a picked device on Main or a return, and a return track. Edit > Delete at line 420 also misses a picked scene when Main or a return is selected. Example: Select Return A, or a device on the Main track, and open the Edit menu: Duplicate is grey, while its keyboard shortcut makes the copy. With Main selected and a scene picked, both Duplicate and Delete are grey although `duplicate_selected` and `delete_selected` act on the scene.
+
+**Fix:** Enable Duplicate for a picked device, a return track and the scene in hand, and add the scene in hand to Delete.
+
+### - [ ] 1623. Places at the bottom of the browser's sidebar can't be reached when they don't fit (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/browser.rs:1286`: The sidebar stacks Collections, Library, Places, the person's folders and Add Folder from the top down, clipped to the panel, with no scrolling. Example: On a small window, or with a tall detail area or many added folders, the last folders and "Add Folder..." fall below the clip. They are neither drawn nor clickable, so those folders can't be opened or removed from the sidebar.
+
+**Fix:** Scroll the sidebar (the wheel over it, or a ScrollArea) when its entries are taller than the panel.
+
+### - [ ] 1624. Added folders don't show up under Samples, though the Sound Libraries window says they do (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/browser.rs:2100`: The "Samples" section (line 917) lists only the Settings sample folder and the Core Library, never `prefs.places`. The section's empty note (line 942) also tells the person to use File > Add Folder to Browser, which doesn't fill it. Example: Add a folder of WAV files with File > Add Folder to Browser, then open Samples: none of its files are listed. They are only under the folder's own entry in Places.
+
+**Fix:** Add the added folders' samples to the Samples rows, or correct both texts.
+
+### - [ ] 1625. Nudging a drum pad's Transpose can jump it by up to two octaves (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/kitview.rs:675`: The knob covers -24 to +24 semitones, but imported pads are kept at up to -48 to +48 (`als.rs` 1147), and the knob's position is clamped before the drag is applied. Example: Import a Live Set whose drum pad is tuned to -36 st and drag the pad's Transpose knob up slightly. The pad goes from -36 to about -23 instead of -35.
+
+**Fix:** Give the pad Transpose knob the -48 to +48 range.
+
+### - [ ] 1626. The status bar's Clip Overview shows the wrong part of the sound for an audio clip that uses only part of its file (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/controlbar.rs:1161`: The waveform is drawn from the whole file's peaks across the strip, while the playhead is placed as a fraction of the clip's length. Example: A 4-beat clip taken from a 3-minute recording shows all 3 minutes squeezed into the strip. While it plays, the line sweeps across the whole recording every 4 beats, over audio that isn't sounding.
+
+**Fix:** Draw only the peaks between the clip's start and end in the file, on the same beat axis as the playhead.
+
+### - [ ] 1627. The Auto Pan's display draws the wrong wave for five of its seven Waveform choices (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/devview.rs:643`: It passes the choice, cut to 3, to `fx::lfo_value`, whose numbering is different (2 is a falling saw, 3 a square) from the Auto Pan's own (2 Square, 3 Saw Up, 4 Saw Down, 5 Half Sine, 6 4 Step Triangle). Example: Set Waveform to Square: the display shows a falling saw. Set it to Saw Up, Saw Down, Half Sine or 4 Step Triangle: each shows a square wave, while the sound follows the chosen shape.
+
+**Fix:** Draw the wave with the device's own `wave_at` from soundcraft-dsp's `auto_pan`.
+
+### - [ ] 1628. The Clip Overview cuts off a clip that plays past its loop length (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/controlbar.rs:1156`: Both the notes and the playhead (line 326) are scaled to `c.length`, but a clip with Loop off plays to its End marker, which can lie further on. Example: A MIDI clip with Loop off, a length of 4 beats and End at beat 16 shows only its first bar of notes. The playhead reaches the right edge after 4 beats and stays there for the other 12.
+
+**Fix:** Scale the overview to the larger of `c.length` and `clip_end(c)`.
+
+### - [ ] 1629. Hiding a filter group from the browser's menu leaves its picked tags active in the count (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/browser.rs:1250`: "Hide All Filter Groups" and the per-group checkboxes (line 1262) only change `hidden_tag_groups`, whereas the group title's own Hide (line 1542) also clears its tags. Example: Pick the tag Drums: Kick, then untick the Drums group in the menu. The list is no longer filtered, but the Results bar still says "1 Filter". Ticking the group again brings the old filter back.
+
+**Fix:** Remove the hidden groups' tags from `browser_tags` in both places.
+
+### - [ ] 1630. Slicing a long sample merges everything after the 92nd slice into one, without saying so (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/zoneview.rs:47`: `slice_zone` truncates the cuts to the keys left above C1, and the last slice's end is then the end of the sample. Example: Slice an 8-bar 4/4 loop at 1/16 (128 slices). Keys 36 to 126 play one sixteenth each, and key 127 plays the remaining 37 sixteenths as one long sound. The status only gives the number of zones.
+
+**Fix:** End the last kept slice at the next cut, and say in the status that the rest didn't fit on the keys.
+
+### - [ ] 1631. Dragging the S or E flag makes the region jump when Sample Start is above Sample End (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/grainview.rs:286`: The flags are drawn at the smaller and larger of the two values (line 182), but S always edits `region_start` and E always edits `region_end`, limited by the other's unswapped value. Example: Set Sample Start to 80 % and Sample End to 30 % with the knobs or automation. S is drawn at 30 %; moving it slightly sets Sample Start to 29.5 %, so the region shrinks from 30-80 % to 29.5-30 %.
+
+**Fix:** When the two are swapped, tie each flag to the control whose value it is drawn at.
+
+### - [ ] 1632. Cycle Blend doesn't say when a source's sample file is missing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/zoneview.rs:342`: `blend_view` treats a zone whose audio couldn't be loaded like an empty one and shows "Drop a sample for source A". The drum kit names the missing file (`missing::draw_missing_audio`, kitview.rs 666). Example: Open a Set whose Cycle Blend sample was moved. The source looks as if nothing had ever been loaded, so the person doesn't learn which file to find.
+
+**Fix:** When the zone has a path but no data, draw the missing-audio notice with that path.
+
+### - [ ] 1633. The manual's search never looks in the Device Reference (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/help.rs:135`: `docs::search` goes through `CHAPTERS` only, and the reference is a separate generated page, so a word found only there gives "Nothing found". Example: Open the manual and search for a device control's name that no chapter mentions. It says "Nothing found", although the control is in the Device Reference listed just below the search box.
+
+**Fix:** Also search the generated reference text and list Device Reference as a hit.
+
+### - [ ] 1634. Fit to Scale can leave two identical notes on top of each other (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/clippanel.rs:905`: Each note is snapped by itself, so two notes of a chord a semitone apart can land on the same pitch at the same start, and nothing removes the double. Example: In C major, a chord holding both C and C# is fitted to the scale and C# snaps onto C. The clip then holds two C notes at the same time, which look like one and need deleting twice.
+
+**Fix:** After snapping, drop notes that now share pitch and start with another, as Add Interval avoids adding them.
+
+### - [ ] 1635. Running a saved script from the list can do nothing without a word (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/scripteditor.rs:513`: The result of `script_start` is thrown away (`let _ =`), and its early refusals (a script already running, or the person in the middle of a drag) write nothing to the output. Example: Choose a saved script's run button with unsaved text in the editor, so the Replace question appears. If a script has been started meanwhile (for example by an AI assistant), answering Replace opens the saved script but doesn't run it, and no reason is shown.
+
+**Fix:** Put the returned error in `script.note`, as the Run button does.
+
+### - [ ] 1636. A newly opened script shows the previous script's result (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/scripteditor.rs:212`: `script_put` clears `error` and `note` but not `result`, and the status line (line 323) falls back to `result`. Example: Run a script that fails, then open an example. The line under the example still reads "Failed: ... Nothing was changed.", as if the example had failed.
+
+**Fix:** Set `self.script.result = None` in `script_put`.
+
+### - [ ] 1637. The question before replacing a saved script can name a script that doesn't exist (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/scripteditor.rs:144`: It shows the name as typed, while the check and the write use the cleaned name from `save_name`. Example: With a saved script "Fade 3", save another as "Fade (3)". The question says there is another script called "Fade (3)", but the one it replaces is "Fade 3".
+
+**Fix:** Keep the cleaned name in `Ask::SaveOver` and show that.
+
+### - [ ] 1638. Dragging a short looped clip's End down can make it longer (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/clippanel.rs:465`: With Loop on the new length is held to at least a quarter of a bar, even when the clip is already shorter than that. Example: A looped clip in 4/4 is 0.5 beats long. Dragging its End field down one step sets the length to 1 beat, twice as long.
+
+**Fix:** Use a floor no higher than the present length, or only the `loop_start + 0.25` floor.
+
+### - [ ] 1639. Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/dialogs.rs:677`: `set_locations` records the new folder, but `self.recovery` keeps the store opened at start. The note below the choices speaks only of the Core Library. Example: Pick another Autosaves folder because the old drive is being removed. The page still says "Autosaves go to" the old folder, and this run's copies keep being written there.
+
+**Fix:** Open the recovery store again in the new folder, or say that the change takes effect at the next start.
+
+### - [ ] 1640. The MIDI Mappings window asks for a restart that isn't needed (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/dialogs.rs:70`: With no MIDI input it says to connect a controller and restart AbleCraft, though Settings has Rescan MIDI Inputs. Example: Open MIDI Map with no controller connected, then plug one in. The person follows the text and restarts AbleCraft, closing their Set, when a rescan would have found it.
+
+**Fix:** Name the rescan in the text, or put a Rescan button there.
+
+### - [ ] 1641. Locate Missing Samples reports success when nothing was missing (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/browser.rs:2255`: File > Locate Missing Samples is always enabled, and `relink_from` words every result with no samples left missing as "Found all N". Example: Use the command on a Set with all its samples and pick a folder. The message is "Found all 0 missing samples."
+
+**Fix:** When both counts are 0, say that no samples are missing.
+
+### - [ ] 1642. Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/browser.rs:1125`: Example: A Set's folder holds FLAC or MP3 files. They are listed with the Format tag WAV, so filtering by WAV shows them and there is no tag for their real format.
+
+**Fix:** Take the Format tag from the file's extension.
+
+### - [ ] 1643. The recovery question reads wrongly for one minute, hour or day (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/dialogs.rs:265`: The unit is always plural. Example: Start AbleCraft 90 seconds after a crash. The question says "Autosaved 1 minutes ago."
+
+**Fix:** Use the singular when the number is 1.
+
+### - [ ] 1644. On macOS the system menu bar never greys or ticks anything (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/menubar.rs:60`: The model is built once in `install`, with every item enabled and unticked, and `commands_chosen` only polls it; craft-menu's per-frame `apply_state` is never called. Example: On a Mac, open File: Close Window looks available, but choosing it does nothing, because `run_command` has no case for it. In View, Browser and Mixer show no tick whether they are open or not.
+
+**Fix:** Update the enabled and ticked states each frame from the same conditions as the in-window menus.
+
+### - [ ] 1645. Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/widgets.rs:220`: `list_first` moves one row in every frame that has a wheel event, whatever its size or unit, while the drum kit's pad grid (kitview.rs 162) converts points to notches and adds up the fractions. Example: In a rack with 30 chains, a short two-finger swipe sends about 20 small point-sized wheel events over as many frames. The list jumps about 20 rows instead of one or two.
+
+**Fix:** Add up the movement by unit in `list_first` too, and move a row per whole notch.
+
+### - [ ] 1646. Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/devview.rs:713`: The same fixed names are given to the kit's pads and chains (kitview.rs 194 and 358), the rack's chains, macros and variations (rackview.rs 164, 369 and 414) and the clip editor's three tabs (clippanel.rs 1277). Example: With a screen reader on, move over the Drum Synth's display or the clip editor's bar. It says "Pad" twelve times, or "Tab" three times, and never Kick, Snare, Notes or Envelopes.
+
+**Fix:** Pass each target's own shown name, as was done for the Chorus's mode buttons.
+
+### - [ ] 1647. Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/device_modes.rs:13`: `idle` has no rule for the Stereo Utility's Bass Freq (Bass Mono off), the MIDI echo's Time and Time (ms) (Sync), the MIDI length's Length and Sync Length (Sync), the MIDI scale's Root and Scale (Own Scale off) or the MIDI velocity's Fixed (other modes). Example: Add a Note Length device with Sync off and turn Sync Length. Nothing changes and the knob isn't dimmed, whereas the same kind of control on the Tempo Echo is dimmed and explained.
+
+**Fix:** Add a rule for each.
+
+### - [ ] 1648. The dynamics display draws a curve the device doesn't follow in two cases (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/devview.rs:386`: It never reads the compressor's Expand switch, which turns quiet parts down instead of loud ones, nor the gate's Range, which limits how far it turns down. Example: Set the Expander/Gate's Range to 6 dB: the curve still drops to the bottom below Threshold, although the sound falls by 6 dB at most. Switch on the Compressor's Expand: the curve still bends down above Threshold.
+
+**Fix:** Draw the downward curve when Expand is on, and stop the gate's curve at Range below the input.
+
+### - [ ] 1649. The Tempo Echo's display puts Ping Pong repeats at the wrong times when the two sides differ (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/devview.rs:498`: It places every right repeat at a multiple of twice the left time and never uses the right time, but the device feeds left into right, so the repeats come at L, L+R, 2L+R and so on. Example: With Link off, Ping Pong on, Time L 1/8 and Time R 1/4, the first right repeat is heard after three eighths. The display draws it at two eighths.
+
+**Fix:** Step the taps by the left and right times in turn.
+
+### - [ ] 1650. The shortcuts shown for the three clip editors don't do what their menu entries do (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/menus.rs:744`: The View entries set the tab and open the Clip View, but Shift+Alt+1 to 3 only set `clip_tab` (command_run.rs 248-250). Example: With the Device View showing or the bottom panel hidden, press Shift+Alt+2, the shortcut shown beside Envelope Editor. Nothing visible happens, while the menu entry opens the clip's envelopes.
+
+**Fix:** Have the commands open the Clip View too, and let the menu run the same commands.
+
+### - [ ] 1693. In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/console.rs:269`: `show_rows` counts every record as one line high, but a record with several lines is stored as one row and drawn taller. Example: A record holding a message of ten lines, such as a script error with its traceback, is logged. The console reserves one row for it but draws ten, so the scroll length is wrong and the list shifts as that record scrolls in and out of view.
+
+**Fix:** Split a record into single lines in `push`, or draw only its first line and show the rest on hover.
+
+### - [ ] 1702. The grain instruments can show grains playing outside the chosen part of the sample (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/grain.rs:1357`: The sound wraps a grain that runs past Sample End back to Sample Start, but the display wraps its place by the whole file. Example: Grain Player with Sample Start 10 %, Sample End 12 % and long grains: the dots run on past 12 % on the waveform, over sound that is never played.
+
+**Fix:** Wrap the shown place within the region, as the sound does.
+
+### - [ ] 1713. Capture MIDI loses a note when the same pitch is held on two channels or two keyboards (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:2695`: `capture_midi` keeps open notes by pitch alone, so the second note-on replaces the first. #676 put this right for normal recording. Example: On an MPE keyboard, or two keyboards, press C3 on one channel, press C3 on another while the first is held, let both go, then use Capture MIDI. One of the two notes is missing and the other has the wrong length.
+
+**Fix:** Keep the live note's id in the capture buffer and pair by it.
+
+### - [ ] 1714. A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:9654`: The queue that opens new plug-ins' windows looks only through the track's top-level devices. Example: Drop a hosted plug-in into a chain of an Instrument Rack. Its id is queued, no top-level device has that id, and the window never opens.
+
+**Fix:** Look the device up with `song.find_device(uid)`.
+
+### - [ ] 1717. Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:4093`: `hot_swap` keeps the track as a `TrackRef` index, which then names another track. Example: Turn Hot-Swap on for a device on track 3, delete track 1, then double-click a preset in the browser. The device isn't found on what is now track 3, so Hot-Swap ends silently and the preset is added to the selected track.
+
+**Fix:** Keep the track's uid and find its index when swapping.
+
+### - [ ] 1718. A right-click in the velocity or chance lane changes the notes under it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/detail.rs:2923`: `is_pointer_button_down_on()` is true for any mouse button, as the comment at the piano keys (2314) notes, and this lane doesn't check for the main one. Example: Right-click in the lane within 5 pixels of a note's start, expecting a menu. The note's velocity or chance jumps to the pointer's height, and an Undo step is added.
+
+**Fix:** Also require `i.pointer.primary_down()`.
+
+### - [ ] 1719. Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/detail.rs:2666`: The stroke checks only the steps it has drawn itself (`cols`), not the notes already in the clip. Example: A clip has a C3 at beat 2. Turn Draw Mode on, press on C3 at beat 1 and drag to beat 4. Two C3 notes now lie on beat 2; they play doubled, and deleting the visible one leaves the other.
+
+**Fix:** Skip a step where a note of that pitch already lies.
+
+### - [ ] 1720. Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:3073`: `insert_scene` looks only at a selected clip slot, and picking a scene clears that. The scene's own right-click menu inserts right after it. Example: In a Set with 20 scenes, click scene 3 and press the Insert Scene key. The new scene becomes number 21. Insert Scene in scene 3's right-click menu makes it number 4.
+
+**Fix:** Use `picked_scene()` when no slot is selected.
+
+### - [ ] 1721. A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/detail.rs:3332`: `can_move` goes by `chain_rank`, which counts a rack holding only MIDI effects as an audio effect, while the engine runs it as a MIDI effect (`midi_only_rack`). Example: A track has Arpeggiator, Chord, Synth. Choose Group on Chord, then try to drag the new rack before the Arpeggiator. Move Left is greyed, and the drag says that MIDI effects come before the instrument and audio effects after it. The rack can be moved right past the synth, but not back.
+
+**Fix:** Give a rack whose chains hold only MIDI effects the MIDI effect's rank.
+
+### - [ ] 1722. On the Main track's automation lane the chooser lists Pan under "Devices" (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/arrange.rs:2361`: `n_mix` is `2 + sends_n`, but Main has a third mixer entry, Song Tempo, put in at the front (2325). Example: Show the Main track's automation lane and click its chooser. "Mixer" shows only Song Tempo and Volume, and Pan comes under the "Devices" heading, even with no device on Main.
+
+**Fix:** Count the entries before the devices' ones are added, or add 1 for Main.
+
+### - [ ] 1723. Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/session.rs:2471`: The name is picked with `k == 0`, but `k` is 1 for A and 2 for B. Example: Turn on View > Mixer Controls > Crossfader and go through a strip with a screen reader. The A button and the B button are both announced as "Crossfade B".
+
+**Fix:** Compare with `k == 1`.
+
+### - [ ] 1724. A picked track's name plate in the Arrangement stays light blue in every theme (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/arrange.rs:2639`: `arr_header` uses the fixed colour, while the Session View's header (src/session.rs:827) and the Arrangement's own `arr_sel_col` take the theme's selection colour. Example: Choose a theme with its own selection colour and click a track's name in the Arrangement. The name plate turns light blue. In the Session View the same picked track shows the theme's colour, as does the time selection beside it.
+
+**Fix:** Use `arr_sel_col()` here.
+
+### - [ ] 1725. After dragging a clip's edge, Paste can go to a different track from the clip just worked on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/arrange.rs:856`: The edge drag selects the clip but not its track, unlike a click on the clip. Example: Copy a clip with track 1 selected, drag the right edge of a clip on track 4, then press Ctrl+V. The clip on track 4 is highlighted, but the paste lands on track 1.
+
+**Fix:** Also call `sel.set_track(TrackRef::Track(ti))` there.

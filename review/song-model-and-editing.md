@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
+progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -60,3 +60,48 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/model.rs:2116`: `played_region` stretches the region to at least 0.25 beats even when it is looped, so `to` lands past the loop's end and the made clip loops every 0.25 beats. The editor allows loops down to a 1/32 grid step (0.125 beats). An unlooped piece placed shorter than 0.25 beats also takes in audio past its end. Example: A warped audio clip stutters on a loop from beat 1.0 to 1.125. Slicing or converting it gives a MIDI clip that loops 1.0 to 1.25, so the stutter repeats at half the rate and plays 0.125 beats of audio that was never heard.
 
 **Fix:** Use the 1/16-beat minimum that clips have (0.0625) instead of 0.25, or skip the stretch when `looped`.
+
+### - [ ] 1695. Legato on part of a melody runs the last selected note over the notes after it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/transform.rs:222`: `span` looks for the next start only among the selected notes, so the last one goes on to the clip's end. Example: A 4-bar clip with a note on every beat, only the first selected, Span > Legato: that note becomes 16 beats long and sounds over every other note.
+
+**Fix:** Look for the next start among all the clip's sounding notes; the clip panel's Legato button works the same way, so first check that this isn't intended.
+
+### - [ ] 1699. Strum leaves a hole where a chord has a switched-off note (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/transform.rs:105`: `chord_groups` takes the switched-off notes in, so one of them uses up a place in the strum, though Glue, Ornament and Connect leave them out (#1113). Example: C, E and G on beat 1 with C deactivated, Strum up with Spread 100: E starts 0.1 beat late and G 0.2, so no note is left on the beat.
+
+**Fix:** Strum only the notes that are not `off`.
+
+### - [ ] 1708. Glue throws away the expression of the notes it joins on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/transform.rs:199`: `glue` only lengthens the first note and removes the others, so their bend, slide and pressure curves are lost without a word. Example: Two touching C3 notes, the second with a drawn pitch bend, are glued: the joined note plays the second half unbent.
+
+**Fix:** Carry their points over into the joined note's curves, as far as there is room.
+
+### - [ ] 1710. Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/editops.rs:972`: `render_audio_range` builds the new clip with `Clip::midi` and copies only the name and colour of the first clip, whereas `midi_range_clip` also sets `clip.sig = first.clip.sig`. Slice to New MIDI Track (line 772) loses it the same way. Example: An audio clip with its Signature set to 3/4 in a 4/4 Set is consolidated. The new clip's Signature is back to the Set's 4/4, so its bar lines, its Position and Length readouts and a later '1 Bar' slice all count four beats to a bar.
+
+**Fix:** Copy the first clip's `sig` in `render_audio_range`, and the source clip's `sig` in the slicer.
+
+### - [ ] 1711. After a take lane is deleted, the next one can get a name that another lane on the track already has (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/model.rs:4618`: `new_take_lane` numbers the lane by how many lanes there are, and `delete_take_lane` leaves the other names as they were. It happens with recorded takes and with Insert Take Lane. Example: A track has Take 1 and Take 2. Delete Take 1 and record another pass: the new lane is also called Take 2, so the two takes can't be told apart by name when comping.
+
+**Fix:** Number the new lane one above the highest 'Take N' on the track.
