@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(124).md).
+progress and the Work list of every finding are in [`ISSUES(53).md`](../ISSUES(53).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -111,120 +111,10 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [x] 1379. An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays (Medium)
+### - [ ] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Validation 2026-12-31 (separate reviewer), partial:** The code is right for notes, seams and waveforms, but the named test `app::bars_tests::an_arrangement_clip_is_drawn_as_it_plays` covers notes and seams only: with the audio half of the fix taken out (`heard` in `draw_clip_body_at`, src/arrange.rs:127, wrapping at the clip's whole length again) it still passes. A temporary test of the waveform (level per beat against `clip_pos`, clip lane and take lane) passes with the fix and fails without it. To finish: add that test to src/bars_tests.rs; it is ready in C:/Users/BKSN/AppData/Local/Temp/claude/s/340494432355/scratchpad/A16/probe.rs.
-- **Found:** 2026-12-31 00:40 UTC, commit `f6caacae` (Cycle 16 medium review)
-- **Fixed:** 2026-12-31 01:04 UTC. A clip in the Arrangement or a take lane is drawn through `clip_pos` and `ClipPasses` (its passes, worked out the same way), its seams where a pass ends; a clip without Loop is drawn to its End. The clip editors keep drawing the clip's own timeline 2026-12-31 04:49 UTC: The checker's test of the waveform is in
-- **To verify:** `bars_tests::an_arrangement_clip_is_drawn_as_it_plays` (notes, seams) and `bars_tests::a_waveform_is_drawn_as_it_plays` (audio, in both kinds of lane)
-
-`src/arrange.rs:128`: `draw_clip_body_at` (also used for take lanes) repeats the picture from beat 0 every `length` beats, and the loop seam lines (line 684) do the same and ignore the clip's offset, while the engine plays through `clip_pos`. Example: An 8-beat clip has its loop start at beat 4 and lies 16 beats long in the Arrangement. It plays beats 0-8, then 4-8 and 4-8 again, but the lane shows 0-8 twice with one seam at beat 8. The notes under the playhead are not the ones heard, and cuts made by eye land in the wrong place.
-
-**Fix:** Map beats with `clip_pos` in the picture and place the seams where the loop really wraps.
-
-### - [x] 1414. Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 03:53 UTC, commit `79b99495` (Cycle 16 validation)
-- **Fixed:** 2026-12-31 05:50 UTC. the Length row counts bars by the signature changes (`Song::bar_of`) and seconds by the tempo lane (`secs_between`)
-- **To verify:** `app::view_tests::the_export_says_how_long_it_will_be` (whole song, loop, a signature change)
-
-`src/dialogs.rs:1007`: Example: A Set at 120 BPM whose tempo lane drops to 60 from bar 9, 16 bars long: it exports 48 seconds, but the dialog says 32.0 s plus the tail. Found by reading, not tried.
-
-**Fix:** Bars as Song::bar_of(e) - Song::bar_of(s), seconds as model::secs_between(song, s, e), worked out before export_opts is borrowed.
-
-### - [x] 1415. The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 03:53 UTC, commit `79b99495` (Cycle 16 validation)
-- **Fixed:** 2026-12-31 05:50 UTC. the time left is counted at the tempo it plays at (`App::tempo_now`, which the device view uses too)
-- **To verify:** `app::view_tests::a_one_shots_time_left_is_at_the_playing_tempo`
-
-`src/session.rs:405`: Example: The Set is at 120 BPM and the tempo lane stands at 60: a one-shot with 8 beats left shows 0:04 but plays for 8 seconds. Found by reading, not tried.
-
-**Fix:** Use the running tempo (self.rv.tempo while playing), as detail.rs does for the devices.
-
-### - [x] 1419. Reset to Defaults on a hosted plug-in with a saved default puts back only the controls it shows, not the patch the default holds since #1353, and says 'already there' when only the patch differs (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 03:53 UTC, commit `79b99495` (Cycle 16 validation)
-- **Fixed:** 2026-12-31 05:50 UTC. a plug-in's Reset compares and takes over the whole patch of the saved default. The patch has a number (`Device::patch_no`, left out of the file while 0): the running plug-in loads the Set's patch when it runs with another number, so Undo and Redo bring back the right one. The device menu, the title bar's button and the assistants' tool take the running patch first
-- **To verify:** `app::patch_tests::reset_brings_back_the_saved_patch` (the menu, Undo, Redo, the assistant's tool)
-
-`src/library.rs:626`: Example: By reading, not run: save a plug-in's default, change something in its own window that is no shown control, choose Reset to Defaults. The sound stays changed, though a new copy of the plug-in starts with the saved patch.
-
-**Fix:** For a hosted plug-in, compare and take over fresh.state too, and load it into the running plug-in; or name in the message that only the controls went back.
-
-### - [x] 1465. A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 04:49 UTC. The drag counts from the Start marker
-- **To verify:** `time_selection_tests::a_resized_clip_plays_to_its_blocks_end` (the edge dragged with the mouse; with a split's offset and an End marker too)
-
-`src/arrange.rs:1092`: The resize sets the clip's length to `ac.offset + nl` and leaves out the start marker, although playback begins at that marker. Example: Loop off, Start marker at beat 2, right edge dragged so the clip is 8 beats long. The clip's length becomes 8, playback runs from beat 2 to beat 8, and the last 2 beats of the block are silent.
-
-**Fix:** Pass `start marker + ac.offset + nl` to `set_clip_len`, as `record_into` does.
-
-### - [x] 1466. Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 04:49 UTC. The clip is made longer when the note passes `clip_end`, its End marker with it, its loop's length never shorter
-- **To verify:** `recording_tests::a_note_recorded_past_the_end_marker_is_heard` (played on a key)
-
-`src/app.rs:245`: `record_into` only grows the clip when the note passes `length`, while playback stops at the End marker (`clip_end`). Example: Clip 8 beats long, Loop off, End marker at beat 4. Record a note at beat 6: it passes the `start + len > length` check without growing anything, and the clip still stops at beat 4 on playback.
-
-**Fix:** Compare with `clip_end(&a.clip)` and move the End marker to take in the new note.
-
-### - [x] 1467. Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 04:49 UTC. A MIDI track that becomes an audio track by Freeze or Bounce gets Monitor Auto; Unfreeze puts its own back. An audio track keeps its Monitor
-- **To verify:** `picks_tests::a_rendered_midi_track_opens_no_input`
-
-`src/app.rs:6185`: The track becomes an audio track with an empty input (Ext. In) and keeps `monitor == 0`, so `audio_input_tick` opens the input and the engine mixes it into the track. Example: MIDI track, input All Ins, Monitor In, a microphone connected. Freeze Track: the live microphone is heard through the frozen track, with possible feedback.
-
-**Fix:** Set Monitor to Auto on the rendered track, as `add_item` does when it converts one, and put the old setting back at Unfreeze.
-
-### - [x] 1468. With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. MIDI Continue does what Continue Playback does: on from where it stopped, from a Song Position sent since, or from an insert marker put elsewhere since
-- **To verify:** `app::view_tests::continue_goes_on_where_it_stopped`
-
-`src/app.rs:7095`: `follow_clock` calls `play()`, which always sets the beat to `start_marker`. Example: The hardware sends Start, plays to bar 9, sends Stop, then Continue without a Song Position message. The hardware goes on at bar 9 while AbleCraft jumps back to its insert marker.
-
-**Fix:** Go on from `stopped_at` when there is one, as Continue Playback (Shift+Space) does.
-
-### - [x] 1469. A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. one way to find a device by its id at any depth, `Song::find_device` and `find_device_mut`: a mapping's knob, its switch, its value from a controller and its name in the list use it, and so do the plug-in windows and the file dialogs. Looked for other places that search the tracks' own devices by id: none left. The controls and switches shown in a rack can be mapped there
-- **To verify:** `app::view_tests::mappings_find_a_device_in_a_rack` (knob, key, switch, names, the spots in the rack)
-
-`src/app.rs:7042`: `run_mapping_in` looks only through each track's top-level `devices`, and so do `set_mapping_value_on` (line 7840) and `describe_target` (line 7875). Example: Map a knob to a Saturator's Drive, then press Ctrl+G on the Saturator. Its id is unchanged but it now sits in a rack chain: the knob does nothing and the mapping list no longer finds the device.
-
-**Fix:** Search inside racks too, in all three places.
-
-### - [x] 1470. Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. notes played along with the song are spaced by the beats it went on, round its loop too; where it jumped or stood still, by the clock at the tempo it had there
-- **To verify:** `app::view_tests::capture_spaces_the_notes_as_the_song_went` (a tempo lane, the loop, a jump)
-
-`src/app.rs:2621`: Every time in seconds is turned into beats with `self.song.tempo`, not the tempo that was playing. Example: Set tempo 120, tempo lane at 60. Play quarter notes along with the song and press Capture MIDI: the notes come out 2 beats apart instead of 1.
-
-**Fix:** For notes played while the transport ran, use the song beats already kept in `capture_buf`, or convert with the playing tempo.
-
-### - [x] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2026-12-31 (separate reviewer), broken:** Works for a track frozen with this version (test fails with the fix out), but a Set whose track was frozen before #1337 (commit 3890a2a9) kept no panner on the frozen track, so Track::unfreeze (src/model.rs:4521) takes its Surround Panner as one the person took off and drops it for good; its automation lane stays behind, aimed at nothing. Shown by a test run: track with Gain and Surround Panner, frozen, live devices emptied as the old version did, saved, opened, unfrozen: only Gain comes back. Fix: note at Freeze that the panners were kept live (a field with a serde default of false), and drop or replace a panner at Unfreeze only when it is set; add this case to the test.
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
 - **Fixed:** 2026-12-31 04:49 UTC. Unfreeze (now `Track::unfreeze`) keeps the Surround Panner's settings and lanes as they are, and one taken off stays off
 - **To verify:** `picks_tests::a_panner_moved_while_frozen_stays_moved`
@@ -233,156 +123,29 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Carry the kept panner's settings and lanes over to the restored panner.
 
-### - [x] 1472. Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied (Low)
+### - [ ] 1494. Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9) (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 04:49 UTC. A clip copied before the freeze is rendered through the frozen track's kept original; one copied from the frozen track as it is. After Flatten a MIDI clip is refused, with the reason
-- **To verify:** `picks_tests::a_copied_clip_is_bounced_through_the_devices_it_had`
+- **Status:** Open
+- **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
 
-`src/app.rs:6341`: The clip is rendered through the track as it is now: an audio track without its instrument. Example: Copy a MIDI clip, freeze its track, pick an audio track and choose Paste Bounced Audio. An empty-sounding audio clip is pasted with no message.
+`src/missing.rs:113`: Example: In VectorCraft Medium Light, open a Set with a sample that wasn't found: the file's name on the clip can't be read.
 
-**Fix:** Render through the frozen track's kept original (`frozen`), or refuse and say why.
+**Fix:** Pass them through missing_ink or theme::ink with their ground.
 
-### - [x] 1473. A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached (Low)
+### - [ ] 1495. A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. a locator set in a count-in goes to beat 0, by Set and by Add Locator (`App::locator_beat`)
-- **To verify:** `app::view_tests::a_locator_in_the_count_in_is_at_the_start` (both)
+- **Status:** Open
+- **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
 
-`src/app.rs:6688`: The playhead's beat is negative then, and `set_or_delete_locator` stores it as it is; `add_locator` (line 5995) does the same. Example: Insert marker at bar 1, one bar of count-in, Record on. Press Set during the count-in: a locator is saved at about beat -2, left of the timeline.
+`src/app.rs:6203`: Found by reading. Example: Open such a Set with a microphone connected: the live input is still heard through the frozen track until it is unfrozen or its Monitor is changed.
 
-**Fix:** Clamp the beat to 0 in both.
+**Fix:** In Song::fix, a frozen track whose original is MIDI gets Monitor Auto (Unfreeze restores the original's).
 
-### - [x] 1474. A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does (Medium)
+### - [ ] 1496. looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. a click picks the clip alone; a drag of one of several still moves them all
-- **To verify:** `app::view_tests::a_plain_click_picks_one_clip`
+- **Status:** Open
+- **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
 
-`src/arrange.rs:792`: The picks are only cleared when the clicked clip isn't among them, a rule that only a drag of the whole group needs. Example: Ctrl+click clips A, B and C, then click A on its own to work on it alone and press Delete. All three clips are deleted.
+`src/view_tests.rs:330`: Example: The kept step is no longer updated: Undo of a later edit also jumps back to the pad shown before, and no test tells.
 
-**Fix:** On a plain click always clear the other picks, and keep them only when a drag starts.
-
-### - [x] 1475. Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. a rack's chain takes devices by the rule tracks have (`Device::put_in_chain`, `place_in_chain` shared with `Track::put_device`): an instrument takes the place of the one there, before the audio effects. Macros stay on their devices; lanes, envelopes and modulators aimed at a device replaced in a rack or taken out of it go with it
-- **To verify:** `app::view_tests::an_instrument_goes_in_its_place_in_a_chain` (Add Device, and dropped from the browser)
-
-`src/rackview.rs:495`: This happens with Add Device and with a drop from the browser (line 515). Example: A chain holds a synth and Room Reverb. Pick another synth from Add Device: it is inserted at `c.devices.len()`, after the reverb. The comment in `extract_chain` (line 709) says that with two instruments in a row only the last is heard, so the first synth is lost and the new one plays without the reverb.
-
-**Fix:** Use the rule tracks use (`Track::put_device`): the new instrument replaces the old one and sits after the MIDI effects, before the audio effects.
-
-### - [x] 1476. With a rack's Auto Select on, you can't open another chain by hand: the list jumps back to the chain that last played (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. Auto Select follows a note as a chain takes it, not the last one all the time: the engine counts them (`Probe::chain_hits`)
-- **To verify:** `app::view_tests::auto_select_leaves_a_chain_picked_by_hand` and `a_racks_notes_are_counted`
-
-`src/rackview.rs:80`: The engine keeps `hit_chain` after the notes end, and this block selects it again on every frame, also after a click or Add Chain. Example: Turn Auto on, play a note that chain 1 takes, stop playing, then click chain 2. `nd.sel_chain` becomes 2, and on the next frame `ci (1) != d.sel_chain (2)` sets it back to 1. Chain 2's devices can't be edited until Auto is switched off.
-
-**Fix:** Follow only when the probe's chain changes (remember the last one followed), or when a new note arrives.
-
-### - [x] 1477. Just looking around in a drum kit or rack counts as an edit: it adds undo steps, clears Redo and marks the Set as changed (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. what a device only shows is set in the Set and in the kept step alike (`App::show_in_device`): the pad, the pads in view, the kit's panels, the rack's chain and device, and a device folded
-- **To verify:** `app::view_tests::looking_around_in_a_device_is_no_edit` (all seven)
-
-`src/kitview.rs:210`: Clicking a pad or a chain (line 362) and scrolling the pads (lines 143 and 180) set `*changed`, and the selection and shown bank are part of the Set that `commit_now` compares. The rack does the same for chains and device tabs (rackview.rs 167 and 553). Example: Press Ctrl+Z twice, then click another pad to look at its settings. The click becomes a new undo step, so Redo is gone, and closing the Set asks to save changes although nothing you hear has changed.
-
-**Fix:** Write these view-only fields to both the Set and the kept copy, as `show_playing_chain` does for Auto Select (#79).
-
-### - [x] 1478. Long messages in the pop-up at the bottom right can't be read to the end: the text runs out of its box and off the window (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. the pop-up's text goes in lines, its box fits it, and a long message stays longer
-- **To verify:** `app::view_tests::a_long_message_stays_in_the_window` (a wide and a narrow window)
-
-`src/dialogs.rs:1268`: The box is at most 520 points wide, but the text is drawn on one line without wrapping or cutting. The width also counts bytes, so names with accents or non-Latin letters get a box that is too wide. Example: An error that names a long file path is shown with `notify`. The box starts about 536 points from the right edge, so everything past roughly 80 characters, often the reason itself, lies outside the window.
-
-**Fix:** Lay the text out wrapped to the box's width and size the box from that layout.
-
-### - [x] 1479. In the light themes, what a script prints is almost invisible in the Script window (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. printed lines have the text colour; errors, the assistant's line, the question before text is replaced, the code's words and the Console's warnings and errors are darkened until they read on a light ground
-- **To verify:** `scripteditor::tests::the_script_window_reads_in_every_theme`
-
-`src/scripteditor.rs:365`: Print lines have a fixed light grey (D8D8D8), and the colours for keywords, text, numbers and app calls (lines 96-100) are fixed colours chosen for a dark ground. Example: Choose PhotoCraft Pro (Light), whose panel is near white, and run the example that lists the tracks: the output is light grey on near white. Strings (8FC86A) and `app` (E8C44A) in the code are also hard to read.
-
-**Fix:** Use `TEXT()` for printed lines and pass the word colours through `theme::ink` against the editor's ground.
-
-### - [x] 1480. In the light themes, the warning that a rack's plug-in is missing can hardly be read (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. the missing plug-in's warning and its tab in a rack, and the placeholder's heading, use an amber that reads on their ground (`missing::missing_ink`)
-- **To verify:** `app::view_tests::a_missing_plug_in_is_named_readably` (every theme)
-
-`src/rackview.rs:586`: It is drawn in the fixed amber `MISSING_COL`, which has almost no contrast with a light ground. The device tab (line 548), the Script window's "Replace?" question (scripteditor.rs 268) and the Console's warnings (console.rs 273) use the same colour. Example: Choose PhotoCraft Pro (Light Gray): amber E8A838 on its grey panel B8B8B8 has a contrast of about 1.05 to 1. In the Script window the question whether to replace an unsaved script is practically invisible, with only the Replace and Cancel buttons showing.
-
-**Fix:** Pass it through `theme::readable` against the ground it is drawn on.
-
-### - [x] 1481. Moving through the browser list with the Up and Down keys loses the selected row: the list doesn't scroll along (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. the list scrolls to the row the Up and Down keys pick
-- **To verify:** `app::view_tests::the_browser_scrolls_to_the_row_picked_by_key`
-
-`src/browser.rs:2196`: The key handler only calls `select_browser_row`, and nothing in the file scrolls to a row. Example: Open Samples with more rows than fit, click the first one and hold Down. After the last visible row the selection goes on below the edge, so you hear or load items you can't see.
-
-**Fix:** Remember that the selection moved by key and scroll that row into view when the list is drawn.
-
-### - [x] 1482. Pressing the crossfader's handle moves it towards B at once (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. the handle is held where it was taken hold of; a press beside it brings its middle there
-- **To verify:** `app::view_tests::the_crossfader_stays_under_the_pointer`
-
-`src/controlbar.rs:1098`: The handle is drawn from its left edge, but the pointer's position is used as if it were that left edge, so its middle is 7 points off. Example: With the crossfader in the middle, click the centre of the handle without moving. The value becomes 0.5 + 7 / (slot width - 14), so the mix shifts towards B.
-
-**Fix:** Subtract half the handle's width (7) from the pointer position, or keep the offset where it was grabbed.
-
-### - [x] 1483. Humanize can silence notes at the edges of a clip (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:14 UTC. Humanize keeps each note in what the clip plays with the same helper. Reverse, beside it, turned a note ringing past the end round at where it stops, pushing the others past the clip's end: it turns at the end now
-- **To verify:** `clippanel::edge_tests::humanize_and_reverse_keep_every_note_playing` (by the buttons)
-
-`src/clippanel.rs:974`: It moves each start by a random amount and only stops it at 0, so a note can land past the clip's end, or before the loop start. Related to #1445 (Quantize) and #1454 (Groove), but in its own code. Example: A looping one-bar clip has a note just before beat 4, with a 1/4 grid and Humanize at 50 %. A push of up to half a beat puts it past `length`, where it never plays. With the loop starting at beat 2, a note on beat 2 pushed earlier is missed on every loop pass.
-
-**Fix:** Keep a note that was inside the played part inside it (between loop start or 0 and the clip's end).
-
-### - [x] 1484. With Loop off, a clip's Start can be put after its End, and it can't be put in the part past the loop length (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 04:49 UTC. One `model::clip_start` beside `clip_end`, before it: used by the engine, the clip panel, the note editor, Consolidate, Convert, MIDI export, recording and the assistant's tools, which each worked it out from the loop's length. Start is limited by the End in both editors and in Set Start
-- **To verify:** `clippanel::start_marker_tests::start_stays_before_the_end_and_can_pass_the_loop` (dragged, Set, and rendered)
-
-`src/clippanel.rs:425`: Dragging Start and Set Start (line 406) limit it by `nc.length` only, not by the clip's own End marker, which may be earlier or later. Example: Loop off, length 16 beats, End at beat 4: drag Start to beat 8. `clip_end` then gives Start + 1/16 beat, so the launched clip stops almost at once. With End at beat 32, Set Start while the clip plays at beat 24 puts Start at 15.75 instead.
-
-**Fix:** With Loop off, limit Start to just before `clip_end`, and let `clip_end` and the engine accept a Start past the loop length.
-
-### - [x] 1485. Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 04:31 UTC, commit `4585f069` (Cycle 17 medium review)
-- **Fixed:** 2026-12-31 05:50 UTC. the Drum Bus's own controls can be mapped, and so can the granular instruments' Sample Start and End handles, Grain Studio's modulation amounts and the Drum Sampler's Length handle, found by the same test (`App::param_spot`)
-- **To verify:** `app::view_tests::every_devices_controls_can_be_mapped` (every device, every control)
-
-`src/drumbusview.rs:46`: They are drawn by `value_box` and `toggle_box`, which never call `map_spot` as `param_cell` does, although the Lessons say every knob can be mapped. Example: Put Drum Bus on a track and press Ctrl+M. Drive gets an orange map overlay, but Trim, Output and Dry/Wet get none, so clicking them can't start a mapping.
-
-**Fix:** Call `map_spot` with `MapTarget::DeviceParam` for each of them.
+**Fix:** After each click make an edit and undo it, and check that the view stays; add a wheel case.
