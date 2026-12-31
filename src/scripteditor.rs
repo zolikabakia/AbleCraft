@@ -674,6 +674,44 @@ mod tests {
         assert_eq!((app.script.doc.text.as_str(), &app.script.ask), ("print('more')", &None));
     }
 
+    /// An assistant's version put beside a script goes when another one is opened - an example, or a
+    /// saved one: Use It put it over that one, unasked (#1519).
+    #[test]
+    fn a_version_put_beside_goes_with_its_script() {
+        for asked in [false, true] {
+            for example in [false, true] {
+                let mut app = app_with_set();
+                app.script_put("print('A')", "A", true);
+                if asked {
+                    app.script.doc.person_edit("print('mine')".into());
+                }
+                assert_eq!(app.script.doc.assistant_write("print('for A')", None, true), Ok(crate::script::Write::Beside));
+                if asked {
+                    app.script_act(Act { use_beside: true, ..Default::default() });
+                    assert_eq!(app.script.ask, Some(Ask::Beside));
+                }
+                let there = if example {
+                    app.script_act(Act { example: Some(0), ..Default::default() });
+                    if asked {
+                        app.script_act(Act { answer: Some(true), ..Default::default() });
+                    }
+                    EXAMPLES[0].1
+                } else {
+                    app.script_put("print('B')", "B", true);
+                    app.script.ask = None;
+                    "print('B')"
+                };
+                let mut h = crate::testui::Harness::new(900.0, 700.0);
+                h.frame(vec![], &mut |ui: &mut egui::Ui| {
+                    app.script_contents(ui, false);
+                });
+                assert!(h.find("Use It").is_none(), "nothing left to use: {:?}", h.labels());
+                app.script_act(Act { use_beside: true, ..Default::default() });
+                assert_eq!((app.script.doc.text.as_str(), &app.script.ask), (there, &None));
+            }
+        }
+    }
+
     /// A listed script is opened by its real file name, and saved back under it (#1175).
     #[test]
     fn a_listed_script_opens_by_its_real_name() {

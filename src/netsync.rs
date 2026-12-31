@@ -242,7 +242,8 @@ impl State {
     fn now_the_session(&mut self) {
         self.fresh = false;
         if self.tempo_st.0 == 0 {
-            self.tempo_st = Stamp(1, self.id);
+            // (whose tempo it is stays: copies that agreed on one go on agreeing)
+            self.tempo_st = Stamp(1, self.tempo_st.1);
             self.dirty = true;
         }
     }
@@ -491,9 +492,11 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
         };
         // (a copy that has played on its own a while is the session, not a newcomer: one that
         // joins later takes its tempo - not the other way round)
-        if peers.is_empty() && now.duration_since(started) > JOIN_WINDOW {
+        // (and so are copies that started together: still at the newcomers' stamp, they took the
+        // tempo of one that joined later - #1515)
+        if now.duration_since(started) > JOIN_WINDOW {
             let mut st = lock();
-            if st.fresh {
+            if st.fresh || st.tempo_st.0 == 0 {
                 st.now_the_session();
             }
         }
@@ -955,6 +958,31 @@ mod tests {
         assert!(wait(|| (b.state().tempo - 128.0).abs() < 1e-9), "the newcomer takes the session's tempo: {}", b.state().tempo);
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(a.state().tempo, 128.0, "the session keeps its tempo");
+    }
+
+    /// Copies started together, whose tempo nobody has touched, are the session too: one that joins
+    /// later takes their tempo, whatever its id - it switched them to its own about every other time
+    /// (#1515).
+    #[test]
+    fn a_copy_joining_copies_started_together_takes_their_tempo() {
+        let port = 11000 + (std::process::id() % 9000) as u16;
+        let start = |tempo: f64, id: u64| {
+            let n = NetSync::start(Arc::new(Readout::default()), port, true);
+            {
+                let mut st = n.state();
+                (st.id, st.tempo_st, st.run_st) = (id, Stamp(0, id), Stamp(0, id));
+                st.set_tempo(tempo);
+            }
+            n
+        };
+        let (a, b) = (start(128.0, 5), start(128.0, 6));
+        assert!(wait(|| a.state().peers == 1 && b.state().peers == 1), "they find each other");
+        std::thread::sleep(JOIN_WINDOW + Duration::from_millis(500));
+        let c = start(100.0, u64::MAX - 1);
+        assert!(wait(|| c.state().peers == 2 && a.state().peers == 2 && b.state().peers == 2), "the third finds them");
+        assert!(wait(|| c.state().tempo == 128.0), "it takes their tempo: {}", c.state().tempo);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!((a.state().tempo, b.state().tempo), (128.0, 128.0), "the session keeps its own");
     }
 
     /// Network Sync whose thread can't start says so in Settings (its state's error), instead

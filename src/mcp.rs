@@ -88,6 +88,29 @@ pub fn checked_args(name: &str, args: &Value) -> Result<Value, String> {
     Ok(a)
 }
 
+/// Setting `k` of `args`, a number that counts from 0 (a track, device, scene or clip), if one is
+/// given. One below 0 is refused: taken as none given, it changed the first device, or another clip
+/// (#1517).
+pub(crate) fn from_zero(args: &Value, k: &str) -> Result<Option<usize>, String> {
+    match args.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        // (a script's whole numbers may come as 2.0)
+        Some(v) => match v.as_u64().or_else(|| v.as_f64().filter(|f| *f >= 0.0 && f.fract() == 0.0).map(|f| f as u64)) {
+            Some(n) => Ok(Some(n as usize)),
+            None => Err(format!("{k} is {v}: it counts from 0")),
+        },
+    }
+}
+
+/// The Session clip (a scene) or the Arrangement clip `args` names; both at once are refused, as one of
+/// them would be passed over without a word (#1518).
+pub(crate) fn scene_or_clip(args: &Value) -> Result<(Option<usize>, Option<usize>), String> {
+    match (from_zero(args, "scene")?, from_zero(args, "clip")?) {
+        (Some(_), Some(_)) => Err("give a scene (a Session clip) or a clip number (an Arrangement clip), not both".into()),
+        which => Ok(which),
+    }
+}
+
 /// A name an assistant or a script gives a track or clip, if any: at most 256 characters.
 fn given_name(a: &Value) -> Result<Option<String>, String> {
     let n = a.get("name").and_then(Value::as_str);
@@ -275,7 +298,7 @@ impl Studio {
     }
 
     fn track(&self, args: &Value) -> Result<usize, String> {
-        let i = args.get("track").and_then(Value::as_u64).ok_or("give a track number (from set_info, 0 is the first)")? as usize;
+        let i = from_zero(args, "track")?.ok_or("give a track number (from set_info, 0 is the first)")?;
         if i < self.song.tracks.len() { Ok(i) } else { Err(format!("there is no track {i}: the Set has {}", self.song.tracks.len())) }
     }
 
@@ -468,7 +491,7 @@ impl Studio {
             }
             "set_device_control" => {
                 let ti = self.editable_track(a)?;
-                let di = a.get("device").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let di = from_zero(a, "device")?.unwrap_or(0);
                 let id = text("control").unwrap_or_default();
                 let v = f("value").ok_or("give a value")? as f32;
                 self.edit(|s| {
@@ -508,7 +531,10 @@ impl Studio {
                 let length_bars = finite("length_bars")?;
                 let cname = given_name(a)?.unwrap_or_else(|| "Clip".into());
                 let notes = parse_notes(a)?;
-                let scene = a.get("scene").and_then(Value::as_u64);
+                let scene = from_zero(a, "scene")?;
+                if scene.is_some() && at_bar.is_some() {
+                    return Err("give a scene (Session View) or a bar (Arrangement), not both".into());
+                }
                 self.edit(|s| {
                     // (in the Arrangement, bars as they are there)
                     let long = |bars: f64| at_bar.filter(|_| scene.is_none()).map_or(bars * s.bar_len(), |b| s.bar_beat(b.max(0.0) + bars) - s.bar_beat(b.max(0.0)));
@@ -517,7 +543,6 @@ impl Studio {
                     let count = c.notes.len();
                     match (scene, at_bar) {
                         (Some(sc), _) => {
-                            let sc = sc as usize;
                             while s.scenes.len() <= sc && s.scenes.len() < 256 {
                                 s.scenes.push(Scene::new(format!("{}", s.scenes.len() + 1)));
                             }
@@ -553,8 +578,7 @@ impl Studio {
             "set_clip" => {
                 // (a frozen track plays its render: its clips change only with Unfreeze - #709)
                 let ti = self.editable_track(a)?;
-                let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
-                let arr = a.get("clip").and_then(Value::as_u64).map(|v| v as usize);
+                let (scene, arr) = scene_or_clip(a)?;
                 // every number checked before anything changes
                 let finite = |k: &str| match f(k) {
                     Some(v) if !v.is_finite() => Err(format!("{k} must be a number")),
@@ -562,8 +586,9 @@ impl Studio {
                 };
                 let (gain, fin, fout, pan) = (finite("gain_db")?, finite("fade_in")?, finite("fade_out")?, finite("pan")?);
                 let cname = given_name(a)?;
-                if gain.is_none() && fin.is_none() && fout.is_none() && pan.is_none() && cname.is_none() {
-                    return Err("give what to change: name, gain_db, fade_in, fade_out or pan".into());
+                let active = a.get("active").and_then(Value::as_bool);
+                if gain.is_none() && fin.is_none() && fout.is_none() && pan.is_none() && cname.is_none() && active.is_none() {
+                    return Err("give what to change: name, active, gain_db, fade_in, fade_out or pan".into());
                 }
                 self.edit(|s| {
                     let t = &mut s.tracks[ti];
@@ -579,6 +604,11 @@ impl Studio {
                     if let Some(n) = cname {
                         c.name = n;
                         said.push(format!("named {}", c.name));
+                    }
+                    // (as the 0 key does: a deactivated clip doesn't play - #1521)
+                    if let Some(on) = active {
+                        c.active = on;
+                        said.push(if on { "activated" } else { "deactivated" }.into());
                     }
                     if let Some(g) = gain {
                         if !c.is_audio() {
@@ -676,7 +706,7 @@ impl Studio {
             }
             "reset_device" => {
                 let ti = self.editable_track(a)?;
-                let di = a.get("device").and_then(Value::as_u64).ok_or("give the device's number on the track")? as usize;
+                let di = from_zero(a, "device")?.ok_or("give the device's number on the track")?;
                 // (a look first: a device with nothing to reset, or at its defaults already, is
                 // not an edit and adds no undo step)
                 let mut probe = self.song.tracks[ti].devices.get(di).cloned().ok_or(format!("track {ti} has no device {di}"))?;
@@ -694,8 +724,8 @@ impl Studio {
             }
             "map_modulator" => {
                 let ti = self.editable_track(a)?;
-                let mi = a.get("modulator").and_then(Value::as_u64).ok_or("give the modulator's device number on the track")? as usize;
-                let di = a.get("device").and_then(Value::as_u64).map(|v| v as usize);
+                let mi = from_zero(a, "modulator")?.ok_or("give the modulator's device number on the track")?;
+                let di = from_zero(a, "device")?;
                 let ctl = text("control");
                 self.edit(|s| {
                     let t = &mut s.tracks[ti];
@@ -748,8 +778,7 @@ impl Studio {
                 // (nor its notes changed: #709)
                 let new = parse_notes(a)?;
                 let add = text("mode").is_some_and(|m| m.eq_ignore_ascii_case("add"));
-                let scene = a.get("scene").and_then(Value::as_u64).map(|v| v as usize);
-                let arr = a.get("clip").and_then(Value::as_u64).map(|v| v as usize);
+                let (scene, arr) = scene_or_clip(a)?;
                 // (held to 256 bars as add_clip does: 1e12 was taken - #495)
                 let bars = f("bars").filter(|b| b.is_finite() && *b >= 0.25).map(|b| b.min(256.0));
                 self.edit(|s| {
@@ -876,7 +905,7 @@ impl Tools for Studio {
             tool("undo", "Undo", "Undo the last change.", object(json!({}), &[]), Effect::Edits),
         ];
         let clip_note = json!({"type": "object", "properties": {"pitch": int("MIDI note, 60 = middle C"), "start": num("beats from the clip's start"), "length": num("beats"), "velocity": int("1-127")}, "required": ["pitch"]});
-        v.push(tool("set_clip", "Change a clip", "Change an existing clip: its name, an audio clip's gain (dB, -48..24), a steady pan (-1 left..1 right, as a flat Pan clip envelope), and an Arrangement audio clip's fades (fade_in and fade_out in beats, held within the clip and never overlapping). A Session clip by scene, an Arrangement clip by its number on the track (set_info lists them, with their fades).", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "name": string("its new name"), "gain_db": num("an audio clip's gain, -48..24 dB"), "pan": num("-1 (left) .. 1 (right)"), "fade_in": num("beats"), "fade_out": num("beats")}), &["track"]), Effect::Edits));
+        v.push(tool("set_clip", "Change a clip", "Change an existing clip: its name, whether it is active (a deactivated clip doesn't play), an audio clip's gain (dB, -48..24), a steady pan (-1 left..1 right, as a flat Pan clip envelope), and an Arrangement audio clip's fades (fade_in and fade_out in beats, held within the clip and never overlapping). A Session clip by scene, an Arrangement clip by its number on the track (set_info lists them, with their fades).", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "name": string("its new name"), "active": {"type": "boolean", "description": "false deactivates the clip, true activates it again"}, "gain_db": num("an audio clip's gain, -48..24 dB"), "pan": num("-1 (left) .. 1 (right)"), "fade_in": num("beats"), "fade_out": num("beats")}), &["track"]), Effect::Edits));
         v.push(tool("set_clip_notes", "Write a clip's notes", "Replace (or add to, with mode \"add\") the notes of an existing MIDI clip: a Session clip by scene, or an Arrangement clip by its number on the track (set_info lists them in order). bars changes the clip's length.", object(json!({"track": int("track number"), "scene": int("a Session scene"), "clip": int("an Arrangement clip of the track, from 0"), "notes": {"type": "array", "items": clip_note}, "mode": choice("replace (default) or add", &["replace", "add"]), "bars": num("the clip's new length in bars")}), &["track", "notes"]), Effect::Edits));
         if self.live {
             v.push(tool("live_state", "What is playing now", "The live state of the open Set: playing or not, the position (bar and beat), tempo, loop, recording, the selected track and clip, which Session clip each track plays or has queued, each track's level, and whether the Set has unsaved changes.", object(json!({}), &[]), Effect::ReadOnly));

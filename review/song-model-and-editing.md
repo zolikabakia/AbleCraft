@@ -16,10 +16,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Use `crate::model::clip_end(c)` in both, and in the note lengths that Seed and Stacks cut at `c.length`.
 
-### - [ ] 1543. A recording is thrown away when its track has a very long name (High)
+### - [x] 1543. A recording is thrown away when its track has a very long name (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:00 UTC. `safe_file_name` keeps at most 120 bytes, cut between letters: takes, freezes, stems, slices and exports all name their files with it
+- **To verify:** `app::recording_tests::a_take_on_a_track_with_a_long_name_is_written`
 
 `src/editops.rs:602`: `safe_file_name` keeps the whole name, and `take_to_clip` (src/app.rs:7887) adds ' Take', an id and a time to it, so the file name can pass the 255 characters (255 bytes on Linux) a file system allows. The write then fails and the take is dropped. Freeze, Bounce, Slice, Consolidate and Separate Stems use the same function and fail the same way. Example: Give an audio track a name of 240 letters (Rename has no limit, and names from files are kept up to 256), or on Linux one of 85 Japanese characters, which is 255 bytes. Record a take on it and press Stop. `write_render` fails because the name is too long, `take_to_clip` shows "Couldn't save the recording" and returns None, and `place_audio_takes` goes on to the next take. The recorded audio was held only in memory and is lost.
 

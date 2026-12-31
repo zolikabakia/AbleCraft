@@ -626,8 +626,10 @@ impl Doc {
         }
     }
 
-    /// The whole text replaced (a saved script opened): nobody's lines.
+    /// The whole text replaced (a saved script opened): nobody's lines. (An assistant's version put
+    /// beside was for the script before: Use It put it over this one - #1519.)
     pub fn replace(&mut self, text: &str) {
+        self.proposal = None;
         self.text = text.to_string();
         self.authors = vec![None; line_count(text)];
         self.version += 1;

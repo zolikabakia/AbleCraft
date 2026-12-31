@@ -155,10 +155,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** After each click make an edit and undo it, and check that the view stays; add a wheel case.
 
-### - [ ] 1519. An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script (Medium)
+### - [x] 1519. An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:00 UTC. An assistant's version put beside a script goes when another script is opened
+- **To verify:** `scripteditor::tests::a_version_put_beside_goes_with_its_script`
 
 `src/script.rs:630`: `Doc::replace`, which opens an example or a saved script, leaves `proposal` set, and no question is asked because the newly opened script counts as saved. Save then writes it over that script's file, also without asking, as the name is its own. Example: While script A is open, an assistant sends `script_write {mode: "beside"}`. The person opens saved script B; the panel still offers "An AI assistant's version, put beside yours". They click Use It, then Save: B's text is replaced by the version meant for A, in the editor and in B's file, with no question.
 
@@ -191,10 +193,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep the grab offset and change nothing until the pointer has moved, as the fade handle does with its 2 px.
 
-### - [ ] 1553. An audio recording is lost for good when its file can't be written (High)
+### - [x] 1553. An audio recording is lost for good when its file can't be written (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:00 UTC. A take that can't be written beside the Set goes into AbleCraft's own Recorded folder, and is said to; when that fails too the clip keeps the sound, it is tried again every half minute and at each save, and saving, closing and opening another Set say that a recording has no file yet
+- **To verify:** `app::recording_tests::a_take_whose_file_cannot_be_written_is_kept`
 
 `src/app.rs:7844`: `take_to_clip` gets the take after it has already been removed from the engine; if `write_render` fails it shows a notice and returns `None`, and every caller then drops the audio. A take that is written but can't be read back (`load_audio(..).ok()?`) vanishes without any notice. Example: The Set lies on a USB stick that is full or was pulled out. Record a five-minute vocal and press Stop: "Couldn't save the recording" appears, no clip is made, and the audio is gone although the computer's own disk had room.
 
@@ -220,10 +224,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Copy each track's `no_stop[s]` to `no_stop[s + 1]`.
 
-### - [ ] 1556. Capture MIDI can throw away a long held note and everything before it, although the playing never paused (Medium)
+### - [x] 1556. Capture MIDI can throw away a long held note and everything before it, although the playing never paused (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:00 UTC. The pause that ends what Capture MIDI takes is counted from where the last of the notes before it ends
+- **To verify:** `app::recording_tests::capture_midi_keeps_a_note_held_under_a_short_one`
 
 `src/app.rs:2686`: The phrase cut measures the gap from the end of the note that started just before, not from the latest end of any note so far. Example: In 4/4, hold a bass note for four bars, tap a short note in bar 1 and play the next note in bar 4. The gap from the tapped note is over two bars, so the captured clip begins at the bar 4 note and the bass note is missing.
 
@@ -256,10 +262,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use `crate::model::clip_end(nc)`.
 
-### - [ ] 1560. The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on (Low)
+### - [x] 1560. The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:00 UTC. Morph is drawn as working in the Vowel type too
+- **To verify:** `effect_tests::morph_is_idle_only_where_it_does_nothing`
 
 `src/device_modes.rs:46`: In Vowel, Morph picks the vowel (`vowel_formants(morph, f)` in fx.rs:614). `idle` only knows type 4. Example: Add an Auto Filter and set Filter Type to Vowel. Morph is drawn grey with "Does nothing right now: Only with the Morph filter type", yet turning it changes the vowel heard and the curve shown.
 

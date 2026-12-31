@@ -61,7 +61,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
-- #1560 (Low): The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on
+- #1560 (Low - fixed, not yet verified): The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on
 
 ## 1. CI workflows (2 Low)
 
@@ -103,7 +103,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** one sandboxed script engine behind both the window and the assistant's tools: one undo step, a trial run, limits
 
 - #1045 (Low - fixed, not yet verified): a Script window where the person and the AI write and run the same scripts
-- #1519 (Medium): An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script
+- #1519 (Medium - fixed, not yet verified): An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script
 
 ## 70. Audio devices that go away or change (4 Medium)
 
@@ -135,7 +135,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1471 (Medium - fixed, not yet verified): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
 - #1495 (Low - fixed, not yet verified): A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track
 - #1496 (Low - fixed, not yet verified): looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads
-- #1504 (High): Audio clips jump or crackle when the tempo changes while they play
+- #1504 (High - fixed, not yet verified): Audio clips jump or crackle when the tempo changes while they play
 - #1544 (Medium - fixed, not yet verified): Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation
 
 ## 88. Checks that measure or pass on nothing (1 Low)
@@ -148,7 +148,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Count all of a run's time; versions can't be from another run.
 
-- #1493 (Medium): A script's app.reset_device compares the saved default with the plug-in patch the Set last knew, not the one running (the gap left by #1419: the menu, the title bar and the assistants' tool take the running patch first)
+- #1493 (Medium - fixed, not yet verified): A script's app.reset_device compares the saved default with the plug-in patch the Set last knew, not the one running (the gap left by #1419: the menu, the title bar and the assistants' tool take the running patch first)
 
 ## 79. Files keep everything and say what is missing (2 High)
 
@@ -176,42 +176,42 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1501 (High): Deleting (or moving to another track or rack) a MIDI effect while it holds notes leaves those notes sounding until Stop
-- #1502 (Medium): Adding or switching on a timed MIDI effect while a key or clip note is down makes that note hang
-- #1510 (Medium): A note-off for a note the instrument never received can cut another held note of the same pitch
-- #1526 (Medium): Notes on a Multi Sampler can hang after the device or its track stops running while the sustain pedal is down
+- #1501 (High - fixed, not yet verified): Deleting (or moving to another track or rack) a MIDI effect while it holds notes leaves those notes sounding until Stop
+- #1502 (Medium - fixed, not yet verified): Adding or switching on a timed MIDI effect while a key or clip note is down makes that note hang
+- #1510 (Medium - fixed, not yet verified): A note-off for a note the instrument never received can cut another held note of the same pitch
+- #1526 (Medium - fixed, not yet verified): Notes on a Multi Sampler can hang after the device or its track stops running while the sustain pedal is down
 
 ## 71. Per-block work and modulation (2 Medium, 1 Low)
 
 **Shared fix:** No allocation per block.
 
-- #1503 (Medium): Deleting a track that keys a sidechain leaves the listening device keyed for good by the deleted track's last 64 samples
-- #1508 (Medium): A deactivated clip still moves the track's controls and bends its notes
-- #1513 (Low): After Reset to Defaults (or its Undo) on a hosted plug-in, a control under automation can go back to the old patch's value
+- #1503 (Medium - fixed, not yet verified): Deleting a track that keys a sidechain leaves the listening device keyed for good by the deleted track's last 64 samples
+- #1508 (Medium - fixed, not yet verified): A deactivated clip still moves the track's controls and bends its notes
+- #1513 (Low - fixed, not yet verified): After Reset to Defaults (or its Undo) on a hosted plug-in, a control under automation can go back to the old patch's value
 
 ## 101. Track Delay (1 High, 2 Medium)
 
 **Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
 
-- #1505 (High): One track with a negative Track Delay puts every return and every grouped track out of time with the rest
-- #1506 (Medium): With a negative Track Delay in the Set, the metronome runs ahead of the music
-- #1507 (Medium): An export or stem of a Set with a negative Track Delay starts with silence and loses the same length at its end
+- #1505 (High - fixed, not yet verified): One track with a negative Track Delay puts every return and every grouped track out of time with the rest
+- #1506 (Medium - fixed, not yet verified): With a negative Track Delay in the Set, the metronome runs ahead of the music
+- #1507 (Medium - fixed, not yet verified): An export or stem of a Set with a negative Track Delay starts with silence and loses the same length at its end
 
 ## 97. Effects: held sound, tails and stereo (1 High, 3 Medium, 1 Low)
 
 **Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
 
-- #1509 (Low): Switching Hi-Quality off cuts the ringing of an effect that doesn't report a tail
-- #1538 (Medium): Dense grain textures pulse in level instead of sounding steady once a voice wants more grains than its share of the pool
-- #1539 (High): With Lookahead on (the default), the Saturating Limiter clicks 3 ms before a loud hit
-- #1541 (Medium): Turning or automating Delay on the Stereo Widener crackles while sound plays
-- #1542 (Medium): Stutter Repeat never repeats anything when Interval is no longer than Grid
+- #1509 (Low - fixed, not yet verified): Switching Hi-Quality off cuts the ringing of an effect that doesn't report a tail
+- #1538 (Medium - fixed, not yet verified): Dense grain textures pulse in level instead of sounding steady once a voice wants more grains than its share of the pool
+- #1539 (High - fixed, not yet verified): With Lookahead on (the default), the Saturating Limiter clicks 3 ms before a loud hit
+- #1541 (Medium - fixed, not yet verified): Turning or automating Delay on the Stereo Widener crackles while sound plays
+- #1542 (Medium - fixed, not yet verified): Stutter Repeat never repeats anything when Interval is no longer than Grid
 
 ## 66. Session launch, stop and recording state (2 Medium, 1 Low)
 
 **Shared fix:** Launches, stops and Set changes finish what is running first.
 
-- #1511 (Medium): A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts
+- #1511 (Medium - fixed, not yet verified): A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts
 - #1555 (Low): A duplicated scene stops tracks that the original scene leaves playing
 - #1557 (Medium): Pasting a clip in the Arrangement while the song plays makes playback jump
 
@@ -219,7 +219,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
-- #1512 (Medium): With the metronome off, a count-in clicks once too often, on the first beat of the recording
+- #1512 (Medium - fixed, not yet verified): With the metronome off, a count-in clicks once too often, on the first beat of the recording
 
 ## 102. MIDI ports on Linux (2 Medium)
 
@@ -232,18 +232,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Compare positions in a unit both sides share.
 
-- #1515 (Medium): A copy that joins Network Sync can still switch a running session to its own tempo when the session's copies started at about the same time (#601 again)
+- #1515 (Medium - fixed, not yet verified): A copy that joins Network Sync can still switch a running session to its own tempo when the session's copies started at about the same time (#601 again)
 
 ## 103. Assistant and script requests (3 Medium, 3 Low)
 
 **Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
 
-- #1516 (Medium): A click meant for one assistant request can allow the next one, which the person never read
-- #1517 (Medium): A negative number from an assistant or script is taken as "not given", so the wrong thing is changed without an error
-- #1518 (Medium): When an assistant gives both a scene and an Arrangement clip number, the Session clip is changed and the clip number is ignored without a word
-- #1520 (Low): Misspelt or wrongly typed settings are still ignored for two tools, so #1076's fix is incomplete
-- #1521 (Low): Launching a deactivated clip tells the assistant to do something it can't
-- #1524 (Low): The control server's access token is written to the log
+- #1516 (Medium - fixed, not yet verified): A click meant for one assistant request can allow the next one, which the person never read
+- #1517 (Medium - fixed, not yet verified): A negative number from an assistant or script is taken as "not given", so the wrong thing is changed without an error
+- #1518 (Medium - fixed, not yet verified): When an assistant gives both a scene and an Arrangement clip number, the Session clip is changed and the clip number is ignored without a word
+- #1520 (Low - fixed, not yet verified): Misspelt or wrongly typed settings are still ignored for two tools, so #1076's fix is incomplete
+- #1521 (Low - fixed, not yet verified): Launching a deactivated clip tells the assistant to do something it can't
+- #1524 (Low - fixed, not yet verified): The control server's access token is written to the log
 
 ## 96. Live Sets, racks and presets come in whole (3 Medium, 3 Low)
 
@@ -274,7 +274,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1537 (High): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
+- #1537 (High - fixed, not yet verified): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
 
 ## 85. Note, envelope and marker editing (3 Medium, 1 Low)
 
@@ -289,9 +289,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
-- #1543 (High): A recording is thrown away when its track has a very long name
-- #1553 (High): An audio recording is lost for good when its file can't be written
-- #1556 (Medium): Capture MIDI can throw away a long held note and everything before it, although the playing never paused
+- #1543 (High - fixed, not yet verified): A recording is thrown away when its track has a very long name
+- #1553 (High - fixed, not yet verified): An audio recording is lost for good when its file can't be written
+- #1556 (Medium - fixed, not yet verified): Capture MIDI can throw away a long held note and everything before it, although the playing never paused
 
 ## 84. Selection, clipboard and paste (3 Medium)
 

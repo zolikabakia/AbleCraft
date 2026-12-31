@@ -32,6 +32,11 @@ pub struct Control {
     next_capture: u64,
 }
 
+/// What the log says of where the token comes from (`ControlOptions::token_notice`): never the token.
+fn log_notice(notice: &str, token: &str) -> String {
+    if notice.contains(token) { "a control token was made for this run (printed where AbleCraft was started)".into() } else { notice.into() }
+}
+
 /// Starts the server when a port was given (`--control`, else `ABLECRAFT_CONTROL_PORT`).
 pub fn start(ctx: &egui::Context, port_flag: Option<u16>) -> Option<Control> {
     let flags = ControlOptions { port: port_flag, ..Default::default() };
@@ -50,7 +55,15 @@ pub fn start(ctx: &egui::Context, port_flag: Option<u16>) -> Option<Control> {
             return None;
         }
     };
-    log::info!("ablecraft: {}", options.token_notice(&token));
+    // (a token made here is for whoever started AbleCraft to read, and lets any program on this
+    // computer drive it: never in the log, which is kept in a file and sent with bug reports - #1524)
+    let notice = options.token_notice(&token);
+    let logged = log_notice(&notice, &token);
+    if logged != notice {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "ablecraft: {notice}");
+    }
+    log::info!("ablecraft: {logged}");
     match server::listen(port, token, WindowHost::of(ctx)) {
         Ok((requests, listening)) => {
             log::info!("ablecraft: control server listening on {}", listening.addr);
@@ -179,6 +192,24 @@ mod command_answer_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The token AbleCraft makes itself is said to whoever started it, not in the log, which is kept
+    /// in a file and sent along with bug reports (#1524). The whole start is run: what it logs goes
+    /// through `log_notice` alone.
+    #[test]
+    fn the_token_made_here_is_not_logged() {
+        let options = ControlOptions { port: Some(0), ..Default::default() };
+        let token = options.server_token().unwrap();
+        assert!(token.len() >= 16);
+        let notice = options.token_notice(&token);
+        assert!(notice.contains(&token), "{notice}");
+        let logged = log_notice(&notice, &token);
+        assert!(!logged.contains(&token) && logged.contains("token"), "{logged}");
+        assert_eq!(log_notice("the token is ABLECRAFT_CONTROL_TOKEN's", &token), "the token is ABLECRAFT_CONTROL_TOKEN's");
+        let start = include_str!("control.rs").split("pub fn start(").nth(1).unwrap().split("\n}").next().unwrap();
+        let logs: Vec<&str> = start.lines().filter(|l| l.contains("log::") && (l.contains("token") || l.contains("notice") || l.contains("logged"))).map(str::trim).collect();
+        assert_eq!(logs, ["log::warn!(\"ablecraft: control token: {e}\");", "log::info!(\"ablecraft: {logged}\");"]);
+    }
 
     /// Pictures are written only inside AbleCraft's Automation folder.
     #[test]

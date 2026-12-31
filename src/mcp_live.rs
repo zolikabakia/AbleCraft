@@ -695,6 +695,8 @@ pub struct McpState {
     pub asked_attention: bool,
     /// The window's context, for the actions run_command runs.
     pub ctx: Option<egui::Context>,
+    /// The question the Allow window shows (when it was asked) and since when, in the window's time.
+    shown: Option<(Instant, f64)>,
 }
 
 /// What an assistant's call set going: the transport playing or not, or a track (by id) to play
@@ -1140,7 +1142,9 @@ impl App {
         if name != "wait_for_change" {
             return None;
         }
-        Some(self.mcp_allowed(&name, &args).map(|_| args.get("seconds").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(10.0).clamp(1.0, 30.0)))
+        // (its settings checked as every tool's are: misspelt, the wait was 10 s without a word - #1520)
+        let checked = self.mcp_allowed(&name, &args).and_then(|_| crate::mcp::checked_args(&name, &args));
+        Some(checked.map(|args| args.get("seconds").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(10.0).clamp(1.0, 30.0)))
     }
 
     /// What the engine is set to do: play or not, and each track's clip - the one queued to
@@ -1301,8 +1305,10 @@ impl App {
             "wait_for_change" => Err("send wait_for_change on its own, not in a batch: it answers at the person's next change".into()),
             "launch" => {
                 let action = args.get("action").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
-                let track = args.get("track").and_then(Value::as_u64).map(|v| v as usize);
-                let scene = args.get("scene").and_then(Value::as_u64).map(|v| v as usize);
+                let (track, scene) = match (crate::mcp::from_zero(args, "track"), crate::mcp::from_zero(args, "scene")) {
+                    (Ok(t), Ok(s)) => (t, s),
+                    (Err(e), _) | (_, Err(e)) => return Some(Err(e)),
+                };
                 let n = self.song.tracks.len();
                 let ns = self.song.scenes.len();
                 match action.as_str() {
@@ -1311,7 +1317,7 @@ impl App {
                             let (name, uid) = (self.song.tracks[t].name.clone(), self.song.tracks[t].uid);
                             match self.song.tracks[t].slots.get(sc).and_then(Option::as_ref).map(|c| c.active) {
                                 // (said as it is: "Launched" for silence - #1430)
-                                Some(false) => Err(format!("the clip of {name} in scene {sc} is deactivated, so it doesn't play: activate it first (set_clip)")),
+                                Some(false) => Err(format!("the clip of {name} in scene {sc} is deactivated, so it doesn't play: activate it first (set_clip with active: true)")),
                                 Some(true) => {
                                     let stops = self.engine.lock().toggles_off(uid, sc);
                                     self.launch_clip(t, sc);
@@ -1391,14 +1397,15 @@ impl App {
                 };
                 let n = self.song.tracks.len();
                 let ns = self.song.scenes.len();
-                let track = args.get("track").and_then(Value::as_u64).map(|v| v as usize);
-                let scene = args.get("scene").and_then(Value::as_u64).map(|v| v as usize);
-                let clip = args.get("clip").and_then(Value::as_u64).map(|v| v as usize);
+                let (track, (scene, clip)) = match (crate::mcp::from_zero(args, "track"), crate::mcp::scene_or_clip(args)) {
+                    (Ok(t), Ok(c)) => (t, c),
+                    (Err(e), _) | (_, Err(e)) => return Some(Err(e)),
+                };
                 match (track, scene, clip) {
                     (Some(t), _, _) if t >= n => return Some(Err(format!("there is no track {t}: the Set has {n}"))),
                     (_, Some(sc), _) if sc >= ns => return Some(Err(format!("there is no scene {sc}: the Set has {ns}"))),
                     (None, _, Some(_)) => return Some(Err("a clip number needs its track (the track's Arrangement clips, in order)".into())),
-                    (Some(_), Some(_), Some(_)) => return Some(Err("give a scene (a Session clip) or a clip number (an Arrangement clip), not both".into())),
+
                     (Some(t), None, Some(k)) if k >= self.song.tracks[t].arrangement.len() => return Some(Err(format!("track {t} has no Arrangement clip {k}"))),
                     _ => {}
                 }
@@ -1596,7 +1603,7 @@ impl App {
         let Some(p) = self.mcp.pending.front() else {
             return;
         };
-        let what = p.what.clone();
+        let (what, asked_at) = (p.what.clone(), p.at);
         let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).as_secs();
         let more = self.mcp.pending.len() - 1;
         let when = format!("{} Declined in {left} s if you don't answer.{}", undo_note(&p.msg), if more > 0 { format!(" ({more} more waiting)") } else { String::new() });
@@ -1617,7 +1624,18 @@ impl App {
                 &mut choice,
             );
         });
-        if choice > 0 {
+        // (the next request comes up with its buttons where the last one's were, answered or out of
+        // time: a click meant for that one allowed this, which nobody had read. A click counts only
+        // once the question has stood there for half a second - #1516)
+        let now = ctx.input(|i| i.time);
+        let since = match self.mcp.shown {
+            Some((id, since)) if id == asked_at => since,
+            _ => {
+                self.mcp.shown = Some((asked_at, now));
+                now
+            }
+        };
+        if choice > 0 && now - since >= 0.5 {
             self.mcp_decide(choice - 1);
         }
     }
@@ -1742,6 +1760,17 @@ impl App {
                 self.mcp_log(format!("{}  refused: {why}", describe_call(&name, &args)));
                 return Some(tool_error(m, &why));
             }
+            // (every tool's settings checked against its listing, also the ones answered here
+            // without the server's own check - #1076 - Undo's too: "steps: 5" undid one and said
+            // "Undone." - #1520; a tool AbleCraft doesn't have is the server's to refuse)
+            let args = match crate::mcp::checked_args(&name, &args) {
+                Ok(a) => a,
+                Err(why) if crate::mcp::tool_level(&name).is_some() => {
+                    self.mcp_log(format!("{}  failed: {why}", describe_call(&name, &args)));
+                    return Some(tool_error(m, &why));
+                }
+                Err(_) => args,
+            };
             // undo is the app's own, so it steps back through the person's changes too
             if name == "undo" {
                 // (through the history's one door: an edit not yet kept is kept as a step and
@@ -1754,17 +1783,6 @@ impl App {
                 self.mcp_log(format!("{}  {text}", describe_call(&name, &args)));
                 return Some(json!({"jsonrpc": "2.0", "id": m.get("id").cloned().unwrap_or(Value::Null), "result": text_result(text, err)}));
             }
-            // (every tool's settings checked against its listing, also the ones answered here
-            // without the server's own check - #1076; a tool AbleCraft doesn't have is the
-            // server's to refuse)
-            let args = match crate::mcp::checked_args(&name, &args) {
-                Ok(a) => a,
-                Err(why) if crate::mcp::tool_level(&name).is_some() => {
-                    self.mcp_log(format!("{}  failed: {why}", describe_call(&name, &args)));
-                    return Some(tool_error(m, &why));
-                }
-                Err(_) => args,
-            };
             if let Some(r) = self.mcp_live_tool(&name, &args) {
                 let id = m.get("id").cloned().unwrap_or(Value::Null);
                 self.mcp_log(match &r {
@@ -2166,6 +2184,176 @@ mod tests {
                 // (nor does it wait in the Arrangement for the next Delete there)
                 assert!(app.arr_sel.is_none() && app.sel_locator.is_none() && app.sel.multi().is_empty(), "{what} is let go");
             }
+        }
+    }
+
+    /// A tool called over MCP: whether it answered with an error, and what it said.
+    fn tool(app: &mut App, name: &str, args: Value) -> (bool, String) {
+        let said = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap().to_string();
+        (said.contains("\"isError\":true"), said)
+    }
+
+    /// An assistant allowed everything in a Set with one track: an LFO moving a reverb, a clip in
+    /// scene 0 and two in the Arrangement.
+    fn assisted() -> App {
+        let mut app = App::for_tests();
+        (app.prefs.mcp_level, app.prefs.mcp_confirm) = (3, false);
+        app.mcp.ctx = Some(egui::Context::default());
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        app.song.fix();
+        let devs: Vec<crate::model::Device> = ["subtractive_synth", "room_reverb", "mod_lfo"].iter().map(|k| app.song.device(k).unwrap()).collect();
+        let clip = |n: &str| crate::model::Clip::midi(n, [0, 0, 0], 4.0);
+        let tr = &mut app.song.tracks[t];
+        tr.devices = devs;
+        tr.devices[2].mod_target = Some((tr.devices[1].uid, 0));
+        tr.slots[0] = Some(clip("session"));
+        tr.arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, clip("one")), crate::model::ArrClip::new(8.0, 4.0, clip("two"))];
+        app.song.fix();
+        app.changed();
+        app.finish_edit();
+        app
+    }
+
+    /// A number below 0 where one counts from 0 is refused by every tool: taken as not given, it
+    /// changed the first device, unmapped the modulator, or put the clip somewhere else (#1517).
+    #[test]
+    fn a_number_below_zero_is_refused() {
+        let mut app = assisted();
+        let set = |app: &App| serde_json::to_string(&app.song).unwrap();
+        let was = (set(&app), app.sel.track(), app.sel.clip());
+        for (name, args) in [
+            ("set_device_control", json!({"track": 0, "device": -1, "control": "decay", "value": 1.0})),
+            ("set_device_control", json!({"track": -1, "device": 0, "control": "decay", "value": 1.0})),
+            ("map_modulator", json!({"track": 0, "modulator": 2, "device": -1, "control": "decay"})),
+            ("map_modulator", json!({"track": 0, "modulator": -1, "device": 1, "control": "decay"})),
+            ("reset_device", json!({"track": 0, "device": -1})),
+            ("add_clip", json!({"track": 0, "scene": -1, "bar": 4})),
+            ("add_clip", json!({"track": 0, "scene": -1})),
+            ("set_clip", json!({"track": 0, "scene": -1, "clip": 0, "name": "X"})),
+            ("set_clip", json!({"track": 0, "scene": 0, "clip": -1, "name": "X"})),
+            ("set_clip_notes", json!({"track": 0, "scene": 0, "clip": -1, "notes": [{"pitch": 60, "start": 0}]})),
+            ("launch", json!({"action": "clip", "track": 0, "scene": -1})),
+            ("launch", json!({"action": "stop_track", "track": -1})),
+            ("select", json!({"track": 0, "scene": -1})),
+            ("select", json!({"track": 0, "clip": -1})),
+            ("select", json!({"track": -1})),
+        ] {
+            let (err, said) = tool(&mut app, name, args.clone());
+            assert!(err && said.contains("counts from 0"), "{name} {args}: {said}");
+            assert!((set(&app), app.sel.track(), app.sel.clip()) == was, "{name} {args} changed nothing");
+        }
+        // (left out is still left out, and a script's 2.0 is 2)
+        assert!(!tool(&mut app, "map_modulator", json!({"track": 0, "modulator": 2})).0);
+        assert!(app.song.tracks[0].devices[2].mod_target.is_none());
+        assert_eq!((crate::mcp::from_zero(&json!({"a": 2.0}), "a"), crate::mcp::from_zero(&json!({}), "a")), (Ok(Some(2)), Ok(None)));
+    }
+
+    /// A scene and an Arrangement clip (or bar) in one call are refused, not one of them passed over
+    /// without a word (#1518).
+    #[test]
+    fn a_scene_and_an_arrangement_clip_at_once_are_refused() {
+        let mut app = assisted();
+        let was = serde_json::to_string(&app.song).unwrap();
+        for (name, args) in [
+            ("set_clip_notes", json!({"track": 0, "scene": 0, "clip": 1, "notes": [{"pitch": 60, "start": 0}]})),
+            ("set_clip", json!({"track": 0, "scene": 0, "clip": 1, "name": "X"})),
+            ("add_clip", json!({"track": 0, "scene": 1, "bar": 4, "name": "X"})),
+            ("select", json!({"track": 0, "scene": 0, "clip": 1})),
+        ] {
+            let (err, said) = tool(&mut app, name, args);
+            assert!(err && said.contains("not both"), "{name}: {said}");
+            assert_eq!(serde_json::to_string(&app.song).unwrap(), was, "{name}");
+        }
+        assert!(!tool(&mut app, "set_clip", json!({"track": 0, "clip": 1, "name": "X"})).0);
+        assert_eq!(app.song.tracks[0].arrangement[1].clip.name, "X");
+    }
+
+    /// Undo's and wait_for_change's settings are checked as every tool's are: "steps: 5" undid one
+    /// step and said it was done, a misspelt "seconds" waited 10 s (#1520).
+    #[test]
+    fn undo_and_waiting_check_their_settings() {
+        let mut app = assisted();
+        assert!(!tool(&mut app, "set_clip", json!({"track": 0, "clip": 1, "name": "X"})).0);
+        app.finish_edit();
+        let (err, said) = tool(&mut app, "undo", json!({"steps": 5}));
+        assert!(err && said.contains("steps"), "{said}");
+        assert_eq!(app.song.tracks[0].arrangement[1].clip.name, "X", "nothing undone");
+        assert!(!tool(&mut app, "undo", json!({})).0);
+        assert_eq!(app.song.tracks[0].arrangement[1].clip.name, "two");
+        for (args, right) in [(json!({"second": 30}), false), (json!({"seconds": "30"}), false), (json!({"seconds": 30}), true), (json!({}), true)] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.mcp_take(McpRequest { msg: json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "wait_for_change", "arguments": args}}), reply: tx, at: Instant::now() });
+            let said = rx.try_recv().ok().flatten().map(|v| v.to_string());
+            assert_eq!(said.is_none(), right, "{args}: {said:?}");
+            assert!(said.is_none_or(|s| s.contains("\"isError\":true") && s.contains("second")));
+        }
+    }
+
+    /// What a refused launch tells the assistant to do works: set_clip activates the clip (#1521).
+    #[test]
+    fn a_deactivated_clip_can_be_activated() {
+        let mut app = assisted();
+        assert!(!tool(&mut app, "set_clip", json!({"track": 0, "scene": 0, "active": false})).0);
+        assert!(!app.song.tracks[0].slots[0].as_ref().unwrap().active);
+        let launch = json!({"action": "clip", "track": 0, "scene": 0});
+        let (err, said) = tool(&mut app, "launch", launch.clone());
+        assert!(err && said.contains("set_clip with active: true"), "{said}");
+        let (err, said) = tool(&mut app, "set_clip", json!({"track": 0, "scene": 0, "active": true}));
+        assert!(!err && said.contains("activated"), "{said}");
+        assert!(!tool(&mut app, "launch", launch).0);
+        assert!(!tool(&mut app, "set_clip", json!({"track": 0, "clip": 1, "active": false})).0);
+        assert!(!app.song.tracks[0].arrangement[1].clip.active);
+    }
+
+    /// A click counts for the question that was on screen: when the next one comes up in its place -
+    /// the first answered, or out of time - a second click there allowed what nobody had read (#1516).
+    #[test]
+    fn a_double_click_allows_one_request_only() {
+        for (late, answer) in [(false, "Allow"), (false, "Deny"), (true, "Allow")] {
+            let mut app = assisted();
+            app.prefs.mcp_confirm = true;
+            let ask = |app: &mut App, name: &str, at: Instant| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                app.mcp_take(McpRequest { msg: json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "set_clip", "arguments": {"track": 0, "clip": 0, "name": name}}}), reply: tx, at });
+                rx
+            };
+            // (about to run out of time, or not)
+            let first = if late { Instant::now() - CONFIRM_TIMEOUT + Duration::from_secs(1) } else { Instant::now() };
+            let _one = ask(&mut app, "First", first);
+            let _two = ask(&mut app, "Second", Instant::now());
+            let mut h = crate::testui::Harness::new(1200.0, 900.0);
+            let draw = |app: &mut App, h: &mut crate::testui::Harness, events: Vec<egui::Event>| h.frame(events, &mut |ui: &mut egui::Ui| app.mcp_confirm_window(&ui.ctx().clone()));
+            // (0.05 s a frame: there long enough to be read)
+            for _ in 0..12 {
+                draw(&mut app, &mut h, vec![]);
+            }
+            // (where the answer's button is now)
+            let click = |app: &mut App, h: &mut crate::testui::Harness| {
+                let at = h.find(answer).unwrap_or_else(|| panic!("{:?}", h.labels())).center();
+                draw(app, h, vec![egui::Event::PointerMoved(at), crate::testui::button(at, true)]);
+                draw(app, h, vec![crate::testui::button(at, false)]);
+            };
+            if late {
+                // its time runs out just before the click
+                std::thread::sleep(Duration::from_millis(1_100));
+                app.mcp_logic(&h.ctx.clone());
+                assert_eq!(app.mcp.pending.len(), 1);
+                draw(&mut app, &mut h, vec![]);
+            } else {
+                click(&mut app, &mut h);
+                assert_eq!(app.mcp.pending.len(), 1, "the first is answered");
+                assert_eq!(app.song.tracks[0].arrangement[0].clip.name, if answer == "Allow" { "First" } else { "one" });
+            }
+            click(&mut app, &mut h);
+            assert_eq!(app.mcp.pending.len(), 1, "late {late}, {answer}: the second still asks");
+            assert_ne!(app.song.tracks[0].arrangement[0].clip.name, "Second");
+            for _ in 0..12 {
+                draw(&mut app, &mut h, vec![]);
+            }
+            click(&mut app, &mut h);
+            assert!(app.mcp.pending.is_empty(), "and is answered once read");
+            assert_eq!(app.song.tracks[0].arrangement[0].clip.name == "Second", answer == "Allow");
         }
     }
 

@@ -66,7 +66,7 @@ end
 ```
 
 - `app.info()` reads the Set (tracks numbered from 0, their devices and clips). `app.add_track{...}`,
-  `app.add_clip{...}`, `app.set_clip{...}` (a clip's name, gain, pan and fades), `app.set_mix{...}`
+  `app.add_clip{...}`, `app.set_clip{...}` (a clip's name, gain, pan and fades, and whether it is active), `app.set_mix{...}`
   and the rest change it; `app.command("edit.duplicate")` runs a menu action on what the script
   selected with `app.select{...}`. `print(...)` writes to the **Output** below the editor.
 - **Run** applies the script as **one undo step**: Ctrl+Z takes all of it back. If the script

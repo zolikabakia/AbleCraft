@@ -284,6 +284,9 @@ impl App {
                 return Err(said);
             }
         };
+        // (what the plug-ins are set to now, not when the Set last asked them: a patch picked in
+        // a plug-in's own window counted as the default, and reset_device did nothing - #1493)
+        self.keep_hosted_states();
         let mut studio = crate::mcp::Studio::live(PathBuf::new());
         studio.song = self.song.clone();
         // (picks made since the last frame are kept by identity first, as each frame does)

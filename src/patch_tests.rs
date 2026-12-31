@@ -326,6 +326,22 @@ fn reset_brings_back_the_saved_patch() {
     let said = app.mcp_handle(&call).unwrap().to_string();
     app.finish_edit();
     is(&app, "mine", &said);
+    // and a script's: it compared the default with the patch the Set last knew, not the one running,
+    // and changed nothing (#1493)
+    pick(&app, uid, b"fifth");
+    app.script.doc.replace(&format!("app.reset_device{{track = {t}, device = 0}}"));
+    app.script_start(false, crate::script::Author::Person).expect("it starts");
+    for _ in 0..100_000 {
+        if app.script.run.is_none() {
+            break;
+        }
+        app.script_slice();
+    }
+    app.finish_edit();
+    let said = format!("{:?}", app.script.result);
+    is(&app, "mine", &said);
+    app.undo();
+    is(&app, "fifth", "Undo of the script");
     crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = None);
 }
 

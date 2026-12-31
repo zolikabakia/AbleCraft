@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1447 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 80 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 75 | Nothing to verify yet |
+| Open, not fixed (here) | 43 | Nothing to verify yet |
 | Numbered findings | 1571 | 1447 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-31 the list holds 15 High, 65 Medium and 44 Low findings
-and 0 Info: 75 open, 1 fixed in part and 48 fixed and not yet verified
+and 0 Info: 43 open, 1 fixed in part and 80 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -279,33 +279,33 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1501 | Audio engine | High | Deleting (or moving to another track or rack) a MIDI effect while it holds notes leaves those notes sounding until Stop | Open | 2026-12-31 08:20 |  |  |
-| 1504 | Audio engine | High | Audio clips jump or crackle when the tempo changes while they play | Open | 2026-12-31 08:20 |  |  |
-| 1505 | Audio engine | High | One track with a negative Track Delay puts every return and every grouped track out of time with the rest | Open | 2026-12-31 08:20 |  |  |
+| 1501 | Audio engine | High | Deleting (or moving to another track or rack) a MIDI effect while it holds notes leaves those notes sounding until Stop | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1504 | Audio engine | High | Audio clips jump or crackle when the tempo changes while they play | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1505 | Audio engine | High | One track with a negative Track Delay puts every return and every grouped track out of time with the rest | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
-| 1502 | Audio engine | Medium | Adding or switching on a timed MIDI effect while a key or clip note is down makes that note hang | Open | 2026-12-31 08:20 |  |  |
-| 1503 | Audio engine | Medium | Deleting a track that keys a sidechain leaves the listening device keyed for good by the deleted track's last 64 samples | Open | 2026-12-31 08:20 |  |  |
-| 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Open | 2026-12-31 08:20 |  |  |
-| 1507 | Audio engine | Medium | An export or stem of a Set with a negative Track Delay starts with silence and loses the same length at its end | Open | 2026-12-31 08:20 |  |  |
-| 1508 | Audio engine | Medium | A deactivated clip still moves the track's controls and bends its notes | Open | 2026-12-31 08:20 |  |  |
-| 1510 | Audio engine | Medium | A note-off for a note the instrument never received can cut another held note of the same pitch | Open | 2026-12-31 08:20 |  |  |
-| 1511 | Audio engine | Medium | A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts | Open | 2026-12-31 08:20 |  |  |
-| 1512 | Audio engine | Medium | With the metronome off, a count-in clicks once too often, on the first beat of the recording | Open | 2026-12-31 08:20 |  |  |
-| 1509 | Audio engine | Low | Switching Hi-Quality off cuts the ringing of an effect that doesn't report a tail | Open | 2026-12-31 08:20 |  |  |
-| 1513 | Audio engine | Low | After Reset to Defaults (or its Undo) on a hosted plug-in, a control under automation can go back to the old patch's value | Open | 2026-12-31 08:20 |  |  |
-| 1493 | Security and network | Medium | A script's app.reset_device compares the saved default with the plug-in patch the Set last knew, not the one running (the gap left by #1419: the menu, the title bar and the assistants' tool take the running patch first) | Open | 2026-12-31 08:13 |  |  |
-| 1515 | Security and network | Medium | A copy that joins Network Sync can still switch a running session to its own tempo when the session's copies started at about the same time (#601 again) | Open | 2026-12-31 08:20 |  |  |
-| 1516 | Security and network | Medium | A click meant for one assistant request can allow the next one, which the person never read | Open | 2026-12-31 08:20 |  |  |
-| 1517 | Security and network | Medium | A negative number from an assistant or script is taken as "not given", so the wrong thing is changed without an error | Open | 2026-12-31 08:20 |  |  |
-| 1518 | Security and network | Medium | When an assistant gives both a scene and an Arrangement clip number, the Session clip is changed and the clip number is ignored without a word | Open | 2026-12-31 08:20 |  |  |
+| 1502 | Audio engine | Medium | Adding or switching on a timed MIDI effect while a key or clip note is down makes that note hang | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1503 | Audio engine | Medium | Deleting a track that keys a sidechain leaves the listening device keyed for good by the deleted track's last 64 samples | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1507 | Audio engine | Medium | An export or stem of a Set with a negative Track Delay starts with silence and loses the same length at its end | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1508 | Audio engine | Medium | A deactivated clip still moves the track's controls and bends its notes | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1510 | Audio engine | Medium | A note-off for a note the instrument never received can cut another held note of the same pitch | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1511 | Audio engine | Medium | A clip or scene waiting to launch starts off the bar when the playhead is moved before it starts | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1512 | Audio engine | Medium | With the metronome off, a count-in clicks once too often, on the first beat of the recording | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1509 | Audio engine | Low | Switching Hi-Quality off cuts the ringing of an effect that doesn't report a tail | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1513 | Audio engine | Low | After Reset to Defaults (or its Undo) on a hosted plug-in, a control under automation can go back to the old patch's value | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1493 | Security and network | Medium | A script's app.reset_device compares the saved default with the plug-in patch the Set last knew, not the one running (the gap left by #1419: the menu, the title bar and the assistants' tool take the running patch first) | Fixed, not yet verified | 2026-12-31 08:13 | 2026-12-31 10:00 |  |
+| 1515 | Security and network | Medium | A copy that joins Network Sync can still switch a running session to its own tempo when the session's copies started at about the same time (#601 again) | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1516 | Security and network | Medium | A click meant for one assistant request can allow the next one, which the person never read | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1517 | Security and network | Medium | A negative number from an assistant or script is taken as "not given", so the wrong thing is changed without an error | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1518 | Security and network | Medium | When an assistant gives both a scene and an Arrangement clip number, the Session clip is changed and the clip number is ignored without a word | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
-| 1520 | Security and network | Low | Misspelt or wrongly typed settings are still ignored for two tools, so #1076's fix is incomplete | Open | 2026-12-31 08:20 |  |  |
-| 1521 | Security and network | Low | Launching a deactivated clip tells the assistant to do something it can't | Open | 2026-12-31 08:20 |  |  |
-| 1524 | Security and network | Low | The control server's access token is written to the log | Open | 2026-12-31 08:20 |  |  |
+| 1520 | Security and network | Low | Misspelt or wrongly typed settings are still ignored for two tools, so #1076's fix is incomplete | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1521 | Security and network | Low | Launching a deactivated clip tells the assistant to do something it can't | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
+| 1524 | Security and network | Low | The control server's access token is written to the log | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 1514 | MIDI | Medium | On Linux, Rescan MIDI Inputs makes AbleCraft hear its own MIDI output, so notes sent to a synth come back in and play again | Open | 2026-12-31 08:20 |  |  |
 | 1522 | MIDI | Medium | On Linux, MIDI port settings can be forgotten when a device is plugged in again | Open | 2026-12-31 08:20 |  |  |
@@ -313,16 +313,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 1523 | MIDI | Low | On a keyboard that isn't QWERTY, the computer MIDI keyboard plays other notes while a plug-in's window is in front than it does in AbleCraft's own window | Open | 2026-12-31 08:20 |  |  |
-| 1553 | Interface | High | An audio recording is lost for good when its file can't be written | Open | 2026-12-31 08:38 |  |  |
+| 1553 | Interface | High | An audio recording is lost for good when its file can't be written | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 10:00 |  |
 | 1554 | Interface | High | On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
 | 1471 | Interface | Medium | Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 09:25 |  |
-| 1519 | Interface | Medium | An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script | Open | 2026-12-31 08:20 |  |  |
+| 1519 | Interface | Medium | An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 10:00 |  |
 | 1551 | Interface | Medium | A clip dragged sideways and then onto another track leaves the first track's automation shifted for good | Open | 2026-12-31 08:38 |  |  |
 | 1552 | Interface | Medium | Just pressing a clip's right edge in the Arrangement can change its length, without any movement | Open | 2026-12-31 08:38 |  |  |
-| 1556 | Interface | Medium | Capture MIDI can throw away a long held note and everything before it, although the playing never paused | Open | 2026-12-31 08:38 |  |  |
+| 1556 | Interface | Medium | Capture MIDI can throw away a long held note and everything before it, although the playing never paused | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 10:00 |  |
 | 1557 | Interface | Medium | Pasting a clip in the Arrangement while the song plays makes playback jump | Open | 2026-12-31 08:38 |  |  |
 | 1559 | Interface | Medium | The clip panel's Legato button squashes notes to almost nothing in a clip with Loop off whose End marker lies past the loop's length | Open | 2026-12-31 08:43 |  |  |
 | 1561 | Interface | Medium | Letting go of a browser drag over the browser, the Info View or the History panel can still replace a Drum Kit pad that is scrolled out of sight beneath it | Open | 2026-12-31 08:43 |  |  |
@@ -338,14 +338,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1525 | Interface | Low | A missing plug-in's placeholder cuts off the start of the plug-in's name | Open | 2026-12-31 08:29 |  |  |
 | 1555 | Interface | Low | A duplicated scene stops tracks that the original scene leaves playing | Open | 2026-12-31 08:38 |  |  |
 | 1558 | Interface | Low | A quick drag on a clip envelope point can add a new point instead of moving the one grabbed | Open | 2026-12-31 08:38 |  |  |
-| 1560 | Interface | Low | The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on | Open | 2026-12-31 08:43 |  |  |
+| 1560 | Interface | Low | The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on | Fixed, not yet verified | 2026-12-31 08:43 | 2026-12-31 10:00 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1537 | Instruments and effects | High | The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once | Open | 2026-12-31 08:29 |  |  |
-| 1539 | Instruments and effects | High | With Lookahead on (the default), the Saturating Limiter clicks 3 ms before a loud hit | Open | 2026-12-31 08:29 |  |  |
-| 1526 | Instruments and effects | Medium | Notes on a Multi Sampler can hang after the device or its track stops running while the sustain pedal is down | Open | 2026-12-31 08:29 |  |  |
-| 1538 | Instruments and effects | Medium | Dense grain textures pulse in level instead of sounding steady once a voice wants more grains than its share of the pool | Open | 2026-12-31 08:29 |  |  |
-| 1541 | Instruments and effects | Medium | Turning or automating Delay on the Stereo Widener crackles while sound plays | Open | 2026-12-31 08:29 |  |  |
-| 1542 | Instruments and effects | Medium | Stutter Repeat never repeats anything when Interval is no longer than Grid | Open | 2026-12-31 08:29 |  |  |
+| 1537 | Instruments and effects | High | The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
+| 1539 | Instruments and effects | High | With Lookahead on (the default), the Saturating Limiter clicks 3 ms before a loud hit | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
+| 1526 | Instruments and effects | Medium | Notes on a Multi Sampler can hang after the device or its track stops running while the sustain pedal is down | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
+| 1538 | Instruments and effects | Medium | Dense grain textures pulse in level instead of sounding steady once a voice wants more grains than its share of the pool | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
+| 1541 | Instruments and effects | Medium | Turning or automating Delay on the Stereo Widener crackles while sound plays | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
+| 1542 | Instruments and effects | Medium | Stutter Repeat never repeats anything when Interval is no longer than Grid | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 10:00 |  |
 | 1564 | Tests and startup | Medium | `--export` can still write a file with a plug-in's part missing, say "exported ..." and end with code 0 | Open | 2026-12-31 08:43 |  |  |
 | 1565 | Tests and startup | Medium | On a computer where no plug-in scan has been saved yet, `--export` refuses a Set and says its plug-ins are not installed although they are | Open | 2026-12-31 08:43 |  |  |
 | 1566 | Tests and startup | Medium | `--export` can't export a Live Set, although the command line accepts one and the manual's table says an .als opens too | Open | 2026-12-31 08:43 |  |  |
@@ -390,7 +390,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1527 | Files | Low | A warped Live clip whose steady tempo is outside 20 to 999 BPM plays at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1529 | Files | Low | Macros 9 to 16 of a Live 11 or 12 rack are dropped without a word | Open | 2026-12-31 08:29 |  |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
-| 1543 | Song model and editing | High | A recording is thrown away when its track has a very long name | Open | 2026-12-31 08:38 |  |  |
+| 1543 | Song model and editing | High | A recording is thrown away when its track has a very long name | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 10:00 |  |
 | 1540 | Song model and editing | Medium | Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end | Open | 2026-12-31 08:29 |  |  |
 | 1544 | Song model and editing | Medium | Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
 | 1545 | Song model and editing | Medium | Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
