@@ -47,7 +47,7 @@ same chapters, with a search box.
 |---|---|
 | `ablecraft SET.ablecraft` | Opens a Set (a Live Set `.als` opens too). |
 | `ablecraft --arrangement` | Starts in the Arrangement View. |
-| `ablecraft --export OUT.wav [SET]` | Renders a Set (or the demo) to a WAV file without a window. A Set whose samples or plug-ins aren't here is an error that names them; `--skip-missing` exports without them. `--loop` renders the loop alone. |
+| `ablecraft --export OUT.wav [SET]` | Renders a Set (a Live Set `.als` too, or the demo) to a WAV file without a window. A Set whose arrangement uses samples or plug-ins that aren't here is an error that names them; `--skip-missing` exports without them. Where no plug-in scan was made yet, it is made first. `--loop` renders the loop alone. |
 | `ablecraft --bench [REPORT.md]` | Measures the audio engine (see `performance.md`). |
 | `ablecraft --docs DIR` | Writes the Device Reference as `DIR/devices.md`. |
 | `ablecraft --profile [REPORT.md]` | Measures every device alone, heaviest first (see `device-profile.md`). |

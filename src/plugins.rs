@@ -537,7 +537,41 @@ pub fn saved_list() -> Option<Vec<PluginEntry>> {
 /// ran in a frame, so the window froze for the whole scan, and for good on a plug-in that hangs
 /// while it loads (#652).
 pub fn list() -> Vec<PluginEntry> {
+    #[cfg(test)]
+    if let Some(v) = LIST_HERE.with(|l| l.borrow().clone()) {
+        return v;
+    }
     list_in(&LIST, || if hosting_disabled() { Some(vec![]) } else { saved_list() }, || scan_hosted(false))
+}
+
+/// `list`, once there is one: with none saved the first scan is waited for, `most` at the longest
+/// (false then) - for a program run that makes a file and ends, where `list` is empty and every
+/// plug-in "not installed" (#1565).
+pub fn wait_for_list(most: std::time::Duration) -> bool {
+    #[cfg(test)]
+    WAITED_FOR_LIST.with(|n| n.set(n.get() + 1));
+    list();
+    ended_in(&LIST, most)
+}
+
+/// Whether the scan of `st` ended within `most` (or none runs).
+fn ended_in(st: &PluginList, most: std::time::Duration) -> bool {
+    let from = std::time::Instant::now();
+    while st.scanning.load(Ordering::Acquire) {
+        if from.elapsed() >= most {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    true
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For a test: on this thread hosting is on and these are the plug-ins found.
+    pub(crate) static LIST_HERE: std::cell::RefCell<Option<Vec<PluginEntry>>> = const { std::cell::RefCell::new(None) };
+    /// For a test: how often this thread asked for `wait_for_list`.
+    pub(crate) static WAITED_FOR_LIST: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether the first plug-in scan (see `list`) is still running.
@@ -562,9 +596,23 @@ pub const WAITING_FOR_SCAN: &str = "waiting for the plug-in scan to finish";
 struct PluginList {
     list: std::sync::Mutex<Option<Vec<PluginEntry>>>,
     scanning: std::sync::atomic::AtomicBool,
+    /// How many plug-ins the last rescan found, not yet said (`usize::MAX`: none).
+    found: std::sync::atomic::AtomicUsize,
 }
 
-static LIST: PluginList = PluginList { list: std::sync::Mutex::new(None), scanning: std::sync::atomic::AtomicBool::new(false) };
+impl PluginList {
+    const fn new() -> Self {
+        Self { list: std::sync::Mutex::new(None), scanning: std::sync::atomic::AtomicBool::new(false), found: std::sync::atomic::AtomicUsize::new(usize::MAX) }
+    }
+
+    /// `take_rescan_done` for this list.
+    fn take_found(&self) -> Option<usize> {
+        let n = self.found.swap(usize::MAX, Ordering::AcqRel);
+        (n != usize::MAX).then_some(n)
+    }
+}
+
+static LIST: PluginList = PluginList::new();
 
 /// `list` for `st`: `saved` reads the saved list, `scan` makes one (on a thread of its own).
 fn list_in(st: &'static PluginList, saved: impl FnOnce() -> Option<Vec<PluginEntry>>, scan: fn() -> Vec<PluginEntry>) -> Vec<PluginEntry> {
@@ -585,18 +633,20 @@ fn list_in(st: &'static PluginList, saved: impl FnOnce() -> Option<Vec<PluginEnt
     if st.scanning.swap(true, Ordering::AcqRel) {
         return vec![];
     }
-    spawn_scan(st, "scan", scan, |_| {});
+    spawn_scan(st, "scan", scan, false);
     vec![]
 }
 
 /// The scan on a thread of its own, named "plug-in {what}", the scanning flag (already set by
-/// the caller) cleared when it ends: `done` gets how many it found, then the list is its own. A
+/// the caller) cleared when it ends: how many it found is there to say (`say`), and the list is its own. A
 /// scan that panics leaves an empty list, not one that waits for good. False, the flag cleared
 /// and the reason logged, when the thread couldn't start.
-fn spawn_scan(st: &'static PluginList, what: &str, scan: fn() -> Vec<PluginEntry>, done: fn(usize)) -> bool {
+fn spawn_scan(st: &'static PluginList, what: &str, scan: fn() -> Vec<PluginEntry>, say: bool) -> bool {
     let started = std::thread::Builder::new().name(format!("plug-in {what}")).spawn(move || {
         let v = std::panic::catch_unwind(scan).unwrap_or_default();
-        done(v.len());
+        if say {
+            st.found.store(v.len(), Ordering::Release);
+        }
         if let Ok(mut g) = st.list.lock() {
             *g = Some(v);
         }
@@ -620,13 +670,10 @@ pub fn rescan_in_background() -> bool {
     rescan_in(&LIST, || scan_hosted(true))
 }
 
-/// How many plug-ins the last background rescan found, not yet said (`usize::MAX`: none).
-static RESCAN_DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 
 /// The background rescan that ended since last asked: how many plug-ins it found.
 pub fn take_rescan_done() -> Option<usize> {
-    let n = RESCAN_DONE.swap(usize::MAX, Ordering::AcqRel);
-    (n != usize::MAX).then_some(n)
+    LIST.take_found()
 }
 
 /// `rescan_in_background` for `st`, with `scan` making the list.
@@ -634,7 +681,7 @@ fn rescan_in(st: &'static PluginList, scan: fn() -> Vec<PluginEntry>) -> bool {
     if st.scanning.swap(true, Ordering::AcqRel) {
         return false;
     }
-    spawn_scan(st, "rescan", scan, |n| RESCAN_DONE.store(n, Ordering::Release))
+    spawn_scan(st, "rescan", scan, true)
 }
 
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
@@ -806,7 +853,10 @@ pub enum Missing {
 
 /// Why plug-in `id`, already known not to load, is missing: from the plug-in list alone.
 pub fn missing_without_loading(id: &str) -> Missing {
-    if hosting_disabled() {
+    let off = hosting_disabled();
+    #[cfg(test)]
+    let off = off && LIST_HERE.with(|l| l.borrow().is_none());
+    if off {
         Missing::HostingOff
     } else if listed(id) {
         Missing::WontLoad
@@ -997,7 +1047,7 @@ mod tests {
     fn a_rescan_never_holds_up_the_window() {
         use std::sync::atomic::AtomicBool;
         use std::time::{Duration, Instant};
-        static ST: PluginList = PluginList { list: std::sync::Mutex::new(None), scanning: AtomicBool::new(false) };
+        static ST: PluginList = PluginList::new();
         static GO: AtomicBool = AtomicBool::new(false);
         fn hanging_scan() -> Vec<PluginEntry> {
             // (stuck until let go - or 3 s, so the test ends even when the scan holds it up)
@@ -1018,7 +1068,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(ST.list.lock().unwrap().as_ref().map(|v| v.len()), Some(1), "its list");
-        assert_eq!(take_rescan_done(), Some(1), "its count to say");
+        assert_eq!((ST.take_found(), ST.take_found()), (Some(1), None), "its count to say, once");
     }
 
     /// A plug-in whose table was read before answers while a scan runs (a Rescan): its info is
@@ -1126,7 +1176,7 @@ mod tests {
     fn the_first_scan_never_holds_up_the_window() {
         use std::sync::atomic::{AtomicBool, AtomicUsize};
         use std::time::{Duration, Instant};
-        static ST: PluginList = PluginList { list: std::sync::Mutex::new(None), scanning: AtomicBool::new(false) };
+        static ST: PluginList = PluginList::new();
         static GO: AtomicBool = AtomicBool::new(false);
         static SCANS: AtomicUsize = AtomicUsize::new(0);
         fn hanging_scan() -> Vec<PluginEntry> {
@@ -1152,6 +1202,23 @@ mod tests {
         let got = list_in(&ST, || None, hanging_scan);
         assert_eq!(got.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["clap:test.scanned"], "the scan's list once it ends");
         assert_eq!(SCANS.load(Ordering::SeqCst), 1, "one scan");
+    }
+
+    /// The first scan can be waited for, so an export made where no scan was saved yet finds the
+    /// plug-ins that are here (#1565); one that never ends isn't waited for for good.
+    #[test]
+    fn the_first_scan_can_be_waited_for() {
+        use std::time::{Duration, Instant};
+        static ST: PluginList = PluginList::new();
+        fn slow_scan() -> Vec<PluginEntry> {
+            std::thread::sleep(Duration::from_millis(400));
+            vec![PluginEntry { id: "clap:test.slow".into(), name: "Slow".into(), vendor: String::new(), format: "CLAP", category: "Special", path: String::new(), version: String::new() }]
+        }
+        assert!(list_in(&ST, || None, slow_scan).is_empty(), "the scan begins");
+        assert!(!ended_in(&ST, Duration::from_millis(30)), "not ended yet");
+        let t = Instant::now();
+        assert!(ended_in(&ST, Duration::from_secs(20)) && t.elapsed() > Duration::from_millis(100));
+        assert_eq!(list_in(&ST, || None, slow_scan).len(), 1, "its list is there at once");
     }
 
     #[test]

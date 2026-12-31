@@ -425,9 +425,14 @@ impl Studio {
                 if !p.is_file() {
                     return Err(format!("there is no {} (Sets are opened from {})", p.display(), self.dir.display()));
                 }
-                let song = if crate::app::is_live_set(&p) { crate::als::load_als(&p).map(|(s, _)| s)? } else { crate::app::load_set(&p)? };
                 // (what it uses that isn't here: an export of it is silent there - #1396)
-                let note = crate::missing::opening_note(&song);
+                let (song, note) = if crate::app::is_live_set(&p) {
+                    crate::als::load_als(&p).map(|(s, left)| (s, left.left_out()))?
+                } else {
+                    let s = crate::app::load_set(&p)?;
+                    let note = crate::missing::opening_note(&s);
+                    (s, note)
+                };
                 self.replace_song(song);
                 Ok(format!("Opened {}{note}.", p.display()))
             }

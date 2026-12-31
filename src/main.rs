@@ -323,13 +323,27 @@ fn write_report(out: &Option<String>, report: &str) -> bool {
 /// them: the file came out with those tracks silent, and the exit code said all was well (#1396).
 fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
     let failed = |e: String| format!("export failed: {e}");
+    let format = export_format(out).map_err(failed)?;
     let song = match cli.sets.first() {
-        Some(p) => app::load_set(p).map_err(failed)?,
+        // (a Live Set too, as in the window - #1566)
+        Some(p) => match app::load_opened(p).map_err(failed)? {
+            app::Opened::Set(s, _) => s,
+            app::Opened::Live(s, notes) => {
+                let left = notes.left_out();
+                if !left.is_empty() {
+                    eprintln!("{}{left}", p.display());
+                }
+                s
+            }
+        },
         None if cli.demo3 => demo_song3::song(),
         None => model::demo_song(),
     };
-    let format = export_format(out).map_err(failed)?;
-    let samples = missing::samples_missing(&song).into_iter().map(|s| format!("sample not found: {s}"));
+    // (no plug-in scan saved yet: it is made first, and waited for)
+    if hosts_any(&song) && !plugins::wait_for_list(PLUGIN_SCAN_MOST) {
+        return Err(failed("the first plug-in scan didn't end; start AbleCraft once to see which plug-in holds it up".into()));
+    }
+    let samples = missing::samples_missing_in_mix(&song).into_iter().map(|s| format!("sample not found: {s}"));
     let gone: Vec<String> = samples.chain(missing::plugins_not_installed(&song).into_iter().map(|p| format!("plug-in not installed: {p}"))).collect();
     if !gone.is_empty() {
         let list = gone.join("\n");
@@ -340,14 +354,32 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
     }
     // (the whole arrangement unless --loop asks for the loop)
     let range = if cli.loop_only { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
-    let made = engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }).map_err(failed)?;
+    let mut made = engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }).map_err(failed)?;
+    if cli.skip_missing {
+        // (what is left out is said, and no failure)
+        for s in std::mem::take(&mut made.silent) {
+            eprintln!("{s}");
+        }
+    }
     made_whole(&made, format!("exported {:.1} s ({}) to {out} ({})", made.secs, if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()))
 }
 
-/// `said` of the export `made`; an error when a device crashed in it or gave broken sound: the file is
-/// there, with its part missing, and exit code 0 passed it on as whole (#1487).
+/// How long `--export` waits for the first plug-in scan.
+const PLUGIN_SCAN_MOST: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Whether a track of `song` has a hosted plug-in, however deep in racks.
+fn hosts_any(song: &model::Song) -> bool {
+    let mut any = false;
+    for d in song.all_tracks().flat_map(|t| &t.devices) {
+        d.each_inside(&mut |d| any |= plugins::is_hosted(&d.kind));
+    }
+    any
+}
+
+/// `said` of the export `made`; an error when a device crashed in it, gave broken sound or couldn't be
+/// made: the file is there, with its part missing, and exit code 0 passed it on as whole (#1487, #1564).
 fn made_whole(made: &engine::Exported, said: String) -> Result<String, String> {
-    if made.trouble.is_empty() { Ok(said) } else { Err(made.say(&said)) }
+    if made.trouble.is_empty() && made.silent.is_empty() { Ok(said) } else { Err(made.say(&said)) }
 }
 
 /// `--make-demo3 DIR`: `song` (the 3-minute demo) as a Set file and a rendered AAC (M4A) file.
@@ -1484,6 +1516,86 @@ mod cli_tests {
         let main = repo_text("src/main.rs").expect("this file");
         let arm = main.split(concat!("Mode::Export(out) =", "> {")).nth(1).and_then(|a| a.split("plugins::finish(0)").next()).expect("main's part for it");
         assert!(arm.contains("export_set(&cli, out)") && arm.contains("Err(e) => fail(e)") && arm.lines().count() < 8, "{arm}");
+    }
+
+    /// `song` saved as `name` in `dir` and exported to mix.wav there with `more` options, as main does.
+    fn exported(dir: &crate::test_dir::TestDir, name: &str, song: &str, more: &[&str]) -> Result<String, String> {
+        let (set, out) = (dir.join(name).to_string_lossy().to_string(), dir.join("mix.wav").to_string_lossy().to_string());
+        std::fs::write(&set, song).unwrap();
+        let cli = p(&[&["--export", &out, &set], more].concat()).unwrap();
+        let Mode::Export(out) = &cli.mode else { panic!("{cli:?}") };
+        export_set(&cli, out)
+    }
+
+    /// An export where a plug-in couldn't be made fails and names it and its track, also one the last
+    /// scan still had, or with scanning off (#1564); `--skip-missing` goes on without it. The first
+    /// scan is waited for before anything is called missing (#1565).
+    #[test]
+    fn an_export_names_the_plug_in_that_didnt_load() {
+        let dir = crate::test_dir::TestDir::new("export-1564");
+        let mut s = model::Song::empty();
+        let t = s.add_track(model::TrackKind::Midi, 0);
+        s.tracks[t].name = "Strings".into();
+        s.tracks[t].arrangement.push(model::ArrClip::new(0.0, 1.0, model::Clip::midi("c", [0, 0, 0], 1.0)));
+        let waited = || plugins::WAITED_FOR_LIST.with(|n| n.get());
+        let run = |s: &model::Song, more: &[&str]| exported(&dir, "song.ablecraft", &serde_json::to_string(s).unwrap(), more);
+        let said = run(&s, &[]);
+        assert!(said.as_ref().is_ok_and(|x| !x.contains("not all")) && waited() == 0, "{said:?}");
+        let mut d = s.device("stereo_utility").unwrap();
+        (d.kind, d.plugin) = ("clap:test.gone-1564".into(), Some(model::PluginTag { name: "Gone Synth".into(), vendor: String::new(), format: "CLAP".into() }));
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![model::Chain { devices: vec![d.clone()], ..Default::default() }];
+        for dev in [d.clone(), rack] {
+            s.tracks[t].devices = vec![dev];
+            let before = waited();
+            let e = run(&s, &[]).unwrap_err();
+            assert!(e.contains("Gone Synth") && e.contains("on Strings"), "{e}");
+            assert_eq!(waited(), before + 1, "the first scan is waited for");
+            assert!(run(&s, &["--skip-missing"]).is_ok_and(|x| x.starts_with("exported")));
+        }
+        // (switched off, it isn't missed)
+        d.on = false;
+        s.tracks[t].devices = vec![d];
+        assert!(run(&s, &[]).is_ok());
+    }
+
+    /// A Live Set is exported as it is opened in the window (#1566).
+    #[test]
+    fn an_export_takes_a_live_set() {
+        let dir = crate::test_dir::TestDir::new("export-1566");
+        let set = r#"<Ableton><LiveSet><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="Keys"/></Name><DeviceChain/></MidiTrack></Tracks></LiveSet></Ableton>"#;
+        let said = exported(&dir, "Song.als", set, &[]);
+        assert!(said.as_ref().is_ok_and(|s| s.starts_with("exported")) && dir.join("mix.wav").is_file(), "{said:?}");
+        assert!(exported(&dir, "Broken.als", "<Ableton>", &[]).is_err());
+    }
+
+    /// Only a sample that plays in the arrangement holds an export up: not one of an old take, a
+    /// Session clip, a clip switched off or a frozen track's original (#1567).
+    #[test]
+    fn an_export_misses_only_what_would_play() {
+        let dir = crate::test_dir::TestDir::new("export-1567");
+        let clip = |name: &str| {
+            let mut c = model::Clip::midi(name, [0, 0, 0], 1.0);
+            c.audio = Some(model::AudioRef { path: dir.join(name).to_string_lossy().into(), data: None });
+            c
+        };
+        let run = |s: &model::Song| exported(&dir, "song.ablecraft", &serde_json::to_string(s).unwrap(), &[]);
+        let mut s = model::Song::empty();
+        let t = s.add_track(model::TrackKind::Audio, 0);
+        engine::write_render(&[0.1; 9_600], &dir.join("here.wav").to_string_lossy(), 48_000).unwrap();
+        let placed = |c: model::Clip| model::ArrClip::new(0.0, 1.0, c);
+        let mut original = s.tracks[t].clone();
+        original.arrangement = vec![placed(clip("original.wav"))];
+        let track = &mut s.tracks[t];
+        track.arrangement = vec![placed(clip("here.wav")), model::ArrClip::new(1.0, 1.0, model::Clip { active: false, ..clip("off.wav") })];
+        track.slots = vec![Some(clip("slot.wav"))];
+        track.takes = vec![model::TakeLane { clips: vec![placed(clip("take.wav"))], ..Default::default() }];
+        track.frozen = Some(Box::new(original));
+        let said = run(&s);
+        assert!(said.is_ok(), "{said:?}");
+        s.tracks[t].arrangement[1].clip.active = true;
+        let e = run(&s).unwrap_err();
+        assert!(e.contains("off.wav") && !["original", "slot", "take"].iter().any(|n| e.contains(&format!("{n}.wav"))), "{e}");
     }
 
     /// `--export` and `--make-demo3` of a Set with a device that crashes, or gives sound that is no

@@ -69,6 +69,19 @@ pub fn samples_missing(song: &Song) -> Vec<String> {
     out
 }
 
+/// `samples_missing` for a file made of the arrangement: only what plays in it. An old take, a
+/// Session clip, a clip switched off and a frozen track's kept original aren't in it (#1567).
+pub fn samples_missing_in_mix(song: &Song) -> Vec<String> {
+    let mut mix = song.clone();
+    for t in mix.all_tracks_mut() {
+        t.slots.clear();
+        t.takes.clear();
+        t.frozen = None;
+        t.arrangement.retain(|a| a.clip.active);
+    }
+    samples_missing(&mix)
+}
+
 /// A file's name from a path saved on any system (a Windows path read on Linux too).
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
@@ -109,8 +122,12 @@ pub fn draw_missing_audio(p: &egui::Painter, body: Rect, path: &str) {
             clip.line_segment([pos2(x, body.bottom()), pos2(x + body.height(), body.top())], Stroke::new(1.0, col));
         }
     }
-    let text = format!("Missing: {}", file_name(path));
-    clip.text(pos2(body.left() + 4.0, body.center().y), Align2::LEFT_CENTER, text, tiny(), MISSING_COL);
+    // (on a ground of its own: the clip's colour is any colour - #1494)
+    let ground = crate::theme::g(30);
+    let text = clip.layout_no_wrap(format!("Missing: {}", file_name(path)), tiny(), missing_ink(ground));
+    let r = Align2::LEFT_CENTER.anchor_size(pos2(body.left() + 4.0, body.center().y), text.size());
+    clip.rect_filled(r.expand2(vec2(3.0, 1.0)), crate::theme::rr(2.0), ground);
+    clip.galley(r.min, text, missing_ink(ground));
 }
 
 impl App {
@@ -135,8 +152,10 @@ impl App {
         let title = Rect::from_min_size(r.min, vec2(r.width(), 20.0));
         p.rect_filled(title, crate::theme::rr(3.0), crate::theme::g(if selected { 78 } else { 56 }));
         let name = if tag.name.is_empty() { "Unknown plug-in".to_string() } else { tag.name.clone() };
-        p.with_clip_rect(title.shrink2(vec2(22.0, 0.0))).text(pos2(title.left() + 8.0, title.center().y), Align2::LEFT_CENTER, &name, small(), TEXT());
-        let tresp = ui.interact(Rect::from_min_max(title.min, pos2(title.right() - 22.0, title.bottom())), Id::new(("dtitle", d.uid)), Sense::CLICK | Sense::DRAG);
+        // (up to the button: cut on both sides, it lost its first letters - #1525)
+        let name_r = Rect::from_min_max(title.min, pos2(title.right() - 22.0, title.bottom()));
+        p.with_clip_rect(name_r).text(pos2(title.left() + 8.0, title.center().y), Align2::LEFT_CENTER, &name, small(), TEXT());
+        let tresp = ui.interact(name_r, Id::new(("dtitle", d.uid)), Sense::CLICK | Sense::DRAG);
         if tresp.clicked() {
             self.sel.set_device(Some(di));
             self.sel.set_clip(None);
@@ -199,10 +218,13 @@ impl App {
                 && let Some(mut nd) = self.song.device(&alt.id)
             {
                 nd.on = d.on;
-                if let Some(slot) = self.song.track_mut(tr).and_then(|t| t.devices.get_mut(di))
-                    && slot.uid == d.uid
+                if let Some(t) = self.song.track_mut(tr)
+                    && let Some(slot) = t.devices.get_mut(di).filter(|s| s.uid == d.uid)
                 {
                     *slot = nd;
+                    // (the old one's automation, clip envelopes and modulator targets with it:
+                    // its id is given to another device one day - #1535)
+                    crate::model::forget_devices(t, &crate::model::device_uids_deep(d));
                     self.changed();
                     self.notify(&format!("{} replaced by {} ({})", plugin_label(d), alt.name, alt.format));
                 }
@@ -256,6 +278,45 @@ mod tests {
         let back = &saved.tracks[t].devices[0];
         assert_eq!((back.uid, back.kind.as_str(), back.state.as_deref()), (uid, SURGE, Some(&[7u8, 7, 7][..])));
         assert_eq!(back.plugin.as_ref().map(|p| (p.name.as_str(), p.format.as_str())), Some(("Surge XT", "VST3")));
+    }
+
+    /// "Use ... instead" takes the old plug-in's automation, clip envelope and modulator target with
+    /// it: left aimed at no device, they moved whatever got its id next (#1535).
+    #[test]
+    fn the_other_format_takes_the_old_ones_automation_away() {
+        use crate::model::{AutoLane, AutoPoint, AutoTarget};
+        crate::plugins::stand_in::register();
+        let entry = PluginEntry { id: crate::plugins::stand_in::ID.into(), name: "Surge XT".into(), vendor: String::new(), format: "CLAP", category: "Special", path: String::new(), version: String::new() };
+        crate::plugins::LIST_HERE.with(|l| *l.borrow_mut() = Some(vec![entry]));
+        let mut app = App::for_tests();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        let old = surge(&mut app);
+        let mut lfo = app.song.device("lfo").or_else(|| app.song.device("auto_filter")).unwrap();
+        lfo.mod_target = Some((old.uid, 0));
+        let lane = |dev: u64| AutoLane { target: AutoTarget::Device { dev, param: 0 }, points: vec![AutoPoint { beat: 0.0, value: 0.5, curve: 0.0 }], unlinked: 0.0 };
+        let mut c = crate::model::Clip::midi("c", [0, 0, 0], 4.0);
+        c.envelopes = vec![lane(old.uid), lane(lfo.uid)];
+        let track = &mut app.song.tracks[t];
+        track.auto = vec![lane(old.uid), lane(lfo.uid)];
+        track.slots[0] = Some(c);
+        let (gone, kept) = (old.uid, lfo.uid);
+        track.devices = vec![old, lfo];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        (app.show_detail, app.detail) = (true, DetailMode::Devices);
+        let mut h = crate::testui::Harness::new(1400.0, 320.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.click_label("Use Surge XT (CLAP) instead", &mut view), "{:?}", h.labels());
+        drop(view);
+        crate::plugins::LIST_HERE.with(|l| *l.borrow_mut() = None);
+        let t = &app.song.tracks[t];
+        assert!(t.devices[0].kind == crate::plugins::stand_in::ID && t.devices[0].uid != gone, "{}", app.status);
+        let devs = |lanes: &[AutoLane]| lanes.iter().filter_map(|l| match l.target { AutoTarget::Device { dev, .. } => Some(dev), _ => None }).collect::<Vec<_>>();
+        assert_eq!((devs(&t.auto), devs(&t.slots[0].as_ref().unwrap().envelopes)), (vec![kept], vec![kept]));
+        assert_eq!(t.devices[1].mod_target, None);
     }
 
     /// Opening a Set names the plug-ins this computer hasn't got (inside racks too, each once)
@@ -503,7 +564,7 @@ impl App {
             line("(none)".into(), DIM());
         }
         for (text, here) in rows {
-            line(format!("\u{2022} {text}"), if here { TEXT() } else { MISSING_COL });
+            line(format!("\u{2022} {text}"), if here { TEXT() } else { missing_ink(PANEL2()) });
         }
     }
 }

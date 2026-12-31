@@ -8478,13 +8478,36 @@ pub struct Exported {
     pub peak: f32,
     /// What isn't right in the file, for the person: a device crashed, or gave broken sound.
     pub trouble: Vec<String>,
+    /// The Set's switched-on devices that aren't in it, for the person: a plug-in that isn't here, or
+    /// didn't load (#1564).
+    pub silent: Vec<String>,
 }
 
 impl Exported {
     /// `said`, and what isn't right in the file.
     pub fn say(&self, said: &str) -> String {
-        if self.trouble.is_empty() { said.into() } else { format!("{said} - but not all of it is right: {}", self.trouble.join("; ")) }
+        let all: Vec<&str> = self.trouble.iter().chain(&self.silent).map(String::as_str).collect();
+        if all.is_empty() { said.into() } else { format!("{said} - but not all of it is right: {}", all.join("; ")) }
     }
+}
+
+/// Each switched-on device of `song` that `rt` couldn't make, by its name and its track's.
+fn not_running(rt: &Rt, song: &Song) -> Vec<String> {
+    fn walk(ds: &[Device], there: &HashMap<u64, (String, bool)>, track: &str, out: &mut Vec<String>) {
+        for d in ds.iter().filter(|d| d.on) {
+            if !there.contains_key(&d.uid) {
+                out.push(format!("{} on {track} isn't in it: it didn't load here", d.display_name()));
+            }
+            for c in d.chains.iter().chain(&d.kit_returns) {
+                walk(&c.devices, there, track, out);
+            }
+        }
+    }
+    let (there, mut out) = (device_ids(rt), vec![]);
+    for t in song.all_tracks() {
+        walk(&t.devices, &there, &t.name, &mut out);
+    }
+    out
 }
 
 /// Renders the arrangement offline with the given options.
@@ -8540,7 +8563,7 @@ pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::
         ExportFormat::Mp3 => write_mp3(&data, path, sr, o.kbps),
         f => write_other(f, &data, nch, path, sr, o.bits, o.kbps),
     }?;
-    Ok(Exported { secs: total as f64 / sr as f64, peak: soundcraft_dsp::gain_to_db(peak), trouble })
+    Ok(Exported { secs: total as f64 / sr as f64, peak: soundcraft_dsp::gain_to_db(peak), trouble, silent: not_running(&rt, &s) })
 }
 
 /// Plays `rt` (already started) for `total` frames of `nch` channels (2, or 6 for Main Out 5.1):
@@ -13053,6 +13076,14 @@ mod track_delay_tests {
             s.tracks[2].arrangement = vec![];
             s.tracks[1].arrangement = with_an_early_track(0.0, 0.0, 1.0, 1).tracks[1].arrangement.clone();
             assert!(near(onset(&s, 0) as i64, plain + 2_400), "50 ms before the others: {}", onset(&s, 0));
+            // a compressor on the group, keyed by a track outside it: the group's sound is late by its
+            // early track's 20 ms, and so is the key
+            let mut keyed = s.device("compressor").unwrap();
+            keyed.sidechain = Some(s.tracks[1].uid);
+            s.tracks[3].devices = vec![keyed];
+            let mut rt = Rt::new_offline(&s, 48_000.0);
+            rt.render(64);
+            assert_eq!(rt.tracks[&s.tracks[3].uid].devs[0].sc_lag, 960, "Delay Compensation {comp}");
         }
     }
 
