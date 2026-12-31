@@ -50,7 +50,8 @@ made a repository that didn't build).
   - the interface runtime: `craft-ui-contract`, `craft-window`, `craft-host`, `craft-theme`;
   - commands, menus and dialogs: `craft-keymap`, `craft-menu`, `craft-dialogs` (the file
     dialogs), `craft-quit`, `craft-ui`, `craft-ui-panels`;
-  - the control channel: `craft-automation`.
+  - the control channel and the assistant server: `craft-automation`, `craft-mcp-server`,
+    `craft-http-server`.
 
 There is nothing to `cargo add`. If a build says a crate such as `midir` isn't
 declared, the copy being built has an older `Cargo.toml` (or no `vendor/crates` and

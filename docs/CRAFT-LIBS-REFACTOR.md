@@ -1834,7 +1834,11 @@ The 37 new crates and the crates in use were compared with what AbleCraft still 
 - [ ] **The local assistant server: `craft-http-server`'s `read_head`, `read_body` and
   `write_response`** for the request loop in `src/mcp_live.rs` (`serve`, `Deadline`, `respond`).
   Medium: today's answers (411, 414, 202, 504 and the bounded read of a refused request) have no
-  match there, so they need a decision or stay ours. Its small helpers can move first.
+  match there, so they need a decision or stay ours.
+- [x] 2026-12-31: the same server's token and address checks are `craft-http-server`'s
+  (`bearer_token`, `token_matches`, `host_matches_loopback`), with what AbleCraft relies on held in
+  `mcp_live`'s test `only_this_computer_names_pass`. `httparse` came into `vendor/crates` with it
+  (628 crates).
 - [ ] **Crashes that are no Rust panic: `craft-native-crash`** beside the panic log that
   `start_logging` (`src/main.rs`) already takes from craft-platform. New for AbleCraft: a plug-in
   or graphics driver that ends the program would leave a line in the crash log. Small to add, but

@@ -101,7 +101,7 @@ pub fn command_level(id: &str) -> Option<u8> {
 /// The token of an `Authorization: Bearer <token>` header, the scheme in any case (RFC 7235:
 /// a client writing `bearer` was refused - #498).
 fn bearer_token(header: &str) -> Option<&str> {
-    header.trim().split_once(' ').filter(|(s, _)| s.eq_ignore_ascii_case("bearer")).map(|(_, t)| t.trim())
+    craft_http_server::bearer_token(header.trim().as_bytes()).and_then(|t| std::str::from_utf8(t).ok()).map(str::trim)
 }
 
 /// The level a tool call needs (an action's own, for run_command).
@@ -319,25 +319,14 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
 
 /// Compare without leaking how much matched through timing.
 fn same_secret(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    craft_http_server::token_matches(a.as_bytes(), b.as_bytes())
 }
 
 /// Is this Host / Origin header this computer (not a web page posing as it)?
 fn local_name(v: &str, port: u16, origin: bool) -> bool {
     let v = v.trim().to_ascii_lowercase();
-    let v = if origin {
-        match v.strip_prefix("http://") {
-            Some(r) => r.to_string(),
-            None => return false,
-        }
-    } else {
-        v
-    };
-    ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| v == *h || v == format!("{h}:{port}"))
+    let host = if origin { v.strip_prefix("http://") } else { Some(v.as_str()) };
+    host.is_some_and(|h| craft_http_server::host_matches_loopback(h, port))
 }
 
 /// For tests: the ports whose server has queued a request for the app, one entry a request, so a
@@ -2483,6 +2472,18 @@ mod tests {
         assert!(!local_name("https://evil.example", 4000, true));
         assert!(!local_name("evil.example:4000", 4000, false));
         assert!(!local_name("localhost:4000", 4000, true), "an origin needs its scheme");
+        // (the check is CraftLibs': what AbleCraft relies on, held here for the next version)
+        for name in ["LOCALHOST", " 127.0.0.1 ", "[::1]:4000", "[::1]"] {
+            assert!(local_name(name, 4000, false), "{name}");
+        }
+        for name in ["", ":4000", "localhost:4001", "127.0.0.1.evil.example", "localhost.evil.example:4000", "evil.example@localhost:4000", "192.168.0.2:4000", "0.0.0.0:4000", "null", "::1"] {
+            assert!(!local_name(name, 4000, false), "{name}");
+            assert!(!local_name(&format!("http://{name}"), 4000, true), "http://{name}");
+        }
+        assert!(same_secret("abc", "abc"));
+        for (a, b) in [("abc", "abd"), ("abc", "ab"), ("ab", "abc"), ("", "abc")] {
+            assert!(!same_secret(a, b), "{a} {b}");
+        }
     }
 
     /// A request from web content (`Origin: null`) or without a Host is refused before the

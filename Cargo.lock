@@ -35,6 +35,7 @@ dependencies = [
  "craft-browse",
  "craft-dialogs",
  "craft-host",
+ "craft-http-server",
  "craft-keymap",
  "craft-mcp-server",
  "craft-menu",
@@ -1308,6 +1309,20 @@ name = "craft-http-log"
 version = "0.1.0"
 dependencies = [
  "log",
+]
+
+[[package]]
+name = "craft-http-server"
+version = "0.1.0"
+dependencies = [
+ "craft-atomic",
+ "craft-owner-only",
+ "craft-platform",
+ "getrandom 0.4.3",
+ "httparse",
+ "subtle",
+ "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
@@ -2838,6 +2853,12 @@ name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
+
+[[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "iana-time-zone"

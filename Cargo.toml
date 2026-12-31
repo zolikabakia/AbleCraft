@@ -85,6 +85,8 @@ craft-platform = { path = "vendor/craft-libs/crates/platform" }
 # `ablecraft --mcp`: an MCP server (JSON-RPC 2.0 over stdio, MCP 2025-06-18) for AI assistants
 # (src/mcp.rs); needs only serde_json
 craft-mcp-server = { path = "vendor/craft-libs/crates/mcp-server" }
+# the live assistant server's token and address checks (src/mcp_live.rs)
+craft-http-server = { path = "vendor/craft-libs/crates/http-server" }
 log = "0.4"
 # one AbleCraft at a time: a second launch hands its Set to the running one over a local socket
 # (src/single.rs); the version craft-libs' craft-ipc pins
