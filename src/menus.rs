@@ -547,7 +547,7 @@ impl App {
         }
     }
 
-    fn create_menu(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn create_menu(&mut self, ui: &mut egui::Ui) {
         // the original's entries in its order; the ones AbleCraft can't do yet are greyed
         self.insert_track_items(ui);
         if item(ui, "Insert Take Lane", &crate::commands::keys("create.take_lane"), matches!(self.sel.track(), TrackRef::Track(_))) {
@@ -598,7 +598,11 @@ impl App {
         if item(ui, "Convert Drums to New MIDI Track", "", audio_sel) {
             self.convert_to_midi("drums");
         }
-        if item(ui, "Separate Stems to New Audio Tracks", "", audio_sel) {
+        if self.stem_run.is_some() {
+            if item(ui, "Stop Separating Stems", "", true) {
+                self.stop_stems();
+            }
+        } else if item(ui, "Separate Stems to New Audio Tracks", "", audio_sel) {
             self.separate_stems();
         }
         ui.separator();

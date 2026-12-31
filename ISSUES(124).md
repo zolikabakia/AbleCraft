@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 67 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 72 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 56 | Nothing to verify yet |
+| Open, not fixed (here) | 51 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -375,16 +375,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1432 | Files | High | A warped clip from a Live Set drifts out of time after its last user-placed warp marker | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1433 | Files | Medium | A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1434 | Files | Medium | A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
-| 1435 | Files | Medium | A sample from a library that moved can be replaced by another file of the same name | Open | 2026-12-31 04:18 |  |  |
+| 1435 | Files | Medium | A sample from a library that moved can be replaced by another file of the same name | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
 | 1436 | Files | Medium | Layered pads of a Live drum rack put their second sample on an unrelated pad | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1437 | Files | Medium | Scenes from a Live Set lose their own tempo and time signature without a word | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1438 | Files | Medium | Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
 | 1439 | Files | Medium | A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:03 |  |
-| 1443 | Files | Medium | Separate Stems freezes the window while it works on a long recording | Open | 2026-12-31 04:18 |  |  |
+| 1443 | Files | Medium | Separate Stems freezes the window while it works on a long recording | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
-| 1440 | Files | Low | On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files | Open | 2026-12-31 04:18 |  |  |
-| 1441 | Files | Low | Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly | Open | 2026-12-31 04:18 |  |  |
-| 1442 | Files | Low | Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded | Open | 2026-12-31 04:18 |  |  |
+| 1440 | Files | Low | On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
+| 1441 | Files | Low | Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
+| 1442 | Files | Low | Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:08 |  |
 | 1417 | Code quality | Low | The doc comment of with_errors now stands above MIDI_LIMIT: MIDI_LIMIT and with_frozen (#1390, #1391) were put between the comment and its function | Open | 2026-12-31 03:53 |  |  |
 | 1488 | Code quality | Low | The steps 'draw the view twice, look a widget up by its id, take its centre, click it' are written out in six new places: picks_tests.rs:105-108, 276-280, 302-305 and 311-314, limits_tests.rs:37-40, and app.rs:12990-12993. testui::Harness has click_label for labels but nothing for ids | Open | 2026-12-31 04:36 |  |  |
 | 1489 | Code quality | Low | The closure `menu` in a_rendered_track_lets_go_of_its_takes (515-526) repeats click_track_menu (app.rs:14789-14798): the same 400x1200 Harness, track_menu view, two frames, click_label with the same message, and run of app.later | Open | 2026-12-31 04:36 |  |  |

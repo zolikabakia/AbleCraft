@@ -589,3 +589,88 @@ fn a_synced_delay_keeps_its_times() {
     }
     assert!(app.status.contains("synced 5/16 time"), "{}", app.status);
 }
+
+/// A Set's sample from a library that moved is found by the longest end of its old path that is
+/// there, however deep that path was - not another file of its name (#1435).
+#[test]
+fn a_moved_librarys_own_sample_is_found() {
+    let dir = TestDir::new("als-1435");
+    let place = dir.join("User Library");
+    // (wrong ones on both sides of it, whichever is met first when the folder is searched for the name)
+    for d in ["A", "Z", "ZZ"] {
+        std::fs::create_dir_all(place.join("Samples").join("Drums").join(d)).unwrap();
+        tone(&place.join("Samples").join("Drums").join(d), "Kick1435.wav", if d == "Z" { 900.0 } else { 100.0 });
+    }
+    for old in ["C:/Users/me/Documents/Music/Ableton/User Library", "/home/me", &format!("C:/{}User Library", "deep/".repeat(40))] {
+        let gone = Some(format!("{old}/Samples/Drums/Z/Kick1435.wav"));
+        let got = crate::library::locate_sample(&gone, &None, &dir, std::slice::from_ref(&place)).expect("found");
+        assert_eq!(got, place.join("Samples").join("Drums").join("Z").join("Kick1435.wav"), "{old}");
+    }
+    // through opening the Set, with the library's folder beside it
+    let simpler = format!("<OriginalSimpler>{}</OriginalSimpler>", sample_ref("C:/a/b/c/d/e/f/g/User Library/Samples/Drums/Z/Kick1435.wav"));
+    let xml = one_track("MidiTrack", "", "", "").replace("</DeviceChain>", &format!("<DeviceChain><Devices>{simpler}</Devices></DeviceChain></DeviceChain>"));
+    let (song, notes) = crate::als::parse_als(&format!("<Ableton><LiveSet>{xml}</LiveSet></Ableton>"), &dir, &[place]).unwrap();
+    assert!(notes.missing_samples.is_empty(), "{:?}", notes.missing_samples);
+    let path = song.tracks[0].devices[0].sample.as_ref().unwrap().path.replace('\\', "/");
+    assert!(path.ends_with("Drums/Z/Kick1435.wav"), "{path}");
+}
+
+/// An SFZ made on Windows names its samples and `#include`s in another letter case than its files
+/// have: on Linux it loaded silent, or not at all (#1440).
+#[test]
+fn an_sfz_in_another_letter_case_loads() {
+    let dir = TestDir::new("sfz-1440");
+    let parts = dir.join("samples").join("soft");
+    std::fs::create_dir_all(&parts).unwrap();
+    std::fs::create_dir_all(dir.join("maps")).unwrap();
+    tone(&parts, "piano_c4.wav", 261.0);
+    tone(&dir, "exact.wav", 300.0);
+    std::fs::write(dir.join("maps").join("high.sfz"), "<region> sample=SAMPLES\\soft\\PIANO_C4.wav lokey=72 hikey=84 pitch_keycenter=60\n").unwrap();
+    std::fs::write(dir.join("Keys.sfz"), "<region> sample=Samples\\Soft\\Piano_C4.WAV lokey=0 hikey=71 pitch_keycenter=60\n<region> sample=exact.wav lokey=85 hikey=90\n<region> sample=Samples\\none.wav lokey=91 hikey=92\n#include \"Maps/High.SFZ\"\n").unwrap();
+    let mut app = App::for_tests();
+    app.status.clear();
+    let d = app.device_from_item(&BrowserItem::Kit(dir.join("Keys.sfz"))).expect(&app.status);
+    let got: Vec<_> = d.zones.iter().map(|z| (z.key_lo, z.sample.data.is_some())).collect();
+    assert_eq!(got, [(0, true), (85, true), (91, false), (72, true)], "{}", app.status);
+    assert_eq!(app.status, "Keys: 1 of its samples weren't found (Samples/none.wav)");
+    // (never out of the instrument's folder by another name of it, and only the names there are)
+    let mut any = crate::files::AnyCase::default();
+    let found = any.find(&dir, std::path::Path::new("SAMPLES/Soft/Piano_C4.wav"));
+    assert!(found.is_file(), "{}", found.display());
+    assert_eq!(any.find(&dir, std::path::Path::new("samples/other.wav")), dir.join("samples/other.wav"));
+}
+
+/// A SoundFont with more than one preset says which it loaded, not that a sample is missing (#1442);
+/// an SFZ says both what is missing and what it couldn't include, each as it is.
+#[test]
+fn a_soundfonts_note_is_no_missing_sample() {
+    use craft_sf2::fixture::{Sample, range};
+    let dir = TestDir::new("sf2-1442");
+    let mut bytes = craft_sf2::fixture::build(&[Sample { data: vec![8_000; 4_000], rate: 44_100, pitch: 60, gens: vec![(43, range(0, 127))] }], &[], 2);
+    // (the builder makes one preset of two zones: a second header gives the last zone to another)
+    let at = bytes.windows(4).position(|w| w == b"phdr").unwrap();
+    let mut second = bytes[at + 8..at + 8 + 38].to_vec();
+    second[..7].copy_from_slice(b"Second\0");
+    second[20] = 6;
+    second[24] = 1;
+    for size in [4, at - 8, at + 4] {
+        let n = u32::from_le_bytes(bytes[size..size + 4].try_into().unwrap()) + 38;
+        bytes[size..size + 4].copy_from_slice(&n.to_le_bytes());
+    }
+    bytes.splice(at + 8 + 38..at + 8 + 38, second);
+    let p = dir.join("GM.sf2");
+    std::fs::write(&p, &bytes).unwrap();
+    let mut app = App::for_tests();
+    let mut dropped = |p: std::path::PathBuf| {
+        app.status.clear();
+        let d = app.device_from_item(&BrowserItem::Kit(p)).expect(&app.status);
+        (d.zones.len(), app.status.clone())
+    };
+    let (zones, said) = dropped(p);
+    assert_eq!(zones, 1);
+    assert!(said.contains("has 2 presets; its first, Test, was loaded") && !said.contains("found"), "{said}");
+    tone(&dir, "low.wav", 100.0);
+    std::fs::write(dir.join("Keys.sfz"), "<region> sample=low.wav lokey=0 hikey=59\n<region> sample=high.wav lokey=60 hikey=127\n#include \"gone.sfz\"\n").unwrap();
+    let (zones, said) = dropped(dir.join("Keys.sfz"));
+    assert_eq!((zones, said.as_str()), (2, "Keys: 1 of its samples weren't found (high.wav); gone.sfz (an #include that couldn't be read)"));
+}

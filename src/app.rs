@@ -688,6 +688,8 @@ pub struct App {
     /// A Set being read and its samples decoded on a worker, the window drawing meanwhile; put
     /// in place when it arrives (#799).
     pub opening: Option<OpeningSet>,
+    /// A clip being separated into stems on a worker (src/stemrun.rs - #1443).
+    pub(crate) stem_run: Option<crate::stemrun::StemRun>,
     pub path: Option<PathBuf>,
     pub status: String,
     tap_times: Vec<f64>,
@@ -1107,6 +1109,7 @@ impl App {
             changes: 0,
             copies: 0,
             opening: None,
+            stem_run: None,
             path,
             status,
             tap_times: vec![],
@@ -3926,9 +3929,9 @@ impl App {
             }
             BrowserItem::Kit(path) if crate::library::is_sfz(path) => {
                 // a sampled instrument: one Multi Sampler, a zone per sample
-                let (dev, missing) = crate::sfz::load(&mut self.song, path).map_err(|e| self.status = e).ok()?;
-                if !missing.is_empty() {
-                    self.notify(&format!("{}: {} of its samples weren't found ({}...)", dev.preset, missing.len(), missing[0]));
+                let (dev, notes) = crate::sfz::load(&mut self.song, path).map_err(|e| self.status = e).ok()?;
+                if let Some(said) = notes.said(&dev.preset) {
+                    self.notify(&said);
                 }
                 Some(dev)
             }
@@ -9446,6 +9449,8 @@ impl eframe::App for App {
         self.handle_drop(&ctx);
         // (a Set being opened on a worker: in place when it has arrived - #799)
         self.poll_opening(&ctx);
+        // (a clip's stems, put in when they are done - #1443)
+        self.poll_stems(&ctx);
         // (a plug-in rescan running on a thread of its own: said when it ends - #737)
         if let Some(found) = crate::plugins::take_rescan_done() {
             self.notify(&format!("Plug-in scan: {found} CLAP/VST3 plug-ins found"));
@@ -11510,6 +11515,7 @@ mod app_tests {
         app.finish_edit();
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.separate_stems();
+        app.wait_for_stems();
         let stems: Vec<_> = app.song.tracks.iter().filter_map(|tr| tr.slots.first().cloned().flatten()).filter(|c| c.name.starts_with("mix ")).collect();
         assert!(!stems.is_empty(), "stems made: {}", app.status);
         assert!(stems.iter().all(|c| c.active), "every stem switched on");
@@ -11536,6 +11542,7 @@ mod app_tests {
         let before = app.song.tracks.len();
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.separate_stems();
+        app.wait_for_stems();
         let stems: Vec<&Track> = app.song.tracks.iter().filter(|tr| tr.name.starts_with("mix ")).collect();
         assert_eq!(stems.len(), app.song.tracks.len() - before, "stems made: {}", app.status);
         assert!(!stems.is_empty(), "stems made: {}", app.status);
@@ -12095,6 +12102,7 @@ mod app_tests {
         let before = app.song.tracks.len();
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.separate_stems();
+        app.wait_for_stems();
         assert_eq!(app.song.tracks.len(), before, "no stem tracks: {}", app.status);
         assert!(app.song.tracks[t].slots[0].as_ref().unwrap().active, "the render plays on");
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
@@ -12122,6 +12130,7 @@ mod app_tests {
         crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = vec![" Drums.wav".into()]);
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.separate_stems();
+        app.wait_for_stems();
         crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow_mut().clear());
         assert!(app.song.tracks[t].slots[0].as_ref().unwrap().active, "the original plays on");
         assert_eq!(app.song.tracks.len(), tracks_before, "no stem tracks left: {}", app.status);
@@ -12314,6 +12323,7 @@ mod app_tests {
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         app.sel.set_multi(vec![(b, 0)]);
         app.separate_stems();
+        app.wait_for_stems();
         crate::engine::FAIL_RENDER_WRITE.with(|f| f.borrow_mut().clear());
         assert!(app.status.contains(last), "the failed stem is named: {}", app.status);
         let after: Vec<String> = app.song.tracks.iter().map(|t| t.name.clone()).collect();
@@ -12368,6 +12378,7 @@ mod app_tests {
         app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
         let tracks = app.song.tracks.len();
         app.separate_stems();
+        app.wait_for_stems();
         assert!(app.status.contains("minutes"), "{}", app.status);
         assert_eq!(app.song.tracks.len(), tracks, "no stems made");
         app.status.clear();

@@ -548,6 +548,8 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
         let name = name.as_str();
         let rel = Path::new(name);
         let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+        let there = if plain { crate::files::AnyCase::default().find(root, rel) } else { Default::default() };
+        let rel = there.strip_prefix(root).unwrap_or(rel);
         let file = if plain && depth < INCLUDE_DEPTH { crate::files::inside_without_links(root, rel).ok() } else { None };
         // (its size first: one that can't fit isn't read)
         let file = file.filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() <= left.room));
@@ -573,12 +575,30 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
     out
 }
 
-/// Builds the instrument at `path` as one Multi Sampler. Returns it and the samples that
-/// couldn't be read.
-pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), String> {
+/// What loading an instrument has to say.
+#[derive(Debug, Default)]
+pub struct LoadNotes {
+    /// The samples that couldn't be read, as the file names them.
+    pub missing: Vec<String>,
+    /// Anything else, each a sentence of its own.
+    pub notes: Vec<String>,
+}
+
+impl LoadNotes {
+    /// The notice for the instrument `name`; None when there is nothing to say. (A SoundFont's note
+    /// that it holds more presets was worded as a sample that wasn't found - #1442.)
+    pub fn said(&self, name: &str) -> Option<String> {
+        let missing = self.missing.first().map(|m| format!("{} of its samples weren't found ({m}{})", self.missing.len(), if self.missing.len() > 1 { "..." } else { "" }));
+        let all: Vec<String> = missing.into_iter().chain(self.notes.iter().cloned()).collect();
+        (!all.is_empty()).then(|| format!("{name}: {}", all.join("; ")))
+    }
+}
+
+/// Builds the instrument at `path` as one Multi Sampler. Returns it and what there is to say of it.
+pub fn load(song: &mut Song, path: &Path) -> Result<(Device, LoadNotes), String> {
     // (a SoundFont goes the same way, through craft-sf2)
     if crate::sf2::is_sf2(path) {
-        return crate::sf2::load(song, path);
+        return crate::sf2::load(song, path).map(|(d, notes)| (d, LoadNotes { missing: vec![], notes }));
     }
     // (read with a size limit, as presets and kits are: a multi-GB file was read whole, twice -
     // #507; text that isn't UTF-8 is read as Latin-1 rather than refused)
@@ -600,17 +620,27 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     let mut dev = song.device("multi_sampler").ok_or("no Multi Sampler device")?;
     dev.preset = name;
     // every sample file read side by side over the processor's cores
-    let mut files: Vec<String> = regions.iter().take(MAX_REGIONS).map(|r| dir.join(&r.sample).to_string_lossy().to_string()).collect();
+    // (each where it is, whatever the case its path is written in; one on another computer isn't
+    // looked for)
+    let mut any_case = crate::files::AnyCase::default();
+    let mut at: HashMap<&str, std::path::PathBuf> = HashMap::new();
+    for r in regions.iter().take(MAX_REGIONS) {
+        at.entry(&r.sample).or_insert_with(|| {
+            let file = dir.join(&r.sample);
+            if crate::library::may_open(&file, &[dir]) { any_case.find(dir, Path::new(&r.sample)) } else { file }
+        });
+    }
+    let mut files: Vec<String> = at.values().map(|p| p.to_string_lossy().to_string()).collect();
     files.sort();
     files.dedup();
     // (a network path the SFZ names outside its own folder is never touched: `may_open`)
     let loaded = crate::par::map(&files, |f| if crate::library::may_open(Path::new(f), &[dir]) { crate::model::load_audio(f).ok() } else { None });
     let mut cache: HashMap<String, Option<Arc<AudioData>>> = files.into_iter().zip(loaded).collect();
-    let mut missing = skipped;
+    let mut missing: Vec<String> = vec![];
     let mut envelopes = vec![];
     let mut own_settings: HashMap<String, OwnSettings> = HashMap::new();
     for r in regions.iter().take(MAX_REGIONS) {
-        let file = dir.join(&r.sample);
+        let file = at[r.sample.as_str()].clone();
         let fs = file.to_string_lossy().to_string();
         let data = cache.entry(fs.clone()).or_insert_with(|| crate::model::load_audio(&fs).ok()).clone();
         // (one not found keeps its zone, with the sample's path and no sound: Locate Missing
@@ -676,7 +706,7 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, Vec<String>), Strin
     }
     // (the format's decay falls by about nine time constants in its time)
     set_envelope(&mut dev, &envelopes, 9.0, 1.0);
-    Ok((dev, missing))
+    Ok((dev, LoadNotes { missing, notes: skipped }))
 }
 
 #[cfg(test)]
@@ -705,7 +735,7 @@ mod tests {
         let mut app = crate::app::App::for_tests();
         app.song = Song::empty();
         let (dev, missing) = load(&mut app.song, &dir.join("Keys.sfz")).unwrap();
-        assert_eq!(missing, ["high.wav"]);
+        assert_eq!(missing.missing, ["high.wav"]);
         assert_eq!(dev.zones.len(), 2);
         let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
         app.song.tracks[t].devices = vec![dev];
@@ -726,7 +756,7 @@ mod tests {
         {
             std::fs::write(dir.join("Net.sfz"), "<region> sample=low.wav\n<region> sample=\\\\nobody.invalid\\share\\x.wav\n").unwrap();
             let (dev, missing) = load(&mut app.song, &dir.join("Net.sfz")).unwrap();
-            assert_eq!((dev.zones.len(), missing.len()), (1, 1));
+            assert_eq!((dev.zones.len(), missing.missing.len()), (1, 1));
         }
     }
 
@@ -741,8 +771,8 @@ mod tests {
         std::fs::write(dir.join("kick.sfz"), "<region> sample=a.wav key=$KEY\n").unwrap();
         std::fs::write(dir.join("snare.sfz"), "<region> sample=a.wav key=$KEY\n").unwrap();
         std::fs::write(dir.join("kit.sfz"), "#define $KEY 36\n#define $F kick\n#include \"$F.sfz\"\n#define $KEY 38\n#define $F snare\n#include \"$F.sfz\"\n").unwrap();
-        let (d, missing) = load(&mut Song::empty(), &dir.join("kit.sfz")).unwrap();
-        assert!(missing.is_empty(), "{missing:?}");
+        let (d, said) = load(&mut Song::empty(), &dir.join("kit.sfz")).unwrap();
+        assert!(said.said("kit").is_none(), "{said:?}");
         assert_eq!(d.zones.iter().map(|z| z.key_lo).collect::<Vec<_>>(), [36, 38]);
     }
 
@@ -1024,7 +1054,7 @@ mod tests {
         }
         std::fs::write(td.join("Main.sfz"), main).unwrap();
         let mut song = Song::default_set_with(1);
-        load(&mut song, &td.join("Main.sfz"))
+        load(&mut song, &td.join("Main.sfz")).map(|(d, said)| (d, said.missing.into_iter().chain(said.notes).collect()))
     }
 
     /// An instrument whose main file only `#include`s its mapping loads that mapping's regions:
@@ -1055,7 +1085,8 @@ mod tests {
         std::fs::write(td.join("Main.sfz"), main).unwrap();
         INCLUDE_READS.with(|n| n.set(0));
         let mut song = Song::default_set_with(1);
-        let (dev, missing) = load(&mut song, &td.join("Main.sfz")).expect("it loads");
+        let (dev, said) = load(&mut song, &td.join("Main.sfz")).expect("it loads");
+        let missing = said.notes;
         let reads = INCLUDE_READS.with(|n| n.get());
         assert_eq!(dev.zones.len(), 1, "its region");
         assert!(reads <= 16, "the big file read {reads} times");
@@ -1116,7 +1147,7 @@ mod tests {
         assert_eq!(dev.kind, "multi_sampler");
         assert_eq!(dev.preset, "Keys");
         assert_eq!((dev.zones.len(), dev.zones[2].sample.data.is_some()), (3, false), "the missing one keeps its zone");
-        assert_eq!(missing, vec!["gone.wav".to_string()]);
+        assert_eq!(missing.missing, ["gone.wav"]);
         let z = &dev.zones[1];
         assert_eq!((z.key_lo, z.key_hi, z.vel_hi, z.root), (60, 72, 90, 66));
         assert!(z.sample.data.is_some());

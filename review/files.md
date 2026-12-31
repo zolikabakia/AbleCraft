@@ -48,10 +48,12 @@ progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(
 
 **Fix:** Set them from the part (frames as a percentage of the sample's length) and map the device's transpose and detune. Drum pads lose the same settings through `rack_pads`.
 
-### - [ ] 1435. A sample from a library that moved can be replaced by another file of the same name (Medium)
+### - [x] 1435. A sample from a library that moved can be replaced by another file of the same name (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:08 UTC. Every ending of the old path is tried, the longest first (the last 64 folders of a deeper one)
+- **To verify:** `import_tests::a_moved_librarys_own_sample_is_found`
 
 `src/library.rs:352`: `locate_sample` tries the end of the old path under each Places folder, but `(1..parts.len()).take(6)` takes only the six longest endings. For a deep path the short endings that would match are never tried. The search then falls back to the first file with that name anywhere in the folder. Example: The old path is C:/Users/me/Documents/Music/Ableton/User Library/Samples/Drums/A/Kick.wav and the Place is D:/User Library. The matching ending `Samples/Drums/A/Kick.wav` is the seventh, so it is not tried. `name_index` returns whichever Kick.wav it met first, for example Drums/B/Kick.wav, and nothing is said.
 
@@ -101,37 +103,45 @@ progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(
 
 **Fix:** Map the file's synced sixteenth choices onto `sync_l` and `sync_r` with a table; check the setting's name and numbering on a real Set.
 
-### - [ ] 1440. On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files (Low)
+### - [x] 1440. On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:08 UTC. `files::AnyCase` finds a path a folder at a time in any letter case; used for an SFZ's samples and `#include`s. Looked at the other loaders: a Live Set's samples and Locate Missing Samples already search by name without regard to case
+- **To verify:** `import_tests::an_sfz_in_another_letter_case_loads` (it can fail only on Linux: Windows and macOS open either case)
 
 `src/sfz.rs:607`: `load` opens `dir.join(&r.sample)` exactly as written, and nothing looks for the same name in another case. Example: `sample=Samples\\Piano_C4.WAV` with the file saved as samples/piano_c4.wav. It works on Windows; on Linux every region is missing and the load ends with "none of its N samples were found".
 
 **Fix:** When a sample isn't found, look for each part of its path without regard to case inside the instrument's folder (`#include` paths too).
 
-### - [ ] 1441. Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly (Low)
+### - [x] 1441. Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:08 UTC. `drum_notes` ends each note at the next hit of its pitch
+- **To verify:** `convert::tests::quick_hits_dont_run_into_each_other` (Convert Drums on a clip)
 
 `src/convert.rs:241`: Every hit gets a fixed length of 0.25 beat, while `drum_hits` can report hits 60 ms apart. The first note's note-off then falls inside the second note of the same pitch. #1094 fixed this for melodies only. Example: Hi-hat 1/32 notes at 60 BPM are 0.125 beat apart. Each 0.25-beat note runs over the next, and on an instrument that follows note-offs the earlier note cuts the later one.
 
 **Fix:** End each note at the next hit of the same pitch when that comes sooner.
 
-### - [ ] 1442. Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded (Low)
+### - [x] 1442. Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:08 UTC. `sfz::load` gives missing samples and notes apart (`LoadNotes`), and `LoadNotes::said` words each as what it is; `#include` notes too
+- **To verify:** `import_tests::a_soundfonts_note_is_no_missing_sample`
 
 `src/sfz.rs:581`: `sf2::load` returns general notes ("has 128 presets; its first was loaded", "only its first 512 zones"). `sfz::load` passes them on as its list of missing samples, and `device_from_item` in `src/app.rs:3898` words them as such. Example: Dropping a General MIDI .sf2 on a track loads its piano correctly, but the notice reads "Piano: 1 of its samples weren't found (C:/.../GM.sf2 has 128 presets; its first, Piano, was loaded...)". The person looks for a file that isn't missing.
 
 **Fix:** Return notes and missing samples separately, or have the caller show a SoundFont's notes as they are. `#include` notes from SFZ files go the same way.
 
-### - [ ] 1443. Separate Stems freezes the window while it works on a long recording (Medium)
+### - [x] 1443. Separate Stems freezes the window while it works on a long recording (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+- **Fixed:** 2026-12-31 05:08 UTC. `src/stemrun.rs`: the separation and the writing of its files run on a thread of their own; the status line shows how far it is and Create > Stop Separating Stems ends it. When done the stems go beside the clip where it is by then, as one undo step; with another Set in place, the clip gone or its track frozen, nothing is put in and no file stays
+- **To verify:** `stemrun::tests::stems_come_while_the_set_is_worked_on` and `stemrun::tests::a_stopped_separation_leaves_nothing` (both through the Create menu)
 
 `src/stems.rs:75`: `MAX_SECS` allows 10 minutes, and `App::separate_stems` calls `stems::separate` directly from the menu on the window's thread. The two 17-point medians for every time-frequency bin run on one core. Convert to MIDI was limited to 5 minutes for this reason (#120), but this limit was set only for memory. Example: Separate Stems on a 10-minute 48 kHz stereo mix works through about 57 million bins with two medians each before the window draws again. It stops responding meanwhile, and the system may offer to close AbleCraft with unsaved work in it.
 

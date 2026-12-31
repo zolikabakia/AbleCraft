@@ -210,7 +210,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1432 (High - fixed, not yet verified): A warped clip from a Live Set drifts out of time after its last user-placed warp marker
 - #1433 (Medium - fixed, not yet verified): A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level
 - #1434 (Medium - fixed, not yet verified): A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed
-- #1435 (Medium): A sample from a library that moved can be replaced by another file of the same name
+- #1435 (Medium - fixed, not yet verified): A sample from a library that moved can be replaced by another file of the same name
 - #1436 (Medium - fixed, not yet verified): Layered pads of a Live drum rack put their second sample on an unrelated pad
 - #1437 (Medium - fixed, not yet verified): Scenes from a Live Set lose their own tempo and time signature without a word
 - #1438 (Medium - fixed, not yet verified): Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly
@@ -220,13 +220,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1440 (Low): On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files
+- #1440 (Low - fixed, not yet verified): On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files
 
 ## 80. Audio to notes, grooves and tempo lanes (2 Medium, 1 Low)
 
 **Shared fix:** Use the clip as it is heard.
 
-- #1441 (Low): Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly
+- #1441 (Low - fixed, not yet verified): Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly
 - #1455 (Medium): Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths
 - #1456 (Medium): Slice to New MIDI Track can leave silence at the start of play and on every loop pass
 
@@ -234,7 +234,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
-- #1442 (Low): Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded
+- #1442 (Low - fixed, not yet verified): Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded
 - #1463 (Low): The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder
 - #1487 (Medium): `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file
 
@@ -242,7 +242,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
-- #1443 (Medium): Separate Stems freezes the window while it works on a long recording
+- #1443 (Medium - fixed, not yet verified): Separate Stems freezes the window while it works on a long recording
 - #1448 (Medium): Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4
 
 ## 97. Effects: held sound, tails and stereo (2 Low)

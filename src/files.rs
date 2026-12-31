@@ -51,6 +51,45 @@ pub fn inside_without_links(root: &std::path::Path, rel: &std::path::Path) -> Re
     Ok(at)
 }
 
+/// Finds files by paths written on Windows, where the letter case doesn't matter: a path that isn't
+/// there as written is looked for a folder at a time in any case (#1440). Each folder is read once.
+#[derive(Default)]
+pub struct AnyCase {
+    folders: std::collections::HashMap<std::path::PathBuf, std::collections::HashMap<String, std::ffi::OsString>>,
+}
+
+impl AnyCase {
+    /// `rel` within `dir`, as its folders and file are named on disk; as written when it is there, or
+    /// when no such file is.
+    pub fn find(&mut self, dir: &Path, rel: &Path) -> std::path::PathBuf {
+        let as_written = dir.join(rel);
+        // (one with a drive, a root or a share isn't looked for)
+        if as_written.is_file() || rel.is_absolute() || rel.has_root() {
+            return as_written;
+        }
+        let mut at = dir.to_path_buf();
+        for part in rel.components() {
+            let std::path::Component::Normal(name) = part else {
+                at.push(part);
+                continue;
+            };
+            if at.join(name).exists() {
+                at.push(name);
+                continue;
+            }
+            let there = self.folders.entry(at.clone()).or_insert_with(|| {
+                let files = std::fs::read_dir(&at).into_iter().flatten().flatten().map(|e| e.file_name());
+                files.map(|n| (n.to_string_lossy().to_lowercase(), n)).collect()
+            });
+            match there.get(&name.to_string_lossy().to_lowercase()) {
+                Some(n) => at.push(n),
+                None => return as_written,
+            }
+        }
+        at
+    }
+}
+
 /// Whether files `a` and `b` hold the same bytes: the sizes first, then the contents, a piece at
 /// a time (a file that can't be read counts as different).
 pub fn same_contents(a: &Path, b: &Path) -> bool {

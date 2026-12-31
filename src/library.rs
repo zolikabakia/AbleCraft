@@ -349,7 +349,10 @@ pub(crate) fn locate_sample(abs: &Option<String>, rel: &Option<String>, dir: &Pa
     if let Some(a) = abs {
         let parts: Vec<&str> = a.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
         for p in places {
-            for k in (1..parts.len()).take(6) {
+            // (every ending of it, the longest first: of a deep path only the six longest were
+            // tried, and then any file of that name was taken - #1435. The last 64 folders of one
+            // deeper still)
+            for k in parts.len().saturating_sub(64).max(1)..parts.len() {
                 tries.push(parts[k..].iter().fold(p.clone(), |acc, s| acc.join(s)));
             }
         }

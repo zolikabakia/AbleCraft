@@ -43,6 +43,10 @@ each on a new audio track right after it, in the same place and with the same wa
 - **Vocals** - the steady tones in the middle of the stereo picture, in the voice's range,
 - **Other** - the rest.
 
+It works in the background: the status line shows how far it is, you can go on working on the Set
+meanwhile, and **Create > Stop Separating Stems** ends it. The stems come in beside the clip when
+they are ready; opening another Set drops them.
+
 The original clip is switched off, so the four together sound as it did; mute, solo or
 balance them anew, or put effects on one. The stem files go to Samples/Separated beside the
 Set.

@@ -23,6 +23,13 @@ fn band_energy(x: &[f32], kind: FilterType, f: f32, sr: f32) -> f32 {
     x.iter().map(|v| b.process_sample(*v).powi(2)).sum()
 }
 
+/// Drum notes (in the order they come), each ended by the next of its pitch: hits closer than a
+/// note's length ran into each other, and the first one's end cut the second (#1441).
+fn drum_notes(hits: &[Note]) -> Vec<Note> {
+    let next = |k: usize| hits[k + 1..].iter().find(|n| n.pitch == hits[k].pitch).map_or(f64::MAX, |n| n.start - hits[k].start);
+    hits.iter().enumerate().map(|(k, n)| Note { len: n.len.min(next(k)), ..*n }).collect()
+}
+
 /// Drum hits in `x` (mono, at `sr`): (frame, note, velocity) - kick 36, snare 38, hi-hat 42.
 pub fn drum_hits(x: &[f32], sr: f32) -> Vec<(usize, u8, u8)> {
     let on = crate::editops::onset_frames(&[x.to_vec()], sr, 0, x.len());
@@ -238,7 +245,7 @@ impl App {
         };
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let (notes, instrument, label): (Vec<Note>, &str, &str) = match what {
-            "drums" => (drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect(), "drum_synth", "Drums"),
+            "drums" => (drum_notes(&drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect::<Vec<_>>()), "drum_synth", "Drums"),
             "melody" => (melody_notes(&x, sr).into_iter().map(|(a, b, p, v)| note((p as i32 + shift(beat(a), beat(b))).clamp(0, 127) as u8, beat(a), beat(b) - beat(a), v)).collect(), "subtractive_synth", "Melody"),
             _ => {
                 // a chord a beat, repeated chords joined
@@ -445,6 +452,45 @@ mod tests {
         assert_eq!(starts(&|t| 0.12 * (-t * 3.0).exp()), [1.0], "a ringing cymbal tail");
         assert_eq!(starts(&|t| 0.12 * (-t * 80.0).exp()), [0.0, 1.0], "a soft hi-hat");
         assert_eq!(starts(&|t| if t < 0.05 { 0.6 } else { 0.0 }), [0.0, 1.0], "a hit");
+    }
+
+    /// Quick hits of one drum make notes that end where the next begins (#1441): a sixteenth each, they
+    /// ran over it, and the first one's end cut the second.
+    #[test]
+    fn quick_hits_dont_run_into_each_other() {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        app.song.tempo = 60.0;
+        let t = app.song.add_track(TrackKind::Audio, 0);
+        app.song.fix();
+        // hi-hats every 1/32 note for a beat (0.125 s at 60 BPM), then one alone a beat later
+        let mut rng = crate::dsp_common::Rng(5);
+        let mut x = vec![0.0f32; (SR * 3.0) as usize];
+        let mut last = 0.0;
+        for at in (0..8).map(|k| k as f32 * 0.125).chain([2.0]) {
+            for i in 0..1_200 {
+                let n = rng.bi();
+                x[(SR * at) as usize + i] = (n - last) * 0.4 * (-(i as f32) / 200.0).exp();
+                last = n;
+            }
+        }
+        let mut c = Clip::midi("hats", [0, 0, 0], 3.0);
+        c.audio = Some(AudioRef { path: "hats.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
+        app.song.tracks[t].slots[0] = Some(c);
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+        app.convert_to_midi("drums");
+        let made = app.song.tracks.iter().filter(|t| t.kind == TrackKind::Midi).find_map(|t| t.slots.iter().flatten().next()).expect("the new track's clip");
+        let hats: Vec<(f64, f64)> = made.notes.iter().filter(|n| n.pitch == 42).map(|n| (n.start, n.len)).collect();
+        assert_eq!(hats.len(), 9, "{hats:?}");
+        for w in hats.windows(2) {
+            assert!(w[0].0 + w[0].1 <= w[1].0 + 1e-9, "{:?} runs into {:?}", w[0], w[1]);
+        }
+        assert!((hats[0].1 - 0.125).abs() < 0.01 && hats[8].1 == 0.25, "{hats:?}");
+        // (another drum in between ends nothing)
+        let n = |pitch, start| Note { pitch, start, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+        assert_eq!(drum_notes(&[n(36, 0.0), n(42, 0.1), n(36, 0.2)]).iter().map(|n| n.len).collect::<Vec<_>>(), [0.2, 0.25, 0.25]);
     }
 
     #[test]

@@ -809,131 +809,6 @@ impl App {
         self.changed();
     }
 
-    /// Separate Stems to New Audio Tracks: the selected audio clip's sound split into vocals,
-    /// drums, bass and the rest (src/stems.rs), each on a new audio track right after the
-    /// clip's own, in the same place and with the same timing (a copy of the clip playing its
-    /// stem); the original clip is switched off, so together they sound as it did.
-    pub fn separate_stems(&mut self) {
-        if self.clip_out_of_sight() {
-            return;
-        }
-        let Some(sel) = self.sel.clip() else {
-            self.notify("Select an audio clip to separate");
-            return;
-        };
-        let (ti, clip, place) = match sel {
-            ClipSel::Slot(ti, s) => match self.song.tracks.get(ti).and_then(|t| t.slots.get(s)).and_then(|c| c.clone()) {
-                Some(c) => (ti, c, (Some(s), None)),
-                None => return,
-            },
-            ClipSel::Arr(ti, k) => match self.song.tracks.get(ti).and_then(|t| t.arrangement.get(k)).cloned() {
-                Some(a) => (ti, a.clip.clone(), (None, Some(a))),
-                None => return,
-            },
-        };
-        // (a frozen track's clip is its render: switched off, Unfreeze brought the part back
-        // beside its stems, playing twice - #781)
-        if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
-            self.notify("That track is frozen: unfreeze it first to separate its clip");
-            return;
-        }
-        let Some(data) = clip.audio.as_ref().and_then(|a| a.data.clone()) else {
-            self.notify("That isn't an audio clip (or its audio isn't loaded)");
-            return;
-        };
-        if !crate::stems::fits(data.frames(), data.sr) {
-            self.notify(&format!("Separate Stems takes recordings up to {} minutes: cut this one shorter first", (crate::stems::MAX_SECS / 60.0) as u32));
-            return;
-        }
-        let stems = crate::stems::separate(data.ch(), data.sr);
-        let dir = self.render_dir("Separated");
-        let safe = safe_file_name(&clip.name);
-        let stamp = self.file_stamp(&dir);
-        let (slot, arr) = place;
-        let mut after = ti;
-        let mut made = 0;
-        // (a stem that couldn't be written)
-        let mut failed: Vec<&str> = vec![];
-        // (what a failure puts back: the Set, the selection and the edit marks as they were, and
-        // the stem files written deleted - inserting tracks renames the later ones still named
-        // by their number and moves picked clips' track numbers, which taking the new tracks out
-        // again didn't undo - #809)
-        let before = (self.song.clone(), self.sel.clone(), self.changes, self.dirty);
-        let mut written: Vec<String> = vec![];
-        for (stem, name) in stems.iter().zip(crate::stems::STEM_NAMES) {
-            let frames = stem.first().map(|c| c.len()).unwrap_or(0);
-            let mut inter = Vec::with_capacity(frames * 2);
-            for i in 0..frames {
-                let l = stem[0][i];
-                inter.push(l);
-                inter.push(stem.get(1).map(|c| c[i]).unwrap_or(l));
-            }
-            let path = dir.join(format!("{} {stamp} {name}.wav", safe.trim())).to_string_lossy().to_string();
-            if crate::engine::write_render(&inter, &path, data.sr as u32).is_err() {
-                failed.push(name);
-                continue;
-            }
-            written.push(path.clone());
-            let Ok(audio) = load_audio(&path) else {
-                failed.push(name);
-                continue;
-            };
-            // a copy of the clip (its warping, loop and markers) playing the stem
-            let mut c = clip.clone();
-            // (on, even when the clip it came from was switched off: the stems stand in for it - #522)
-            c.active = true;
-            c.name = format!("{} {name}", clip.name);
-            c.audio = Some(AudioRef { path, data: Some(audio) });
-            self.sel.set_track(TrackRef::Track(after));
-            // (plain: the default audio track's effects and level on each stem kept them from
-            // adding up to the original - #779)
-            let nt = self.insert_plain_track(TrackKind::Audio);
-            let t = &mut self.song.tracks[nt];
-            t.name = format!("{} {name}", clip.name);
-            if let Some(s) = slot {
-                if t.slots.len() <= s {
-                    t.slots.resize(s + 1, None);
-                }
-                t.slots[s] = Some(c);
-            } else if let Some(a) = &arr {
-                t.arrangement.push(ArrClip { clip: c, ..a.clone() });
-            }
-            after = nt;
-            made += 1;
-        }
-        if made == 0 {
-            self.notify("The stems couldn't be written");
-            return;
-        }
-        // (a stem that couldn't be written: the ones made are taken back and the original plays
-        // on - switched off with a stem missing, that part of its sound was gone without a word;
-        // left on beside the others, they would play twice - #754)
-        if !failed.is_empty() {
-            (self.song, self.sel, self.changes, self.dirty) = before;
-            for p in &written {
-                let _ = std::fs::remove_file(p);
-            }
-            self.notify(&format!("Separate Stems couldn't write the {} stem{}: nothing was changed (is the disk full?)", failed.join(", "), if failed.len() == 1 { "" } else { "s" }));
-            return;
-        }
-        // the original clip off: the stems together sound as it did
-        match sel {
-            ClipSel::Slot(t, s) => {
-                if let Some(Some(c)) = self.song.tracks.get_mut(t).and_then(|tr| tr.slots.get_mut(s)) {
-                    c.active = false;
-                }
-            }
-            ClipSel::Arr(t, k) => {
-                if let Some(a) = self.song.tracks.get_mut(t).and_then(|tr| tr.arrangement.get_mut(k)) {
-                    a.clip.active = false;
-                }
-            }
-        }
-        self.sel.set_track(TrackRef::Track(ti));
-        self.notify(&format!("Separated into {made} stems on new tracks (the original clip is switched off)"));
-        self.changed();
-    }
-
     /// The tracks and time a command works on: the arrangement's time selection (its tracks), or
     /// a picked arrangement clip (its track and its time).
     fn arr_target(&self) -> Option<(Vec<usize>, f64, f64)> {
@@ -1022,7 +897,7 @@ impl App {
     /// has yet as a word of its name. The Set's own counter alone (`song.uid`) came round again
     /// after an Undo, which winds it back, and the new files overwrote ones a saved Set still
     /// used (#853).
-    fn file_stamp(&mut self, dir: &std::path::Path) -> u64 {
+    pub(crate) fn file_stamp(&mut self, dir: &std::path::Path) -> u64 {
         let taken: Vec<String> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
         loop {
             let s = self.song.uid();

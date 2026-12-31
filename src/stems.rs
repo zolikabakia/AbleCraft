@@ -90,21 +90,25 @@ const MARGIN: usize = 20 * HOP;
 
 /// Splits a mix (one or two channels at `sr`) into vocals, drums, bass and other - each with
 /// the mix's channels and length - a block at a time, so the spectra of the whole file are
-/// never held at once (about 92 bytes per time-frequency bin: 10 GB for 10 minutes at 96 kHz
-/// - #501).
-pub fn separate(ch: &[Vec<f32>], sr: f32) -> [Vec<Vec<f32>>; 4] {
-    separate_in_blocks(ch, sr, BLOCK)
+/// never held at once (about 92 bytes per time-frequency bin: 10 GB for 10 minutes at 96 kHz,
+/// #501). `go` is told how much is done (0..1) before each block, and stops it by saying false:
+/// None then.
+pub fn separate(ch: &[Vec<f32>], sr: f32, go: &dyn Fn(f32) -> bool) -> Option<[Vec<Vec<f32>>; 4]> {
+    separate_in_blocks(ch, sr, BLOCK, go)
 }
 
 /// `separate`, `block` samples (a whole number of hops) at a time.
-fn separate_in_blocks(ch: &[Vec<f32>], sr: f32, block: usize) -> [Vec<Vec<f32>>; 4] {
+fn separate_in_blocks(ch: &[Vec<f32>], sr: f32, block: usize, go: &dyn Fn(f32) -> bool) -> Option<[Vec<Vec<f32>>; 4]> {
     let len = ch.first().map(|c| c.len()).unwrap_or(0);
     if len <= block + 2 * MARGIN {
-        return separate_whole(ch, sr);
+        return go(0.0).then(|| separate_whole(ch, sr));
     }
     let mut out: [Vec<Vec<f32>>; 4] = std::array::from_fn(|_| ch.iter().map(|_| vec![0.0f32; len]).collect());
     let mut s = 0;
     while s < len {
+        if !go(s as f32 / len as f32) {
+            return None;
+        }
         let (a, b) = (s.saturating_sub(MARGIN), (s + block + MARGIN).min(len));
         let part: Vec<Vec<f32>> = ch.iter().map(|c| c[a..b].to_vec()).collect();
         let stems = separate_whole(&part, sr);
@@ -116,7 +120,7 @@ fn separate_in_blocks(ch: &[Vec<f32>], sr: f32, block: usize) -> [Vec<Vec<f32>>;
         }
         s = end;
     }
-    out
+    Some(out)
 }
 
 /// The separation of the whole of `ch` at once.
@@ -216,7 +220,7 @@ mod tests {
             l[i] = voice + bass + left_only + click;
             r[i] = voice + bass + click;
         }
-        let [vocals, drums, bass, other] = separate(&[l.clone(), r.clone()], sr);
+        let [vocals, drums, bass, other] = separate(&[l.clone(), r.clone()], sr, &|_| true).unwrap();
         let energy = |x: &[f32], f: &dyn Fn(usize) -> bool| x.iter().enumerate().skip(4410).take(n - 8820).filter(|(i, _)| f(*i)).map(|(_, v)| v * v).sum::<f32>();
         let at_clicks = |i: usize| i % (sr as usize / 4) < 300;
         let between = |i: usize| !at_clicks(i);
@@ -260,7 +264,7 @@ mod tests {
                 if part == 0 { (std::f32::consts::TAU * 1000.0 * i as f32 / sr).sin() * 0.3 } else if click(i) { noise * 0.5 } else { 0.0 }
             }).collect();
             let r: Vec<f32> = l.iter().map(|v| -v).collect();
-            let stems = separate(&[l, r], sr);
+            let stems = separate(&[l, r], sr, &|_| true).unwrap();
             let energy = |s: &[Vec<f32>]| s.iter().flat_map(|c| &c[4_410..n - 4_410]).map(|v| v * v).sum::<f32>();
             let share = energy(&stems[own]) / stems.iter().map(|s| energy(s)).sum::<f32>();
             assert!(share > 0.8, "sound {part}: {share} of it in its own stem");
@@ -287,7 +291,11 @@ mod block_tests {
         };
         let ch = vec![sig(1.0), sig(1.5)];
         let whole = separate_whole(&ch, sr);
-        let blocks = separate_in_blocks(&ch, sr, 40 * HOP);
+        let blocks = separate_in_blocks(&ch, sr, 40 * HOP, &|_| true).unwrap();
+        // (stopped half way, and told how far it was)
+        let told = std::cell::RefCell::new(vec![]);
+        let half = separate_in_blocks(&ch, sr, 40 * HOP, &|d| { told.borrow_mut().push(d); d < 0.5 });
+        assert!(half.is_none() && told.borrow().windows(2).all(|w| w[0] < w[1]) && told.borrow().last().is_some_and(|d| (0.5..1.0).contains(d)), "{told:?}");
         for (w, b) in whole.iter().zip(blocks.iter()) {
             for (wc, bc) in w.iter().zip(b.iter()) {
                 let worst = wc.iter().zip(bc).fold(0.0f32, |m, (x, y)| m.max((x - y).abs()));

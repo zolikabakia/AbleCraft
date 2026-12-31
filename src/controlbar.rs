@@ -1072,7 +1072,8 @@ impl App {
         let text = match &self.info_last {
             // (the Info View on screen, not merely switched on: a narrow window can leave it no room)
             Some((t, d)) if !self.info_shown => format!("{t}: {d}"),
-            _ => self.status.clone(),
+            // (stems being separated: how far, before what was said last)
+            _ => self.stem_run.as_ref().map(|r| format!("{}    ", r.progress())).unwrap_or_default() + &self.status,
         };
         // one line: text longer than the field ends in an ellipsis (the Info View, the i at the
         // left, shows all of it)

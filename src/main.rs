@@ -85,6 +85,7 @@ mod drumsamp;
 mod follow;
 mod oversample;
 mod par;
+mod stemrun;
 mod stems;
 mod surface;
 mod theme;
