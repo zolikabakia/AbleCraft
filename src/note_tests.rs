@@ -702,22 +702,32 @@ fn a_note_off_ends_only_its_own_note() {
     soft.notes[0].vel = 30;
     s.tracks[0].arrangement = vec![ArrClip::new(0.0, 8.0, soft)];
     s.fix();
-    let mut rt = Rt::new(&s, SR);
     let uid = s.tracks[0].uid;
-    let ears = [Heard::default(), Heard::default()];
-    for (c, e) in rt.tracks.get_mut(&uid).unwrap().devs[0].chains.iter_mut().zip(&ears) {
-        c.devs[0].plugin = Box::new(Ear(e.clone(), Default::default()));
+    // (the clip's note ends a beat in: the key let go after it, and before it - #1576)
+    for key_first in [false, true] {
+        let mut rt = Rt::new(&s, SR);
+        let ears = [Heard::default(), Heard::default()];
+        for (c, e) in rt.tracks.get_mut(&uid).unwrap().devs[0].chains.iter_mut().zip(&ears) {
+            c.devs[0].plugin = Box::new(Ear(e.clone(), Default::default()));
+        }
+        press(&mut rt, uid, true, 60);
+        rt.play();
+        blocks(&mut rt, SECOND / 4);
+        assert_eq!((down(&ears[0]), down(&ears[1])), (vec![60], vec![60]), "each chain has its own");
+        if key_first {
+            press(&mut rt, uid, false, 60);
+            blocks(&mut rt, 4);
+            assert_eq!((down(&ears[0]), down(&ears[1])), (vec![60], vec![]), "the key's ended, the clip's sounds on");
+            blocks(&mut rt, SECOND / 2);
+            assert!(down(&ears[0]).is_empty(), "and ends a beat in");
+        } else {
+            blocks(&mut rt, SECOND / 2);
+            assert_eq!((down(&ears[0]), down(&ears[1])), (vec![], vec![60]), "the clip's ended, the key sounds on");
+            press(&mut rt, uid, false, 60);
+            blocks(&mut rt, 4);
+            assert!(down(&ears[1]).is_empty(), "and ends as it comes up");
+        }
     }
-    press(&mut rt, uid, true, 60);
-    rt.play();
-    blocks(&mut rt, SECOND / 4);
-    assert_eq!((down(&ears[0]), down(&ears[1])), (vec![60], vec![60]), "each chain has its own");
-    // (the clip's note ends a beat in, the key is held on)
-    blocks(&mut rt, SECOND / 2);
-    assert_eq!((down(&ears[0]), down(&ears[1])), (vec![], vec![60]), "the clip's ended, the key sounds on");
-    press(&mut rt, uid, false, 60);
-    blocks(&mut rt, 4);
-    assert!(down(&ears[1]).is_empty(), "and ends as it comes up");
 
     let mut s = set(1);
     let mut gate = s.device("midi_velocity").unwrap();

@@ -473,4 +473,16 @@ fn the_written_showcase_finds_its_loop() {
     let set = std::fs::read_dir(dir.join("moved")).unwrap().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "ablecraft")).expect("the Set");
     let (used, gone) = samples_of(&set);
     assert!(used >= 9 && gone.is_empty(), "{used} used, not there: {gone:?}");
+    // (none of them named by where it is on this computer - its own library has the kit's too - #1576)
+    fn whole_paths(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) if std::path::Path::new(s).is_absolute() => out.push(s.clone()),
+            serde_json::Value::Array(a) => a.iter().for_each(|v| whole_paths(v, out)),
+            serde_json::Value::Object(o) => o.values().for_each(|v| whole_paths(v, out)),
+            _ => {}
+        }
+    }
+    let mut whole = vec![];
+    whole_paths(&serde_json::from_str(&std::fs::read_to_string(&set).unwrap()).unwrap(), &mut whole);
+    assert!(whole.is_empty(), "{whole:?}");
 }

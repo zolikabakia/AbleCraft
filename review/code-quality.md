@@ -3,10 +3,12 @@
 Each finding in this category, in full. The rules for recording findings, the review's
 progress and the Work list of every finding are in [`ISSUES(57).md`](../ISSUES(57).md).
 
-### - [ ] 1577. Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571) (Low)
+### - [x] 1577. Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
+- **Fixed:** 2026-12-31 12:20 UTC. The one comment is gone, the other stands above its test
+- **To verify:** by reading: `src/theme.rs`, `src/clippanel.rs`
 
 `src/theme.rs:976`: Example: The comment says the theme is shared between tests; it isn't.
 

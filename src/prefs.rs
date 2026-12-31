@@ -560,11 +560,14 @@ mod tests {
         let (m, a) = (s.add_track(crate::model::TrackKind::Midi, 0), s.add_track(crate::model::TrackKind::Audio, 1));
         s.tracks[m].output = "Synth:Synth MIDI 1 24:0".into();
         s.tracks[a].output = "Group 1:2".into();
+        // (a frozen track's kept original too - #1576)
+        s.tracks[m].frozen = Some(Box::new(s.tracks[m].clone()));
         let dir = crate::test_dir::TestDir::new("ports-1522");
         let f = dir.join("s.ablecraft");
         std::fs::write(&f, serde_json::to_string(&s).unwrap()).unwrap();
         let s = crate::app::load_set(&f).unwrap();
         assert_eq!((s.tracks[m].output.as_str(), s.tracks[a].output.as_str()), ("Synth:Synth MIDI 1", "Group 1:2"));
+        assert_eq!(s.tracks[m].frozen.as_ref().unwrap().output, "Synth:Synth MIDI 1", "as it was before Freeze");
     }
 
     /// A '1 Bar' metronome saved before (as that bar's beats) comes back as one bar of the

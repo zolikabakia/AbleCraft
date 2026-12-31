@@ -973,7 +973,6 @@ mod per_theme_tests {
 
     #[test]
     fn toggles_and_scale_rows_follow_every_theme() {
-        // (takes its turn with the other tests that switch the app-wide theme)
         let was = current();
         for i in 0..count() {
             set(i);

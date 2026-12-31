@@ -71,6 +71,16 @@ fn pasting_while_it_plays_plays_on() {
         run(&mut app, "edit.paste");
         assert_eq!(app.song.tracks[1].arrangement.iter().map(|a| a.start).collect::<Vec<_>>(), [0.0, 20.0], "{}", app.status);
         assert_eq!((app.start_marker, app.engine.lock().beat), (28.0, if playing { 80.0 } else { 28.0 }), "playing {playing}");
+        // (Select Track Content too - #1576)
+        app.song.tracks[1].arrangement.remove(0);
+        app.finish_edit();
+        let mut h = Harness::new(400.0, 1200.0);
+        let mut view = |ui: &mut egui::Ui| app.track_menu(ui, TrackRef::Track(1), true);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        assert!(h.click_label("Select Track Content", &mut view), "{:?}", h.labels());
+        assert_eq!(app.arr_sel, Some((20.0, 28.0, 1, 1)));
+        assert_eq!((app.start_marker, app.engine.lock().beat), (20.0, if playing { 80.0 } else { 20.0 }), "the content selected, playing {playing}");
     }
 }
 
@@ -105,11 +115,12 @@ fn a_duplicated_scene_keeps_its_stop_buttons() {
 #[test]
 fn a_shift_block_stays_on_its_slots() {
     type Edit = (&'static str, fn(&mut App), &'static [&'static str]);
-    let edits: [Edit; 4] = [
+    let edits: [Edit; 5] = [
         ("a scene put in inside it", |a| { a.song.scenes[0].name = "x".into(); a.insert_scene() }, &["e"]),
         ("a scene deleted inside it", |a| a.delete_scene(2), &["e"]),
         ("the corner's scene deleted", |a| a.delete_scene(3), &["b", "c", "e"]),
-
+        // (its clips were never picked: the block is let go - #1576)
+        ("a scene duplicated inside it", |a| a.duplicate_scene(1), &["b", "b", "c", "d", "e"]),
         ("a track put in before it", |a| { a.insert_track_at_end(TrackKind::Midi); }, &["e"]),
     ];
     for (what, edit, left) in edits {

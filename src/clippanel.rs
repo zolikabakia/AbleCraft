@@ -1574,8 +1574,6 @@ mod stretch_tests {
     }
 }
 
-/// Start and End with Loop off: Start stays before the clip's End, and can go past the loop's length
-/// when the End lies there - dragged, or with Set Start while it plays (#1484).
 #[cfg(test)]
 mod launch_quant_tests {
     use crate::app::App;
@@ -1872,6 +1870,8 @@ mod edge_tests {
         }
     }
 
+    /// Start and End with Loop off: Start stays before the clip's End, and can go past the loop's length
+    /// when the End lies there - dragged, or with Set Start while it plays (#1484).
     #[test]
     fn start_stays_before_the_end_and_can_pass_the_loop() {
         // (dragged up far: a bar for each 6 points)

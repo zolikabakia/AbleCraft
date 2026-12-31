@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1520 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 49 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 51 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 7 | Nothing to verify yet |
+| Open, not fixed (here) | 5 | Nothing to verify yet |
 | Numbered findings | 1577 | 1520 fully verified (96 %) |
 
 Separately:
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1567 | Tests and startup | Medium | `--export` refuses a Set for samples the export would never play | Fixed, not yet verified | 2026-12-31 08:43 | 2026-12-31 12:20 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1576 | Tests and startup | Low | Six tests of cycle 18's fixes leave out a part that could break unnoticed | Open | 2026-12-31 11:40 |  |  |
+| 1576 | Tests and startup | Low | Six tests of cycle 18's fixes leave out a part that could break unnoticed | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -335,7 +335,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1536 | Files | Medium | Converting a warped audio clip that has a Groove Pool groove gives MIDI without the feel that is heard | Fixed, not yet verified | 2026-12-31 08:29 | 2026-12-31 12:20 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
-| 1577 | Code quality | Low | Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571) | Open | 2026-12-31 11:40 |  |  |
+| 1577 | Code quality | Low | Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571) | Fixed, not yet verified | 2026-12-31 11:40 | 2026-12-31 12:20 |  |
 
 ## Findings in full, by category
 

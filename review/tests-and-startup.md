@@ -41,10 +41,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** For the export, count only samples of arrangement clips and of the devices on the tracks as they play, and leave out `takes`, `slots` and `frozen`.
 
-### - [ ] 1576. Six tests of cycle 18's fixes leave out a part that could break unnoticed (Low)
+### - [x] 1576. Six tests of cycle 18's fixes leave out a part that could break unnoticed (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 11:40 UTC, commit `a087c587` (Cycle 18 validation)
+- **Fixed:** 2026-12-31 12:20 UTC. All six tests check their left-out part now; each was seen to fail with it taken out
+- **To verify:** the six tests named below: `a_note_off_ends_only_its_own_note`, `midi_ports_kept_with_their_numbers_are_found_again`, `a_clip_past_a_signature_change_counts_in_that_one`, `pasting_while_it_plays_plays_on`, `the_written_showcase_finds_its_loop`, `a_shift_block_stays_on_its_slots`
 
 `src/note_tests.rs:717`: The code is right in all six. Example: A later change takes one of these parts out and every test still passes.
 

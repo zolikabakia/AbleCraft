@@ -134,6 +134,18 @@ fn a_clip_past_a_signature_change_counts_in_that_one() {
         drop(view);
         assert!(app.status.contains(if own { "Time: 1.4.1" } else { "Time: 2.1.1" }), "own {own}: {}", app.status);
         assert_eq!(app.song.tracks[0].arrangement[0].clip.start_marker, bar as f64, "own {own}: Start dragged by a bar");
+        // the clip's envelopes and its MPE tab have their bar lines there too (#1576)
+        for (tab, area, dark) in [(1, "cenv_area", 62), (2, "mpe_notes", 46)] {
+            app.clip_tab = tab;
+            let h = crate::testui::shown_clip(&mut app, 0, 0);
+            let r = h.rect_of(egui::Id::new(area)).unwrap_or_else(|| panic!("{area}"));
+            let mut xs: Vec<f32> = h.lines.iter().filter(|(l, c)| *c == crate::theme::g(dark) && l[0].x == l[1].x && r.expand(1.0).contains(l[0].lerp(l[1], 0.5))).map(|(l, _)| l[0].x).collect();
+            xs.sort_by(f32::total_cmp);
+            xs.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            // (six beats across)
+            let beats: Vec<i32> = xs.iter().map(|x| ((x - r.left()) / r.width() * 60.0).round() as i32).collect();
+            assert_eq!(beats, if own { vec![0, 40] } else { vec![0, 30, 60] }, "own {own}, {area}: tenths of a beat");
+        }
     }
 }
 

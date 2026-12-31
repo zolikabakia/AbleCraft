@@ -134,7 +134,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tests share no program-wide state.
 
-- #1576 (Low): Six tests of cycle 18's fixes leave out a part that could break unnoticed
+- #1576 (Low - fixed, not yet verified): Six tests of cycle 18's fixes leave out a part that could break unnoticed
 
 ## 101. Track Delay (1 Medium)
 
@@ -185,4 +185,4 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
-- #1577 (Low): Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571)
+- #1577 (Low - fixed, not yet verified): Two comments are left on the wrong item or about code that is gone (rest of #1568 and #1571)
