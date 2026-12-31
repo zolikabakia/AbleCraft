@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -149,3 +149,93 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/library.rs:626`: Example: By reading, not run: save a plug-in's default, change something in its own window that is no shown control, choose Reset to Defaults. The sound stays changed, though a new copy of the plug-in starts with the saved patch.
 
 **Fix:** For a hosted plug-in, compare and take over fresh.state too, and load it into the running plug-in; or name in the message that only the controls went back.
+
+### - [ ] 1465. A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/arrange.rs:1092`: The resize sets the clip's length to `ac.offset + nl` and leaves out the start marker, although playback begins at that marker. Example: Loop off, Start marker at beat 2, right edge dragged so the clip is 8 beats long. The clip's length becomes 8, playback runs from beat 2 to beat 8, and the last 2 beats of the block are silent.
+
+**Fix:** Pass `start marker + ac.offset + nl` to `set_clip_len`, as `record_into` does.
+
+### - [ ] 1466. Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:245`: `record_into` only grows the clip when the note passes `length`, while playback stops at the End marker (`clip_end`). Example: Clip 8 beats long, Loop off, End marker at beat 4. Record a note at beat 6: it passes the `start + len > length` check without growing anything, and the clip still stops at beat 4 on playback.
+
+**Fix:** Compare with `clip_end(&a.clip)` and move the End marker to take in the new note.
+
+### - [ ] 1467. Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:6185`: The track becomes an audio track with an empty input (Ext. In) and keeps `monitor == 0`, so `audio_input_tick` opens the input and the engine mixes it into the track. Example: MIDI track, input All Ins, Monitor In, a microphone connected. Freeze Track: the live microphone is heard through the frozen track, with possible feedback.
+
+**Fix:** Set Monitor to Auto on the rendered track, as `add_item` does when it converts one, and put the old setting back at Unfreeze.
+
+### - [ ] 1468. With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:7095`: `follow_clock` calls `play()`, which always sets the beat to `start_marker`. Example: The hardware sends Start, plays to bar 9, sends Stop, then Continue without a Song Position message. The hardware goes on at bar 9 while AbleCraft jumps back to its insert marker.
+
+**Fix:** Go on from `stopped_at` when there is one, as Continue Playback (Shift+Space) does.
+
+### - [ ] 1469. A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:7042`: `run_mapping_in` looks only through each track's top-level `devices`, and so do `set_mapping_value_on` (line 7840) and `describe_target` (line 7875). Example: Map a knob to a Saturator's Drive, then press Ctrl+G on the Saturator. Its id is unchanged but it now sits in a rack chain: the knob does nothing and the mapping list no longer finds the device.
+
+**Fix:** Search inside racks too, in all three places.
+
+### - [ ] 1470. Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:2621`: Every time in seconds is turned into beats with `self.song.tempo`, not the tempo that was playing. Example: Set tempo 120, tempo lane at 60. Play quarter notes along with the song and press Capture MIDI: the notes come out 2 beats apart instead of 1.
+
+**Fix:** For notes played while the transport ran, use the song beats already kept in `capture_buf`, or convert with the playing tempo.
+
+### - [ ] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:6605`: The panner stays live and editable on a frozen track, but `unfreeze_track` puts back all the old devices and all the old device automation. Example: 5.1 Set, freeze a track with a Surround Panner, move the panner to the rear and hear it there, then unfreeze. The panner jumps back to where it was before the freeze.
+
+**Fix:** Carry the kept panner's settings and lanes over to the restored panner.
+
+### - [ ] 1472. Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:6341`: The clip is rendered through the track as it is now: an audio track without its instrument. Example: Copy a MIDI clip, freeze its track, pick an audio track and choose Paste Bounced Audio. An empty-sounding audio clip is pasted with no message.
+
+**Fix:** Render through the frozen track's kept original (`frozen`), or refuse and say why.
+
+### - [ ] 1473. A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/app.rs:6688`: The playhead's beat is negative then, and `set_or_delete_locator` stores it as it is; `add_locator` (line 5995) does the same. Example: Insert marker at bar 1, one bar of count-in, Record on. Press Set during the count-in: a locator is saved at about beat -2, left of the timeline.
+
+**Fix:** Clamp the beat to 0 in both.
+
+### - [ ] 1474. A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/arrange.rs:792`: The picks are only cleared when the clicked clip isn't among them, a rule that only a drag of the whole group needs. Example: Ctrl+click clips A, B and C, then click A on its own to work on it alone and press Delete. All three clips are deleted.
+
+**Fix:** On a plain click always clear the other picks, and keep them only when a drag starts.

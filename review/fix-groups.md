@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(51).md`](../ISSUES(51).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(106).md`](../ISSUES(106).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 03:53 UTC: every finding of `ISSUES(51).md` in its group.
+As of 2026-12-31 04:26 UTC: every finding of `ISSUES(106).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -102,7 +102,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1045 (Low - fixed, not yet verified): a Script window where the person and the AI write and run the same scripts
 
-## 70. Audio devices that go away or change (4 Medium)
+## 70. Audio devices that go away or change (1 High, 4 Medium)
 
 **Shared fix:** A lost or invalid stream, in or out, is opened again.
 
@@ -110,6 +110,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1052 (Medium - fixed, not yet verified): Sound card input never comes back after its device is unplugged
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
+- #1422 (High): On a card opened as 24-bit (the formats added for #1335), a sample at +1.0 is sent out as full negative scale, a loud crack
 
 ## 76. Plug-in hosting (1 Medium, 1 Low)
 
@@ -125,19 +126,27 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
-## 94. The time ruler and its tests (1 Medium, 2 Low)
+## 94. The time ruler and its tests (1 Medium, 3 Low)
 
 **Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
 
 - #1379 (Medium - fixed in part): An Arrangement clip whose loop or start marker is not at 0 is drawn with other notes or audio than it plays
 - #1414 (Low): Export Audio's Length row counts every bar as long as the Set's first one and every second at the Set's own tempo, ignoring time signature changes and the tempo lane
 - #1415 (Low): The track status display counts a one-shot session clip's time left at the Set's own tempo, not the tempo it plays at (the tempo lane or a scene's tempo under way)
+- #1473 (Low): A locator set during a count-in at the song's start lands before beat 0, where it can't be seen or reached
 
-## 65. Renders for freeze, bounce, export and consolidate (1 Low)
+## 65. Renders for freeze, bounce, export and consolidate (2 High, 4 Medium, 2 Low)
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
 - #1416 (Low): In a 5.1 Set, Bounce to New Track and Paste Bounced Audio put the clip on a track without the Surround Panner, so it comes from the front pair
+- #1423 (High): Freeze or Bounce Track in Place turns a deactivated session clip into silence, and Bounce then replaces the original with it
+- #1424 (Medium): Freezing or bouncing a session clip that doesn't loop cuts it off when its End marker lies past its loop end
+- #1426 (Medium): In a 5.1 Set, a track that takes its sound from Main or Resampling gets nothing from tracks with a Surround Panner
+- #1427 (Medium): A group's exported stem plays the tracks inside it that are muted in the Set
+- #1467 (High): Freezing or bouncing in place a MIDI track whose Monitor is In makes it play the sound card's input
+- #1471 (Medium): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
+- #1472 (Low): Paste Bounced Audio pastes silence when a MIDI clip's track was frozen after the clip was copied
 
 ## 90. Copies and stranded comments (1 Low)
 
@@ -150,3 +159,139 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Tests share no program-wide state.
 
 - #1418 (Low): The two tests of #1368 say they show the Speaker Cabinet's Far microphone losing its bounce at 96 kHz, but both pass with its tail_samples taken out: the filters ring past the bounce, so the effect was never rested early for any sound one can hear
+
+## 66. Session launch, stop and recording state (1 Medium)
+
+**Shared fix:** Launches, stops and Set changes finish what is running first.
+
+- #1420 (Medium): The follow action "Any" is not random: with 2, 4, 5, 8 or 10 clips on a track it picks the clip that is already playing, every time
+
+## 68. Notes and controllers in the engine (2 Medium, 1 Low)
+
+**Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
+
+- #1421 (Medium): A note still hangs when the key zone of a MIDI effect rack's chain is edited while the key is held, so the fix for #1065 does not work in the app
+- #1425 (Medium): A hosted instrument inside a rack keeps its note sounding for good when the rack is switched off while the note is held
+- #1451 (Low): The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123)
+
+## 72. Scripts: limits and isolation (1 High)
+
+**Shared fix:** Count all of a run's time; versions can't be from another run.
+
+- #1428 (High): A script can crash AbleCraft, and unsaved work is lost
+
+## 99. Commands act on what is shown and picked (3 Medium)
+
+**Shared fix:** One check for what a command works on; no Undo step when nothing changes.
+
+- #1429 (Medium): An assistant's `select` with only a scene doesn't really pick the scene
+- #1469 (Medium): A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack
+- #1474 (Medium): A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does
+
+## 73. Tool arguments (2 Low)
+
+**Shared fix:** One argument check on every path, nested values too.
+
+- #1430 (Low): The `launch` tool's "clip" action says "Launched ..." when nothing starts, or when the clip stops
+- #1431 (Low): One message with a huge JSON-RPC batch can freeze the window and use a lot of memory
+
+## 96. Live Sets, racks and presets come in whole (1 High, 7 Medium)
+
+**Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
+
+- #1432 (High): A warped clip from a Live Set drifts out of time after its last user-placed warp marker
+- #1433 (Medium): A clip envelope drawn as one flat line in a Live Set is lost, so the clip plays at full level
+- #1434 (Medium): A Simpler (or a Sampler with one sample) from a Live Set plays the whole sample at the wrong pitch when it was cropped, looped or transposed
+- #1435 (Medium): A sample from a library that moved can be replaced by another file of the same name
+- #1436 (Medium): Layered pads of a Live drum rack put their second sample on an unrelated pad
+- #1437 (Medium): Scenes from a Live Set lose their own tempo and time signature without a word
+- #1438 (Medium): Time signature changes along a Live Set's arrangement are dropped, so every bar after the first change is drawn and counted wrongly
+- #1439 (Medium): A tempo-synced Delay from a Live Set opens with AbleCraft's default note lengths instead of its own
+
+## 78. SFZ and SoundFont playback rules (1 Low)
+
+**Shared fix:** Read the opcodes as the format says.
+
+- #1440 (Low): On Linux, an SFZ made on Windows can load silent or be refused when the letter case of its sample paths differs from the files
+
+## 80. Audio to notes, grooves and tempo lanes (2 Medium, 1 Low)
+
+**Shared fix:** Use the clip as it is heard.
+
+- #1441 (Low): Convert Drums to MIDI makes notes of one drum that overlap when hits come quickly
+- #1455 (Medium): Consolidate draws wrong clip envelopes for loops whose length isn't exact in binary, such as triplet lengths
+- #1456 (Medium): Slice to New MIDI Track can leave silence at the start of play and on every loop pass
+
+## 79. Files keep everything and say what is missing (2 Low)
+
+**Shared fix:** Keep the path of what is missing and name what is left out.
+
+- #1442 (Low): Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded
+- #1463 (Low): The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder
+
+## 98. Musical time in devices and the window kept free (2 Medium)
+
+**Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
+
+- #1443 (Medium): Separate Stems freezes the window while it works on a long recording
+- #1448 (Medium): Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4
+
+## 97. Effects: held sound, tails and stereo (2 Low)
+
+**Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
+
+- #1444 (Low): Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence
+- #1453 (Low): Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in
+
+## 85. Note, envelope and marker editing (3 Medium, 1 Low)
+
+**Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
+
+- #1445 (Medium): The Quantize note tool can silence notes near the end of a clip
+- #1454 (Medium): A Groove Pool groove can silence a clip's last or first note on every loop pass
+- #1462 (Low): Duplicate Loop can change how the clip sounds when a note is longer than what is left of the loop
+- #1465 (Medium): A MIDI clip with Loop off and a Start marker past 0 goes silent before its end after its right edge is dragged in the Arrangement
+
+## 82. Voices, tails and state in devices (3 Medium, 1 Low)
+
+**Shared fix:** Release and level followers behave as their settings say.
+
+- #1446 (Medium): Grain Stream's Grain Random control does next to nothing
+- #1449 (Medium): With dense grains, notes already sounding jump in level whenever another note starts or ends
+- #1450 (Low): With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on
+- #1452 (Medium): Notes played while Cycle Blend's sample is still being analysed are lost, even if they are still held when it is ready
+
+## 81. Filters, gain and tuning in devices (1 Medium)
+
+**Shared fix:** Account for loop delay and gain.
+
+- #1447 (Medium): Pitch Correct makes low voices warble at high sample rates
+
+## 84. Selection, clipboard and paste (2 Medium, 1 Low)
+
+**Shared fix:** Act on exactly what is picked, in the view on screen.
+
+- #1457 (Medium): Paste Time puts MIDI clips on an audio track when the range was copied before the track was frozen and then flattened
+- #1458 (Medium): Paste Time can automate the wrong return's send
+- #1459 (Low): Paste Time makes automation lanes for devices that are no longer on the track
+
+## 83. Song model checks and references (1 Medium, 2 Low)
+
+**Shared fix:** Range-check what files hold; scale every beat a clip stores.
+
+- #1460 (Low): A damaged Set file can hold locators, time signature changes and automation points at any finite beat
+- #1461 (Low): Grouping tracks leaves the numbered names after it out of step, and a later insert can give two tracks the same name
+- #1464 (Medium): A damaged Set with more than 128 pads in a drum kit can crash AbleCraft from the Chain Mixer
+
+## 91. Recording keeps the take (2 Medium)
+
+**Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
+
+- #1466 (Medium): Notes recorded over a non-looping Arrangement clip past its End marker are stored but never heard
+- #1470 (Medium): Capture MIDI spaces the notes wrongly when they were played along with a tempo lane that differs from the Set's tempo
+
+## 69. MIDI clock, metronome and position (1 Medium)
+
+**Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
+
+- #1468 (Medium): With EXT sync on, a MIDI Continue starts from the insert marker instead of where playback stopped

@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the sources apart: the fallback (four SipHash outputs with random keys) is also 64 hex digits and different every call; `new_token` (src/mcp_live.rs:514) does use `getrandom::fill` at `f7375684`. Confirmable by reading only, unless the random source is made injectable.
@@ -18,3 +18,39 @@ hashes of the time and the process id. `RandomState`'s keys are random, so this 
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
+
+### - [ ] 1428. A script can crash AbleCraft, and unsaved work is lost (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:04 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/script.rs:407`: When a script fails, `script_line` calls itself once for every "script:N:" at the start of the error text, and nothing limits how many there are, so a long run of them overflows the stack. An assistant's script can do it too. Example: Run `error(string.rep("script:1:", 2000000))` in the Script window or through script_run. The 18 MB text fits in the script's 64 MB memory limit. `error_of` then goes two million calls deep on the window's thread, and the whole program ends with a stack overflow.
+
+**Fix:** Strip the prefixes in a loop, and cut the error text to a fixed length first.
+
+### - [ ] 1429. An assistant's `select` with only a scene doesn't really pick the scene (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:04 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/mcp_live.rs:1399`: It sets `sel_scene` and leaves the picked clip, the multi-picks, the time selection and the locator, because the clearing below runs only when a track is given. `picked_scene()` needs no clip to be picked, so the scene isn't used at all while one is. Example: A clip is selected (or a time range in the Arrangement). The assistant calls select {scene: 3}, is told it is selected, then runs edit.delete or edit.duplicate. The old clip or time range is deleted or duplicated, not scene 3.
+
+**Fix:** Call `pick_scene(sc)` and clear `arr_sel`, the multi-picks and `sel_locator` for a scene too.
+
+### - [ ] 1430. The `launch` tool's "clip" action says "Launched ..." when nothing starts, or when the clip stops (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:04 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/mcp_live.rs:1298`: It only checks that the slot holds a clip, but `engine.launch` silently returns for a deactivated clip and queues a stop for a Toggle-mode clip that is already playing. Example: Deactivate a session clip (key 0), then an assistant calls launch {action: clip, track, scene}. It is told the clip was launched, but there is silence. With a playing Toggle clip, the reply says launched and the clip stops.
+
+**Fix:** Refuse a deactivated clip with a reason, and say "stopping" when a Toggle clip is being stopped.
+
+### - [ ] 1431. One message with a huge JSON-RPC batch can freeze the window and use a lot of memory (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:04 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/mcp_live.rs:1638`: Only tools/call counts toward the requests-a-minute limit, and a batch has no cap on its number of messages, though every one is answered on the window's thread. The sender needs the token. Example: A faulty or hostile client with the token posts a 1 MB batch of about 20,000 `tools/list` requests. AbleCraft builds the whole tool list 20,000 times in one frame: hundreds of MB, and the window doesn't answer meanwhile.
+
+**Fix:** Cap the messages in a batch (for example 100) and count every request toward the limit.

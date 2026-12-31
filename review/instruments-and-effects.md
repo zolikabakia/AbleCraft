@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(51).md`](../ISSUES(51).md).
+progress and the Work list of every finding are in [`ISSUES(106).md`](../ISSUES(106).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -25,3 +25,84 @@ anything `set_param` does counts as audio-thread work.
 - Leads ruled out: #654's pad change (only for Live Sets and .adg), #644 (the kit clips loop and have no follow action), the Core Library WAV writer and version marker (unchanged since 10 December), `may_open` and `reload_audio`, AbleCraft's folder location, and the kit and pad views.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
+
+### - [ ] 1444. Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/fx3.rs:738`: The engine rests the effect after Grid + Gate of silence, so `process` doesn't run and `next_q` goes stale. The jump check (#1116) then takes the wake-up for a song jump and resets `cycle`, so the repeat waits for the next line. Example: Defaults (Interval 1 Bar, Grid 1/16, Gate 8): the track is silent for more than 2.25 beats, then a hit lands 10-20 ms after the bar line (played by hand, or swung). On waking, |quarters - next_q| > 0.01 sets cycle to i64::MIN. `on_line` is false, so the bar gets no stutter. With quiet noise keeping the effect awake, the same hit is caught and repeated.
+
+**Fix:** Check for a jump in `set_transport`, which still runs every block while the effect rests, or keep `next_q` moving there.
+
+### - [ ] 1446. Grain Stream's Grain Random control does next to nothing (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/grain.rs:1236`: A new random factor is drawn for every audio sample and added into `due`, so thousands of draws average out before each grain and the gaps stay almost even. Example: Grain 20 Hz at 48 kHz, Grain Random 100 %: about 2,400 independent draws go into each gap, so the gap varies by only about 1.2 % (1/sqrt(3)/sqrt(2400)). The grains should be scattered irregularly but still sound as a steady pulse. The control sweep passes because any tiny difference counts.
+
+**Fix:** Draw one random factor per grain, when the grain is spawned, and keep it in the voice until the next one.
+
+### - [ ] 1447. Pitch Correct makes low voices warble at high sample rates (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/fx4.rs:1717`: Its pitch-shift window `PC_WIN` is a fixed 1,400 samples: 29 ms at 48 kHz, but 14.6 ms at 96 kHz and 7.3 ms at 192 kHz, which is less than one period of a low voice. #46 made only the pitch analysis follow the rate. Example: A 96 kHz Set, or a 48 kHz Set with Hi-Quality on, and a bass voice at 82 Hz: one period is 1,170 samples, and the two read heads sit 700 samples apart, about half a period, so they partly cancel at every crossfade. The corrected note flutters, while the same settings at 48 kHz sound steady.
+
+**Fix:** Scale the window with the sample rate in `prepare`, and with it the ring sizes, `latency` and `tail_samples`.
+
+### - [ ] 1448. Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4 (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/fx.rs:22`: `SYNC_BEATS` counts them as 4 and 8 beats whatever the signature, for Tempo Echo, Auto Filter, Pump, Granular Delay, the LFOs and the synced MIDI effects. Stutter Repeat's own tables (`src/fx3.rs:611` and 613) and the Stacks generator (`src/transform.rs:512`) do the same. Example: A 3/4 Set with Stutter Repeat at its default Interval of 1 Bar: the repeats come at beats 0, 4, 8 and 12, so they fall on beat 1, then 2, then 3 of successive bars. A Pump at 1 Bar ducks at the same wrong places.
+
+**Fix:** Take the bar's length from the transport's numerator and denominator for the bar choices, and its phase from `bar_start`, as clip launching does.
+
+### - [ ] 1449. With dense grains, notes already sounding jump in level whenever another note starts or ends (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/grain.rs:1281`: The level is divided by sqrt(min(rate x size, share)), and `share` (256 / sounding voices) changes at once, while the voice's grains made under the old share play on. Example: Grain Player, Density 200 Hz, Grain Size 1000 ms: one held note is divided by sqrt(200). A second note makes the share 128, so the first note's roughly 200 live grains are divided by sqrt(128), a sudden step of about +1.9 dB. When the second note ends, the level steps down again. Grain Cloud at 100 Hz and 500 ms does the same from the sixth note on.
+
+**Fix:** Normalise by the voice's real or smoothed overlap, or glide the divisor over about a grain's length.
+
+### - [ ] 1450. With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/fx.rs:1388`: `note_on` steals by a round-robin counter that knows nothing of when each voice began, as free slots are filled without moving it. Example: A busy pattern with long cymbals keeps 31 voices ringing. A kick takes the one free slot, which happens to be next + 1. A snare on the same step finds no free slot, advances `next` to that slot and replaces the kick before it is heard.
+
+**Fix:** Pick the voice with `crate::inst::Ages`, as the other instruments do since #833, and fade the stolen voice as `cut_at` does.
+
+### - [ ] 1451. The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/fx.rs:1273`: `KitPlayer` has no `midi` method and the trait's default does nothing; the One-Shot Sampler (`src/drumsamp.rs`) has none either. #513 fixed this for the six drum synths only. Example: A controller's panic button sends CC 120 while a long crash or loop plays from a kit pad. The synths go silent, but the pad's sample plays to its end.
+
+**Fix:** Add a `midi` method that handles 120 and 123 as `DrumSynth` does.
+
+### - [ ] 1452. Notes played while Cycle Blend's sample is still being analysed are lost, even if they are still held when it is ready (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/cycleblend.rs:708`: With no usable source, `process` handles only the note-offs and then clears the queue. The granular instruments start such notes, so a held one sounds once the sample arrives. Example: A Set with a Cycle Blend device is opened, or a sample is loaded, and a long pad note starts while the background analysis runs. The analysis finishes a moment later, but the note stays silent for its whole length.
+
+**Fix:** Start voices for the note-ons in that branch too, as `Granular::pass_events_unplayed` does.
+
+### - [ ] 1453. Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 04:18 UTC, commit `4585f069` (Cycle 17 medium review)
+
+`src/fx4.rs:813`: Rectify turns silence into a constant -0.5, and the DC blocker starts from 0, so it lets that first step through and takes some 16 ms to pull it back. #129 removed only the lasting offset. Example: Shape 1 set to Rectify, everything else at its default: a new instance (an export, or the device switched off and on) gives about -0.28 at the output in its first moments with silent input, a low thump at about -11 dBFS at the start of the file.
+
+**Fix:** Give 0 for silence (leave out the -0.5, since the DC blocker takes out the offset anyway), or start the DC blocker at the shape's resting value.
