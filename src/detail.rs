@@ -1295,7 +1295,7 @@ impl App {
         let y2v = |y: f32| ((area.bottom() - y) / area.height()).clamp(0.0, 1.0);
         p.rect_filled(area, 0.0, crate::theme::g(30));
         // grid: beats and bars, with bar numbers above
-        let bar = self.song.bar_len();
+        let bar = self.shown_bar_len(nc);
         // (counted, not summed - a step too small for a huge length never ends - and at most
         // one line per two pixels: beats, or bars when beats would be closer)
         let step = if len > (area.width() / 2.0) as f64 { bar.max(1.0) } else { 1.0 };
@@ -1382,8 +1382,10 @@ impl App {
         let alt_edit = alt && li.is_some();
         // a drag stays what it was when it began: bending a line, or moving a point - with Alt let
         // go first, the point dragged last, somewhere else, jumped to the pointer (#1144)
+        // (what is under the press, not where a quick flick has taken the pointer - #1558)
+        let pressed = ui.input(|i| i.pointer.press_origin()).filter(|_| resp.drag_started()).or(resp.interact_pointer_pos());
         if resp.drag_started() {
-            let seg = resp.interact_pointer_pos().filter(|_| alt_edit).map(|pos| seg_at(pos.x));
+            let seg = pressed.filter(|_| alt_edit).map(|pos| seg_at(pos.x));
             ui.ctx().data_mut(|d| match seg {
                 Some(k) => {
                     d.insert_temp(curve_id, k);
@@ -1431,7 +1433,7 @@ impl App {
                     changed = true;
                 }
         } else if (resp.drag_started() || resp.clicked())
-            && let Some(pos) = resp.interact_pointer_pos() {
+            && let Some(pos) = pressed {
                 let i = match nc.envelopes.iter().position(|l| l.target == target) {
                     Some(i) => i,
                     None => {
@@ -2004,7 +2006,7 @@ impl App {
             }
         }
         // beat lines (the clip's own time signature)
-        let bar = self.song.clip_bar_len(clip);
+        let bar = self.shown_bar_len(clip);
         let lines = beat_lines(scroll, ppb, grid_r.width() as f64, self.pr_grid, bar);
         for k in 0..lines.count {
             let b = lines.first + k as f64 * lines.step;
@@ -2055,23 +2057,19 @@ impl App {
         let free = ui.input(|i| i.modifiers.shift);
         let pg = self.pr_grid.max(1.0 / 32.0);
         let snapb = |b: f64| if free { (b * 64.0).round() / 64.0 } else { (b / pg).round() * pg };
-        if let Some(pp) = r_s.interact_pointer_pos().filter(|_| r_s.dragged()) {
-            let to = snapb(x2b(pp.x)).clamp(0.0, clip.length - pg.min(clip.length * 0.5));
+        // (a press alone moves none of them, nor the flags below - #1552)
+        let grabbed = |r: &egui::Response, at: f64| if r.dragged() { crate::widgets::grabbed(ui, r.id, at, x2b) } else { None };
+        if let Some(b) = grabbed(&r_s, ls0) {
+            let to = snapb(b).clamp(0.0, clip.length - pg.min(clip.length * 0.5));
             changed |= crate::model::moved(&mut clip.loop_start, to);
         }
-        if let Some(pp) = r_e.interact_pointer_pos().filter(|_| r_e.dragged()) {
-            let to = snapb(x2b(pp.x)).max(clip.loop_start + pg.min(1.0));
+        if let Some(b) = grabbed(&r_e, len) {
+            let to = snapb(b).max(clip.loop_start + pg.min(1.0));
             changed |= crate::model::moved(&mut clip.length, to);
         }
-        let grab_id = Id::new("pr_loop_grab");
-        if r_m.drag_started()
-            && let Some(pp) = r_m.interact_pointer_pos() {
-                ui.ctx().data_mut(|d| d.insert_temp(grab_id, x2b(pp.x) - clip.loop_start));
-            }
-        if let (Some(pp), true) = (r_m.interact_pointer_pos(), r_m.dragged()) {
-            let grab: f64 = ui.ctx().data(|d| d.get_temp(grab_id).unwrap_or(0.0));
+        if let Some(b) = grabbed(&r_m, clip.loop_start) {
             let span = clip.length - clip.loop_start;
-            let ns = snapb(x2b(pp.x) - grab).max(0.0);
+            let ns = snapb(b).max(0.0);
             if crate::model::moved(&mut clip.loop_start, ns) {
                 clip.length = ns + span;
                 changed = true;
@@ -2092,9 +2090,9 @@ impl App {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
             self.hint(&r_st, "Start Marker", "Where the clip starts playing when it is launched. Drag along the ruler (Shift: off the grid); the clip panel's Start follows.");
-            if let Some(pp) = r_st.interact_pointer_pos().filter(|_| r_st.dragged()) {
+            if let Some(b) = grabbed(&r_st, st0) {
                 let end = crate::model::clip_end(clip);
-                let to = snapb(x2b(pp.x)).clamp(0.0, (end - pg.min(end * 0.5)).max(0.0));
+                let to = snapb(b).clamp(0.0, (end - pg.min(end * 0.5)).max(0.0));
                 changed |= crate::model::moved(&mut clip.start_marker, to);
             }
         }
@@ -2112,8 +2110,8 @@ impl App {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                 }
                 self.hint(&r_en, "End Marker", "Where the clip stops playing while Loop is off. Drag along the ruler (Shift: off the grid); the clip panel's End follows.");
-                if let Some(pp) = r_en.interact_pointer_pos().filter(|_| r_en.dragged()) {
-                    let to = snapb(x2b(pp.x)).max(st0 + pg.min(1.0));
+                if let Some(b) = grabbed(&r_en, crate::model::clip_end(clip)) {
+                    let to = snapb(b).max(st0 + pg.min(1.0));
                     changed |= crate::model::moved(&mut clip.end_marker, to);
                 }
             }
@@ -2832,7 +2830,7 @@ impl App {
             // the status line describes the selection while you work on it
             let busy = editing || matches!(self.drag, Some(Drag::NoteDraw { .. }));
             if busy || pointer.is_some_and(|pp| r.contains(pp)) {
-                let bl = self.song.clip_bar_len(clip);
+                let bl = self.shown_bar_len(clip);
                 let pitch = if lo == hi { format!("{} ({lo})", note_name(lo)) } else { format!("{} - {} ({lo} - {hi})", note_name(lo), note_name(hi)) };
                 let vel = if vlo == vhi { format!("{vlo}") } else { format!("{vlo} - {vhi}") };
                 let probs: Vec<i32> = self.sel.notes().iter().filter_map(|&k| clip.notes.get(k)).map(|n| (n.prob * 100.0).round() as i32).collect();

@@ -476,7 +476,7 @@ impl App {
                     .text(pos2(pill.right() + 5.0, gr.center().y), Align2::LEFT_CENTER, &c.name, small(), see(crate::theme::on_fill(fill)));
                 if ui.input(|i| i.modifiers.ctrl || i.modifiers.alt) {
                     // copying: a small plus at the end
-                    lp.text(pos2(gr.right() - 6.0, gr.center().y), Align2::CENTER_CENTER, "+", small(), Color32::WHITE);
+                    lp.text(pos2(gr.right() - 6.0, gr.center().y), Align2::CENTER_CENTER, "+", small(), crate::theme::on_fill(fill));
                 }
             }        // empty space where a new track can be dropped (kept invisible like the original); a
         // sample dropped there lands in the scene row under the pointer
@@ -1884,7 +1884,7 @@ impl App {
                 if arrangement || first_slot.is_none() {
                     if let Some((a, b)) = span {
                         self.arr_sel = Some((a, b, i, i));
-                        self.set_position(a);
+                        self.move_insert_marker(a);
                     }
                 } else if let Some(s) = first_slot {
                     self.sel.set_clip(Some(ClipSel::Slot(i, s)));

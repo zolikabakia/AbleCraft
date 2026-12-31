@@ -461,10 +461,204 @@ fn a_render_says_which_device_crashed() {
     assert!(app.bounce_piece(t, &was.tracks[t].arrangement[0].clone()).is_ok());
 }
 
+/// A press on a handle of the note editor's ruler - the loop's ends and its brace, the Start and End
+/// flags - that moves nothing changes nothing, wherever it lies off the grid (#1552).
+#[test]
+fn a_press_on_the_note_rulers_handles_moves_nothing() {
+    for looping in [true, false] {
+        for id in ["pr_loop_s", "pr_loop_e", "pr_loop_m", "pr_start_mk", "pr_end_mk"] {
+            if looping && id == "pr_end_mk" {
+                continue;
+            }
+            for shake in [0.0, 1.0] {
+                let mut app = app();
+                app.view = View::Arrange;
+                app.pr_grid = 1.0;
+                let mut c = clip("c", 8.0, false);
+                (c.looping, c.loop_start, c.length, c.start_marker, c.end_marker) = (looping, 1.3, 7.6, 0.7, 6.4);
+                app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 7.6, c)];
+                app.changed();
+                app.finish_edit();
+                let was = app.song.tracks[0].arrangement.clone();
+                let steps = app.undo_steps();
+                let mut h = crate::testui::shown_clip(&mut app, 0, 0);
+                let r = h.rect_of(egui::Id::new(id)).unwrap_or_else(|| panic!("{id}"));
+                let at = r.left_center() + egui::vec2(1.0, 0.0);
+                let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+                h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+                h.frame(vec![button(at, true)], &mut view);
+                h.frame(vec![egui::Event::PointerMoved(at + egui::vec2(shake, 0.0))], &mut view);
+                h.frame(vec![], &mut view);
+                h.frame(vec![button(at + egui::vec2(shake, 0.0), false)], &mut view);
+                h.frame(vec![], &mut view);
+                drop(view);
+                app.finish_edit();
+                assert_eq!((app.song.tracks[0].arrangement == was, app.undo_steps()), (true, steps), "{id}, Loop {looping}, moved by {shake}");
+                // (and it is the handle: dragged, it does move)
+                h.drag(at, at + egui::vec2(-60.0, 0.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+                assert!(app.song.tracks[0].arrangement != was, "{id}, Loop {looping}: dragged");
+            }
+        }
+    }
+}
+
+/// The Start flag on the note editor's ruler stays before the End, and goes past the loop's length
+/// when the End lies there (#1484, #1497).
+#[test]
+fn the_start_flag_stops_at_the_end_not_at_the_loop() {
+    for (length, end) in [(16.0, 6.0), (4.0, 12.0)] {
+        let mut app = app();
+        app.view = View::Arrange;
+        app.pr_grid = 1.0;
+        let mut c = clip("c", 4.0, false);
+        (c.looping, c.length, c.end_marker) = (false, length, end);
+        c.notes = vec![super::picks_tests::note(60, 0.0, 12.0)];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
+        app.changed();
+        app.finish_edit();
+        let mut h = crate::testui::shown_clip(&mut app, 0, 0);
+        // (zoomed out: the view is as wide as the loop, and the End may lie past it)
+        app.pr_zoom = 0.25;
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        let at = h.rect_of(egui::Id::new("pr_start_mk")).expect("the flag").center();
+        h.drag(at, egui::pos2(h.area.right() - 20.0, at.y), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        let start = app.song.tracks[0].arrangement[0].clip.start_marker;
+        assert!(start <= end - 1.0 && start > length.min(end - 1.5), "length {length}, end {end}: {start}");
+    }
+}
+
+/// A quick flick from a point of a clip envelope moves that point, and with Alt bends the line
+/// pressed: the pointer is far off by the time the drag is known, and a new point was put there (#1558).
+#[test]
+fn a_quick_flick_takes_the_envelope_point_pressed() {
+    for alt in [false, true] {
+        let mut app = app();
+        app.view = View::Arrange;
+        let mut c = clip("c", 4.0, false);
+        let points = [(0.0, 0.2), (2.0, 0.75), (4.0, 0.2)].map(|p| AutoPoint { beat: p.0, value: p.1, curve: 0.0 });
+        c.envelopes = vec![AutoLane { target: AutoTarget::Volume, points: points.into(), unlinked: 0.0 }];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        (app.clip_tab, app.clip_env_target) = (1, AutoTarget::Volume);
+        app.changed();
+        app.finish_edit();
+        let mut h = crate::testui::shown_clip(&mut app, 0, 0);
+        let area = h.rect_of(egui::Id::new("cenv_area")).expect("the envelope");
+        let at = if alt { egui::pos2(area.left() + area.width() * 0.45, area.bottom() - 10.0) } else { egui::pos2(area.left() + area.width() * 0.5, area.bottom() - 0.75 * area.height()) };
+        let to = at + egui::vec2(area.width() * 0.15, -30.0);
+        if alt {
+            h.mods = egui::Modifiers::ALT;
+        }
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        for ev in [vec![egui::Event::PointerMoved(at)], vec![button(at, true)], vec![egui::Event::PointerMoved(to)], vec![], vec![button(to, false)], vec![]] {
+            h.frame(ev, &mut view);
+        }
+        drop(view);
+        let ps = &app.song.tracks[0].arrangement[0].clip.envelopes[0].points;
+        assert_eq!(ps.len(), 3, "Alt {alt}: no new point: {ps:?}");
+        if alt {
+            assert!(ps[0].curve != 0.0 && ps[1].curve == 0.0, "{ps:?}");
+        } else {
+            assert!(ps[1].beat > 2.3 && ps[1].value > 0.75, "{ps:?}");
+        }
+    }
+}
+
+/// A sample or a device let go over a pad or a chain that is scrolled out of sight, under the browser,
+/// is not put there (#1561).
+#[test]
+fn nothing_is_dropped_on_a_pad_or_chain_out_of_sight() {
+    let dir = crate::test_dir::TestDir::new("drop-1561");
+    let wav = dir.join("new.wav");
+    crate::engine::write_render(&[0.5; 9_600], &wav.to_string_lossy(), 48_000).unwrap();
+    for kit in [true, false] {
+        for hidden in [false, true] {
+            let mut app = app();
+            let mut d = app.song.device(if kit { "drum_kit" } else { "rack" }).unwrap();
+            if !kit {
+                d.chains = vec![Chain { name: "One".into(), ..Default::default() }];
+            }
+            let mut h = shown_devices(&mut app, 0, vec![d.clone()], 400.0);
+            let d = app.song.tracks[0].devices[0].clone();
+            let target = if kit { h.rect_of(egui::Id::new(("kitpad", d.uid, d.pad_view as usize))) } else { h.rect_of(egui::Id::new(("rk_adddev", d.uid))) }.expect("it is shown");
+            let at = if kit { target.center() } else { target.center() + egui::vec2(0.0, 60.0) };
+            // (what is left of the pointer is under the browser)
+            let mut view = |ui: &mut egui::Ui| {
+                if hidden {
+                    ui.set_clip_rect(egui::Rect::from_min_max(egui::pos2(at.x + 20.0, 0.0), ui.clip_rect().max));
+                }
+                app.detail_view(ui);
+            };
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![button(at, true)], &mut view);
+            let item = if kit { BrowserItem::Sample(wav.clone()) } else { BrowserItem::Effect("midi_chord") };
+            egui::DragAndDrop::set_payload(&h.ctx, item);
+            h.frame(vec![egui::Event::PointerMoved(at + egui::vec2(2.0, 0.0))], &mut view);
+            h.frame(vec![button(at, false)], &mut view);
+            drop(view);
+            app.finish_edit();
+            let now = &app.song.tracks[0].devices[0];
+            let took = if kit { now.pads.iter().flatten().any(|p| p.path.ends_with("new.wav")) } else { !now.chains[0].devices.is_empty() };
+            assert_eq!(took, !hidden, "{}, out of sight: {hidden}: {}", d.kind, app.status);
+        }
+    }
+}
+
+/// In every theme: a missing sample's name on its clip, a frozen track's missing plug-ins and what is
+/// typed into the control bar read on their ground (#1494, #1562); a missing plug-in's whole name is
+/// drawn, from its first letter (#1525).
+#[test]
+fn what_is_missing_and_typed_reads_in_every_theme() {
+    let was = crate::theme::current();
+    for i in 0..crate::theme::count() {
+        let mut app = app();
+        // (after the app is made: making one sets its own preferences' theme)
+        crate::theme::set(i);
+        let name = crate::theme::full_name(i);
+        let reads = |h: &Harness, text: &str, ground: egui::Color32| {
+            let ink = h.inks.iter().find(|t| t.0.contains(text)).unwrap_or_else(|| panic!("{name}: {text} in {:?}", h.painted)).1;
+            assert!(crate::theme::contrast(ink, ground) >= 4.49, "{name}: {text}: {ink:?} on {ground:?}");
+        };
+        app.song.tracks[1].arrangement[0].clip.audio = Some(crate::model::AudioRef { path: "gone away.wav".into(), data: None });
+        app.changed();
+        app.finish_edit();
+        app.view = View::Arrange;
+        let mut h = Harness::new(1400.0, 700.0);
+        for _ in 0..2 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        }
+        reads(&h, "Missing: gone away.wav", crate::theme::g(30));
+        let r = h.placed.iter().find(|p| p.0.starts_with("Missing: gone")).unwrap().1;
+        assert!(h.rects.iter().any(|b| b.1 == crate::theme::g(30) && b.0.contains_rect(r)), "{name}: on a ground of its own");
+        // a missing plug-in, and the track frozen with it
+        let mut gone = app.song.device("gain").unwrap();
+        gone.kind = "vst3:0123456789ABCDEF0123456789ABCDEF".into();
+        gone.plugin = Some(crate::model::PluginTag { name: "Valhalla Room".into(), ..Default::default() });
+        let h = shown_devices(&mut app, 1, vec![gone], 400.0);
+        let k = h.placed.iter().position(|p| p.0 == "Valhalla Room").unwrap_or_else(|| panic!("{:?}", h.painted));
+        assert!(h.cut[k].contains_rect(h.placed[k].1), "{name}: {:?} drawn in {:?}", h.placed[k].1, h.cut[k]);
+        let mut t = app.song.tracks[1].clone();
+        t.frozen = None;
+        app.song.tracks[1].frozen = Some(Box::new(t));
+        let h = shown_devices(&mut app, 1, vec![], 400.0);
+        reads(&h, "not installed here", crate::widgets::PANEL2());
+        // typed into the control bar
+        let mut h = Harness::new(1900.0, 40.0);
+        let ctx = h.ctx.clone();
+        let mut view = |ui: &mut egui::Ui| app.control_bar(ui, &ctx);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let at = h.rect_of(egui::Id::new("cb_pos").with(0usize)).expect("the position").center();
+        for ev in [vec![egui::Event::PointerMoved(at)], vec![button(at, true)], vec![button(at, false)], vec![egui::Event::Text("777".into())], vec![]] {
+            h.frame(ev, &mut view);
+        }
+        reads(&h, "777", crate::theme::g(20));
+    }
+    crate::theme::set(was);
+}
+
 /// In every theme, the words on a rack's missing plug-in read on their ground (#1480).
 #[test]
 fn a_missing_plug_in_is_named_readably() {
-    let _turn = crate::theme::tests::turn();
     let was = crate::theme::current();
     for i in 0..crate::theme::count() {
         let mut app = app();

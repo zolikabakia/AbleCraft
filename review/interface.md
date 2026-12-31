@@ -124,10 +124,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Carry the kept panner's settings and lanes over to the restored panner.
 
-### - [ ] 1494. Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9) (Low)
+### - [x] 1494. Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
+- **Fixed:** 2026-12-31 10:27 UTC. Every such text is on a ground of its own or moved until it reads (4.5:1): "Missing: file" in a clip and a missing sample's row, the script error's line number, a number being typed in the control bar. Siblings found and fixed: the name dragged out of the browser, the "+" of a dragged Session clip
+- **To verify:** `view_tests::what_is_missing_and_typed_reads_in_every_theme`, `scripteditor::tests::the_script_window_reads_in_every_theme`
 
 `src/missing.rs:113`: Example: In VectorCraft Medium Light, open a Set with a sample that wasn't found: the file's name on the clip can't be read.
 
@@ -166,28 +168,34 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear `proposal` in `Doc::replace`, and an open `Ask::Beside` with it.
 
-### - [ ] 1525. A missing plug-in's placeholder cuts off the start of the plug-in's name (Low)
+### - [x] 1525. A missing plug-in's placeholder cuts off the start of the plug-in's name (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The name is cut on the right only, at the on/off button
+- **To verify:** `view_tests::what_is_missing_and_typed_reads_in_every_theme`
 
 `src/missing.rs:138`: The text is drawn 8 px from the title's left edge, but `title.shrink2(vec2(22.0, 0.0))` shrinks the clip rectangle by 22 px on both sides, so the first 14 px are never painted. Example: Open a Set that uses 'Valhalla Room' on a computer without it. The placeholder's title loses its first letter or two, so the name of the plug-in to install can't be read properly.
 
 **Fix:** Clip only the right side, where the remove button is, e.g. `Rect::from_min_max(title.min, pos2(title.right() - 22.0, title.bottom()))`.
 
-### - [ ] 1551. A clip dragged sideways and then onto another track leaves the first track's automation shifted for good (Medium)
+### - [x] 1551. A clip dragged sideways and then onto another track leaves the first track's automation shifted for good (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The points a dragged clip carried go back to where the drag began when it leaves for another track
+- **To verify:** `arrange::menu_delete_tests::a_clip_gone_to_another_track_puts_the_automation_back`
 
 `src/arrange.rs:1026`: While the clip is on its own lane, `move_clip_automation` moves the points under it; when it crosses to another track, `arr_move_auto.clear()` drops the record without putting them back. Example: Lock Envelopes is off and track 1 has volume automation under a clip at bar 5. Drag the clip right to bar 9, then down onto track 2 and let go. Track 1's points stay four bars late, although the comment there says they stay with the first track.
 
 **Fix:** Move the noted points back to where they were when the drag began, then clear the record.
 
-### - [ ] 1552. Just pressing a clip's right edge in the Arrangement can change its length, without any movement (Medium)
+### - [x] 1552. Just pressing a clip's right edge in the Arrangement can change its length, without any movement (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. One helper for every such handle (`widgets::grabbed`): nothing moves until the pointer has gone 2 px, and the handle keeps its distance from it. The clip's right edge, the loop's ends, and the note editor's loop, Start and End
+- **To verify:** `arrange::menu_delete_tests::a_press_on_an_edge_moves_nothing`, `view_tests::a_press_on_the_note_rulers_handles_moves_nothing`
 
 `src/arrange.rs:1088`: The edge senses only drags, so the drag starts on the press, and `ArrResize` at once sets the end to `snap(pointer_beat)`, at least one grid step (up to a beat) after the start. The loop brace's ends (`LoopStart`/`LoopEnd`, from line 1126) and the note editor's loop ends and Start/End flags (`src/detail.rs:2058`, 2062, 2095, 2115) do the same. Example: With a one-beat grid, a clip ends at beat 7.6. Click its right edge once without moving: the end jumps to beat 8 and an undo step is made. A half-beat clip grows to a whole beat and cuts into the clip after it on release.
 
@@ -215,10 +223,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** When any written Set can't be read, delete nothing (or keep the names each Set used when it was written).
 
-### - [ ] 1555. A duplicated scene stops tracks that the original scene leaves playing (Low)
+### - [x] 1555. A duplicated scene stops tracks that the original scene leaves playing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The copy takes the stop buttons taken out with it
+- **To verify:** `picks_tests::a_duplicated_scene_keeps_its_stop_buttons`
 
 `src/app.rs:3076`: `duplicate_scene` copies the clips, tempo, signature and name, but not the removed stop buttons (`no_stop`); the new row gets ordinary stop buttons from `insert_scene_at`. Example: Remove the stop button of the drum track's empty slot in scene 2, so the drums play on when scene 2 is launched. Duplicate scene 2 and launch the copy: the drums stop.
 
@@ -235,28 +245,34 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep a running maximum of the note ends and compare the next start with that.
 
-### - [ ] 1557. Pasting a clip in the Arrangement while the song plays makes playback jump (Medium)
+### - [x] 1557. Pasting a clip in the Arrangement while the song plays makes playback jump (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. An edit moves the insert marker without moving the song while it plays (`move_insert_marker`). Select Track Content did the same
+- **To verify:** `picks_tests::pasting_while_it_plays_plays_on`
 
 `src/app.rs:6024`: `paste` calls `set_position(start + len)` to move the insert marker past the pasted clip, and `set_position` also locates the running engine. Example: The song plays at bar 20 and the insert marker is at bar 5. Press Ctrl+V to paste a four-bar clip: the clip lands at bar 5 and playback leaps from bar 20 to bar 9.
 
 **Fix:** While playing, move only `start_marker`.
 
-### - [ ] 1558. A quick drag on a clip envelope point can add a new point instead of moving the one grabbed (Low)
+### - [x] 1558. A quick drag on a clip envelope point can add a new point instead of moving the one grabbed (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. What was pressed counts, not where the pointer is by the time the drag is known: envelope points and Alt lines in the clip, and in the Arrangement the automation lines and a time selection's start
+- **To verify:** `view_tests::a_quick_flick_takes_the_envelope_point_pressed`, `arrange::menu_delete_tests::a_quick_flick_begins_where_it_was_pressed`
 
 `src/detail.rs:1442`: The Envelopes tab looks for a point near the pointer's position when the drag is recognised, which is already several pixels from the press, while a point is only found within 7 px. Alt+drag picks its line segment (line 1386) the same way. Example: Press on an envelope point and flick the mouse 20 px sideways within one frame. `near(pos)` finds nothing, so a second point is added at the pointer and dragged, and the original point stays where it was.
 
 **Fix:** Use the pointer's `press_origin()`, as the MPE editor does since #443.
 
-### - [ ] 1559. The clip panel's Legato button squashes notes to almost nothing in a clip with Loop off whose End marker lies past the loop's length (Medium)
+### - [x] 1559. The clip panel's Legato button squashes notes to almost nothing in a clip with Loop off whose End marker lies past the loop's length (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. Legato goes by where the clip ends, its End marker with Loop off
+- **To verify:** `clippanel::edge_tests::legato_goes_to_the_end_marker`
 
 `src/clippanel.rs:1009`: It takes `nc.length` as the clip's end, while such a clip plays on to its End marker. This is a separate copy of the mistake recorded for Span's Legato in transform.rs (#1540). Example: MIDI clip with Loop off, length 4 beats, End at 8, and one-beat notes at 0, 2, 5 and 7. Press Legato: the note at 7 has no next note, so its length becomes max(4 - 7, 0.0625) = 1/16 beat instead of 1 beat. With a last note at 3, it stops at beat 4 instead of 8.
 
@@ -273,28 +289,34 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Do not call `morph` idle for type 9 either, and mention Vowel in the text.
 
-### - [ ] 1561. Letting go of a browser drag over the browser, the Info View or the History panel can still replace a Drum Kit pad that is scrolled out of sight beneath it (Medium)
+### - [x] 1561. Letting go of a browser drag over the browser, the Info View or the History panel can still replace a Drum Kit pad that is scrolled out of sight beneath it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. Pads and chains take a drop only where they show
+- **To verify:** `view_tests::nothing_is_dropped_on_a_pad_or_chain_out_of_sight`
 
 `src/kitview.rs:218`: The drop test only asks whether the pointer is inside the pad's rectangle, not whether that part of the pad shows. The rack's chain has the same mistake (rackview.rs:502), where a device is added to the chain. Example: With Full-Height Browser on and a kit's Chain List and Pad Panel open, scroll the Device View right until the pads lie under the browser. Drag a sample from the browser, change your mind and let go over the browser at the height of the Device View. The hidden pad there gets the sample in place of its own.
 
 **Fix:** Test the pointer against the rectangle intersected with `ui.clip_rect()`, or use `ui.rect_contains_pointer`.
 
-### - [ ] 1562. In the light themes, what is typed into a control bar number (tempo, position and so on) can hardly be read (Medium)
+### - [x] 1562. In the light themes, what is typed into a control bar number (tempo, position and so on) can hardly be read (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. Drawn as #1494's
+- **To verify:** `view_tests::what_is_missing_and_typed_reads_in_every_theme`
 
 `src/controlbar.rs:280`: `type_in` draws fixed white text on `theme::g(20)`, which is a light grey in those themes. Example: Choose PhotoCraft Pro (Light) and type a tempo in the control bar. The digits are white on about (201,201,201), a contrast of about 1.7:1.
 
 **Fix:** Use `theme::on_fill(theme::g(20))` or `g(255)`.
 
-### - [ ] 1563. For an Arrangement clip after a time signature change, the clip panel counts Start, End, Position and Length in bars of the Set's first signature, and shows that signature under Signature (line 534) (Medium)
+### - [x] 1563. For an Arrangement clip after a time signature change, the clip panel counts Start, End, Position and Length in bars of the Set's first signature, and shows that signature under Signature (line 534) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. A clip with no signature of its own counts in the one in force where it lies: the panel's fields, the note editor's lines and status, the clip envelopes' grid, MPE and the note tools
+- **To verify:** `bars_tests::a_clip_past_a_signature_change_counts_in_that_one`
 
 `src/clippanel.rs:313`: `clip_bar_len` ignores where the clip lies, although `run_note_tool` in the same file (lines 156-159) uses the signature in force there. The note editor's bar lines and status line have the same mistake (detail.rs:2007 and 2835). Example: A Set starts in 4/4 and changes to 3/4 at bar 9. Select a 3-beat clip at bar 9 with no signature of its own: the panel shows 4/4 and a length of 0.3.0 instead of 3/4 and 1.0.0. Dragging a bar field moves it by 4 beats, and the editor's bar lines miss the ruler's.
 

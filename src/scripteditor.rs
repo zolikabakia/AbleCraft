@@ -420,7 +420,9 @@ impl App {
                     if let Some(a) = self.script.doc.authors.get(line).copied().flatten() {
                         painter.rect_filled(egui::Rect::from_min_max(egui::pos2(grect.right() - 5.0, r.top()), egui::pos2(grect.right() - 2.0, r.bottom())), 0.0, author_col(a));
                     }
-                    painter.text(egui::pos2(grect.right() - 8.0, y), egui::Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), if marked { crate::widgets::RED } else { crate::widgets::DIM() });
+                    // (red on the red tint of its line: moved until it reads - #1494)
+                    let ink = if marked { crate::theme::ink(crate::widgets::RED, crate::widgets::mix(crate::widgets::WIN(), crate::widgets::RED, 0.22)) } else { crate::widgets::DIM() };
+                    painter.text(egui::pos2(grect.right() - 8.0, y), egui::Align2::RIGHT_CENTER, (line + 1).to_string(), font.clone(), ink);
                     line += 1;
                 }
                 start_row = row.ends_with_newline;
@@ -577,7 +579,6 @@ mod tests {
     #[test]
     fn the_script_window_reads_in_every_theme() {
         use crate::script::Tok;
-        let _turn = crate::theme::tests::turn();
         let was = crate::theme::current();
         for i in 0..crate::theme::count() {
             let mut app = app_with_set();
@@ -608,6 +609,15 @@ mod tests {
             for text in ["local", "\"text\"", "12", "print"] {
                 reads(text, crate::widgets::WIN());
             }
+            // (the number of the line with the error, on that line's tint - #1494)
+            app.script.error = Some(crate::script::ScriptError { message: "no such thing".into(), line: Some(2) });
+            app.script.error_version = app.script.doc.version;
+            h.frame(vec![], &mut |ui: &mut egui::Ui| {
+                app.script_contents(ui, false);
+            });
+            let tint = crate::widgets::mix(crate::widgets::WIN(), crate::widgets::RED, 0.22);
+            let number = h.inks.iter().find(|t| t.0 == "2").unwrap_or_else(|| panic!("{:?}", h.painted)).1;
+            assert!(number != crate::widgets::DIM() && crate::theme::contrast(number, tint) >= 4.49, "{name}: the error's line: {number:?} on {tint:?}");
             for t in [Tok::Keyword, Tok::Builtin, Tok::App, Tok::Str, Tok::Num] {
                 assert!(crate::theme::contrast(tok_color(t), crate::widgets::WIN()) >= 4.49, "{name}");
             }

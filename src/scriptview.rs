@@ -107,7 +107,7 @@ pub struct ScriptState {
     /// The last run's error, and the version of the text it is about: its line is marked in the
     /// editor only while the text is still that one (`marked_error`).
     pub error: Option<ScriptError>,
-    error_version: u64,
+    pub(crate) error_version: u64,
     /// The last run's outcome, in a sentence.
     pub result: Option<String>,
     /// The saved script's name (the Save field).
@@ -157,8 +157,8 @@ struct Ctx {
     sel_more: Vec<u64>,
     main_focus: bool,
     start_marker: f64,
-    /// The Arrangement's grid: Snap, the adaptive step, the fixed one.
-    grid: (bool, u8, Option<f64>),
+    /// The Arrangement's grid: Snap, the adaptive step, the fixed one and whether it is a note value.
+    grid: (bool, u8, Option<f64>, bool),
     capture_buf: Vec<crate::app::Played>,
     route_snapshot: Option<Vec<(u64, String)>>,
     /// The Set after the script's last command, for the check that a frozen track's clips stay
@@ -306,7 +306,7 @@ impl App {
             sel_more: self.sel_more.clone(),
             main_focus: self.main_focus,
             start_marker: self.start_marker,
-            grid: (self.arr_snap, self.arr_adapt, self.arr_fixed),
+            grid: self.grid_now(),
             capture_buf: self.capture_buf.clone(),
             route_snapshot: Some(crate::model::route_tags(&self.song)),
             committed: if frozen { self.song.clone() } else { crate::model::Song::empty() },
@@ -520,6 +520,7 @@ impl App {
             swap(&mut app.arr_snap, &mut c.grid.0);
             swap(&mut app.arr_adapt, &mut c.grid.1);
             swap(&mut app.arr_fixed, &mut c.grid.2);
+            swap(&mut app.arr_fixed_note, &mut c.grid.3);
             swap(&mut app.capture_buf, &mut c.capture_buf);
             swap(&mut app.route_snapshot, &mut c.route_snapshot);
             swap(&mut app.committed, &mut c.committed);
@@ -534,7 +535,7 @@ impl App {
         self.keep_selection();
         let was = (self.sel.clone(), self.arr_sel, self.sel_scene, self.sel_locator, self.head_sel_at, self.sel_more.clone());
         let was_view = self.view;
-        let was_grid = (self.arr_snap, self.arr_adapt, self.arr_fixed);
+        let was_grid = self.grid_now();
         let was_at = (self.start_marker, self.capture_buf.len());
         let r = f(self);
         let edited = self.dirty;
@@ -552,7 +553,7 @@ impl App {
         let c = &mut run.chose;
         c.picks |= !was.0.same(&self.sel) || (was.1, was.2, was.3, was.4) != (self.arr_sel, self.sel_scene, self.sel_locator, self.head_sel_at) || was.5 != self.sel_more;
         c.view |= was_view != self.view;
-        c.grid |= was_grid != (self.arr_snap, self.arr_adapt, self.arr_fixed);
+        c.grid |= was_grid != self.grid_now();
         c.marker |= was_at.0 != self.start_marker;
         c.captured |= was_at.1 != self.capture_buf.len();
         self.on_script_copy = false;
@@ -658,7 +659,7 @@ impl App {
             self.view = run.ctx.view;
         }
         if run.chose.grid {
-            (self.arr_snap, self.arr_adapt, self.arr_fixed) = run.ctx.grid;
+            (self.arr_snap, self.arr_adapt, self.arr_fixed, self.arr_fixed_note) = run.ctx.grid;
         }
         if run.chose.captured {
             let used = run.captured.min(self.capture_buf.len());

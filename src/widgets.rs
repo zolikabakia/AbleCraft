@@ -712,6 +712,19 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     resp
 }
 
+/// Where a handle dragged along a time axis is taken: `at` is where it was as it was pressed, `x2b`
+/// the beat under an x. None until the pointer has moved 2 px from the press - a press alone moves
+/// nothing - and from then on the handle stays as far from the pointer as it was grabbed (#1552).
+pub fn grabbed(ui: &Ui, id: egui::Id, at: f64, x2b: impl Fn(f32) -> f64) -> Option<f64> {
+    let (now, from, pressed) = ui.input(|i| Some((i.pointer.latest_pos()?.x, i.pointer.press_origin()?.x, i.pointer.press_start_time()?)))?;
+    let key = id.with("grabbed");
+    let known = ui.ctx().data(|d| d.get_temp::<(f64, f64, bool)>(key)).filter(|g| g.0 == pressed);
+    let (_, off, moved) = known.unwrap_or_else(|| (pressed, x2b(from) - at, false));
+    let moved = moved || (now - from).abs() >= 2.0;
+    ui.ctx().data_mut(|d| d.insert_temp(key, (pressed, off, moved)));
+    moved.then(|| x2b(now) - off)
+}
+
 /// Drag across toggles of one `kind` (fold buttons, track on/off...): a press flips the toggle
 /// under it, and every toggle of the kind the held mouse then passes over is set the same way -
 /// so a sweep folds (or opens, or switches off) a row of tracks. Returns the state this toggle

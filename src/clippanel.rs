@@ -146,18 +146,32 @@ impl App {
         }
     }
 
+    /// The time signature the shown clip `c` counts in: its own, else the one in force where it lies
+    /// in the Arrangement, else the Set's. (The panel and the note editor counted a clip past a
+    /// signature change in the Set's first one - #1563.)
+    pub(crate) fn shown_sig(&self, c: &Clip) -> (u32, u32) {
+        c.sig.unwrap_or_else(|| {
+            let at = match self.shown_clip() {
+                Some(crate::app::ClipSel::Arr(t, i)) => self.song.tracks.get(t).and_then(|t| t.arrangement.get(i)).map(|a| a.start),
+                _ => None,
+            };
+            at.map_or((self.song.sig_num, self.song.sig_den), |at| self.song.sig_at(at))
+        })
+    }
+
+    /// How long a bar of the shown clip `c` is, in beats (`shown_sig`).
+    pub(crate) fn shown_bar_len(&self, c: &Clip) -> f64 {
+        let (num, den) = self.shown_sig(c);
+        (num.max(1) as f64 * 4.0 / den.max(1) as f64).max(0.0625)
+    }
+
     /// A Transform or Generate tool run on the clip's notes (the selected ones, or all) in the
     /// Set's scale and key, with the settings `vals`: the selection is let go and the status
     /// says what it did.
     fn run_note_tool(&mut self, nc: &mut Clip, tool: &crate::transform::Tool, vals: &[i32], changed: &mut bool) {
         let tgt = self.target_notes(nc);
         let in_scale = |pp: u8| self.song.in_scale(pp);
-        // (its own signature, else the one in force where it lies)
-        let bar = match self.shown_clip() {
-            Some(crate::app::ClipSel::Arr(t, i)) if nc.sig.is_none() => self.song.tracks.get(t).and_then(|t| t.arrangement.get(i)).map_or(self.song.bar_len(), |a| self.song.bar_info(a.start).2),
-            _ => self.song.clip_bar_len(nc),
-        };
-        let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key, bar };
+        let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key, bar: self.shown_bar_len(nc) };
         let msg = (tool.run)(nc, &tgt, vals, &ctx);
         self.sel.notes_mut().clear();
         self.status = msg;
@@ -310,7 +324,7 @@ impl App {
         let p = ui.painter().with_clip_rect(r);
         p.rect_filled(r, 0.0, WIN());
         let midi = nc.audio.is_none();
-        let bar = self.song.clip_bar_len(nc);
+        let bar = self.shown_bar_len(nc);
         // a wide panel (dragged out by its right edge) lays its sections side by side, one
         // column each, like the original's
         let full_w = r.width() - 4.0;
@@ -530,8 +544,8 @@ impl App {
             label(&p, pos2(rx, y + 7.0), "Groove");
             y += 15.0;
             let sw = (half - 8.0) * 0.5;
-            // the clip's own time signature (the Set's until changed): drag up or down
-            let (cn, cd) = nc.sig.unwrap_or((self.song.sig_num, self.song.sig_den));
+            // the clip's own time signature (the Set's where it lies until changed): drag up or down
+            let (cn, cd) = self.shown_sig(nc);
             let (nresp, ns) = drag_field(ui, Rect::from_min_size(pos2(lx, y), vec2(sw, 16.0)), Id::new("cp_sn"), &cn.to_string(), 8.0);
             p.text(pos2(lx + sw + 4.0, y + 8.0), Align2::CENTER_CENTER, "/", FontId::proportional(12.0), LBL());
             let (dresp, ds) = drag_field(ui, Rect::from_min_size(pos2(lx + sw + 8.0, y), vec2(sw, 16.0)), Id::new("cp_sd"), &cd.to_string(), 12.0);
@@ -1006,7 +1020,8 @@ impl App {
                 let mut starts: Vec<f64> = tgt.iter().map(|&k| nc.notes[k].start).collect();
                 starts.sort_by(|a, b| a.total_cmp(b));
                 starts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-                let end = nc.length;
+                // (Loop off, it plays on to its End marker - #1559)
+                let end = crate::model::clip_end(nc);
                 for &i in &tgt {
                     let s = nc.notes[i].start;
                     let next = starts.iter().copied().find(|x| *x > s + 1e-6).unwrap_or(end);
@@ -1562,60 +1577,6 @@ mod stretch_tests {
 /// Start and End with Loop off: Start stays before the clip's End, and can go past the loop's length
 /// when the End lies there - dragged, or with Set Start while it plays (#1484).
 #[cfg(test)]
-mod start_marker_tests {
-    use crate::app::App;
-    use crate::model::{Clip, TrackKind, clip_end, clip_start, once_len};
-
-    fn with(length: f64, end: f64, looping: bool) -> (App, usize) {
-        let mut app = App::for_tests();
-        app.song = crate::model::Song::empty();
-        let t = app.song.add_track(TrackKind::Midi, 0);
-        let mut c = Clip::midi("c", [0, 0, 0], length);
-        (c.looping, c.end_marker) = (looping, end);
-        app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 64.0, c)];
-        app.song.fix();
-        (app, t)
-    }
-
-    #[test]
-    fn start_stays_before_the_end_and_can_pass_the_loop() {
-        // (dragged up far: a bar for each 6 points)
-        for (length, end, looping, most) in [(16.0, 4.0, false, 3.75), (4.0, 32.0, false, 31.75), (16.0, 0.0, false, 15.75), (8.0, 32.0, true, 7.75)] {
-            let (mut app, t) = with(length, end, looping);
-            let mut h = crate::testui::shown_clip(&mut app, t, 0);
-            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-            let at = h.rect_of(egui::Id::new("cp_start")).expect("Start").center();
-            h.drag(at, at - egui::vec2(0.0, 90.0), &mut view);
-            drop(view);
-            let c = &app.song.tracks[t].arrangement[0].clip;
-            assert_eq!((clip_start(c), c.start_marker), (most, most), "length {length}, end {end}, loop {looping}");
-            assert_eq!(once_len(c), if looping { length } else { clip_end(c) - most });
-        }
-        // Set Start at beat 24, with the End at 32
-        let (mut app, t) = with(16.0, 32.0, false);
-        app.rv.playing = true;
-        app.rv.beat = 24.0;
-        let mut h = crate::testui::shown_clip(&mut app, t, 0);
-        let at = h.rect_of(egui::Id::new("cp_set_start")).expect("Set").center();
-        h.click(at, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
-        let a = &app.song.tracks[t].arrangement[0];
-        assert_eq!(a.clip.start_marker, 24.0);
-        // and the engine plays from there to the End: the note at 25 is one beat in
-        let mut a = a.clone();
-        a.clip.notes = vec![crate::model::Note { pitch: 60, start: 25.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
-        assert_eq!(crate::editops::arr_clip_notes(&a)[0].start, 1.0);
-        app.song.tempo = 120.0;
-        let synth = app.song.device("duo_synth").unwrap();
-        app.song.tracks[t].devices = vec![synth];
-        app.song.tracks[t].arrangement = vec![a];
-        app.song.fix();
-        let (data, _) = crate::engine::render_track(&app.song, t, 8_000).unwrap();
-        let peak = |from: usize, to: usize| data[from * 2..to * 2].iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        assert!(peak(0, 3_900) < 1e-4 && peak(4_000, 8_000) > 0.01, "silent for a beat, then the note");
-    }
-}
-
-#[cfg(test)]
 mod launch_quant_tests {
     use crate::app::App;
     use crate::model::Clip;
@@ -1853,7 +1814,7 @@ mod greyed_button_tests {
 #[cfg(test)]
 mod edge_tests {
     use crate::app::App;
-    use crate::model::{ArrClip, Clip, Note, PoolGroove, TrackKind};
+    use crate::model::{ArrClip, Clip, Note, PoolGroove, TrackKind, clip_end, clip_start, once_len};
     use egui::Id;
 
     fn note(pitch: u8, start: f64, len: f64) -> Note {
@@ -1862,16 +1823,85 @@ mod edge_tests {
 
     /// An eight-beat clip on the Arrangement, looped from beat 4 or not at all, with these notes.
     fn with(looping: bool, notes: &[(u8, f64, f64)]) -> (App, usize) {
-        let mut app = App::for_tests();
-        app.song = crate::model::Song::empty();
-        let t = app.song.add_track(TrackKind::Midi, 0);
         let mut c = Clip::midi("c", [0, 0, 0], 8.0);
         (c.looping, c.loop_start) = (looping, if looping { 4.0 } else { 0.0 });
         c.notes = notes.iter().map(|n| note(n.0, n.1, n.2)).collect();
-        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
-        app.song.fix();
+        let (mut app, t) = placed(c, 16.0);
         (app.pr_grid, app.view) = (0.25, crate::app::View::Arrange);
         (app, t)
+    }
+
+    /// A Set whose one track has clip `c` at the start of the Arrangement, `len` beats long there.
+    fn placed(c: Clip, len: f64) -> (App, usize) {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(TrackKind::Midi, 0);
+        app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, len, c)];
+        app.song.fix();
+        (app, t)
+    }
+
+    /// `placed`, 64 beats of a clip `length` long with its End marker at `end`.
+    fn ending(length: f64, end: f64, looping: bool) -> (App, usize) {
+        let mut c = Clip::midi("c", [0, 0, 0], length);
+        (c.looping, c.end_marker) = (looping, end);
+        placed(c, 64.0)
+    }
+
+    /// Track `t` played on a synth at 120 BPM and 8,000 Hz: the loudest between two frames.
+    fn played(app: &mut App, t: usize) -> impl Fn(usize, usize) -> f32 + use<> {
+        app.song.tempo = 120.0;
+        let synth = app.song.device("duo_synth").unwrap();
+        app.song.tracks[t].devices = vec![synth];
+        app.song.fix();
+        let (data, _) = crate::engine::render_track(&app.song, t, 8_000).unwrap();
+        move |from, to| data[from * 2..to * 2].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    }
+
+    /// The panel's Legato goes by the same end: the last note plays up to the End marker, not to the
+    /// loop's length, before which it even began (#1559).
+    #[test]
+    fn legato_goes_to_the_end_marker() {
+        for (end, looping, starts, lens) in [(8.0, false, [0.0, 2.0, 5.0, 7.0], [2.0, 3.0, 2.0, 1.0]), (8.0, false, [0.0, 1.0, 2.0, 3.0], [1.0, 1.0, 1.0, 5.0]), (8.0, true, [0.0, 1.0, 2.0, 3.0], [1.0, 1.0, 1.0, 1.0])] {
+            let (mut app, t) = ending(4.0, end, looping);
+            app.song.tracks[t].arrangement[0].clip.notes = starts.map(|start| note(60, start, 0.5)).into();
+            let mut h = crate::testui::shown_clip(&mut app, t, 0);
+            h.click_id(egui::Id::new("cp_leg"), false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+            let got: Vec<f64> = app.song.tracks[t].arrangement[0].clip.notes.iter().map(|n| n.len).collect();
+            assert_eq!(got, lens, "loop {looping}, from {starts:?}");
+        }
+    }
+
+    #[test]
+    fn start_stays_before_the_end_and_can_pass_the_loop() {
+        // (dragged up far: a bar for each 6 points)
+        for (length, end, looping, most) in [(16.0, 4.0, false, 3.75), (4.0, 32.0, false, 31.75), (16.0, 0.0, false, 15.75), (8.0, 32.0, true, 7.75)] {
+            let (mut app, t) = ending(length, end, looping);
+            let mut h = crate::testui::shown_clip(&mut app, t, 0);
+            let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+            let at = h.rect_of(egui::Id::new("cp_start")).expect("Start").center();
+            h.drag(at, at - egui::vec2(0.0, 90.0), &mut view);
+            drop(view);
+            let c = &app.song.tracks[t].arrangement[0].clip;
+            assert_eq!((clip_start(c), c.start_marker), (most, most), "length {length}, end {end}, loop {looping}");
+            assert_eq!(once_len(c), if looping { length } else { clip_end(c) - most });
+        }
+        // Set Start at beat 24, with the End at 32
+        let (mut app, t) = ending(16.0, 32.0, false);
+        app.rv.playing = true;
+        app.rv.beat = 24.0;
+        let mut h = crate::testui::shown_clip(&mut app, t, 0);
+        let at = h.rect_of(egui::Id::new("cp_set_start")).expect("Set").center();
+        h.click(at, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        let a = &app.song.tracks[t].arrangement[0];
+        assert_eq!(a.clip.start_marker, 24.0);
+        // and the engine plays from there to the End: the note at 25 is one beat in
+        let mut a = a.clone();
+        a.clip.notes = vec![note(60, 25.0, 1.0)];
+        assert_eq!(crate::editops::arr_clip_notes(&a)[0].start, 1.0);
+        app.song.tracks[t].arrangement = vec![a];
+        let peak = played(&mut app, t);
+        assert!(peak(0, 3_900) < 1e-4 && peak(4_000, 8_000) > 0.01, "silent for a beat, then the note");
     }
 
     /// Button `id` of the clip panel, clicked.
@@ -1985,13 +2015,8 @@ mod edge_tests {
         app.song.groove_amount = 1.0;
         app.song.groove_pool = vec![pg.clone()];
         app.song.tracks[t].arrangement[0].clip.groove = Some(0);
-        app.song.tempo = 120.0;
-        let synth = app.song.device("duo_synth").unwrap();
-        app.song.tracks[t].devices = vec![synth];
-        app.song.fix();
-        let (data, _) = crate::engine::render_track(&app.song, t, 8_000).unwrap();
         // (half a second a beat; the pass from beat 8 starts with it)
-        let peak = |from: usize, to: usize| data[from * 2..to * 2].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let peak = played(&mut app, t);
         assert!(peak(8 * 4_000 + 200, 8 * 4_000 + 1_600) > 0.01, "the grooved note sounds on the next pass");
         click(&mut app, t, Id::new("cp_commit"));
         assert_eq!((starts(&app, t), clip(&app, t).groove), (vec![4.0], None));

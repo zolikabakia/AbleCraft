@@ -7,10 +7,12 @@ The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow wi
 
 No finding in this category is open or waiting to be verified (every one is in `FIXED.md`).
 
-### - [ ] 1540. Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end (Medium)
+### - [x] 1540. Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:29 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. Every tool goes by where the clip ends (`model::clip_end`): Span's Legato, the generators' length, Seed and Stacks
+- **To verify:** `transform::tests::the_tools_go_to_where_the_clip_ends`
 
 `src/transform.rs:218`: It takes `c.length`, the loop's length, as the clip's end, while such a clip plays on to its End marker (`model::clip_end`). The generators have the same mistake in `gen_end` (line 338) and stop writing at the loop's length. Example: A 4-beat clip with Loop off and End set to 8 beats, with one-beat notes at 0, 2, 5 and 7. Span > Legato gives the note at 7 a length of max(4 - 7, 0.03) = 0.03 beats instead of 1, so the last note, which was heard, becomes a tick. Rhythm, Euclidean, Seed, Shape and Stacks fill only the first 4 of the 8 beats that play.
 
@@ -49,10 +51,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** When the original's kind differs from the render's (MIDI), decide by kind alone. For audio tracks, don't require an identical device list: treat the track as unfrozen if any of the original's devices that Flatten would have removed is still there.
 
-### - [ ] 1546. Two bars in a row get the same number when a time signature change comes less than half a bar after a bar line (Medium)
+### - [x] 1546. Two bars in a row get the same number when a time signature change comes less than half a bar after a bar line (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. A bar cut short by a signature change counts as a bar however short it is
+- **To verify:** `bars_tests::bars_and_beats_turn_into_each_other`
 
 `src/model.rs:2437`: `bar_at` rounds the bars before the change, so a cut-off bar shorter than half counts as none, and `bar_beat` then can't reach it. Insert, Delete and Paste Time can move a change to such a place. Example: A 4/4 Set changes to 3/4 at beat 16; Insert Silence of 1.5 beats earlier moves the change to 17.5. `bar_info(16.5)` gives bar index 4 from beat 16, and `bar_info(17.5)` gives index 4 again. `bar_beat(4.0)` returns 17.5, so beat 16.5 (`bar_of` = 4.125) turns back into 17.875. The control bar's position field, the count-in and an assistant's bar numbers all go to the wrong beat.
 
@@ -69,28 +73,34 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Let `lanes_of` treat lanes of a `surround_panner` as the mixer's, as `Track::unfreeze` does.
 
-### - [ ] 1548. Slicing a long looping clip can still leave the start of every loop pass silent (#1456 again, for clips with more slices than pads) (Medium)
+### - [x] 1548. Slicing a long looping clip can still leave the start of every loop pass silent (#1456 again, for clips with more slices than pads) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The slices that begin where the clip starts and where it loops are kept; the last of the others go to the one before them, and it is said how many
+- **To verify:** `song_edit_tests::more_slices_than_pads_keep_the_loops_start`
 
 `src/editops.rs:745`: The slice start put in for the loop start or the play start is sorted in with the rest, and `starts.truncate(room)` then cuts everything past the 92nd slice, that one included. Example: A looping 32-beat audio clip has its Start marker at 0 and its loop start at beat 24. Slice to New MIDI Track by 1/16 gives 128 starts, and only the first 92 (up to beat 22.75) are kept. The last slice's note starts at 22.75 and runs to the end, while the new clip loops from 24. From the second pass on no note starts inside the loop, so the clip is silent.
 
 **Fix:** Keep the play and loop starts when trimming to `room` and drop other slice starts instead, and say in the message that the clip had more slices than pads.
 
-### - [ ] 1549. A Shift block of Session slots covers other slots after a scene is put in or taken out inside it (Medium)
+### - [x] 1549. A Shift block of Session slots covers other slots after a scene is put in or taken out inside it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The block is remembered by its tracks' and scenes' ids: rows that move take it with them, and it is let go when a clip never picked would be in it
+- **To verify:** `picks_tests::a_shift_block_stays_on_its_slots`
 
 `src/selkeep.rs:269`: `keep_all` lets the block's far corner (`slot_anchor`) go only when the selected clip itself moved. When the selected clip is the block's upper end, a scene edit below it moves nothing there, and the corner keeps its old row number. Example: Click the clip in row 4, then Shift+click row 1, so rows 1 to 4 are picked with row 1 as the selected slot. Use Insert Scene: the new row goes in as row 2, the clip from row 4 is now in row 5, and the block still says rows 1 to 4. Delete then takes the clips of old rows 1 to 3 and leaves the fourth picked clip. If a scene inside the block is removed by a change that leaves the selection alone (an assistant's), the row below the block moves into it, and Delete takes a clip that was never picked.
 
 **Fix:** Remember the corner by its track's and scene's ids in `Memo`, as the selected slot is, and find it again after an edit (or let the block go when it moved).
 
-### - [ ] 1550. In a Set that begins with a short time signature, a beat-sized grid snaps only to whole bars after a change to a longer one (Medium)
+### - [x] 1550. In a Set that begins with a short time signature, a beat-sized grid snaps only to whole bars after a change to a longer one (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The grid remembers that a note value was picked, not bars, and its lines are then counted from each bar line; the menu ticks the one picked. Also the arrow keys, record quantize and a script's own grid
+- **To verify:** `bars_tests::a_half_note_grid_is_not_a_bar`
 
 `src/model.rs:2463`: `GridLines::around` compares the grid with the Set's first bar (`self.bar`), not with the bar at `beat`, so a grid as long as the first bar counts as 'every bar' everywhere. Example: The Set starts in 2/4 and changes to 4/4 at beat 8, with the Arrangement's fixed grid at 1/2 (2 beats). In the 4/4 part `around` takes the whole-bar branch with n = 1, so the lines are 8, 12, 16. A clip dragged to beat 10, the middle of the bar and on the 1/2 grid, jumps to 8 or 12.
 

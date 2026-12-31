@@ -5,7 +5,7 @@ can't show it: it needs real hardware, another computer, a GitHub event, or a de
 person. Each try-out below says what to do and what to report back ("it worked", or what
 happened instead). A finding moves to `FIXED.md` once its try-out has passed.
 
-Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can show added).
+Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can show added).
 
 ## With a MIDI keyboard (Windows)
 
@@ -37,6 +37,8 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 | 183 | Save a Set with a VST3 plug-in, open it in the window, make the window fail (for example a failing graphics driver), or check the exit after a window error. | The command prompt shows the program ended (no hang), and an error, if any, is in the log. |
 | 1046 | Load a VST3 synth, pick a patch in its own window, and without saving press Freeze, then Unfreeze; then Export Audio. | Both renders play the chosen patch, and Unfreeze brings it back. |
 | 1085 | Turn the computer MIDI keyboard on, open a synth plug-in's own window, and press Ctrl+S and Ctrl+A in it; then play a few letter keys. | The shortcuts play no note; the letter keys alone still do. |
+| 1523 | On an AZERTY or QWERTZ keyboard (or with that layout chosen in Windows), turn the computer MIDI keyboard on, open a synth plug-in's own window and play the two letter rows. | Each key plays the note it plays with AbleCraft's own window in front. |
+| 1565 | On a computer where AbleCraft never ran: `ablecraft --export mix.wav SET` of a Set with an installed plug-in. | It scans first, then exports with the plug-in heard; it doesn't say "not installed". |
 
 ## On a Mac (Apple silicon or Intel)
 
@@ -86,6 +88,9 @@ shows which it is.
 | 1347 | Open a Live Set with a Sampler that has many samples (a piano, say). | Every key plays its own sample, the loops hold without a click, and quiet and loud notes differ. |
 | 1348 | Open a Live Set, and drag a drum rack preset, with pads turned down, panned, muted and in a choke group. | The pads have those levels, pans, mutes and choke groups. |
 | 1358 | Drag a single device's preset (`.adv`), an effect and an instrument, onto a track. | The device comes in with its settings; one AbleCraft has no version of is named. |
+| 1527-1529, 1534 | Open a real Live Set that has: a clip warped at a very low or high tempo (below 20 or over 999 BPM), a Delay with one side synced and the other in ms, a rack whose Macro 9 to 16 moves something, and a Sampler with several samples that loop a single cycle. Compare each with Live. | Each sounds as in Live; the Delay's and the macros' changes are named in the notice after opening. |
+| 1530 | Send a real Live Set with one unwarped audio clip that has a Volume envelope drawn from 0 to 4 seconds. (Nothing is changed for this one: the file settles whether those times are seconds or beats.) | The `Time` values of the clip's envelope are read: 4 means seconds, 8 (at 120 BPM) beats. |
+| 1531 | Send an old Live Set or preset (Live 9 or 10) whose sample lies outside its own folder. (Nothing is changed for this one either.) | Its `RelativePathElement` lines show how "one folder up" is written. |
 
 ## With AbleCraft behind another window (Windows)
 
@@ -101,6 +106,8 @@ shows which it is.
 | 1334 | With an output that runs at 44.1 kHz only, record a stereo input whose own rate is 48 kHz. | The take's left and right are different, as played. |
 | 609 | Install with `sh install.sh`, then double-click a `.ablecraft` file in the file manager. | AbleCraft opens it. |
 | 506 | Start AbleCraft, then open a Set by double-clicking while it runs, with the disk full or the hand-over folder read-only. | The running copy keeps working; the second launch says it couldn't hand the Set over. |
+| 1514 | With a hardware synth connected, Settings > Rescan MIDI Inputs, then play a MIDI track whose MIDI To is that synth. | No "AbleCraft:..." port is listed, and each note plays once. |
+| 1522 | Tick a MIDI controller as a control surface, quit, plug another USB MIDI device in, start again. | The controller is still ticked and works. |
 
 ## On GitHub (needs the person's go-ahead)
 

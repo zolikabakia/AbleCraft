@@ -817,15 +817,8 @@ pub fn card(ui: &mut egui::Ui, i: usize, chosen: bool) -> egui::Response {
 pub(crate) mod tests {
     use super::*;
 
-    /// The tests that switch the app-wide theme take turns (they run side by side otherwise).
-    static THEME_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    pub(crate) fn turn() -> std::sync::MutexGuard<'static, ()> {
-        THEME_TURN.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
     #[test]
     fn the_own_theme_keeps_every_grey() {
-        let _t = turn();
         set(0);
         for l in [0u8, 24, 54, 150, 212, 255] {
             assert_eq!(g(l), Color32::from_rgb(l, l, l));
@@ -855,7 +848,6 @@ pub(crate) mod tests {
     /// the accent and the solo colour, and 2.2:1 or more on the panels.
     #[test]
     fn marks_keep_their_own_colour_in_every_theme() {
-        let _t = turn();
         set(0);
         assert_eq!(scale_key(), Color32::from_rgb(181, 149, 252));
         assert_eq!(pre(), Color32::from_rgb(28, 186, 204));
@@ -888,7 +880,6 @@ pub(crate) mod tests {
 
     #[test]
     fn clip_names_and_notes_stay_readable_on_every_clip_colour_in_every_theme() {
-        let _t = turn();
         let mut colours: Vec<Color32> = vec![];
         for row in 0..5 {
             for col in 0..14 {
@@ -914,7 +905,6 @@ pub(crate) mod tests {
 
     #[test]
     fn every_button_label_reads_in_every_theme() {
-        let _t = turn();
         // (label grey, button / field grey, needed contrast, what): the pairs the buttons,
         // fields, chips and choosers draw (labels 4.5:1; small symbols and dim labels 3:1)
         let pairs: &[(u8, u8, f32, &str)] = &[
@@ -984,7 +974,6 @@ mod per_theme_tests {
     #[test]
     fn toggles_and_scale_rows_follow_every_theme() {
         // (takes its turn with the other tests that switch the app-wide theme)
-        let _t = super::tests::turn();
         let was = current();
         for i in 0..count() {
             set(i);

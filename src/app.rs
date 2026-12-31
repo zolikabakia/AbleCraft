@@ -116,7 +116,7 @@ impl BrowserItem {
 }
 
 /// The computer MIDI keyboard's note keys (by where they sit) and their steps above the octave's C.
-const NOTE_KEYS: [(Key, u8); 18] = [
+pub(crate) const NOTE_KEYS: [(Key, u8); 18] = [
     (Key::A, 0), (Key::W, 1), (Key::S, 2), (Key::E, 3), (Key::D, 4), (Key::F, 5), (Key::T, 6), (Key::G, 7), (Key::Y, 8),
     (Key::H, 9), (Key::U, 10), (Key::J, 11), (Key::K, 12), (Key::O, 13), (Key::L, 14), (Key::P, 15), (Key::Semicolon, 16), (Key::Quote, 17),
 ];
@@ -410,10 +410,9 @@ pub struct App {
     /// Options > Lock Envelopes (and the lock button over the track headers): when off, moving
     /// an arrangement clip takes the automation under it along; when on, automation stays put.
     pub lock_envelopes: bool,
-    /// The automation points a clip drag carries: (lane, beat now, value), noted at its start.
-    /// The automation points under the dragged clips when the drag began: (track, lane, beat,
-    /// value) - every picked clip's track, not only the grabbed one's (#723).
-    pub(crate) arr_move_auto: Vec<(usize, usize, f64, f32)>,
+    /// The automation points under the dragged clips when the drag began: (track, lane, beat now,
+    /// value, beat then) - every picked clip's track, not only the grabbed one's (#723).
+    pub(crate) arr_move_auto: Vec<(usize, usize, f64, f32, f64)>,
     /// The locator clicked last (its triangle lights up; Delete and Ctrl+R work on it).
     pub sel_locator: Option<usize>,
     pub saved_quant: f64,
@@ -564,6 +563,9 @@ pub struct App {
     pub arr_snap: bool,
     pub arr_adapt: u8,
     pub arr_fixed: Option<f64>,
+    /// The fixed grid was picked as a note value (1/2, 1/4...), not as bars: in a Set that begins in
+    /// 2/4 they can be equally long.
+    pub arr_fixed_note: bool,
     pub arr_triplet: bool,
     /// The zoom and scroll before "zoom to time selection", for zooming back.
     pub arr_zoom_back: Option<(f32, f32)>,
@@ -1057,6 +1059,7 @@ impl App {
             arr_snap: true,
             arr_adapt: 3,
             arr_fixed: None,
+            arr_fixed_note: false,
             arr_triplet: false,
             arr_zoom_back: None,
             time_fmt: 0,
@@ -2452,6 +2455,16 @@ impl App {
         }
     }
 
+    /// The insert marker moved on by an edit or a selection, not by the person going there: the song,
+    /// playing somewhere else, plays on - it jumped to the marker (#1557).
+    pub fn move_insert_marker(&mut self, beat: f64) {
+        if self.engine.lock().playing {
+            self.start_marker = beat.max(0.0);
+        } else {
+            self.set_position(beat);
+        }
+    }
+
     /// Which bottom views show: (Clip View, Device View). With `show_second` both do, the Clip
     /// View on top.
     pub fn bottom_views(&self) -> (bool, bool) {
@@ -3096,6 +3109,11 @@ impl App {
         }
         let mut left = false;
         for t in &mut self.song.tracks {
+            // (the stop buttons taken out are the scene's too: with new ones, the copy stopped what
+            // the scene leaves playing - #1555)
+            if s + 1 < t.no_stop.len() {
+                t.no_stop[s + 1] = t.no_stop[s];
+            }
             let Some(mut c) = t.slots.get(s).cloned().flatten() else { continue };
             if t.frozen.is_some() {
                 left = true;
@@ -4744,7 +4762,7 @@ impl App {
         if q > 0.0 {
             clock0 = (clock0 / q).round() * q;
             // (in the Arrangement onto the lines drawn there - #1282)
-            beat0 = self.song.grid_lines(q).nearest(beat0);
+            beat0 = self.song.note_lines(q).nearest(beat0);
         }
         for uid in targets {
             let Some(ti) = self.song.tracks.iter().position(|t| t.uid == *uid) else { continue };
@@ -5111,14 +5129,7 @@ impl App {
                         self.lane_h.insert(*uid, crate::als::FOLDED_LANE_H);
                     }
                     self.prefs.add_recent(p);
-                    let mut msg = format!("Opened {}", p.display());
-                    if !notes.skipped_devices.is_empty() {
-                        msg += &format!(". No AbleCraft version of: {}", notes.skipped_devices.join(", "));
-                    }
-                    if !notes.missing_samples.is_empty() {
-                        msg += &format!(". {} sample(s) not found (first: {}); add their folder under Places", notes.missing_samples.len(), notes.missing_samples[0]);
-                    }
-                    self.notify(&msg);
+                    self.notify(&format!("Opened {}{}", p.display(), notes.left_out()));
                 }
             }
             Ok(Opened::Set(s, refused)) => {
@@ -6045,7 +6056,7 @@ impl App {
                         // part under it goes (two clips never play over each other on one lane)
                         let k = self.song.tracks[t].put_clip(placed);
                         self.sel.set_clip(Some(ClipSel::Arr(t, k)));
-                        self.set_position(start + len);
+                        self.move_insert_marker(start + len);
                         self.changed();
                     }
                     _ => self.notify("Select a track or a clip slot to paste into"),
@@ -7059,7 +7070,7 @@ impl App {
                 let g = self.arr_grid();
                 if dx != 0 {
                     // (to the grid lines before or after, as they are drawn - #1282)
-                    let (lines, on) = (self.song.grid_lines(g), dx > 0);
+                    let (lines, on) = (self.arr_lines(g), dx > 0);
                     match self.arr_sel {
                         // Shift: the edge away from where it grew moves (it grows or shrinks by a
                         // grid step): its start when it grew leftwards from the insert marker -
@@ -8708,8 +8719,9 @@ impl App {
                 let text = item.label(self);
                 let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("dnd_ghost")));
                 let r = Rect::from_min_size(p + vec2(12.0, 6.0), vec2(text.len() as f32 * 6.5 + 12.0, 18.0));
-                lp.rect_filled(r, crate::theme::rr(2.0), shade(ACCENT(), 0.85));
-                lp.text(r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, text, small(), Color32::BLACK);
+                let ground = shade(ACCENT(), 0.85);
+                lp.rect_filled(r, crate::theme::rr(2.0), ground);
+                lp.text(r.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, text, small(), crate::theme::on_fill(ground));
                 // where it will land - the same drop area the release takes (the last one under
                 // the pointer). A clip or sample shows a see-through copy of the clip it makes, in
                 // its slot or at its beat on the lane, as long as it will be; anything else
@@ -8719,7 +8731,7 @@ impl App {
                 let ghost = |r: Rect| {
                     lp.rect_filled(r, crate::theme::rr(2.0), Color32::from_rgba_unmultiplied(255, 255, 255, 70));
                     lp.rect_stroke(r, crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), StrokeKind::Inside);
-                    lp.with_clip_rect(r).text(r.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, item.label(self), small(), Color32::WHITE);
+                    lp.with_clip_rect(r).text(r.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, item.label(self), small(), crate::theme::g(255));
                 };
                 match (target, beats) {
                     (Some((zr, DropTarget::Slot(..))), Some(_)) => ghost(zr.shrink2(vec2(1.0, 1.0))),

@@ -1288,8 +1288,6 @@ mod settings_check_tests {
 
     #[test]
     fn a_click_on_a_settings_check_boxs_text_ticks_it() {
-        // (the rows' sizes follow the app-wide theme: in turn with the tests that switch it)
-        let _theme = crate::theme::tests::turn();
         let mut app = App::for_tests();
         app.show_prefs = true;
         let before = app.prefs.follow;

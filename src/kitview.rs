@@ -215,7 +215,9 @@ impl App {
             }
             // a sample dropped from the browser fills the pad
             if let (Some(BrowserItem::Sample(path)), Some(pp)) = (&drop_item, pointer)
-                && pr.contains(pp) {
+                // (the part of the pad that shows: scrolled out of sight under the browser, it took
+                // what was let go there - #1561)
+                && pr.intersect(ui.clip_rect()).contains(pp) {
                     p.rect_stroke(pr.expand(1.0), crate::theme::rr(1.0), Stroke::new(1.5, ACCENT()), StrokeKind::Outside);
                     if released {
                         match load_audio(&path.to_string_lossy()) {

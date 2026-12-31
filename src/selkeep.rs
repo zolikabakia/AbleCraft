@@ -226,12 +226,27 @@ impl Selection {
 
     fn keep_all(&mut self, song: &Song, edit_gen: u64) {
         let clip_before = self.clip;
+        let block = self.memo.as_mut().filter(|m| m.edit_gen != edit_gen && !self.chosen.clip).and_then(|m| m.block.take());
         self.keep_parts(song, edit_gen);
         // (the clip followed to another place: the block's other corner no longer names its
         // slots - #814)
         if self.clip != clip_before {
             self.slot_anchor = None;
+        } else if let (Some(b), Some(_)) = (block, self.slot_anchor) {
+            self.slot_anchor = b.corner(song, self.clip);
         }
+        let block = self.block(song);
+        if let Some(m) = self.memo.as_mut() {
+            m.block = block;
+        }
+    }
+
+    /// The Shift block of slots picked, by its tracks and scenes.
+    fn block(&self, song: &Song) -> Option<Block> {
+        let (Some(anchor), Some(ClipSel::Slot(t, s))) = (self.slot_anchor, self.clip) else { return None };
+        let tracks = song.tracks.get(t.min(anchor.0)..=t.max(anchor.0))?.iter().map(|t| t.uid).collect();
+        let scenes = song.scenes.get(s.min(anchor.1)..=s.max(anchor.1))?.iter().map(|s| s.id).collect();
+        Some(Block { tracks, scenes, anchor: (song.tracks[anchor.0].uid, song.scenes[anchor.1].id) })
     }
 
     fn keep_parts(&mut self, song: &Song, edit_gen: u64) {
@@ -330,6 +345,7 @@ impl Selection {
             editor: self.editor.and_then(|c| place_of(song, c)),
             multi: self.multi.iter().map(|&(t, k)| place_of(song, ClipSel::Arr(t, k))).collect(),
             notes_check: check,
+            block: None,
         });
     }
 }
@@ -346,6 +362,28 @@ struct Memo {
     multi: Vec<Option<Place>>,
     /// A quick check of the selected clip's notes outside the picked ones (`notes_check`).
     notes_check: Option<u64>,
+    block: Option<Block>,
+}
+
+/// A Shift block of Session slots by the ids of its tracks and scenes, and its corner's: a scene put
+/// in or taken out inside it moved its rows, and Delete took clips never picked (#1549).
+#[derive(Clone)]
+struct Block {
+    tracks: Vec<u64>,
+    scenes: Vec<u64>,
+    anchor: (u64, u64),
+}
+
+impl Block {
+    /// Where its corner is now, with the selected clip at `focus`; none when the corner is gone, or
+    /// when a slot with a clip in it that was not in the block would be: the block is let go.
+    fn corner(&self, song: &Song, focus: Option<ClipSel>) -> Option<(usize, usize)> {
+        let ClipSel::Slot(t, s) = focus.filter(|f| matches!(f, ClipSel::Slot(t, s) if *t < song.tracks.len() && *s < song.scenes.len()))? else { return None };
+        let a = (song.tracks.iter().position(|x| x.uid == self.anchor.0)?, song.scenes.iter().position(|x| x.id == self.anchor.1)?);
+        let new_clip = |t: &crate::model::Track, k: usize| (!self.tracks.contains(&t.uid) || !self.scenes.contains(&song.scenes[k].id)) && t.slots.get(k).is_some_and(|c| c.is_some());
+        let fits = song.tracks[t.min(a.0)..=t.max(a.0)].iter().all(|t| (s.min(a.1)..=s.max(a.1)).all(|k| !new_clip(t, k)));
+        fits.then_some(a)
+    }
 }
 
 /// Where a selected clip is, by identity: its track's id and its own id; for a slot the scene's

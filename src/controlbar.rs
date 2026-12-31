@@ -277,7 +277,7 @@ fn type_in(ui: &mut egui::Ui, id: Id, r: Rect, open_with: Option<String>) -> Opt
         .id(te_id)
         .frame(egui::Frame::NONE)
         .font(FontId::proportional(12.5))
-        .text_color(Color32::WHITE)
+        .text_color(crate::theme::on_fill(crate::theme::g(20)))
         .horizontal_align(egui::Align::Center)
         .desired_width(r.width() - 6.0)
         .event_filter(egui::EventFilter { tab: true, ..egui::EventFilter::default() });

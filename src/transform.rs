@@ -4,7 +4,7 @@
 //! notes into the clip (replacing the selected ones, or adding to an empty clip). AbleCraft's
 //! own set of tools and wording.
 
-use crate::model::{Clip, Note};
+use crate::model::{Clip, Note, clip_end};
 
 /// How a setting is shown.
 #[derive(Clone, Copy)]
@@ -215,7 +215,9 @@ fn span(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let mode = v[0];
     let groups = chord_groups(c, tgt);
     let starts: Vec<f64> = groups.iter().map(|g| c.notes[g[0]].start).collect();
-    let end = c.length;
+    // (Loop off, it plays on to its End marker: past the loop's end the last note was squashed to
+    // nothing - #1540)
+    let end = clip_end(c);
     for (gi, g) in groups.iter().enumerate() {
         let next = starts.get(gi + 1).copied().unwrap_or(end);
         for &i in g {
@@ -336,7 +338,7 @@ const MAX_GEN_STEPS: f64 = 1_000_000.0;
 
 /// Where a generator stops writing: the clip's end, or after `MAX_GEN_STEPS` steps.
 fn gen_end(c: &Clip, step: f64) -> f64 {
-    c.length.min(step * MAX_GEN_STEPS)
+    clip_end(c).min(step * MAX_GEN_STEPS)
 }
 
 fn connect(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
@@ -508,7 +510,7 @@ fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         if r.next() < density {
             let pitch = pool[((r.next() * pool.len() as f64) as usize).min(pool.len() - 1)];
             let len = step * (1.0 + (r.next() * 2.0).floor());
-            c.notes.push(Note { pitch, start: t, len: len.min(c.length - t).max(0.03), vel: (70.0 + r.next() * 50.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+            c.notes.push(Note { pitch, start: t, len: len.min(clip_end(c) - t).max(0.03), vel: (70.0 + r.next() * 50.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             n += 1;
         }
         t += step;
@@ -543,7 +545,7 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         let deg = pattern[k % pattern.len()];
         for vo in 0..voices {
             if let Some(&pitch) = ladder.get(deg + vo * 2).filter(|_| c.notes.len() < MAX_GEN_NOTES) {
-                c.notes.push(Note { pitch, start: t, len: step.min(c.length - t) * 0.95, vel: 92, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+                c.notes.push(Note { pitch, start: t, len: step.min(clip_end(c) - t) * 0.95, vel: 92, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                 n += 1;
             }
         }
@@ -636,6 +638,34 @@ mod tests {
             chords.push(ch);
         }
         assert_eq!(chords, vec![vec![60, 64, 67], vec![65, 69, 72], vec![67, 71, 74], vec![60, 64, 67]]);
+    }
+
+    /// In a clip that doesn't loop the tools go by its End marker, past the loop's length or before
+    /// it: Span's Legato squashed the notes beyond the loop to nothing, and the generators left the
+    /// rest of what plays empty (#1540).
+    #[test]
+    fn the_tools_go_to_where_the_clip_ends() {
+        for (looping, end, plays) in [(false, 8.0, 8.0), (true, 8.0, 4.0), (false, 0.0, 4.0), (false, 3.0, 3.0)] {
+            let new = |notes: &[(u8, f64, f64)]| {
+                let mut c = clip(notes);
+                (c.length, c.looping, c.end_marker) = (4.0, looping, end);
+                c
+            };
+            if plays == 8.0 {
+                let mut c = new(&[(60, 0.0, 1.0), (60, 2.0, 1.0), (60, 5.0, 1.0), (60, 7.0, 1.0)]);
+                (tool("Span").run)(&mut c, &[0, 1, 2, 3], &[0, 0, 100], &ctx());
+                assert_eq!(c.notes.iter().map(|n| n.len).collect::<Vec<_>>(), [2.0, 3.0, 2.0, 1.0]);
+            }
+            for t in GENERATORS.iter() {
+                let mut c = new(&[]);
+                let v: Vec<i32> = t.params.iter().map(|p| p.default).collect();
+                (t.run)(&mut c, &[], &v, &ctx());
+                let last = c.notes.iter().map(|n| n.start).fold(0.0, f64::max);
+                let over = c.notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
+                assert!(!c.notes.is_empty() && last < plays && over <= plays + 0.031, "{}, to {plays}: the last at {last}, until {over}", t.name);
+                assert!(plays < 8.0 || last >= 4.0, "{}: nothing past the loop's length: {last}", t.name);
+            }
+        }
     }
 
     /// The tools' words say what they did: Stacks' chord step as written (#254), Euclidean's hits

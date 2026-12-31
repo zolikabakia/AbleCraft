@@ -52,6 +52,93 @@ fn press(app: &mut App, key: egui::Key) {
     egui::Context::default().run_ui(egui::RawInput { events: vec![ev(true), ev(false)], focused: true, ..Default::default() }, |ui| app.handle_keys(ui.ctx())).drop_without_applying_deltas();
 }
 
+/// A clip pasted in the Arrangement while the song plays somewhere else moves the insert marker past it
+/// and leaves the song playing on: it jumped to the marker (#1557). Stopped, the song goes there too.
+#[test]
+fn pasting_while_it_plays_plays_on() {
+    for playing in [true, false] {
+        let mut app = app();
+        app.view = View::Arrange;
+        app.sel.set_clip(Some(ClipSel::Arr(1, 0)));
+        run(&mut app, "edit.copy");
+        app.set_position(20.0);
+        app.sel.set_clip(None);
+        app.sel.set_track(TrackRef::Track(1));
+        if playing {
+            let mut rt = app.engine.lock();
+            (rt.playing, rt.beat, rt.clock) = (true, 80.0, 80.0);
+        }
+        run(&mut app, "edit.paste");
+        assert_eq!(app.song.tracks[1].arrangement.iter().map(|a| a.start).collect::<Vec<_>>(), [0.0, 20.0], "{}", app.status);
+        assert_eq!((app.start_marker, app.engine.lock().beat), (28.0, if playing { 80.0 } else { 28.0 }), "playing {playing}");
+    }
+}
+
+/// A duplicated scene keeps the stop buttons taken out of it, and launched it leaves playing what the
+/// scene does (#1555) - on a frozen track too.
+#[test]
+fn a_duplicated_scene_keeps_its_stop_buttons() {
+    for frozen in [false, true] {
+        let mut app = app();
+        app.view = View::Session;
+        app.toggle_stop_button(0, 1);
+        if frozen {
+            app.song.tracks[0].frozen = Some(Box::new(app.song.tracks[0].clone()));
+        }
+        app.finish_edit();
+        app.duplicate_scene(1);
+        app.finish_edit();
+        assert_eq!(app.song.tracks.iter().map(|t| t.no_stop[..4].to_vec()).collect::<Vec<_>>(), [[false, true, true, false], [false; 4]], "frozen {frozen}");
+        let uid = app.song.tracks[0].uid;
+        let mut rt = app.engine.lock();
+        rt.sync(&app.song);
+        rt.launch(uid, 0);
+        rt.render(48_000);
+        rt.launch_scene(2);
+        rt.render(48_000 * 3);
+        assert!(rt.tracks[&uid].playing.is_some(), "frozen {frozen}: it plays on");
+    }
+}
+
+/// A block of slots picked with Shift stays on the slots picked when a scene comes, goes or moves in or
+/// around it, or is let go; Delete then takes the clips picked and no other (#1549).
+#[test]
+fn a_shift_block_stays_on_its_slots() {
+    type Edit = (&'static str, fn(&mut App), &'static [&'static str]);
+    let edits: [Edit; 4] = [
+        ("a scene put in inside it", |a| { a.song.scenes[0].name = "x".into(); a.insert_scene() }, &["e"]),
+        ("a scene deleted inside it", |a| a.delete_scene(2), &["e"]),
+        ("the corner's scene deleted", |a| a.delete_scene(3), &["b", "c", "e"]),
+
+        ("a track put in before it", |a| { a.insert_track_at_end(TrackKind::Midi); }, &["e"]),
+    ];
+    for (what, edit, left) in edits {
+        let mut app = app();
+        app.view = View::Session;
+        for (s, n) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+            app.song.tracks[0].slots[s] = Some(clip(n, 4.0, false));
+        }
+        app.changed();
+        app.finish_edit();
+        // row 4 clicked, then row 1 with Shift
+        app.sel.set_slot_block((0, 3), (0, 0));
+        app.finish_edit();
+        app.keep_selection();
+        let (clip_was, picks) = (app.sel.clip(), app.sel.clone());
+        edit(&mut app);
+        // (what an assistant does leaves the selection alone)
+        if app.sel.clip() != clip_was {
+            app.sel = picks;
+        }
+        app.finish_edit();
+        app.keep_selection();
+        run(&mut app, "edit.delete");
+        app.finish_edit();
+        let names: Vec<&str> = app.song.tracks[0].slots.iter().flatten().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, left, "{what}");
+    }
+}
+
 /// Cut and Copy take the notes of the note editor only while it is what is worked in, as Delete
 /// does: with the panel closed, or a click elsewhere since, the picked clip (#1371).
 #[test]

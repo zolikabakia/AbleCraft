@@ -43,28 +43,34 @@ progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
 
-### - [ ] 1514. On Linux, Rescan MIDI Inputs makes AbleCraft hear its own MIDI output, so notes sent to a synth come back in and play again (Medium)
+### - [x] 1514. On Linux, Rescan MIDI Inputs makes AbleCraft hear its own MIDI output, so notes sent to a synth come back in and play again (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. AbleCraft's own ports are left out of both lists by their names, which the code that opens them shares
+- **To verify:** `midi_in::tests::ports_are_named_the_same_each_time`; the ports themselves: docs/TRY-OUTS.md
 
 `src/midi_in.rs:41`: `list_ports` returns every ALSA sequencer port, and midir creates a readable, subscribable port ("AbleCraft:ablecraft-out") for each output connection. After a rescan these are opened as inputs, and at start AbleCraft's own "ablecraft-in" ports are opened as MIDI outputs. Example: On Linux with a hardware synth connected, click Settings > Rescan MIDI Inputs, then play a MIDI track whose MIDI To is that synth. Each sent note also arrives on the new "AbleCraft:ablecraft-out" input and plays the armed or selected MIDI track. If that track itself sends to the synth, each note is sent out again in a loop.
 
 **Fix:** Leave out ports whose client is AbleCraft's own (by client id, or by the "AbleCraft:ablecraft-in" / "AbleCraft:ablecraft-out" names) in both lists.
 
-### - [ ] 1522. On Linux, MIDI port settings can be forgotten when a device is plugged in again (Medium)
+### - [x] 1522. On Linux, MIDI port settings can be forgotten when a device is plugged in again (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. The numbers at the end of a Linux port's name are cut off where the ports are listed, two alike get a counter, and names kept before (settings, and a track's MIDI To in a Set, frozen tracks' originals too) are read the same way
+- **To verify:** `midi_in::tests::ports_are_named_the_same_each_time`, `prefs::tests::midi_ports_kept_with_their_numbers_are_found_again`; the ports themselves: docs/TRY-OUTS.md
 
 `src/midi_in.rs:41`: `list_ports` keeps midir's ALSA name, which ends in the client and port numbers ("X-Touch:X-Touch MIDI 1 28:0"), and Settings saves that whole name for ports switched off, Sync, control surfaces, pad grids, MIDI clock out and MPE. Example: A Mackie controller is ticked as a control surface while it is ALSA client 28. After a restart with another USB MIDI device plugged in first, it is client 32. Its saved name matches nothing, so its faders and buttons play notes and controllers on the selected track until it is ticked again.
 
 **Fix:** Cut the trailing "client:port" from the saved name, adding a counter only when two ports share a name, and match older saved names without it.
 
-### - [ ] 1523. On a keyboard that isn't QWERTY, the computer MIDI keyboard plays other notes while a plug-in's window is in front than it does in AbleCraft's own window (Low)
+### - [x] 1523. On a keyboard that isn't QWERTY, the computer MIDI keyboard plays other notes while a plug-in's window is in front than it does in AbleCraft's own window (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:20 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 10:27 UTC. A note key is asked for by where it sits: its scan code through the keyboard's own layout (`MapVirtualKeyW`)
+- **To verify:** `plugkeys::tests::note_keys_go_by_where_they_sit`; a real AZERTY or QWERTZ keyboard: docs/TRY-OUTS.md
 
 `src/plugkeys.rs:113`: `virtual_key` asks Windows for the key that types the letter, while `handle_keys` goes by where the key sits (`physical_key`), as #548 settled. Example: On an AZERTY keyboard with the computer MIDI keyboard on, the key left of S (it types Q) plays C in AbleCraft. With a synth's editor in front that key plays nothing, and the key above it (it types A) plays C instead. On QWERTZ the G# key between T and U stops playing.
 

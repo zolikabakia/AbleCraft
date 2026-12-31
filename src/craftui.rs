@@ -182,8 +182,6 @@ mod tests {
     /// extremes too, makes a craft theme file that craft-theme accepts.
     #[test]
     fn every_theme_makes_a_craft_theme() {
-        // (in turn with the other tests that switch the theme - #177)
-        let _turn = crate::theme::tests::turn();
         let before = crate::theme::current();
         let (b0, s0) = crate::theme::adjust_now();
         let mut bad = vec![];
@@ -199,24 +197,6 @@ mod tests {
         crate::theme::set(before);
         crate::theme::set_adjust(b0, s0);
         assert!(bad.is_empty(), "{}", bad.join("\n"));
-    }
-
-    /// While another theme test has the turn, the craft-theme test waits for it instead of
-    /// switching the theme under it (#177).
-    #[test]
-    fn the_craft_theme_test_waits_its_turn() {
-        let turn = crate::theme::tests::turn();
-        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let d = done.clone();
-        let t = std::thread::spawn(move || {
-            every_theme_makes_a_craft_theme();
-            d.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        let waited = !done.load(std::sync::atomic::Ordering::SeqCst);
-        drop(turn);
-        t.join().unwrap();
-        assert!(waited, "it switched the theme while another test had the turn");
     }
 }
 

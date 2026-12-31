@@ -499,7 +499,8 @@ impl App {
         }
         // an instrument or effect dragged in from the browser joins this chain
         if let (Some(item), Some(pp)) = (egui::DragAndDrop::payload::<crate::app::BrowserItem>(ui.ctx()).map(|a| (*a).clone()), ui.input(|i| i.pointer.hover_pos()))
-            && devs_r.contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
+            // (where it shows: not scrolled out of sight under the browser - #1561)
+            && devs_r.intersect(ui.clip_rect()).contains(pp) && !matches!(item, crate::app::BrowserItem::Sample(_) | crate::app::BrowserItem::Clip(_) | crate::app::BrowserItem::Template(_) | crate::app::BrowserItem::SetFile(_)) {
                 p.rect_stroke(devs_r.shrink(1.0), crate::theme::rr(2.0), Stroke::new(1.5, ACCENT()), egui::StrokeKind::Inside);
                 if ui.input(|i| i.pointer.any_released()) {
                     // (a rack or kit doesn't go inside a rack's chain - the Add Device menu leaves

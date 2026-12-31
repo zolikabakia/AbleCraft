@@ -57,6 +57,8 @@ pub struct Harness {
     pub painted: Vec<String>,
     /// The same texts, each with where it was painted.
     pub placed: Vec<(String, Rect)>,
+    /// The part of the screen each of them could be painted in, in the same order.
+    pub cut: Vec<Rect>,
     /// The same texts, a piece for each colour they are drawn in.
     pub inks: Vec<(String, egui::Color32)>,
     /// Every filled rectangle painted on the last frame, and every line.
@@ -77,7 +79,7 @@ impl Harness {
         // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
         // components - src/craftdrag.rs - which take no press without it)
         crate::craftui::install(&ctx);
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), cut: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -91,6 +93,7 @@ impl Harness {
         out.textures_delta.clear();
         self.nodes.clear();
         self.placed.clear();
+        self.cut.clear();
         self.inks.clear();
         self.rects.clear();
         self.lines.clear();
@@ -98,6 +101,7 @@ impl Harness {
         self.shapes = out.shapes.len();
         for c in &out.shapes {
             self.take_shape(&c.shape);
+            self.cut.resize(self.placed.len(), c.clip_rect);
         }
         self.painted = self.placed.iter().map(|p| p.0.clone()).collect();
         if let Some(u) = out.platform_output.accesskit_update {

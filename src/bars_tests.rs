@@ -37,6 +37,104 @@ fn bars_and_beats_turn_into_each_other() {
     assert_eq!([1.25, 1.75].map(|b| s.bar_beat(b)), [5.0, 6.0], "a part of a bar cut short ends where the bar does");
     let lines = new_app().song.bar_lines();
     assert_eq!([0.0, 0.1, 4.0, 4.1, 7.0].map(|b| lines.ceil(b)), [4.0, 4.0, 4.0, 7.0, 7.0]);
+    // a change less than half a bar after a bar line: the short bar has a number of its own (#1546) -
+    // as a change moved there by Insert Silence
+    let mut app = new_app();
+    app.song.sig_changes = vec![SigChange { beat: 16.0, num: 3, den: 4 }];
+    app.song.insert_time(8.0, 1.5);
+    let s = &app.song;
+    assert_eq!(s.sig_changes[0].beat, 17.5);
+    assert_eq!([15.0, 16.0, 16.5, 17.5, 20.5].map(|b| s.bar_info(b).0), [3, 4, 4, 5, 6]);
+    for beat in [16.0, 16.5, 17.0, 17.5, 19.0, 20.5] {
+        assert!((s.bar_beat(s.bar_of(beat)) - beat).abs() < 1e-9, "beat {beat} is bar {}, which is beat {}", s.bar_of(beat), s.bar_beat(s.bar_of(beat)));
+    }
+}
+
+/// In a Set that begins in 2/4 and goes on in 4/4, the grid 1/2 stays a half note and 1 Bar a bar,
+/// though both are two beats long at the start - picked in the lane's menu, for clips dragged and
+/// the marker moved with the arrow keys, and drawn so; a recording is pulled onto half notes too (#1550).
+#[test]
+fn a_half_note_grid_is_not_a_bar() {
+    for (pick, note, lines) in [("1/2", true, [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]), ("1 Bar", false, [2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 20.0])] {
+        let mut app = new_app();
+        (app.song.sig_num, app.song.sig_den) = (2, 4);
+        app.song.sig_changes = vec![SigChange { beat: 8.0, num: 4, den: 4 }];
+        (app.view, app.arr_snap, app.arr_zoom, app.arr_scroll) = (View::Arrange, true, 40.0, 0.0);
+        app.changed();
+        app.finish_edit();
+        let mut h = Harness::new(1400.0, 700.0);
+        for _ in 0..2 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        }
+        let lane = h.rect_of(egui::Id::new(("lane", app.song.tracks[0].uid))).expect("the lane");
+        let at = lane.center();
+        for ticked in [false, true] {
+            h.click(at, true, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+            let on = |h: &Harness, name: &str| h.painted.iter().any(|t| t.starts_with('\u{2713}') && t.ends_with(name));
+            if ticked {
+                assert!(on(&h, pick) && !on(&h, if note { "1 Bar" } else { "1/2" }), "one of the two is ticked: {:?}", h.painted);
+            }
+            // (the grid's own row: a volume field may say 1/2 too)
+            let row = if ticked { h.find("Snap to Grid") } else { h.find_all(pick).pop() }.unwrap_or_else(|| panic!("{:?}", h.labels()));
+            h.click(row.center(), false, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        }
+        app.arr_snap = true;
+        assert_eq!(app.arr_grid(), 2.0);
+        app.start_marker = 0.0;
+        app.arr_sel = None;
+        app.main_focus = true;
+        for want in lines {
+            app.arrow_key(egui::Key::ArrowRight, false);
+            assert_eq!(app.start_marker, want, "{pick}, by the arrow key");
+        }
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        let x = lane.left() + 10.0 * app.arr_zoom;
+        let drawn = h.lines.iter().any(|(l, _)| l[0].x == l[1].x && (l[0].x - x).abs() < 0.6 && l[1].y - l[0].y > 200.0);
+        assert_eq!(drawn, note, "{pick}: a line at beat 10");
+    }
+}
+
+/// Past a time signature change, a clip with no signature of its own is counted in the one where it
+/// lies: in the panel's fields and its Signature, the note editor's bar lines and its status line (#1563).
+#[test]
+fn a_clip_past_a_signature_change_counts_in_that_one() {
+    for own in [false, true] {
+        let mut app = new_app();
+        app.song.sig_changes = vec![SigChange { beat: 32.0, num: 3, den: 4 }];
+        let mut c = Clip::midi("c", [0, 0, 0], 6.0);
+        c.sig = own.then_some((4, 4));
+        c.notes = vec![super::picks_tests::note(60, 3.0, 1.0)];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(32.0, 6.0, c)];
+        app.view = View::Arrange;
+        app.pr_grid = 1.0;
+        let mut h = crate::testui::shown_clip(&mut app, 0, 0);
+        let field = |h: &Harness, id: &str| {
+            let r = h.rect_of(egui::Id::new(id)).unwrap_or_else(|| panic!("{id}")).expand(2.0);
+            h.placed.iter().filter(|p| r.contains(p.1.center())).map(|p| p.0.replace(' ', "")).collect::<String>()
+        };
+        let bar = if own { 4.0 } else { 3.0 };
+        assert_eq!((field(&h, "cp_sn"), field(&h, "cp_sd")), (if own { "4" } else { "3" }.to_string(), "4".to_string()));
+        assert!(field(&h, "cp_len").contains(if own { "1.2.0" } else { "2.0.0" }), "{}", field(&h, "cp_len"));
+        // a drag of a whole step up moves Start by a bar of it
+        let at = h.rect_of(egui::Id::new("cp_start")).unwrap().center();
+        app.sel.set_notes(vec![0]);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        let ruler = h.rect_of(egui::Id::new("pr_bg")).expect("the notes");
+        h.frame(vec![egui::Event::PointerMoved(ruler.center())], &mut view);
+        h.frame(vec![], &mut view);
+        // bar lines are drawn darkest: the first two after the start
+        let mut xs: Vec<f32> = h.lines.iter().filter(|(l, c)| *c == crate::theme::g(16) && l[0].x == l[1].x && l[0].x > ruler.left() - 1.0).map(|(l, _)| l[0].x).collect();
+        xs.sort_by(f32::total_cmp);
+        xs.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        let end = h.rect_of(egui::Id::new("pr_loop_e")).expect("the loop's end").right() - 3.0;
+        let beat = (end - ruler.left()) / 6.0;
+        assert!(xs.len() >= 2 && ((xs[1] - xs[0]) / beat - bar).abs() < 0.05, "own {own}: bars {} beats long: {xs:?}", (xs[1] - xs[0]) / beat);
+        // (the first six points only make it a drag)
+        h.drag(at, at - egui::vec2(0.0, 10.5), &mut view);
+        drop(view);
+        assert!(app.status.contains(if own { "Time: 1.4.1" } else { "Time: 2.1.1" }), "own {own}: {}", app.status);
+        assert_eq!(app.song.tracks[0].arrangement[0].clip.start_marker, bar as f64, "own {own}: Start dragged by a bar");
+    }
 }
 
 /// The control bar's position and loop start fields show the ruler's bars and take them, typed,
@@ -248,6 +346,26 @@ fn the_time_ruler_follows_the_tempo_lane() {
     assert_eq!(at(&further, "0:16"), Some(20.0), "scrolled: {further:?}");
 }
 
+/// The Arrangement with `placed` on `track` - in a new take lane of it when `take` - drawn at 40 pixels
+/// a beat, and the ruler's left edge.
+fn drawn_clip(app: &mut App, track: usize, placed: ArrClip, take: bool) -> (Harness, f32) {
+    let t = &mut app.song.tracks[track];
+    if take {
+        let k = t.new_take_lane();
+        t.takes[k].clips = vec![placed];
+    } else {
+        t.arrangement = vec![placed];
+    }
+    app.finish_edit();
+    (app.view, app.arr_zoom, app.arr_scroll) = (View::Arrange, 40.0, 0.0);
+    let mut h = Harness::new(1400.0, 700.0);
+    for _ in 0..2 {
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    }
+    let left = h.rect_of(egui::Id::new("time_ruler")).expect("the ruler").left();
+    (h, left)
+}
+
 /// The picture of an Arrangement clip, and of one in a take lane, shows what plays there: from its
 /// Start marker and offset, then round its loop, the seams where it goes round (#1379). Checked
 /// against `clip_pos`, which the engine plays by.
@@ -258,27 +376,14 @@ fn an_arrangement_clip_is_drawn_as_it_plays() {
     for (loop_start, start_marker, end_marker, looping, offset, len) in cases {
         for take in [false, true] {
             let mut app = new_app();
-            app.view = View::Arrange;
             let ink = [200u8, 40, 40];
             let mut c = Clip::midi("c", ink, 8.0);
             // (one note a beat, each on its own pitch, so a note's height tells which it is)
             c.notes = (0..8).map(|k| Note { pitch: 60 + k as u8, start: k as f64, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
             (c.loop_start, c.start_marker, c.end_marker, c.looping) = (loop_start, start_marker, end_marker, looping);
             let placed = ArrClip { offset, ..ArrClip::new(0.0, len, c.clone()) };
-            if take {
-                app.song.tracks[0].show_takes = true;
-                let k = app.song.tracks[0].new_take_lane();
-                app.song.tracks[0].takes[k].clips = vec![placed];
-            } else {
-                app.song.tracks[0].arrangement = vec![placed];
-            }
-            app.finish_edit();
-            (app.arr_zoom, app.arr_scroll) = (40.0, 0.0);
-            let mut h = Harness::new(1400.0, 700.0);
-            for _ in 0..2 {
-                h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
-            }
-            let left = h.rect_of(egui::Id::new("time_ruler")).expect("the ruler").left();
+            app.song.tracks[0].show_takes = take;
+            let (h, left) = drawn_clip(&mut app, 0, placed, take);
             // (the notes: half a beat wide, 2 to 5 pixels high)
             let mut got: Vec<(f64, f32)> = h.rects.iter().filter(|(r, _)| (r.width() - 20.0).abs() < 1.0 && r.height() < 5.5 && r.height() >= 1.4).map(|(r, _)| (((r.left() - left) as f64 / 40.0).round(), r.center().y)).collect();
             got.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -371,7 +476,6 @@ fn a_waveform_is_drawn_as_it_plays() {
     for (loop_start, start_marker, end_marker, looping, offset, len) in cases {
         for take in [false, true] {
             let mut app = new_app();
-            app.view = View::Arrange;
             let i = app.song.add_track(TrackKind::Audio, 1);
             let mut c = Clip::midi("a", [200, 40, 40], 8.0);
             // (beat k at the level 0.1 (k + 1))
@@ -380,19 +484,7 @@ fn a_waveform_is_drawn_as_it_plays() {
             c.gain_db = 0.0;
             (c.loop_start, c.start_marker, c.end_marker, c.looping) = (loop_start, start_marker, end_marker, looping);
             let placed = ArrClip { offset, ..ArrClip::new(0.0, len, c.clone()) };
-            if take {
-                let k = app.song.tracks[i].new_take_lane();
-                app.song.tracks[i].takes[k].clips = vec![placed];
-            } else {
-                app.song.tracks[i].arrangement = vec![placed];
-            }
-            app.finish_edit();
-            (app.arr_zoom, app.arr_scroll) = (40.0, 0.0);
-            let mut h = Harness::new(1400.0, 700.0);
-            for _ in 0..2 {
-                h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
-            }
-            let left = h.rect_of(egui::Id::new("time_ruler")).expect("the ruler").left();
+            let (h, left) = drawn_clip(&mut app, i, placed, take);
             // each beat's level as it plays, and as drawn (the waveform's upright lines, one a pixel)
             let beats: Vec<(f64, f32)> = (0..len as usize)
                 .map(|b| {
