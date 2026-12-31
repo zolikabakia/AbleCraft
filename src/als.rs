@@ -21,6 +21,21 @@ pub struct AlsNotes {
     auto_map: Vec<(String, AutoTarget, AutoConv)>,
 }
 
+impl AlsNotes {
+    /// What of the file AbleCraft left out, for the line that says it was opened: empty when
+    /// nothing was.
+    pub fn left_out(&self) -> String {
+        let mut s = String::new();
+        if !self.skipped_devices.is_empty() {
+            s += &format!(". No AbleCraft version of: {}", self.skipped_devices.join(", "));
+        }
+        if let Some(first) = self.missing_samples.first() {
+            s += &format!(". {} sample(s) not found (first: {first}); add their folder under Places", self.missing_samples.len());
+        }
+        s
+    }
+}
+
 /// How a control's automation values turn into AbleCraft's normalised envelope values.
 #[derive(Clone, Copy)]
 enum AutoConv {
@@ -603,15 +618,15 @@ fn sample_zone(p: roxmltree::Node, sample: AudioRef) -> Zone {
     z.gain_db = live_gain_db(of("Volume", 1.0));
     z.pan = of("Panorama", 0.0).clamp(-1.0, 1.0);
     let frames = |n: Option<roxmltree::Node>, tag: &str| n.and_then(|n| num(n, tag)).unwrap_or(0.0).clamp(0.0, 1e12) as usize;
-    (z.start, z.end) = (frames(Some(p), "SampleStart"), frames(Some(p), "SampleEnd"));
+    // (an end in the file is the last frame played, a zone's the one after it: a loop of 100
+    // frames went round 99, and was sharp - #1534)
+    let (start, last) = (frames(Some(p), "SampleStart"), frames(Some(p), "SampleEnd"));
+    (z.start, z.end) = (start, if last > start { last + 1 } else { 0 });
     // (its sustain loop, forward or back and forth, in frames of the file)
     let sus = child(p, "SustainLoop");
     let (from, to) = (frames(sus, "Start"), frames(sus, "End"));
-    if sus.and_then(|l| num(l, "Mode")).is_some_and(|m| m == 1.0 || m == 2.0) && to > from {
-        (z.looped, z.loop_start, z.end) = (true, from.saturating_sub(z.start), to);
-    }
-    if z.end <= z.start {
-        z.end = 0;
+    if sus.and_then(|l| num(l, "Mode")).is_some_and(|m| m == 1.0 || m == 2.0) && to > from && to > start {
+        (z.looped, z.loop_start, z.end) = (true, from.saturating_sub(start), to + 1);
     }
     z
 }
@@ -988,10 +1003,12 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         }
         let mut chains = vec![];
         let mut maps = vec![];
+        let mut far = std::collections::BTreeSet::new();
         for b in rack_branches(dn) {
             let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
             for inner in branch_devices(b) {
                 let before = holder.devices.len();
+                far.extend(far_macros(inner));
                 read_device(inner, &mut holder, song, cx, notes, depth + 1);
                 // the controls of it the rack's macros move
                 if holder.devices.len() == before + 1 {
@@ -1017,6 +1034,10 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         }
         rk.chains = chains;
         rk.macro_maps = maps;
+        if !far.is_empty() {
+            let which: Vec<String> = far.iter().map(usize::to_string).collect();
+            notes.skipped_devices.push(format!("a rack's Macro {} and what it moves (AbleCraft's racks have eight)", which.join(", ")));
+        }
         // the first eight macros' settings (the same 0-127 travel as AbleCraft's)
         // and the chain selector; each of these follows its automation in the file too
         // (round 144: a macro's envelope moves the macro, and so whatever it is mapped to)
@@ -1185,24 +1206,45 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
     t.devices.push(d);
 }
 
-/// The original's Delay at `dn` with a side synced to 5 sixteenths, which AbleCraft's list doesn't
-/// have: both sides as long at the Set's `tempo`, in ms (#1439). Gives what the notes say of it.
+/// The original's Delay at `dn` whose synced times AbleCraft's can't have: a side of 5 sixteenths,
+/// which its list hasn't got (#1439), or one side synced and the other in ms, where it has one switch
+/// for both (#1528). Each synced side is as long at the Set's `tempo`, in ms. Gives what the notes
+/// say of it.
 fn synced_delay(dn: roxmltree::Node, d: &mut Device, tempo: f64) -> Option<String> {
+    const LONGEST_MS: f64 = 2_000.0;
     let steps = |side: &str| manual(dn, &format!("DelayLine_SyncedSixteenth{side}")).and_then(|v| fin::<f64>(&v)).and_then(|v| DELAY_SIXTEENTHS.get(v.max(0.0) as usize).copied());
-    let (l, r) = (steps("L")?, steps("R").or_else(|| steps("L"))?);
-    let r = if d.get("link") == Some(1.0) { l } else { r };
-    if d.get("sync") != Some(1.0) || (l != 5.0 && r != 5.0) {
+    let on = |side: &str| manual(dn, &format!("DelayLine_Sync{side}")).map(|v| v == "true");
+    let link = d.get("link") == Some(1.0);
+    let l_on = d.get("sync") == Some(1.0);
+    let r_on = if link { l_on } else { on("R").unwrap_or(l_on) };
+    let l = steps("L").filter(|_| l_on);
+    let r = if link { l } else { steps("R").or_else(|| steps("L")).filter(|_| r_on) };
+    let mixed = l_on != r_on;
+    if !mixed && l != Some(5.0) && r != Some(5.0) {
         return None;
     }
-    let ms = |s: f64| (s / 4.0 * 60_000.0 / tempo) as f32;
+    let ms = |s: f64| s / 4.0 * 60_000.0 / tempo;
+    let most = l.into_iter().chain(r).map(ms).fold(0.0, f64::max);
     // (past what the times reach, the nearest choice stays)
-    if ms(l).max(ms(r)) > 2_000.0 {
+    if !mixed && most > LONGEST_MS {
         return Some("a Delay's 5/16 time (1/4 instead)".into());
     }
     d.set("sync", 0.0);
-    d.set("time_l", ms(l));
-    d.set("time_r", ms(r));
-    Some("a Delay's synced 5/16 time (in ms instead, at the Set's tempo)".into())
+    for (id, side) in [("time_l", l), ("time_r", r)] {
+        if let Some(s) = side {
+            d.set(id, ms(s).min(LONGEST_MS) as f32);
+        }
+    }
+    let held = if most > LONGEST_MS { ", 2 s at most" } else { "" };
+    Some(if mixed { format!("a Delay with one side synced (in ms instead, at the Set's tempo{held})") } else { "a Delay's synced 5/16 time (in ms instead, at the Set's tempo)".into() })
+}
+
+/// The macros past the eighth that move a control of device `dn` itself (not of one inside it):
+/// AbleCraft's racks have eight (#1529).
+fn far_macros(dn: roxmltree::Node) -> Vec<usize> {
+    let own = |n: &roxmltree::Node| n.ancestors().take_while(|a| *a != dn).all(|a| !a.has_tag_name("Branches"));
+    let mapped = dn.descendants().filter(|n| n.has_tag_name("KeyMidi") && num(*n, "Channel") == Some(16.0)).filter(own);
+    mapped.filter_map(|n| num(n, "NoteOrController")).filter(|m| (8.0..128.0).contains(m)).map(|m| m as usize + 1).collect()
 }
 
 /// Chain `b`'s level, pan, on/off and solo, from its mixer.
@@ -1234,7 +1276,7 @@ fn is_cropped(p: roxmltree::Node, a: Option<&AudioRef>) -> bool {
     let a = a.cloned().unwrap_or(AudioRef { path: String::new(), data: None });
     let frames = part_frames(p, &a);
     let z = sample_zone(p, a);
-    z.start > 0 || z.looped || (z.end > 0 && frames.is_some_and(|n| (z.end as f64) < n - 1.0))
+    z.start > 0 || z.looped || (z.end > 0 && frames.is_some_and(|n| (z.end as f64) < n))
 }
 
 /// What a drum pad keeps of its devices: the audio effects, and of a rack around its sampler the
@@ -1558,19 +1600,26 @@ fn steady_bpm(marks: &[(f64, f64)]) -> Option<f64> {
 /// which is that of the last two - from the first to the last, a clip drifted out of time after the
 /// last marker the person had placed (#1432) - or the steady one they restate.
 pub fn clip_bpm(marks: &[(f64, f64)]) -> Option<f64> {
+    real_bpm(marks).map(clamp_tempo)
+}
+
+/// `clip_bpm` as the markers have it, which can lie outside the tempos a clip takes.
+fn real_bpm(marks: &[(f64, f64)]) -> Option<f64> {
     let last_two = || marks.windows(2).rev().find_map(|w| bpm_between(w[0], w[1]));
-    steady_bpm(marks).or_else(last_two).map(clamp_tempo)
+    steady_bpm(marks).or_else(last_two)
 }
 
 /// The file's warp markers (seconds, beats) as AbleCraft's pins ([beat, second]) on a clip
 /// moved `shift` beats later, with a pin at the clip's start so the time before the audio's
 /// first beat stays silent (negative seconds play nothing). Empty when the markers only
-/// restate a steady tempo from the audio's start.
+/// restate a steady tempo from the audio's start. Where they go on at a tempo a clip can't
+/// have (a texture at 10 BPM), a last pin far out keeps the audio at it (#1527).
 pub fn warp_pins(marks: &[(f64, f64)], shift: f64, bpm: f64) -> Vec<[f64; 2]> {
     let Some(&(s0, b0)) = marks.first() else { return vec![] };
-    let spb = 60.0 / bpm.max(1.0);
+    let beyond = real_bpm(marks).filter(|b| clamp_tempo(*b) != *b);
+    let spb = 60.0 / beyond.unwrap_or(bpm.max(1.0));
     let steady = marks.len() < 2 || steady_bpm(marks).is_some();
-    if steady && shift.abs() < 1e-9 && b0.abs() < 1e-9 && s0.abs() < 1e-6 {
+    if steady && beyond.is_none() && shift.abs() < 1e-9 && b0.abs() < 1e-9 && s0.abs() < 1e-6 {
         return vec![];
     }
     let all: Vec<[f64; 2]> = marks.iter().map(|&(s, b)| [b + shift, s]).collect();
@@ -1592,6 +1641,11 @@ pub fn warp_pins(marks: &[(f64, f64)], shift: f64, bpm: f64) -> Vec<[f64; 2]> {
         let last = *pins.last().unwrap();
         pins.truncate(1);
         pins.push(last);
+    }
+    if let (Some(bpm), Some(&[beat, secs])) = (beyond, pins.last()) {
+        // (an hour of audio on, and 64 beats at least)
+        let on = (bpm * 60.0).clamp(64.0, crate::model::MAX_BEATS / 4.0);
+        pins.push([beat + on, secs + on * spb]);
     }
     pins
 }

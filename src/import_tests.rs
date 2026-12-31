@@ -173,9 +173,9 @@ fn a_samplers_samples_each_get_their_zone() {
     assert_eq!(got, [("low1347.wav", true, 0, 59, 1, 127, 45), ("high1347.wav", true, 60, 127, 1, 90, 81), ("hard1347.wav", false, 60, 127, 91, 127, 81)]);
     let z = &many.zones[1];
     assert!((z.gain_db + 6.0).abs() < 0.05 && (z.tune, z.track, z.pan) == (-12.0, 50.0, 0.5), "{} {} {} {}", z.gain_db, z.tune, z.track, z.pan);
-    assert_eq!((z.start, z.end, z.looped, z.loop_start), (1_000, 9_000, true, 2_000));
+    assert_eq!((z.start, z.end, z.looped, z.loop_start), (1_000, 9_001, true, 2_000));
     let z = &many.zones[0];
-    assert_eq!((z.start, z.end, z.looped, z.gain_db), (0, 23_999, false, 0.0));
+    assert_eq!((z.start, z.end, z.looped, z.gain_db), (0, 24_000, false, 0.0));
     assert!(app.status.contains("hard1347.wav"), "{}", app.status);
     assert_eq!((one.kind.as_str(), one.get("root_note"), one.get("velocity")), ("sampler", Some(81.0), Some(25.0)));
     assert!(one.sample.as_ref().is_some_and(|a| a.data.is_some() && a.path.ends_with("high1347.wav")));
@@ -431,6 +431,100 @@ fn a_warped_clip_goes_on_at_its_last_tempo() {
     assert!((secs_at(&late, 0.0) + 1.0).abs() < 1e-6, "{}", secs_at(&late, 0.0));
     // a steady clip is as before: no pins, one tempo
     assert!((secs_at(&[(0.0, 0.0), (8.0, 16.0)], 13.0) - 6.5).abs() < 1e-9);
+    // slower or faster than a clip's tempo goes, all along or after the last marker (#1527)
+    for (marks, beat, secs) in [
+        (vec![(0.0, 0.0), (24.0, 4.0)], 2.0, 12.0),
+        (vec![(0.0, 0.0), (24.0, 4.0)], 16.0, 96.0),
+        (vec![(0.0, 0.0), (1.0, 40.0)], 16.0, 0.4),
+        (vec![(0.0, 0.0), (1.0, 40.0)], 4_000.0, 100.0),
+        (vec![(0.0, 0.0), (2.0, 4.0), (26.0, 8.0)], 16.0, 74.0),
+        (vec![(1.0, 2.0), (25.0, 6.0)], 16.0, 85.0),
+    ] {
+        assert!((secs_at(&marks, beat) - secs).abs() < 1e-6, "{marks:?}, beat {beat}: {} s, not {secs}", secs_at(&marks, beat));
+    }
+}
+
+/// A Live Delay with one side synced and the other in ms plays both as long as there, and says what
+/// changed: AbleCraft's has one Sync for both (#1528).
+#[test]
+fn a_delay_synced_on_one_side_keeps_both_times() {
+    let dir = TestDir::new("als-1528");
+    let delay = |sync_l: bool, sync_r: bool, link: bool| {
+        let on = |b: bool| if b { "true" } else { "false" };
+        let parts = [("SyncL", on(sync_l)), ("SyncR", on(sync_r)), ("SyncedSixteenthL", "1"), ("SyncedSixteenthR", "2"), ("TimeL", "0.4"), ("TimeR", "0.023"), ("Link", on(link))];
+        format!("<Delay>{}</Delay>", parts.map(|(tag, v)| value(&format!("DelayLine_{tag}"), v)).concat())
+    };
+    // (at 120 BPM two sixteenths are 250 ms and three 375)
+    for (l, r, link, want, sync, said) in [
+        (true, false, false, (250.0, 23.0), 0.0, true),
+        (false, true, false, (400.0, 375.0), 0.0, true),
+        (true, true, false, (250.0, 375.0), 1.0, false),
+        (false, false, false, (400.0, 23.0), 0.0, false),
+        (true, false, true, (250.0, 250.0), 1.0, false),
+        (false, true, true, (400.0, 400.0), 0.0, false),
+    ] {
+        let app = opened(&dir, &delay(l, r, link));
+        let d = &app.song.tracks[0].devices[0];
+        let got = crate::fx::echo_times(&d.params, 120.0, Default::default());
+        assert!((got.0 - want.0).abs() < 0.1 && (got.1 - want.1).abs() < 0.1, "synced {l} {r}, link {link}: {got:?}, not {want:?}");
+        assert_eq!((d.get("sync"), app.status.contains("one side synced")), (Some(sync), said), "synced {l} {r}, link {link}: {}", app.status);
+    }
+}
+
+/// A Live rack's macros past the eighth, which AbleCraft's racks haven't got, are said when they move
+/// something - also a rack's inside another; those that move nothing aren't (#1529).
+#[test]
+fn a_racks_far_macros_are_said() {
+    let dir = TestDir::new("als-1529");
+    let filter = |mac: u8, ch: u8| format!(r#"<AutoFilter><Cutoff><KeyMidi><Channel Value="{ch}"/><NoteOrController Value="{mac}"/></KeyMidi><Manual Value="60"/></Cutoff></AutoFilter>"#);
+    let rack = |inside: &[&str]| set_rack("AudioEffectGroupDevice", &[set_chain("AudioEffectBranch", "Chain", inside, &mixer("1", "0", true), "")]).replacen("<Branches>", r#"<MacroControls.12><Manual Value="3"/></MacroControls.12><Branches>"#, 1);
+    let said = |devs: &str| opened(&dir, devs).status;
+    let far = "Macro 12 and what it moves";
+    assert!(said(&rack(&[&filter(11, 16)])).contains(far));
+    let s = said(&rack(&[&rack(&[&filter(11, 16)]), &filter(1, 16)]));
+    assert_eq!(s.matches("and what it moves").count(), 1, "the inner rack's, once: {s}");
+    assert!(s.contains(far), "{s}");
+    // (Macro 8, and a pedal on another channel)
+    for (mac, ch) in [(7, 16), (11, 1)] {
+        assert!(!said(&rack(&[&filter(mac, ch)])).contains("what it moves"));
+    }
+    let (_, s) = dropped(&dir, "Rack.adg", &preset_rack("AudioEffectGroupDevice", &[preset_chain("AudioEffectBranch", "Chain", &[&filter(14, 16), &filter(9, 16)], &mixer("1", "0", true), "")]));
+    assert!(s.contains("Macro 10, 15 and what it moves"), "{s}");
+}
+
+/// A short loop goes round its whole length in a Sampler with several samples, as in one with a single
+/// sample: a frame short, one of 100 was 17 cents sharp (#1534).
+#[test]
+fn a_samplers_short_loop_is_in_tune() {
+    let dir = TestDir::new("als-1534");
+    // (a cycle of 480 Hz is 100 frames)
+    let wav = tone(&dir, "short1534.wav", 480.0);
+    let part = |lo: u8, hi: u8| {
+        format!(
+            r#"<MultiSamplePart><KeyRange><Min Value="{lo}"/><Max Value="{hi}"/></KeyRange><RootKey Value="60"/><Volume Value="1"/><SampleStart Value="0"/><SampleEnd Value="23999"/><SustainLoop><Start Value="1000"/><End Value="1099"/><Mode Value="1"/></SustainLoop>{}</MultiSamplePart>"#,
+            sample_ref(&wav)
+        )
+    };
+    let env = r#"<VolumeAndPan><Envelope><SustainLevel><Manual Value="1"/></SustainLevel></Envelope></VolumeAndPan>"#;
+    for parts in [part(0, 127), format!("{}{}", part(0, 72), part(73, 127))] {
+        let mut app = opened(&dir, &format!("<MultiSampler><Player><MultiSampleMap><SampleParts>{parts}</SampleParts></MultiSampleMap></Player>{env}</MultiSampler>"));
+        let kind = app.song.tracks[0].devices[0].kind.clone();
+        let mut c = Clip::midi("c", [0, 0, 0], 8.0);
+        c.notes = vec![super::picks_tests::note(60, 0.0, 8.0)];
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 8.0, c)];
+        let mut rt = crate::engine::Rt::new_offline(&app.song, 48_000.0);
+        rt.back_to_arrangement();
+        rt.play();
+        let mut out: Vec<f32> = vec![];
+        for _ in 0..120 {
+            rt.render(512);
+            out.extend(rt.out.iter().step_by(2));
+        }
+        let ups: Vec<usize> = (9_600..out.len()).filter(|&i| out[i - 1] < 0.0 && out[i] >= 0.0).collect();
+        assert!(ups.len() > 100, "{kind}: silent");
+        let period = (ups[ups.len() - 1] - ups[0]) as f64 / (ups.len() - 1) as f64;
+        assert!((period - 100.0).abs() < 0.1, "{kind}: a cycle of {period} frames");
+    }
 }
 
 /// A clip envelope drawn as one flat line comes in, from its one event far before the start or from

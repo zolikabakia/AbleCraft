@@ -68,12 +68,21 @@ fn read_font(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 }
 
 fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(Device, Vec<String>), String> {
+    load_up_to(song, path, bytes, dir, craft_sf2::MAX_POOL_FRAMES)
+}
+
+/// `load_into`, `most` the frames of samples the reader takes: it says nothing of a font with more.
+fn load_up_to(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path, most: usize) -> Result<(Device, Vec<String>), String> {
     let font = craft_sf2::read(bytes).map_err(|e| format!("{}: not a SoundFont ({e})", path.display()))?;
     let preset = font.presets.iter().find(|p| !p.regions.is_empty()).ok_or_else(|| format!("{}: no playable presets in it", path.display()))?;
     let mut dev = song.device("multi_sampler").ok_or("no Multi Sampler device")?;
     let file_name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     dev.preset = if preset.name.trim().is_empty() { file_name } else { preset.name.trim().to_string() };
     let mut notes = vec![];
+    // (its zones past that went without a word - #1533)
+    if font.pool.len() >= most {
+        notes.push(format!("{} is too big to load whole: only its first {} MB of samples were, and keys that play what comes after are silent or cut short", path.display(), (most * 2) >> 20));
+    }
     if font.presets.len() > 1 {
         notes.push(format!("{} has {} presets; its first, {}, was loaded", path.display(), font.presets.len(), dev.preset));
     }
@@ -183,6 +192,22 @@ mod tests {
         let get = |id: &str| d.get(id).unwrap();
         assert!(get("sustain") < 0.1, "{}", get("sustain"));
         assert!((get("decay") - 10_000.0 / 11.5).abs() < 20.0, "{}", get("decay"));
+    }
+
+    /// A font with more samples than the reader takes says that the rest is missing (#1533).
+    #[test]
+    fn a_font_too_big_to_load_whole_says_so() {
+        use craft_sf2::fixture::{Sample, range};
+        let bytes = craft_sf2::fixture::build(&[Sample { data: vec![8_000; 4_000], rate: 44_100, pitch: 60, gens: vec![(43, range(0, 127))] }], &[], 1);
+        let held = craft_sf2::read(&bytes).unwrap().pool.len();
+        let dir = crate::test_dir::TestDir::new("sf2-1533");
+        let said = |most: usize| load_up_to(&mut Song::empty(), Path::new("Big.sf2"), &bytes, &dir, most).unwrap().1;
+        assert!(said(held).iter().any(|n| n.contains("Big.sf2 is too big to load whole")), "{:?}", said(held));
+        assert!(said(held + 1).is_empty());
+        // (what the app calls knows the reader's own limit)
+        assert!(load_into(&mut Song::empty(), Path::new("Big.sf2"), &bytes, &dir).unwrap().1.is_empty());
+        let text = crate::test_dir::repo_text("src/sf2.rs").expect("this file");
+        assert!(text.contains(concat!("load_up_to(song, path, bytes, dir, craft_sf2::", "MAX_POOL_FRAMES)")));
     }
 
     /// Two fonts of one name get folders of their own; the same font, the same folder (#41).

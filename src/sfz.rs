@@ -331,8 +331,10 @@ pub fn parse(text: &str) -> Vec<Region> {
             hivel: vel("hivel", 127),
             volume: num("volume").unwrap_or(0.0).clamp(-144.0, 6.0),
             pan: num("pan").unwrap_or(0.0).clamp(-100.0, 100.0),
-            tune: num("tune").unwrap_or(0.0).clamp(-100.0, 100.0),
-            transpose: num("transpose").unwrap_or(0.0).clamp(-48.0, 48.0),
+            // (up to eight octaves, as the newer players take: a sample 150 cents sharp was put
+            // right by 100. They know it as `pitch` too - #1532)
+            tune: point("tune", "pitch").unwrap_or(0.0).clamp(-9_600.0, 9_600.0),
+            transpose: num("transpose").unwrap_or(0.0).clamp(-127.0, 127.0),
             attack: num("ampeg_attack"),
             decay: num("ampeg_decay"),
             sustain: num("ampeg_sustain"),
@@ -922,6 +924,11 @@ mod tests {
             ("sample=bare.wav pitch_keytrack=0 transpose=-5 tune=50", 84, -4.5),
             ("sample=bare.wav pitch_keytrack=50 pitch_keycenter=50", 60, 5.0),
             ("sample=bare.wav pitch_keycenter=50", 60, 10.0),
+            // (tuned by more than a semitone, under either name - #1532)
+            ("sample=bare.wav tune=-150", 60, -1.5),
+            ("sample=bare.wav tune=1250", 60, 12.5),
+            ("sample=bare.wav pitch=30", 60, 0.3),
+            ("sample=bare.wav pitch=-1370 transpose=60 pitch_keycenter=108", 60, -1.7),
         ] {
             let got = heard(ops, key);
             assert!((got - semis).abs() < 0.1, "{ops}, key {key}: {got} semitones from the sample, not {semis}");
