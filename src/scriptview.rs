@@ -155,6 +155,7 @@ struct Ctx {
     sel_locator: Option<usize>,
     head_sel_at: Option<(crate::model::TrackRef, Option<crate::app::ClipSel>)>,
     sel_more: Vec<u64>,
+    main_focus: bool,
     start_marker: f64,
     /// The Arrangement's grid: Snap, the adaptive step, the fixed one.
     grid: (bool, u8, Option<f64>),
@@ -300,6 +301,7 @@ impl App {
             sel_locator: self.sel_locator,
             head_sel_at: self.head_sel_at,
             sel_more: self.sel_more.clone(),
+            main_focus: self.main_focus,
             start_marker: self.start_marker,
             grid: (self.arr_snap, self.arr_adapt, self.arr_fixed),
             capture_buf: self.capture_buf.clone(),
@@ -510,6 +512,7 @@ impl App {
             swap(&mut app.sel_locator, &mut c.sel_locator);
             swap(&mut app.head_sel_at, &mut c.head_sel_at);
             swap(&mut app.sel_more, &mut c.sel_more);
+            swap(&mut app.main_focus, &mut c.main_focus);
             swap(&mut app.start_marker, &mut c.start_marker);
             swap(&mut app.arr_snap, &mut c.grid.0);
             swap(&mut app.arr_adapt, &mut c.grid.1);
@@ -646,6 +649,7 @@ impl App {
             self.sel_locator = run.ctx.sel_locator;
             self.head_sel_at = run.ctx.head_sel_at;
             self.sel_more = std::mem::take(&mut run.ctx.sel_more);
+            self.main_focus = run.ctx.main_focus;
         }
         if run.chose.view {
             self.view = run.ctx.view;

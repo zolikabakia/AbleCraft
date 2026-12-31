@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 56 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 60 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 67 | Nothing to verify yet |
+| Open, not fixed (here) | 63 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -293,11 +293,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1426 | Audio engine | Medium | In a 5.1 Set, a track that takes its sound from Main or Resampling gets nothing from tracks with a Surround Panner | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
 | 1427 | Audio engine | Medium | A group's exported stem plays the tracks inside it that are muted in the Set | Fixed, not yet verified | 2026-12-31 04:05 | 2026-12-31 04:49 |  |
 | 1416 | Audio engine | Low | In a 5.1 Set, Bounce to New Track and Paste Bounced Audio put the clip on a track without the Surround Panner, so it comes from the front pair | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 04:49 |  |
-| 1428 | Security and network | High | A script can crash AbleCraft, and unsaved work is lost | Open | 2026-12-31 04:04 |  |  |
-| 1429 | Security and network | Medium | An assistant's `select` with only a scene doesn't really pick the scene | Open | 2026-12-31 04:04 |  |  |
+| 1428 | Security and network | High | A script can crash AbleCraft, and unsaved work is lost | Fixed, not yet verified | 2026-12-31 04:04 | 2026-12-31 05:03 |  |
+| 1429 | Security and network | Medium | An assistant's `select` with only a scene doesn't really pick the scene | Fixed, not yet verified | 2026-12-31 04:04 | 2026-12-31 05:03 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
-| 1430 | Security and network | Low | The `launch` tool's "clip" action says "Launched ..." when nothing starts, or when the clip stops | Open | 2026-12-31 04:04 |  |  |
-| 1431 | Security and network | Low | One message with a huge JSON-RPC batch can freeze the window and use a lot of memory | Open | 2026-12-31 04:04 |  |  |
+| 1430 | Security and network | Low | The `launch` tool's "clip" action says "Launched ..." when nothing starts, or when the clip stops | Fixed, not yet verified | 2026-12-31 04:04 | 2026-12-31 05:03 |  |
+| 1431 | Security and network | Low | One message with a huge JSON-RPC batch can freeze the window and use a lot of memory | Fixed, not yet verified | 2026-12-31 04:04 | 2026-12-31 05:03 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |

@@ -28,6 +28,8 @@ use std::time::{Duration, Instant};
 
 /// The largest request body accepted.
 const MAX_BODY: usize = 1 << 20;
+/// Most messages in one batch.
+const MAX_BATCH: usize = 100;
 /// The largest request head (request line and headers) accepted.
 const MAX_HEAD: usize = 16 * 1024;
 /// Connections served at the same time.
@@ -802,6 +804,13 @@ fn calls_in(msg: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// The answer to a batch of more than `MAX_BATCH` messages: each is answered on the window's
+/// thread, so thousands of them in one request held the window up (#1431).
+fn too_many(msg: &Value) -> Option<Value> {
+    let n = msg.as_array().map_or(0, Vec::len);
+    (n > MAX_BATCH).then(|| rpc_error(&Value::Null, -32600, &format!("{n} messages in one request: send at most {MAX_BATCH}")))
+}
+
 /// The folder an assistant's files go in (AbleCraft's MCP folder; a test's own folder in tests).
 fn mcp_dir() -> std::path::PathBuf {
     #[cfg(test)]
@@ -931,6 +940,12 @@ impl App {
         if req.at.elapsed() >= http_deadline(&req.msg) {
             self.mcp_log("timed out before AbleCraft could take it: nothing changed".into());
             let _ = req.reply.send(refuse(&req.msg, "AbleCraft did not answer in time: nothing was changed"));
+            return;
+        }
+        // (before the Allow window lists it, and before it is taken apart)
+        if let Some(why) = too_many(&req.msg) {
+            self.mcp_log("refused: too many messages in one request".into());
+            let _ = req.reply.send(Some(why));
             return;
         }
         // wait_for_change answers later, when the person changes something
@@ -1293,11 +1308,20 @@ impl App {
                 match action.as_str() {
                     "clip" => match (track, scene) {
                         (Some(t), Some(sc)) if t < n && sc < ns => {
-                            if self.song.tracks[t].slots.get(sc).is_some_and(|c| c.is_some()) {
-                                self.launch_clip(t, sc);
-                                Ok(json!(format!("Launched {} in scene {sc}.", self.song.tracks[t].name)))
-                            } else {
-                                Err(format!("track {t} has no clip in scene {sc}"))
+                            let (name, uid) = (self.song.tracks[t].name.clone(), self.song.tracks[t].uid);
+                            match self.song.tracks[t].slots.get(sc).and_then(Option::as_ref).map(|c| c.active) {
+                                // (said as it is: "Launched" for silence - #1430)
+                                Some(false) => Err(format!("the clip of {name} in scene {sc} is deactivated, so it doesn't play: activate it first (set_clip)")),
+                                Some(true) => {
+                                    let stops = self.engine.lock().toggles_off(uid, sc);
+                                    self.launch_clip(t, sc);
+                                    Ok(json!(if stops {
+                                        format!("Stopping {name} in scene {sc}: its clip is in Toggle mode and was playing.")
+                                    } else {
+                                        format!("Launched {name} in scene {sc}.")
+                                    }))
+                                }
+                                None => Err(format!("track {t} has no clip in scene {sc}")),
                             }
                         }
                         _ => Err(format!("give a track (0-{}) and a scene (0-{})", n.saturating_sub(1), ns.saturating_sub(1))),
@@ -1395,8 +1419,16 @@ impl App {
                         self.sel.set_track(crate::model::TrackRef::Track(t));
                         self.sel.set_clip(None);
                     }
-                    // a scene alone: picked, as clicking its name does
-                    (None, Some(sc), _) => self.sel_scene = Some((sc, self.sel.track())),
+                    // a scene alone: picked in the Session View, as clicking its name does (it was
+                    // noted beside the clip still picked, which Delete then took - #1429)
+                    (None, Some(sc), _) => {
+                        if view.is_none() {
+                            self.view = crate::app::View::Session;
+                        }
+                        self.main_focus = true;
+                        self.sel.set_device(None);
+                        self.pick_scene(sc);
+                    }
                     _ => {}
                 }
                 // a track or clip picked lets go of the time selection, the clips picked with
@@ -1408,6 +1440,8 @@ impl App {
                         self.sel.set_multi(vec![]);
                     }
                     self.sel_locator = None;
+                    // (a scene picked before is let go of too, as a click on a track does)
+                    self.sel_scene = None;
                 }
                 // another track: the device number belonged to the old track's chain (Delete
                 // would remove a device on this one)
@@ -1640,6 +1674,9 @@ impl App {
             if batch.is_empty() {
                 return Some(rpc_error(&Value::Null, -32600, "empty batch"));
             }
+            if let Some(why) = too_many(msg) {
+                return Some(why);
+            }
             self.mcp.in_batch = true;
             let out: Vec<Value> = batch.iter().filter_map(|m| self.mcp_one(m)).collect();
             self.mcp.in_batch = false;
@@ -1691,6 +1728,15 @@ impl App {
         if m.get("method").and_then(Value::as_str) == Some("initialize") {
             self.mcp_log("an assistant connected".into());
         }
+        // (every request counts toward the per-minute limit, also one that calls no tool: the
+        // tool list is long to make - #1431; notifications are dropped unanswered, and connecting
+        // is never refused)
+        let method = m.get("method").and_then(Value::as_str).unwrap_or("");
+        if method != "tools/call" && m.get("id").is_some()
+            && let Err(why) = self.mcp_count()
+            && method != "initialize" {
+                return Some(rpc_error(&m["id"], -32000, &why));
+            }
         if let Some((name, args)) = calls_in(m).into_iter().next() {
             if let Err(why) = self.mcp_allowed(&name, &args) {
                 self.mcp_log(format!("{}  refused: {why}", describe_call(&name, &args)));
@@ -1871,11 +1917,6 @@ impl App {
 
     /// The rate limit and the permission level for one tool call.
     fn mcp_allowed(&mut self, name: &str, args: &Value) -> Result<(), String> {
-        let limit = self.prefs.mcp_rate_per_min.max(1) as usize;
-        let now = Instant::now();
-        while self.mcp.calls.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
-            self.mcp.calls.pop_front();
-        }
         // a change the person allowed is theirs: the limit is for what assistants send unasked.
         // Only the changes the Allow window listed are; reads in the same message count as
         // usual, and a change it didn't list (one the permission level allowed only after the
@@ -1911,12 +1952,20 @@ impl App {
         }
         // the per-minute limit: only calls that may run and that the person wasn't asked about
         // count (a refused call or an allowed change doesn't use it up)
-        if !shown {
-            if self.mcp.calls.len() >= limit {
-                return Err(format!("too many requests: at most {limit} a minute (AbleCraft: Settings > MCP)"));
-            }
-            self.mcp.calls.push_back(now);
+        if shown { Ok(()) } else { self.mcp_count() }
+    }
+
+    /// One more request toward the per-minute limit, or why it is over it.
+    fn mcp_count(&mut self) -> Result<(), String> {
+        let limit = self.prefs.mcp_rate_per_min.max(1) as usize;
+        let now = Instant::now();
+        while self.mcp.calls.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+            self.mcp.calls.pop_front();
         }
+        if self.mcp.calls.len() >= limit {
+            return Err(format!("too many requests: at most {limit} a minute (AbleCraft: Settings > MCP)"));
+        }
+        self.mcp.calls.push_back(now);
         Ok(())
     }
 
@@ -2037,6 +2086,136 @@ mod tests {
         assert!(track == crate::model::TrackRef::Track(0));
         let (said, track) = select(json!({"track": 1}));
         assert!(!said.contains("\"isError\":true") && track == crate::model::TrackRef::Track(1), "{said}");
+    }
+
+    /// `select` with a scene alone picks it as a click on it does: the clip, the time selection
+    /// and the locator picked before let go, and Delete and Duplicate then mean the scene (#1429).
+    #[test]
+    fn an_assistants_scene_is_what_delete_takes() {
+        use crate::app::{ClipSel, View};
+        use crate::model::TrackRef;
+        // what was picked before, in the view it was picked in
+        type Before = fn(&mut App);
+        let before: [(&str, Before); 5] = [
+            ("a clip", |a| a.sel.set_clip(Some(ClipSel::Slot(0, 0)))),
+            ("a time selection", |a| (a.view, a.arr_sel) = (View::Arrange, Some((0.0, 8.0, 0, 0)))),
+            ("Arrangement clips", |a| {
+                a.view = View::Arrange;
+                a.sel.set_clip(Some(ClipSel::Arr(0, 0)));
+                a.sel.set_multi(vec![(0, 1)]);
+            }),
+            ("a locator", |a| (a.view, a.sel_locator) = (View::Arrange, Some(0))),
+            ("a device", |a| (a.main_focus, a.view) = (a.sel.device().is_some(), View::Session)),
+        ];
+        for (what, pick) in before {
+            for (id, rows) in [("edit.delete", vec!["1", "2", "4"]), ("edit.duplicate", vec!["1", "2", "Chorus", "Chorus", "5"])] {
+                let mut app = App::for_tests();
+                (app.prefs.mcp_level, app.prefs.mcp_confirm) = (3, false);
+                app.song = crate::model::Song::empty();
+                let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+                while app.song.scenes.len() > 4 {
+                    app.song.delete_scene(4);
+                }
+                while app.song.scenes.len() < 4 {
+                    app.insert_scene();
+                }
+                for (k, sc) in app.song.scenes.iter_mut().enumerate() {
+                    sc.name = (k + 1).to_string();
+                }
+                app.song.scenes[2].name = "Chorus".into();
+                app.song.scenes[2].tempo = Some(99.0);
+                let clip = |n: &str| crate::model::Clip::midi(n, [0, 0, 0], 4.0);
+                app.song.fix();
+                for (s, n) in [(0, "a"), (2, "c")] {
+                    app.song.tracks[t].slots[s] = Some(clip(n));
+                }
+                for at in [0.0, 8.0] {
+                    app.song.tracks[t].arrangement.push(crate::model::ArrClip::new(at, 4.0, clip("arr")));
+                }
+                let d = crate::model::Device::new(app.song.uid(), "room_reverb").unwrap();
+                app.song.tracks[t].devices.push(d);
+                app.song.locators.push(crate::model::Locator { beat: 4.0, name: "L".into() });
+                app.song.fix();
+                app.changed();
+                app.finish_edit();
+                app.sel.set_track(TrackRef::Track(t));
+                app.sel.set_device(Some(0));
+                pick(&mut app);
+                app.mcp.ctx = Some(egui::Context::default());
+                let mut ask = |name: &str, args: Value| app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap().to_string();
+                let said = ask("select", json!({"scene": 2}));
+                assert!(!said.contains("\"isError\":true"), "{said}");
+                let said = ask("run_command", json!({"id": id}));
+                assert!(!said.contains("\"isError\":true"), "{said}");
+                let names: Vec<&str> = app.song.scenes.iter().map(|s| s.name.as_str()).collect();
+                // (the scene below keeps a number of its own, moved with its row)
+                let rows: Vec<&str> = if id == "edit.delete" { vec!["1", "2", "3"] } else { rows };
+                assert_eq!(names, rows, "{what}, {id}");
+                let tr = &app.song.tracks[t];
+                let clips: Vec<&str> = tr.slots.iter().map(|c| c.as_ref().map_or("", |c| c.name.as_str())).collect();
+                assert_eq!(clips, if id == "edit.delete" { vec!["a", "", ""] } else { vec!["a", "", "c", "c", ""] }, "{what}, {id}");
+                if id == "edit.duplicate" {
+                    assert_eq!(app.song.scenes[3].tempo, Some(99.0));
+                    assert_ne!(tr.slots[2].as_ref().unwrap().id, tr.slots[3].as_ref().unwrap().id);
+                }
+                assert_eq!((app.song.tracks.len(), tr.devices.len(), tr.arrangement.len(), app.song.locators.len()), (1, 1, 2, 1), "{what}, {id}");
+                // (nor does it wait in the Arrangement for the next Delete there)
+                assert!(app.arr_sel.is_none() && app.sel_locator.is_none() && app.sel.multi().is_empty(), "{what} is let go");
+            }
+        }
+    }
+
+    /// `launch` tells what happens: a deactivated clip is refused, and a clip in Toggle mode that
+    /// plays is said to stop (#1430).
+    #[test]
+    fn launch_says_what_it_does() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_level = 3;
+        app.song = crate::model::Song::empty();
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        app.song.fix();
+        let clip = || crate::model::Clip::midi("c", [0, 0, 0], 4.0);
+        app.song.tracks[t].slots[0] = Some(crate::model::Clip { active: false, ..clip() });
+        app.song.tracks[t].slots[1] = Some(crate::model::Clip { launch_mode: crate::model::LaunchMode::Toggle, ..clip() });
+        app.song.tracks[t].slots[2] = Some(clip());
+        app.changed();
+        app.finish_edit();
+        let launch = |app: &mut App, scene: usize| {
+            let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "launch", "arguments": {"action": "clip", "track": t, "scene": scene}}})).unwrap();
+            (r["result"]["isError"] == json!(true), r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string())
+        };
+        let (bad, said) = launch(&mut app, 0);
+        assert!(bad && said.contains("deactivated"), "{said}");
+        assert!(!app.engine.lock().playing, "nothing started");
+        for (scene, says) in [(1, "Launched"), (1, "Stopping"), (2, "Launched"), (2, "Launched")] {
+            let (bad, said) = launch(&mut app, scene);
+            assert!(!bad && said.starts_with(says), "{said}");
+            app.engine.lock().render(48_000 * 3);
+        }
+    }
+
+    /// Thousands of messages in one request are refused at once, and requests that call no tool
+    /// count toward the per-minute limit (#1431).
+    #[test]
+    fn a_huge_batch_is_refused() {
+        let mut app = App::for_tests();
+        app.prefs.mcp_rate_per_min = 20;
+        let list = |id: usize| json!({"jsonrpc": "2.0", "id": id, "method": "tools/list"});
+        // over the server's way in, as a request comes from HTTP
+        let (tx, rx) = mpsc::channel();
+        app.mcp_take(McpRequest { msg: Value::Array((0..20_000).map(list).collect()), reply: tx, at: Instant::now() });
+        let r = rx.try_recv().expect("answered at once").expect("an answer");
+        assert!(r["error"]["message"].as_str().unwrap().contains("at most 100"), "{r}");
+        // within one batch and one by one, the limit is the same one the tools count toward
+        let r = app.mcp_handle(&Value::Array((0..30).map(list).collect())).unwrap();
+        let listed = r.as_array().unwrap().iter().filter(|m| m["result"]["tools"].is_array()).count();
+        assert_eq!(listed, 20);
+        assert!(r[29]["error"]["message"].as_str().unwrap().contains("too many requests"), "{}", r[29]);
+        let r = app.mcp_handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "live_state", "arguments": {}}})).unwrap();
+        assert!(r.to_string().contains("too many requests"), "{r}");
+        // (an assistant can always connect)
+        let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
+        assert!(app.mcp_handle(&hello).unwrap()["result"]["serverInfo"].is_object());
     }
 
     /// Run from its AppImage, the setup to paste into an assistant names the AppImage, not the

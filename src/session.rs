@@ -1391,6 +1391,9 @@ impl App {
                     a.insert_scene();
                 });
             }
+            if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), true) {
+                self.after_frame(move |a| a.duplicate_scene(s));
+            }
             if item(ui, "Delete", "Del", self.song.scenes.len() > 1) {
                 self.after_frame(move |a| a.delete_scene(s));
             }

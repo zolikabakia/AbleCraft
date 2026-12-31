@@ -33,6 +33,8 @@ const MAX_NODES: usize = 2_000_000;
 /// The most text one call may hand over, in bytes: a string used many times is one string in
 /// Luau, but a copy each time out here, past Luau's memory limit (#1074).
 const MAX_TEXT: usize = 4 << 20;
+/// The most of an error's text that is read and shown, in bytes.
+const MAX_ERROR: usize = 16 << 10;
 /// How long a script may go on past its slice where it can't pause (inside a `table.sort`
 /// comparison, a `string.gsub` function or a metamethod): the window waits meanwhile (#1078).
 const MAX_OVERRUN: Duration = Duration::from_millis(250);
@@ -389,7 +391,12 @@ fn error_of(e: &mlua::Error) -> ScriptError {
         mlua::Error::RuntimeError(m) => m.clone(),
         other => other.to_string(),
     };
-    let text = text.split("\nstack traceback").next().unwrap_or("").trim().to_string();
+    // (cut first: a script can raise as much text as its memory holds - #1428)
+    let mut end = text.len().min(MAX_ERROR);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let text = text[..end].split("\nstack traceback").next().unwrap_or("").trim().to_string();
     let (line, msg) = script_line(&text);
     ScriptError { message: msg, line }
 }
@@ -397,19 +404,23 @@ fn error_of(e: &mlua::Error) -> ScriptError {
 /// "script:12: what" → (12, "what"); also with Luau's `[string "script"]:12:` form. The last
 /// "script:N:" names the line (an error raised by `error(msg, 2)` carries the caller's).
 fn script_line(text: &str) -> (Option<usize>, String) {
-    for tag in ["script:", "[string \"script\"]:"] {
-        if let Some(at) = text.find(tag) {
-            let rest = &text[at + tag.len()..];
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            if let (Ok(n), Some(tail)) = (digits.parse::<usize>(), rest.get(digits.len()..))
-                && let Some(msg) = tail.strip_prefix(':') {
-                    // (an error passed up again keeps its first place: "script:3: script:9: x")
-                    let (inner, m) = script_line(msg.trim());
-                    return (inner.or(Some(n)), m);
-                }
-        }
+    // the line a place at the start of what is left names, and the text after it
+    let place = |text: &str| -> Option<(usize, usize)> {
+        ["script:", "[string \"script\"]:"].iter().find_map(|tag| {
+            let from = text.find(tag)? + tag.len();
+            let digits = text[from..].bytes().take_while(u8::is_ascii_digit).count();
+            let n = text[from..from + digits].parse::<usize>().ok()?;
+            text[from + digits..].starts_with(':').then_some((n, from + digits + 1))
+        })
+    };
+    // (an error passed up again keeps its first place: "script:3: script:9: x"; one after the
+    // other in a loop, however many a script puts there - a call each ended AbleCraft: #1428)
+    let (mut rest, mut line) = (text.trim(), None);
+    while let Some((n, after)) = place(rest) {
+        line = Some(n);
+        rest = rest[after..].trim();
     }
-    (None, text.trim().to_string())
+    (line, rest.to_string())
 }
 
 /// A JSON value as a Luau value (objects as tables with string keys, arrays from 1).
@@ -807,6 +818,27 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(e.take_prints().0, ["tracks\t2"]);
+    }
+
+    /// An error whose text is one place after another, a million of them, is an error like any
+    /// other: each was a call deeper, and AbleCraft ended with the Set unsaved (#1428).
+    #[test]
+    fn a_huge_error_is_only_an_error() {
+        for code in ["error(string.rep('script:1:', 1000000))", "error(string.rep('script:1: ', 900000) .. 'x', 0)", "error(string.rep('[string \"script\"]:1:', 400000))", "error(string.rep('\u{e9}', 4000000))"] {
+            // (on a small stack, as the window's thread is on Windows)
+            let end = std::thread::Builder::new().stack_size(1 << 20).spawn(move || run_with(code, Limits::default(), |_, _| Ok(Value::Null)).1).unwrap().join().unwrap();
+            match end {
+                Step::Failed(err) => {
+                    assert_eq!(err.line, Some(1), "{code}: {}", err.message.chars().take(80).collect::<String>());
+                    assert!(err.message.len() <= MAX_ERROR, "{code}: {}", err.message.len());
+                }
+                other => panic!("{code}: {other:?}"),
+            }
+        }
+        // (the innermost place is still the line named)
+        assert_eq!(script_line("script:3: script:9: x"), (Some(9), "x".into()));
+        assert_eq!(script_line("[string \"script\"]:12: bad"), (Some(12), "bad".into()));
+        assert_eq!(script_line("script: no place"), (None, "script: no place".into()));
     }
 
     /// An endless loop is stopped by the time limit, in slices that each give the window back;

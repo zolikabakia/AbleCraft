@@ -59,4 +59,5 @@ come round, a pie that fills as it plays and its length in beats; a one-shot cli
 ## Keyboard
 
 Arrow keys move the selected slot; Up from the top row picks the track title; Enter launches;
-Del deletes. Clicking a scene picks it (Up/Down step through scenes, Enter launches).
+Del deletes. Clicking a scene picks it: Up/Down step through scenes, Enter launches it, Ctrl+D
+puts a copy of it with its clips below, Del deletes it.

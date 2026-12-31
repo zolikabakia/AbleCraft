@@ -184,13 +184,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Count all of a run's time; versions can't be from another run.
 
-- #1428 (High): A script can crash AbleCraft, and unsaved work is lost
+- #1428 (High - fixed, not yet verified): A script can crash AbleCraft, and unsaved work is lost
 
 ## 99. Commands act on what is shown and picked (5 Medium)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
-- #1429 (Medium): An assistant's `select` with only a scene doesn't really pick the scene
+- #1429 (Medium - fixed, not yet verified): An assistant's `select` with only a scene doesn't really pick the scene
 - #1469 (Medium): A key or MIDI mapping to a device's control or on/off switch stops working once the device is grouped into a rack
 - #1474 (Medium): A plain click on one of several Ctrl+clicked Arrangement clips doesn't pick that clip alone, although the comment at line 767 says it does
 - #1475 (Medium): Adding an instrument to a rack chain that already holds devices puts it last: an instrument already there goes silent, and effects already there stop doing anything
@@ -200,8 +200,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument check on every path, nested values too.
 
-- #1430 (Low): The `launch` tool's "clip" action says "Launched ..." when nothing starts, or when the clip stops
-- #1431 (Low): One message with a huge JSON-RPC batch can freeze the window and use a lot of memory
+- #1430 (Low - fixed, not yet verified): The `launch` tool's "clip" action says "Launched ..." when nothing starts, or when the clip stops
+- #1431 (Low - fixed, not yet verified): One message with a huge JSON-RPC batch can freeze the window and use a lot of memory
 
 ## 96. Live Sets, racks and presets come in whole (1 High, 7 Medium)
 

@@ -3015,6 +3015,12 @@ impl App {
             Some(ClipSel::Slot(_, s)) => s + 1,
             _ => self.song.scenes.len(),
         };
+        self.insert_scene_at(at);
+        self.changed();
+    }
+
+    /// An empty scene put in as row `at`; keys, controllers and playing clips stay with their rows.
+    fn insert_scene_at(&mut self, at: usize) {
         self.song.scenes.insert(at, Scene::new(format!("{}", at + 1)));
         self.song.renumber_scenes(at + 1, 1);
         for t in &mut self.song.tracks {
@@ -3029,6 +3035,33 @@ impl App {
         // and controllers mapped to a row move with it)
         self.song.remap_scene_rows(|s| Some(if s >= at { s + 1 } else { s }));
         self.song.fix();
+    }
+
+    /// Duplicate on a picked scene: a copy of it below, with its clips, tempo and signature
+    /// (not those of frozen tracks, which Unfreeze would drop), picked in its place.
+    pub fn duplicate_scene(&mut self, s: usize) {
+        let Some(from) = self.song.scenes.get(s).cloned() else { return };
+        self.insert_scene_at(s + 1);
+        let to = &mut self.song.scenes[s + 1];
+        (to.tempo, to.sig) = (from.tempo, from.sig);
+        if from.name != (s + 1).to_string() {
+            to.name = from.name;
+        }
+        let mut left = false;
+        for t in &mut self.song.tracks {
+            let Some(mut c) = t.slots.get(s).cloned().flatten() else { continue };
+            if t.frozen.is_some() {
+                left = true;
+                continue;
+            }
+            // (a copy is a clip of its own)
+            c.id = crate::model::new_clip_id();
+            t.slots[s + 1] = Some(c);
+        }
+        if left {
+            self.notify("Frozen clips weren't duplicated: unfreeze their track first");
+        }
+        self.pick_scene(s + 1);
         self.changed();
     }
 
@@ -3580,8 +3613,7 @@ impl App {
             return;
         }
         // a picked scene (Main column)
-        if self.view == View::Session && self.main_focus
-            && let Some(s) = self.picked_scene() {
+        if let Some(s) = self.scene_in_hand() {
                 if self.song.scenes.len() > 1 {
                     self.delete_scene(s);
                     self.sel_scene = None;
@@ -3783,6 +3815,11 @@ impl App {
             self.duplicate_notes();
             return;
         }
+        // (a picked scene, as Delete: the selected track was duplicated - #1429)
+        if let Some(s) = self.scene_in_hand() {
+            self.duplicate_scene(s);
+            return;
+        }
         if self.clip_is_elsewhere() {
             return;
         }
@@ -3797,18 +3834,7 @@ impl App {
                 // (a copy is a clip of its own)
                 c.id = crate::model::new_clip_id();
                 if s + 1 >= self.song.scenes.len() || self.song.tracks[t].slots[s + 1].is_some() {
-                    self.song.scenes.insert(s + 1, Scene::new(format!("{}", s + 2)));
-                    self.song.renumber_scenes(s + 2, 1);
-                    for tr in &mut self.song.tracks {
-                        tr.slots.insert((s + 1).min(tr.slots.len()), None);
-                        if let Some(fz) = tr.frozen.as_deref_mut() {
-                            fz.slots.insert((s + 1).min(fz.slots.len()), None);
-                        }
-                        tr.no_stop.insert((s + 1).min(tr.no_stop.len()), false);
-                    }
-                    let at = s + 1;
-                    self.song.remap_scene_rows(move |k| Some(if k >= at { k + 1 } else { k }));
-                    self.song.fix();
+                    self.insert_scene_at(s + 1);
                 }
                 self.song.tracks[t].slots[s + 1] = Some(c);
                 self.sel.set_clip(Some(ClipSel::Slot(t, s + 1)));
@@ -6487,9 +6513,20 @@ impl App {
         }
     }
 
-    /// Picks scene `s` (as a click on it does): the clip slot and track name plate let go.
+    /// The picked scene, when Delete and Duplicate mean it: the Session View is up and was
+    /// clicked last (not a device).
+    fn scene_in_hand(&self) -> Option<usize> {
+        self.picked_scene().filter(|_| self.view == View::Session && self.main_focus)
+    }
+
+    /// Picks scene `s` (as a click on it does): the clip slot, the clips picked with it, the
+    /// time selection, the locator and the track name plate let go.
     pub fn pick_scene(&mut self, s: usize) {
         self.sel.set_clip(None);
+        if !self.sel.multi().is_empty() {
+            self.sel.set_multi(vec![]);
+        }
+        (self.arr_sel, self.sel_locator) = (None, None);
         self.head_sel_at = None;
         self.sel_more.clear();
         self.sel_scene = Some((s, self.sel.track()));

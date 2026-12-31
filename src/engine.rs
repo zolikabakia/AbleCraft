@@ -3602,27 +3602,31 @@ impl Rt {
         true
     }
 
+    /// Whether launching the clip in `slot` of track `uid` stops it: one in Toggle mode that
+    /// plays or waits to.
+    pub fn toggles_off(&self, uid: u64, slot: usize) -> bool {
+        let clip = self.song.tracks.iter().find(|t| t.uid == uid).and_then(|t| t.slots.get(slot)).and_then(Option::as_ref);
+        clip.is_some_and(|c| c.launch_mode == LaunchMode::Toggle)
+            && self.tracks.get(&uid).is_some_and(|t| {
+                t.playing.is_some_and(|p| p.slot == slot) || matches!(t.queued, Some((Pending::Launch(s), _)) if s == slot)
+            })
+    }
+
     pub fn launch(&mut self, uid: u64, slot: usize) {
         let clip = self.song.tracks.iter().find(|t| t.uid == uid).and_then(|t| t.slots.get(slot)).and_then(Option::as_ref);
         // a deactivated clip can't be launched
         if clip.is_some_and(|c| !c.active) {
             return;
         }
-        let mode = clip.map(|c| c.launch_mode).unwrap_or_default();
         let quant = clip.and_then(|c| c.launch_quant).unwrap_or(self.song.quant);
-        if mode == LaunchMode::Toggle {
-            let active = self.tracks.get(&uid).is_some_and(|t| {
-                t.playing.is_some_and(|p| p.slot == slot) || matches!(t.queued, Some((Pending::Launch(s), _)) if s == slot)
-            });
-            if active {
-                let at = if self.playing { self.quantized(quant) } else { self.clock };
-                if let Some(t) = self.tracks.get_mut(&uid) {
-                    t.repeat_held = false;
-                    t.queued = Some((Pending::Stop, at));
-                    t.arr_off = true;
-                }
-                return;
+        if self.toggles_off(uid, slot) {
+            let at = if self.playing { self.quantized(quant) } else { self.clock };
+            if let Some(t) = self.tracks.get_mut(&uid) {
+                t.repeat_held = false;
+                t.queued = Some((Pending::Stop, at));
+                t.arr_off = true;
             }
+            return;
         }
         let at = if self.start_if_stopped() { self.started_from } else { self.quantized(quant) };
         if let Some(t) = self.tracks.get_mut(&uid) {
