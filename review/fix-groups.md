@@ -178,7 +178,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1421 (Medium - fixed, not yet verified): A note still hangs when the key zone of a MIDI effect rack's chain is edited while the key is held, so the fix for #1065 does not work in the app
 - #1425 (Medium - fixed, not yet verified): A hosted instrument inside a rack keeps its note sounding for good when the rack is switched off while the note is held
-- #1451 (Low): The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123)
+- #1451 (Low - fixed, not yet verified): The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123)
 
 ## 72. Scripts: limits and isolation (1 High)
 
@@ -243,14 +243,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
 - #1443 (Medium - fixed, not yet verified): Separate Stems freezes the window while it works on a long recording
-- #1448 (Medium): Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4
+- #1448 (Medium - fixed, not yet verified): Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4
 
 ## 97. Effects: held sound, tails and stereo (2 Low)
 
 **Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
 
-- #1444 (Low): Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence
-- #1453 (Low): Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in
+- #1444 (Low - fixed, not yet verified): Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence
+- #1453 (Low - fixed, not yet verified): Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in
 
 ## 85. Note, envelope and marker editing (5 Medium, 1 Low)
 
@@ -267,16 +267,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Release and level followers behave as their settings say.
 
-- #1446 (Medium): Grain Stream's Grain Random control does next to nothing
-- #1449 (Medium): With dense grains, notes already sounding jump in level whenever another note starts or ends
-- #1450 (Low): With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on
-- #1452 (Medium): Notes played while Cycle Blend's sample is still being analysed are lost, even if they are still held when it is ready
+- #1446 (Medium - fixed, not yet verified): Grain Stream's Grain Random control does next to nothing
+- #1449 (Medium - fixed, not yet verified): With dense grains, notes already sounding jump in level whenever another note starts or ends
+- #1450 (Low - fixed, not yet verified): With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on
+- #1452 (Medium - fixed, not yet verified): Notes played while Cycle Blend's sample is still being analysed are lost, even if they are still held when it is ready
 
 ## 81. Filters, gain and tuning in devices (1 Medium)
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1447 (Medium): Pitch Correct makes low voices warble at high sample rates
+- #1447 (Medium - fixed, not yet verified): Pitch Correct makes low voices warble at high sample rates
 
 ## 84. Selection, clipboard and paste (2 Medium, 1 Low)
 

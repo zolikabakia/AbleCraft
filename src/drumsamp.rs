@@ -116,6 +116,14 @@ impl Plugin for DrumSampler {
             v.stopping = true;
         }
     }
+    /// All Sound Off and All Notes Off: every hit fades out at once, those waiting in this block
+    /// not begun (#1451).
+    fn midi(&mut self, offset: usize, msg: [u8; 3]) {
+        if matches!((msg[0] & 0xF0, msg[1]), (0xB0, 120 | 123)) {
+            self.events.retain(|e| e.0 > offset);
+            self.all_notes_off();
+        }
+    }
     fn tail_samples(&self) -> usize {
         (self.g("decay") * 0.001 * self.sr * 8.0) as usize
     }

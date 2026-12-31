@@ -104,6 +104,8 @@ struct DevRt {
 /// held key was given (so its note-off finds the same pitch).
 #[derive(Default)]
 struct MidiFxState {
+    /// The bar where the song is, for what is timed in bars - a modulator too (`bars_to`)
+    bars: crate::fx::Bars,
     /// Chord and Scale: what each held key's note-on became (key, id, how many, the pitches),
     /// so its note-off ends those notes, whatever the settings are by then (#824). Room kept
     /// when the device is made; a key past it is let go by the settings in force.
@@ -2093,7 +2095,8 @@ fn hold_keys(st: &mut MidiFxState, incoming: &[Ev], frame0: u64, retrig: bool) {
 fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: f64, sr: f32, frame0: u64, n: usize, evs: &mut Vec<Ev>) {
     let g = |id: &str| p.param(id).unwrap_or(0.0);
     let beats_to_frames = |b: f64| (b * 60.0 / tempo.max(1.0) * sr as f64).max(1.0) as u64;
-    let sync = |idx: f32| crate::fx::SYNC_BEATS[(idx as usize).min(crate::fx::SYNC_BEATS.len() - 1)];
+    let bars = st.bars;
+    let sync = |idx: f32| bars.sync(idx).0;
     let rnd = |st: &mut MidiFxState| st.rng.next();
     // (two buffers passed back and forth block after block, so the audio thread doesn't ask
     // for new memory each time)
@@ -2659,9 +2662,10 @@ pub fn clip_local(c: &Clip, el: f64) -> f64 {
 /// One modulator's step (device `di` of the track): its value now - an LFO's wave (free, or
 /// locked to the song position when synced and playing) or the level of the sound reaching it,
 /// smoothed by Rise and Fall - times Depth, added to the mapped control's own setting (0..1 of
-/// its range) and sent to that device.
+/// its range) and sent to that device. `song` is the song's position, where the bar lines are, and
+/// `clock` the session clock, which stands elsewhere once the playhead has moved or looped.
 #[allow(clippy::too_many_arguments)]
-fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f64, playing: bool, clock: f64, live: &[Ctl]) {
+fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f64, playing: bool, (song, clock): (f64, f64), live: &[Ctl]) {
     let uid = tr.devs[di].uid;
     let Some(md) = t.devices.iter().find(|d| d.uid == uid) else { return };
     let get = |id: &str| md.info().and_then(|i| i.params.iter().position(|p| p.id == id)).and_then(|k| md.params.get(k).copied()).unwrap_or(0.0);
@@ -2733,9 +2737,10 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
             _ => {
                 // Shaper MIDI: its shape once per Rate, from the start of a note (Note) or
                 // along with the song (Free)
-                let beats = crate::fx::SYNC_BEATS.get(get("sync_rate").round() as usize).copied().unwrap_or(1.0).max(1e-3);
+                let (beats, shift) = d.mfx.bars.sync(get("sync_rate").round());
                 if get("trigger") < 0.5 && playing {
-                    d.mod_phase = clock / beats;
+                    // (a count-in's position is negative: the shape's place is in 0..1)
+                    d.mod_phase = ((song + shift) / beats).rem_euclid(1.0);
                 } else {
                     d.mod_phase += tempo / 60.0 / beats * secs;
                 }
@@ -2744,15 +2749,15 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
         }
     } else if md.kind == "mod_lfo" {
         let synced = get("sync") >= 0.5;
-        let beats = crate::fx::SYNC_BEATS.get(get("sync_rate").round() as usize).copied().unwrap_or(1.0);
         let free = get("free_run") >= 0.5;
         let d = &mut tr.devs[di];
+        let (beats, shift) = d.mfx.bars.sync(get("sync_rate").round());
         if !playing && !free {
             // stopped: the LFO holds where it is (Run When Stopped lets it swing on)
         } else if synced && playing {
-            d.mod_phase = clock / beats.max(1e-3);
+            d.mod_phase = (song + shift) / beats;
         } else {
-            let hz = if synced { tempo / 60.0 / beats.max(1e-3) } else { get("rate") as f64 };
+            let hz = if synced { tempo / 60.0 / beats } else { get("rate") as f64 };
             d.mod_phase += hz * secs;
         }
         let ph = d.mod_phase + get("phase") as f64 / 360.0;
@@ -4757,6 +4762,7 @@ impl Rt {
             let mut cc_msgs = std::mem::take(&mut tr.cc_msgs);
             cc_msgs.clear();
             for d in tr.devs.iter_mut() {
+                bars_to(d, crate::fx::Bars::at(&transport));
                 // a MIDI effect rack: each chain's MIDI effects reshape the notes, the chains'
                 // results go on together
                 if d.on && midi_only_rack(d) {
@@ -5667,6 +5673,14 @@ fn mpe_control(d: &DevRt, ctl: &mut [Ctl], expr: &mut [NoteExpr]) {
         for x in d.chains.iter().filter(|c| !c.silent(any_solo)).flat_map(|c| &c.devs) {
             mpe_control(x, ctl, expr);
         }
+    }
+}
+
+/// Tells device `d`, and those in its chains, which bar the song is in.
+fn bars_to(d: &mut DevRt, bars: crate::fx::Bars) {
+    d.mfx.bars = bars;
+    for x in d.chains.iter_mut().flat_map(|c| c.devs.iter_mut()) {
+        bars_to(x, bars);
     }
 }
 
@@ -6595,7 +6609,7 @@ fn run_devices_in_order(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Tr
             if tr.devs[di].on && !tr.devs[di].faulted {
                 // the MIDI modulators hear the keyboard's controllers, CC Control and the
                 // notes' expression too (a panic in one switches it off)
-                let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| modulate(tr, di, t, n, sr, song.tempo, playing, c0, ctl))).is_ok();
+                let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| modulate(tr, di, t, n, sr, song.tempo, playing, (transport.quarters, c0), ctl))).is_ok();
                 if !ok {
                     tr.devs[di].faulted = true;
                     tr.devs[di].mod_out = 0.0;
@@ -12363,7 +12377,7 @@ mod render_track_tests {
         l.tracks[ti].devices[0].set("sync", 1.0);
         // (a turn every 4 beats: the range starts off its cycle)
         l.tracks[ti].devices[0].set("sync_rate", 11.0);
-        assert_eq!(crate::fx::SYNC_BEATS[11], 4.0);
+        assert_eq!(crate::fx::Bars::default().sync(11.0), (4.0, 0.0));
         l.fix();
         (l.loop_start, l.loop_len) = (3.0, 4.0);
         let whole = run(&l, ExportOpts::default());

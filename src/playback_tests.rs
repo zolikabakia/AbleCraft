@@ -1181,3 +1181,71 @@ fn a_groups_stem_keeps_its_mutes() {
     m.tracks[inner].mute = true;
     assert!((level(&m, group) - one).abs() < 0.01, "without the muted group: {}", level(&m, group));
 }
+
+/// A synced LFO, a Shaper and the timed MIDI effects - on the track and in a rack - on "1 Bar" keep
+/// to the bars of a Set in 3/4, wherever the session clock stands (#1448).
+#[test]
+fn modulators_and_midi_effects_keep_to_the_bar() {
+    for (kind, set) in [("mod_lfo", &[("shape", 4.0), ("sync", 1.0)][..]), ("mod_shaper", &[("shape", 0.0), ("trigger", 0.0)][..])] {
+        let mut s = steady(1);
+        (s.sig_num, s.sig_den) = (3, 4);
+        let mut m = s.device(kind).unwrap();
+        for (id, v) in set.iter().chain(&[("sync_rate", 11.0), ("depth", 40.0)]) {
+            m.set(id, *v);
+        }
+        let gain = s.device("stereo_utility").unwrap();
+        m.mod_target = Some((gain.uid, 0));
+        let c = s.tracks[0].slots[0].take().unwrap();
+        s.tracks[0].arrangement = vec![ArrClip::new(0.0, 24.0, c)];
+        s.tracks[0].devices = vec![m, gain];
+        s.fix();
+        let played = |clock: f64| {
+            let mut rt = Rt::new_offline(&s, SR);
+            rt.back_to_arrangement();
+            rt.clock = clock;
+            rt.beat = 0.0;
+            rt.playing = true;
+            out(&mut rt, 12 * 24_000)
+        };
+        // (the playhead moved: the session clock is one beat off it)
+        let (y, unmoved) = (played(1.0), played(0.0));
+        // the same in every bar, and not in every four beats
+        let at = |beat: f64| y[(beat * 24_000.0) as usize + 1_000];
+        let places: Vec<f64> = (0..12).map(|k| k as f64 * 0.25).collect();
+        let off = |bar: f64| places.iter().map(|p| (at(p + bar) - at(*p)).abs()).fold(0f32, f32::max);
+        assert!(off(3.0) < 0.02 && off(6.0) < 0.02, "{kind}: bars differ by {} and {}", off(3.0), off(6.0));
+        assert!(off(4.0) > 0.05, "{kind} moves the level: {}", off(4.0));
+        let moved = y.iter().zip(&unmoved).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(moved < 1e-6, "{kind} is at another place in the bar once the playhead was moved: {moved}");
+    }
+    // Note Repeat, a rack's too: a held key again on each bar
+    for racked in [false, true] {
+        let mut s = super::cycle14_tests::set(1);
+        (s.sig_num, s.sig_den) = (3, 4);
+        let mut rep = s.device("midi_repeat").unwrap();
+        rep.set("rate", 11.0);
+        let first = if racked {
+            let mut rack = s.device("rack").unwrap();
+            rack.chains = vec![Chain { devices: vec![rep], ..Default::default() }];
+            rack
+        } else {
+            rep
+        };
+        s.tracks[0].devices.insert(0, first);
+        s.tracks[0].arrangement = vec![ArrClip::new(0.0, 12.0, super::cycle14_tests::clip("held", &[(60, 0.0, 11.0)], 12.0))];
+        s.fix();
+        let mut rt = Rt::new_offline(&s, SR);
+        rt.back_to_arrangement();
+        rt.beat = 0.0;
+        rt.playing = true;
+        let mut starts = vec![];
+        while rt.beat < 10.0 {
+            let at = rt.beat;
+            rt.render(64);
+            if rt.tracks.values().any(|t| t.events.iter().any(|e| e.on)) {
+                starts.push((at * 10.0).round() / 10.0);
+            }
+        }
+        assert_eq!(starts, [0.0, 3.0, 6.0, 9.0], "in a rack: {racked}");
+    }
+}

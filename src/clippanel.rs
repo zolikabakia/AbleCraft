@@ -152,7 +152,12 @@ impl App {
     fn run_note_tool(&mut self, nc: &mut Clip, tool: &crate::transform::Tool, vals: &[i32], changed: &mut bool) {
         let tgt = self.target_notes(nc);
         let in_scale = |pp: u8| self.song.in_scale(pp);
-        let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key };
+        // (its own signature, else the one in force where it lies)
+        let bar = match self.shown_clip() {
+            Some(crate::app::ClipSel::Arr(t, i)) if nc.sig.is_none() => self.song.tracks.get(t).and_then(|t| t.arrangement.get(i)).map_or(self.song.bar_len(), |a| self.song.bar_info(a.start).2),
+            _ => self.song.clip_bar_len(nc),
+        };
+        let ctx = crate::transform::Ctx { in_scale: &in_scale, root: self.song.key, bar };
         let msg = (tool.run)(nc, &tgt, vals, &ctx);
         self.sel.notes_mut().clear();
         self.status = msg;
@@ -1867,7 +1872,7 @@ mod edge_tests {
         c.notes = notes.iter().map(|n| note(n.0, n.1, n.2)).collect();
         app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
         app.song.fix();
-        app.pr_grid = 0.25;
+        (app.pr_grid, app.view) = (0.25, crate::app::View::Arrange);
         (app, t)
     }
 
@@ -1908,7 +1913,6 @@ mod edge_tests {
                 if tool {
                     transform(&mut app, t, "Quantize", &[1, 100, 0]);
                 } else {
-                    app.view = crate::app::View::Arrange;
                     app.sel.set_clip(Some(crate::app::ClipSel::Arr(t, 0)));
                     app.quantize_selected();
                 }
@@ -1931,6 +1935,29 @@ mod edge_tests {
         let (mut app, t) = with(true, &[(60, 4.0, 0.5), (62, 5.0, 0.5)]);
         transform(&mut app, t, "Ornament", &[60, 0, 60]);
         assert_eq!(starts(&app, t).len(), 3, "a grace note for beat 5 alone: {:?}", starts(&app, t));
+    }
+
+    /// Stacks writes a chord a bar: the bar of the clip's own signature, else of the one in force
+    /// where it lies (#1448).
+    #[test]
+    fn stacks_writes_a_chord_a_bar() {
+        for (own, changed, want) in [(None, false, vec![0.0, 3.0, 6.0]), (Some((5, 4)), false, vec![0.0, 5.0]), (None, true, vec![0.0, 2.0, 4.0, 6.0])] {
+            let (mut app, t) = with(false, &[]);
+            (app.song.sig_num, app.song.sig_den) = (3, 4);
+            if changed {
+                app.song.sig_changes = vec![crate::model::SigChange { beat: 0.0, num: 2, den: 4 }];
+            }
+            let c = &mut app.song.tracks[t].arrangement[0].clip;
+            c.sig = own;
+            let k = crate::transform::GENERATORS.iter().position(|g| g.name == "Stacks").unwrap() as i32;
+            c.tool_set("gen", vec![k]);
+            let mut h = crate::testui::shown_clip(&mut app, t, 0);
+            h.ctx.data_mut(|d| d.insert_temp(Id::new(("clipsec", "generate")), true));
+            h.click_id(Id::new(("toolgo", "gen")), false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+            let mut s = starts(&app, t);
+            s.dedup();
+            assert_eq!(s, want, "own signature {own:?}, changed {changed}");
+        }
     }
 
     /// A groove, as the clip plays and written in with Commit (#1454).

@@ -474,7 +474,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
         }
         "mod_delay" | "tempo_echo" => {
             let (tl, trr, fb, pp) = if d.kind == "tempo_echo" {
-                let (a, b) = crate::fx::echo_times(&d.params, tempo);
+                let (a, b) = crate::fx::echo_times(&d.params, tempo, crate::fx::Bars::of_len(bar));
                 (a, b, pval(d, "feedback") / 100.0, pval(d, "ping_pong") >= 0.5)
             } else {
                 let t = pval(d, "time");

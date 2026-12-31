@@ -286,13 +286,14 @@ pub struct Pump {
     p: Params,
     sr: f32,
     tempo: f64,
+    bars: crate::fx::Bars,
     quarters: f64,
     playing: bool,
     free: f64,
 }
 impl Pump {
     pub fn new() -> Self {
-        Self { p: Params::new(&PUMP_INFO), sr: 48000.0, tempo: 120.0, quarters: 0.0, playing: false, free: 0.0 }
+        Self { p: Params::new(&PUMP_INFO), sr: 48000.0, bars: Default::default(), tempo: 120.0, quarters: 0.0, playing: false, free: 0.0 }
     }
 }
 
@@ -313,18 +314,19 @@ impl Plugin for Pump {
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
+        self.bars = crate::fx::Bars::at(t);
         self.quarters = t.quarters;
         self.playing = t.playing;
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
-        let beats = crate::fx::SYNC_BEATS[(self.p.g(0) as usize).min(crate::fx::SYNC_BEATS.len() - 1)];
+        let (beats, shift) = self.bars.sync(self.p.g(0));
         let depth = self.p.g(1) / 100.0;
         let rel = self.p.g(2) / 100.0;
         let curve = self.p.g(3) / 100.0;
         let per_frame = self.tempo / 60.0 / self.sr as f64;
         // in time with the song while it plays; free-running at its tempo while stopped
-        let mut q = if self.playing { self.quarters } else { self.free };
+        let mut q = if self.playing { self.quarters + shift } else { self.free };
         let gain_at = |q: f64| pump_gain((q / beats).rem_euclid(1.0) as f32, depth, rel, curve);
         let ctrl = ctrl();
         let mut i = 0;

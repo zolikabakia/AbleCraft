@@ -4,7 +4,7 @@
 //! tempo-synced stutter. Names, controls and sound processing are AbleCraft's own (filters from
 //! the borrowed SoundCraft biquad, ring buffers, envelope followers).
 
-use crate::fx::{Params, SYNC_BEATS, SYNC_NAMES, choice, lin, log, toggle};
+use crate::fx::{Bars, Params, SYNC_NAMES, choice, lin, log, toggle};
 use crate::dsp_common::{coef, gain_or_off, to_db};
 use crate::dsp_common::io_size;
 use soundcraft_dsp::biquad::{Biquad, FilterType};
@@ -338,6 +338,7 @@ pub struct GrainDelay {
     p: Params,
     sr: f32,
     tempo: f64,
+    bars: Bars,
     r: [Ring; 2],
     grains: [Grain; 6],
     next: f32,
@@ -345,7 +346,7 @@ pub struct GrainDelay {
 }
 impl GrainDelay {
     pub fn new() -> Self {
-        Self { p: Params::new(&GD_INFO), sr: 48000.0, tempo: 120.0, r: [Ring::new(16), Ring::new(16)], grains: [Grain::default(); 6], next: 0.0, rng: Rng(0x2545_F491) }
+        Self { p: Params::new(&GD_INFO), sr: 48000.0, bars: Bars::default(), tempo: 120.0, r: [Ring::new(16), Ring::new(16)], grains: [Grain::default(); 6], next: 0.0, rng: Rng(0x2545_F491) }
     }
 }
 impl Plugin for GrainDelay {
@@ -366,13 +367,14 @@ impl Plugin for GrainDelay {
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
+        self.bars = Bars::at(t);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         if nc == 0 {
             return;
         }
-        let secs = if self.p.g(0) >= 0.5 { SYNC_BEATS[self.p.g(1) as usize % SYNC_BEATS.len()] * 60.0 / self.tempo } else { self.p.g(2) as f64 * 0.001 };
+        let secs = if self.p.g(0) >= 0.5 { self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo } else { self.p.g(2) as f64 * 0.001 };
         let base = (secs as f32 * self.sr).max(1.0);
         let spray = self.p.g(3) * 0.001 * self.sr;
         let every = self.sr / self.p.g(4).max(0.5);
@@ -630,7 +632,7 @@ pub static BR_INFO: PluginInfo = PluginInfo { id: "beat_repeat", name: "Stutter 
 
 /// On the beat, catches a short slice of the incoming sound and repeats it for a while, in
 /// time with the song: every `interval` (shifted by `offset` sixteenths), with `chance`, it
-/// records one `grid` long and plays it back for `gate` sixteenths.
+/// records one `grid` long and plays it back for `gate` sixteenths. Its bars are the Set's (#1448).
 pub struct StutterRepeat {
     p: Params,
     sr: f32,
@@ -647,6 +649,12 @@ pub struct StutterRepeat {
     cycle: i64,
     /// where the song should be when the next block begins
     next_q: f64,
+    bars: Bars,
+    /// The longest block, and whether the last one wasn't played (the engine rests an effect
+    /// after silence) with the song running straight on.
+    block: usize,
+    played_on: bool,
+    rested: bool,
     rng: Rng,
     filt: [Biquad; 2],
 }
@@ -666,15 +674,67 @@ impl StutterRepeat {
             played: 0.0,
             cycle: i64::MIN,
             next_q: 0.0,
+            bars: Bars::default(),
+            block: 0,
+            played_on: false,
+            rested: false,
             rng: Rng(0x1234_5679),
             filt: [b, b],
+        }
+    }
+    /// The Interval, and what to add to the song's position for its lines, Offset included.
+    fn interval(&self) -> (f64, f64) {
+        let (len, shift) = self.bars.step(BR_INTERVAL_B[self.p.g(0) as usize % 8]);
+        (len, shift - self.p.g(1).round() as f64 * 0.25)
+    }
+    /// The slice's length and the repeats' in samples: Grid, and Gate sixteenths.
+    fn lengths(&self) -> (usize, usize) {
+        let samples = |beats: f64| (beats * 60.0 / self.tempo * self.sr as f64) as usize;
+        let grid = self.bars.step(BR_GRID_B[self.p.g(2) as usize % 6]).0;
+        (samples(grid).clamp(16, self.buf[0].len().max(16)), samples(self.p.g(4).round().max(1.0) as f64 * 0.25))
+    }
+    /// An Interval's line: with Chance, a slice is caught from here and repeated.
+    fn line(&mut self) {
+        if self.rng.next() < self.p.g(3) / 100.0 {
+            let (slice, gate) = self.lengths();
+            self.slice = slice;
+            // (the slice as it is caught, then Gate of repeats: Gate counted the catching
+            // too, so one no longer than Grid gave no repeat at all - #1364)
+            self.left = gate + slice;
+            self.rec = 0;
+            self.played = 0.0;
+        }
+    }
+    /// Back from a rest, with nothing heard since `next_q`: the last line passed meanwhile was one
+    /// all the same, and what it began is as far on as it would be, its slice silent so far. (Taken
+    /// for a jump of the song, a hit just after the bar line got no repeats - #1444.)
+    fn catch_up(&mut self, per_sample: f64) {
+        let (interval, shift) = self.interval();
+        let q = self.quarters + shift;
+        let cycle = (q / interval).floor();
+        self.left = 0;
+        if q >= 0.0 && cycle as i64 != self.cycle && cycle * interval >= self.next_q + shift - 1e-9 {
+            self.line();
+            let gone = ((q - cycle * interval) / per_sample) as usize;
+            if self.left > gone {
+                self.left -= gone;
+                self.rec = gone.min(self.slice);
+                for b in self.buf.iter_mut() {
+                    b[..self.rec].fill(0.0);
+                }
+                self.played = (gone - self.rec) as f32 * 2f32.powf(self.p.g(5) / 12.0);
+            } else {
+                self.left = 0;
+            }
+            self.cycle = cycle as i64;
         }
     }
 }
 impl Plugin for StutterRepeat {
     plugin_basics!(BR_INFO);
-    fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
+    fn prepare(&mut self, sr: f32, m: usize, _c: usize) {
         self.sr = sr;
+        self.block = m;
         // room for one 4/4 bar at the slowest tempo, 20 BPM (12 s), as the delays have (#516)
         let len = (sr * 12.2) as usize;
         self.buf = [vec![0.0; len], vec![0.0; len]];
@@ -687,6 +747,16 @@ impl Plugin for StutterRepeat {
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
+        self.bars = Bars::at(t);
+        // (resting, it isn't told how long the last block was: no longer than the longest)
+        let on = t.quarters - self.quarters;
+        let resting = !std::mem::take(&mut self.played_on);
+        self.rested = resting && self.playing && t.playing && on >= 0.0 && on <= self.block as f64 * self.tempo / 60.0 / self.sr as f64 + 0.01 && (self.rested || (t.quarters - self.next_q).abs() <= 0.01 + on);
+        if resting && !self.rested {
+            // (it starts, or jumped: its lines count from here)
+            self.cycle = i64::MIN;
+            self.next_q = t.quarters;
+        }
         self.quarters = t.quarters;
         if !t.playing {
             self.left = 0;
@@ -698,9 +768,8 @@ impl Plugin for StutterRepeat {
     /// recording plus one Gate's repeats, at the tempo (the engine rested it after three silent
     /// blocks, cutting the repeats - #657).
     fn tail_samples(&self) -> usize {
-        let grid = BR_GRID_B[self.p.g(2) as usize % 6];
-        let gate = self.p.g(4).round().max(1.0) as f64 * 0.25;
-        ((grid + gate) * 60.0 / self.tempo.max(1.0) * self.sr as f64) as usize
+        let (slice, gate) = self.lengths();
+        slice + gate
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
@@ -716,12 +785,9 @@ impl Plugin for StutterRepeat {
             }
             return;
         }
+        self.played_on = true;
         let beats_per_sample = self.tempo / 60.0 / self.sr as f64;
-        let interval = BR_INTERVAL_B[self.p.g(0) as usize % 8];
-        let offset = self.p.g(1).round() as f64 * 0.25;
-        let grid = BR_GRID_B[self.p.g(2) as usize % 6];
-        let chance = self.p.g(3) / 100.0;
-        let gate_b = self.p.g(4).round() as f64 * 0.25;
+        let (interval, shift) = self.interval();
         let rate = 2f32.powf(self.p.g(5) / 12.0);
         let decay = self.p.g(6) / 100.0;
         let vol = gain_or_off(self.p.g(8), -36.0);
@@ -732,28 +798,24 @@ impl Plugin for StutterRepeat {
                 f.set(BP, self.p.g(10).min(self.sr * 0.45), q, 0.0, self.sr);
             }
         }
-        let cap = self.buf[0].len();
         // (the song jumped - its loop came round, a locator: as at a start, the next repeat waits
         // for its line. Any change of cycle set one off, at the loop's start - #1116)
-        if (self.quarters - self.next_q).abs() > 0.01 {
+        if std::mem::take(&mut self.rested) {
+            self.catch_up(beats_per_sample);
+        } else if (self.quarters - self.next_q).abs() > 0.01 {
             self.cycle = i64::MIN;
         }
         self.next_q = self.quarters + n as f64 * beats_per_sample;
         for i in 0..n {
-            let q = self.quarters + i as f64 * beats_per_sample;
-            let cyc = ((q - offset) / interval).floor() as i64;
-            if q >= offset && cyc != self.cycle {
+            let q = self.quarters + shift + i as f64 * beats_per_sample;
+            let cyc = (q / interval).floor() as i64;
+            if q >= 0.0 && cyc != self.cycle {
                 // (the first boundary counts when playback starts on it: from bar 1, the first
                 // repeat came one Interval late; started between two, it waits for the next -
                 // #659)
-                let on_line = (q - offset).rem_euclid(interval) < beats_per_sample + 1e-9;
-                if (self.cycle != i64::MIN || on_line) && self.rng.next() < chance {
-                    self.slice = ((grid * 60.0 / self.tempo * self.sr as f64) as usize).clamp(16, cap);
-                    // (the slice as it is caught, then Gate of repeats: Gate counted the catching
-                    // too, so one no longer than Grid gave no repeat at all - #1364)
-                    self.left = (gate_b * 60.0 / self.tempo * self.sr as f64) as usize + self.slice;
-                    self.rec = 0;
-                    self.played = 0.0;
+                let on_line = q.rem_euclid(interval) < beats_per_sample + 1e-9;
+                if self.cycle != i64::MIN || on_line {
+                    self.line();
                 }
                 self.cycle = cyc;
             }

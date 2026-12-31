@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 75 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 84 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 48 | Nothing to verify yet |
+| Open, not fixed (here) | 39 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -335,15 +335,15 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1482 | Interface | Low | Pressing the crossfader's handle moves it towards B at once | Open | 2026-12-31 04:31 |  |  |
 | 1485 | Interface | Low | Some Drum Bus controls can't be mapped to a MIDI controller or a key: Trim, Output and Dry/Wet, the Drive Type buttons and Comp | Open | 2026-12-31 04:31 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1446 | Instruments and effects | Medium | Grain Stream's Grain Random control does next to nothing | Open | 2026-12-31 04:18 |  |  |
-| 1447 | Instruments and effects | Medium | Pitch Correct makes low voices warble at high sample rates | Open | 2026-12-31 04:18 |  |  |
-| 1448 | Instruments and effects | Medium | Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4 | Open | 2026-12-31 04:18 |  |  |
-| 1449 | Instruments and effects | Medium | With dense grains, notes already sounding jump in level whenever another note starts or ends | Open | 2026-12-31 04:18 |  |  |
-| 1452 | Instruments and effects | Medium | Notes played while Cycle Blend's sample is still being analysed are lost, even if they are still held when it is ready | Open | 2026-12-31 04:18 |  |  |
-| 1444 | Instruments and effects | Low | Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence | Open | 2026-12-31 04:18 |  |  |
-| 1450 | Instruments and effects | Low | With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on | Open | 2026-12-31 04:18 |  |  |
-| 1451 | Instruments and effects | Low | The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123) | Open | 2026-12-31 04:18 |  |  |
-| 1453 | Instruments and effects | Low | Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in | Open | 2026-12-31 04:18 |  |  |
+| 1446 | Instruments and effects | Medium | Grain Stream's Grain Random control does next to nothing | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1447 | Instruments and effects | Medium | Pitch Correct makes low voices warble at high sample rates | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1448 | Instruments and effects | Medium | Synced devices set to 1 Bar or 2 Bars drift against the bar in any time signature but 4/4 | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1449 | Instruments and effects | Medium | With dense grains, notes already sounding jump in level whenever another note starts or ends | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1452 | Instruments and effects | Medium | Notes played while Cycle Blend's sample is still being analysed are lost, even if they are still held when it is ready | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1444 | Instruments and effects | Low | Stutter Repeat skips a whole Interval when sound comes back just after its line following a silence | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1450 | Instruments and effects | Low | With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1451 | Instruments and effects | Low | The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123) | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
+| 1453 | Instruments and effects | Low | Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
 | 1486 | Tests and startup | Medium | The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed | Open | 2026-12-31 04:25 |  |  |
 | 1487 | Tests and startup | Medium | `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file | Open | 2026-12-31 04:25 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |

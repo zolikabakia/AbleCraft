@@ -370,6 +370,11 @@ struct Voice {
     env2: Env,
     /// grains due (accumulates the grain rate)
     due: f32,
+    /// how Grain Random moves the next grain (-1..1): drawn for each grain, as a draw for every
+    /// sample evened out to nothing (#1446)
+    gap: f32,
+    /// how many of its grains overlap, as the level counts them (0: not known yet; `overlap_to`)
+    overlap: f32,
     /// how far Scan has moved, in seconds of the sample
     scan: f64,
     /// Loop mode: where in the loop the next grain reads (seconds)
@@ -386,6 +391,23 @@ struct Voice {
     lfo_rnd: Option<f32>,
     /// what the block's settings came to for this voice
     set: Settings,
+}
+
+impl Voice {
+    /// `overlap` one sample nearer to `to`, as the grains themselves come and go: those above it
+    /// play out, those missing are made over a grain's length. (At once, a note's level jumped as
+    /// another note changed its share of the grains - #1449.)
+    fn overlap_to(&mut self, to: f32, sr: f32) -> f32 {
+        let per = 1.0 / (self.set.size * sr).max(1.0);
+        self.overlap = if self.overlap <= 0.0 {
+            to
+        } else if self.overlap > to {
+            (self.overlap - self.overlap * per).max(to)
+        } else {
+            self.overlap + (to - self.overlap) * per
+        };
+        self.overlap
+    }
 }
 
 /// One voice's settings for a block, after key tracking and modulation.
@@ -429,6 +451,7 @@ pub struct Granular {
     p: Params,
     sr: f32,
     tempo: f64,
+    bars: crate::fx::Bars,
     sample: Option<Arc<dyn SampleSource>>,
     voices: [Voice; MAX_VOICES],
     grains: Vec<Grain>,
@@ -509,6 +532,7 @@ impl Granular {
             kind,
             p: Params::new(info),
             sr: 48000.0,
+            bars: Default::default(),
             tempo: 120.0,
             sample: None,
             voices: [Voice::default(); MAX_VOICES],
@@ -693,8 +717,7 @@ impl Granular {
         let lfo_hz = match kind {
             Kind::Stream => 1.0 / self.g("lfo_cycle").max(0.01) as f64,
             Kind::Studio if self.on("lfo_sync") => {
-                let b = crate::fx::SYNC_BEATS[(self.g("lfo_rate").round() as usize).min(crate::fx::SYNC_BEATS.len() - 1)];
-                self.tempo / 60.0 / b
+                self.tempo / 60.0 / self.bars.sync(self.g("lfo_rate").round()).0
             }
             Kind::Studio => self.g("lfo_freq") as f64,
             _ => 0.0,
@@ -1006,6 +1029,7 @@ impl Plugin for Granular {
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
+        self.bars = crate::fx::Bars::at(t);
     }
     fn set_sample(&mut self, sample: Option<Arc<dyn SampleSource>>) -> bool {
         self.sample = sample;
@@ -1232,14 +1256,12 @@ impl Plugin for Granular {
                     }
                     v.scan += speed / self.sr as f64;
                     v.loop_at += 1.0 / self.sr as f64;
-                    let (mut rate, swing) = (v.set.rate, v.set.rate_random);
-                    if swing > 0.0 {
-                        rate *= 1.0 + (self.rand() * 2.0 - 1.0) * swing;
-                    }
-                    let v = &mut self.voices[vi];
-                    v.due += rate / self.sr;
+                    v.due += v.set.rate / self.sr / (1.0 + v.gap * v.set.rate_random).max(0.05);
                     if v.due >= 1.0 {
                         v.due -= 1.0;
+                        if v.set.rate_random > 0.0 {
+                            self.voices[vi].gap = self.rand() * 2.0 - 1.0;
+                        }
                         self.spawn(vi, frames_src, ssr);
                     }
                 }
@@ -1278,7 +1300,7 @@ impl Plugin for Granular {
                     }
                     // overlapping grains add up: keep the level steady as rate and size change
                     // (as many as overlap, up to the voice's share of the pool - #849)
-                    let overlap = (v.set.rate * v.set.size).min(share).max(1.0).sqrt();
+                    let overlap = v.overlap_to((v.set.rate * v.set.size).min(share).max(1.0), self.sr).sqrt();
                     let (mut a, mut b) = (acc[vi][0] / overlap, acc[vi][1] / overlap);
                     if self.kind == Kind::Studio {
                         let f = &mut self.vfilt[vi];
@@ -1400,6 +1422,88 @@ mod tests {
         g.process(&mut io, 64);
         let k = g.voices.iter().position(|v| v.on && v.note == 100).expect("the new note took a voice");
         assert!(g.grains.iter().filter(|x| x.on && x.voice == k).all(|x| x.age <= 64), "only the new note's grains on its voice");
+    }
+
+    /// Grain Random scatters Grain Stream's grains, as many to the second as without it: a new draw
+    /// for every sample evened out to a steady beat (#1446).
+    #[test]
+    fn grain_random_scatters_the_grains() {
+        let gaps = |random: f32| {
+            let mut g = Granular::stream();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            for (id, v) in [("rate", 20.0), ("rate_random", random), ("rate_key", 0.0)] {
+                assert!(g.set_param(id, v));
+            }
+            g.note_on(0, 60, 100);
+            let mut io = vec![vec![0.0f32; 48]; 2];
+            // (each block of a millisecond with a new grain in it)
+            let starts: Vec<usize> = (0..20_000).filter(|_| { g.process(&mut io, 48); g.grains.iter().any(|x| x.on && x.age <= 48) }).collect();
+            let gaps: Vec<f32> = starts.windows(2).map(|w| (w[1] - w[0]) as f32).collect();
+            let mean = gaps.iter().sum::<f32>() / gaps.len() as f32;
+            let off = (gaps.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / gaps.len() as f32).sqrt();
+            (mean, off / mean)
+        };
+        let (mean, off) = gaps(0.0);
+        assert!((mean - 50.0).abs() < 1.0 && off < 0.02, "steady: every {mean} ms, {off} off");
+        let (half, full) = (gaps(50.0), gaps(100.0));
+        assert!((half.0 - 50.0).abs() < 5.0 && (full.0 - 50.0).abs() < 5.0, "as many grains: {half:?} {full:?}");
+        assert!((0.2..0.4).contains(&half.1) && (0.45..0.7).contains(&full.1), "scattered: {half:?} {full:?}");
+    }
+
+    /// A note's level doesn't step when another one, too soft to hear, starts or ends: its grains'
+    /// number changes over their own length, and the level counted on it at once (#1449).
+    #[test]
+    fn dense_grains_keep_their_level_as_notes_come_and_go() {
+        let steady: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![vec![0.5; 96_000]] });
+        for (make, set) in [(Granular::player as fn() -> Granular, [("density", 200.0), ("size", 1_000.0), ("release", 1.0), ("spray", 0.0)]), (Granular::cloud, [("density", 200.0), ("size", 500.0), ("release", 1.0), ("spray", 0.0)])] {
+            let mut g = make();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(steady.clone()));
+            for (id, v) in set.into_iter().chain([("attack", 1.0), ("sustain", 100.0), ("spread", 0.0)]) {
+                g.set_param(id, v);
+            }
+            let play = |g: &mut Granular, blocks: usize| -> Vec<f32> {
+                (0..blocks).flat_map(|_| {
+                    let mut io = vec![vec![0.0f32; 512]; 2];
+                    g.process(&mut io, 512);
+                    io.swap_remove(0)
+                }).collect()
+            };
+            g.note_on(0, 60, 127);
+            let before = play(&mut g, 400)[400 * 512 - 1];
+            let others: Vec<u8> = (70..75).collect();
+            for n in &others {
+                g.note_on(0, *n, 1);
+            }
+            let mut y = vec![before];
+            y.extend(play(&mut g, 300));
+            for n in &others {
+                g.note_off(0, *n);
+            }
+            y.extend(play(&mut g, 300));
+            let step = y.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+            assert!(before > 0.1 && step < 0.02 * before, "a step of {step} at a level of {before}");
+        }
+    }
+
+    /// Grain Studio's LFO on "1 Bar" turns once in the Set's bar (#1448).
+    #[test]
+    fn the_grain_lfo_follows_the_bar() {
+        let mut g = Granular::studio();
+        g.prepare(48_000.0, 512, 2);
+        g.set_sample(Some(tone()));
+        g.set_param("lfo_sync", 1.0);
+        g.set_param("lfo_rate", 11.0);
+        g.set_transport(&Transport { playing: true, tempo: 120.0, numerator: 3, denominator: 4, ..Default::default() });
+        let mut io = vec![vec![0.0f32; 512]; 2];
+        let from = g.lfo_phase;
+        // 1.5 seconds, a bar of 3/4 at 120 BPM
+        for _ in 0..72_000 / 480 {
+            g.process(&mut io, 480);
+        }
+        let gone = g.lfo_phase - from;
+        assert!((gone - gone.round()).abs() < 1e-3, "{gone} turns");
     }
 
     /// All Sound Off (CC 120) silences a granular instrument at once: in a long release its

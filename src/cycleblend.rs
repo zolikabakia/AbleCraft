@@ -541,6 +541,20 @@ fn shape(a: &Analysis, c: usize, f: f32, ph: f32, room: f32) -> f32 {
     if f > 0.0 && c + 1 < a.cycles() { s0 + (one(c + 1) - s0) * f } else { s0 }
 }
 
+impl CycleBlend {
+    /// A key going down (`vel` above 0) or coming up.
+    fn key(&mut self, note: u8, vel: u8) {
+        if vel == 0 {
+            self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
+        } else {
+            // (a free voice, else the one started longest ago: every held voice sits at
+            // 1.0, so the quietest was always slot 0 - #833)
+            let slot = self.ages.pick(self.v.iter().map(|v| v.on));
+            self.v[slot] = Voice { on: true, held: true, note, vel: vel as f32 / 127.0, env: 1.0, ratio: 1.0, amp: 1.0, ..Voice::default() };
+        }
+    }
+}
+
 impl Plugin for CycleBlend {
     fn info(&self) -> &'static PluginInfo {
         &CB_INFO
@@ -695,17 +709,20 @@ impl Plugin for CycleBlend {
         let pick = |k: usize| if k == 0 { None } else { src[k - 1].clone() };
         let (p_src, a_src, k_src) = (pick(pitch_from), pick(amp_from), pick(attack_from));
         let Some((main_i, main)) = main else {
-            // no usable source: nothing plays, but a key let go now stays let go - its voice ends
-            // (nothing can play its release), so it doesn't sound again when a source comes back
-            for &(_, note, vel, _) in &self.events {
-                if vel == 0 {
-                    self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
-                }
+            // no usable source: nothing plays, but the notes start and stop all the same: one held
+            // until the sample is analysed is heard from then (#1452), and a key let go now stays
+            // let go - its voice ends (nothing can play its release), so it doesn't sound again
+            // when a source comes back
+            let mut evs = std::mem::take(&mut self.events);
+            crate::inst::sort_by_offset(&mut evs);
+            for &(_, note, vel, _) in &evs {
+                self.key(note, vel);
             }
             for v in self.v.iter_mut().filter(|v| v.on && !v.held) {
                 v.on = false;
             }
-            self.events.clear();
+            evs.clear();
+            self.events = evs;
             return;
         };
         let start = self.g("start") / 100.0 * main.dur;
@@ -722,15 +739,7 @@ impl Plugin for CycleBlend {
         };
         for i in 0..n {
             while k < evs.len() && evs[k].0 <= i {
-                let (_, note, vel, _) = evs[k];
-                if vel == 0 {
-                    self.v.iter_mut().filter(|v| v.on && v.held && v.note == note).for_each(|v| v.held = false);
-                } else {
-                    // (a free voice, else the one started longest ago: every held voice sits at
-                    // 1.0, so the quietest was always slot 0 - #833)
-                    let slot = self.ages.pick(self.v.iter().map(|v| v.on));
-                    self.v[slot] = Voice { on: true, held: true, note, vel: vel as f32 / 127.0, env: 1.0, ratio: 1.0, amp: 1.0, ..Voice::default() };
-                }
+                self.key(evs[k].1, evs[k].2);
                 k += 1;
             }
             let mut out = 0.0;

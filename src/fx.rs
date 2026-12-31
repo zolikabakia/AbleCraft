@@ -19,7 +19,44 @@ pub(crate) const fn choice(id: &'static str, name: &'static str, choices: &'stat
 }
 
 pub const SYNC_NAMES: &[&str] = &["1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/4D", "1/2", "1 Bar", "2 Bars"];
-pub const SYNC_BEATS: [f64; 13] = [0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0];
+const SYNC_BEATS: [f64; 13] = [0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0];
+
+/// The bar in force, for what is timed in bars: a synced length of 4, 8 or 16 beats is written "1
+/// Bar", "2 Bars" or "4 Bars", and is that many of the Set's own bars. (Counted as beats, it
+/// drifted against the bar in any time signature but 4/4 - #1448.)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bars {
+    /// A bar's length in beats (quarter notes).
+    len: f64,
+    /// Added to the song's position, how far the bars are from the Set's start, were all as long.
+    shift: f64,
+}
+impl Default for Bars {
+    fn default() -> Self {
+        Self::of_len(4.0)
+    }
+}
+impl Bars {
+    /// Bars of `len` beats from the Set's start.
+    pub fn of_len(len: f64) -> Self {
+        Self { len: if len > 0.0 { len } else { 4.0 }, shift: 0.0 }
+    }
+    /// The bars where the song is.
+    pub fn at(t: &Transport) -> Self {
+        let b = Self::of_len(if t.denominator > 0 { t.numerator as f64 * 4.0 / t.denominator as f64 } else { 4.0 });
+        let shift = t.bar as f64 * b.len - t.bar_start;
+        Self { shift: if shift.abs() < 1e-9 { 0.0 } else { shift }, ..b }
+    }
+    /// A synced length of `beats` as it is played, and what to add to the song's position for its
+    /// steps to begin on their lines.
+    pub fn step(self, beats: f64) -> (f64, f64) {
+        if beats >= 4.0 { (beats / 4.0 * self.len, self.shift) } else { (beats, 0.0) }
+    }
+    /// `step` of choice `i` of `SYNC_NAMES`.
+    pub fn sync(self, i: f32) -> (f64, f64) {
+        self.step(SYNC_BEATS[(i as usize).min(SYNC_BEATS.len() - 1)])
+    }
+}
 
 /// Simple param storage shared by the effects below.
 pub(crate) struct Params {
@@ -262,6 +299,7 @@ struct AutoFilter {
     /// which of the synced LFO's cycles `rnd` was drawn for
     cycle: i64,
     tempo: f64,
+    bars: Bars,
     beats: f64,
     playing: bool,
     dry: Vec<Vec<f32>>,
@@ -276,7 +314,7 @@ struct AutoFilter {
 impl AutoFilter {
     fn new() -> Self {
         let b = Biquad::design(FilterType::LowPass, 1000.0, 0.7, 0.0, 48000.0);
-        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, f: [b, b], f2: [b, b], svf: [[[0.0; 2]; 2]; 2], f3: [b, b], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
+        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, f: [b, b], f2: [b, b], svf: [[[0.0; 2]; 2]; 2], f3: [b, b], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
     }
 }
 
@@ -320,6 +358,7 @@ impl Plugin for AutoFilter {
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
+        self.bars = Bars::at(t);
         self.beats = t.quarters;
         self.playing = t.playing;
     }
@@ -356,8 +395,7 @@ impl Plugin for AutoFilter {
         let shape = self.p.g(6) as usize;
         let sync = self.p.g(8) >= 0.5;
         let rate = if sync {
-            let beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
-            (self.tempo / 60.0 / beats) as f32
+            (self.tempo / 60.0 / self.bars.sync(self.p.g(9)).0) as f32
         } else {
             self.p.g(7)
         };
@@ -368,10 +406,11 @@ impl Plugin for AutoFilter {
         // (driven harder, the level comes back down part of the way)
         let makeup = 1.0 / drive.sqrt();
         let synced = sync && self.playing;
-        let cycle_beats = SYNC_BEATS[(self.p.g(9) as usize).min(SYNC_BEATS.len() - 1)];
+        let (cycle_beats, shift) = self.bars.sync(self.p.g(9));
+        let beats = self.beats + shift;
         if synced {
             // (from a count-in's negative position too: into 0..1 - #976)
-            self.phase = ((self.beats / cycle_beats).rem_euclid(1.0)) as f32;
+            self.phase = ((beats / cycle_beats).rem_euclid(1.0)) as f32;
         }
         let beats_per_sample = self.tempo / 60.0 / self.sr as f64;
         let step = 16;
@@ -381,7 +420,7 @@ impl Plugin for AutoFilter {
             // synced, a random value per cycle of the song's own position: seen as the phase
             // wrapping, a cycle that began just with a block was missed (#1115)
             if synced {
-                let cycle = ((self.beats + i as f64 * beats_per_sample) / cycle_beats + 1e-6).floor() as i64;
+                let cycle = ((beats + i as f64 * beats_per_sample) / cycle_beats + 1e-6).floor() as i64;
                 if cycle != self.cycle {
                     self.cycle = cycle;
                     self.draw();
@@ -696,6 +735,7 @@ struct Echo {
     hp: [Biquad; 2],
     lp: [Biquad; 2],
     tempo: f64,
+    bars: Bars,
     mphase: f32,
     cur: [f32; 2],
     /// Fade transition: the delay being faded away from, and how far the fade has got (1 = done)
@@ -723,11 +763,11 @@ impl Echo {
     }
 }
 
-/// The Echo's left and right times in ms from its settings `p` at `tempo` (synced: its beat
-/// choices; linked: the left time on both sides).
-pub fn echo_times(p: &[f32], tempo: f64) -> (f32, f32) {
+/// The Echo's left and right times in ms from its settings `p` at `tempo` with bars like `bars`
+/// (synced: its beat choices; linked: the left time on both sides).
+pub fn echo_times(p: &[f32], tempo: f64, bars: Bars) -> (f32, f32) {
     if p[0] >= 0.5 {
-        let b = |i: f32| SYNC_BEATS[(i as usize).min(SYNC_BEATS.len() - 1)];
+        let b = |i: f32| bars.sync(i).0;
         let l = (b(p[1]) * 60000.0 / tempo) as f32;
         let r = if p[5] >= 0.5 { l } else { (b(p[2]) * 60000.0 / tempo) as f32 };
         (l, r)
@@ -762,6 +802,7 @@ impl Plugin for Echo {
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
+        self.bars = Bars::at(t);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if io.len() < 2 || self.buf[0].is_empty() {
@@ -769,7 +810,7 @@ impl Plugin for Echo {
         }
         let n = io[0].len().min(io[1].len()).min(frames);
         let len = self.buf[0].len();
-        let (tl, tr) = echo_times(&self.p.v, self.tempo);
+        let (tl, tr) = echo_times(&self.p.v, self.tempo, self.bars);
         let target = [(tl * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0), (tr * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0)];
         let fb = self.p.g(6) / 100.0;
         let pp = self.p.g(7) >= 0.5;
@@ -1189,6 +1230,9 @@ struct KitVoice {
 
 /// How long a cut kit voice takes to fade, in ms.
 const KIT_CUT_MS: f32 = 4.0;
+/// How many hits a kit plays at once, and how many more fade out as newer ones take their places.
+const KIT_VOICES: usize = 32;
+const KIT_FADING: usize = 8;
 
 impl KitVoice {
     /// Lets it fade, from `at` frames into the next block (sooner when it was cut already).
@@ -1237,13 +1281,15 @@ struct KitPlayer {
     has_fx: [bool; KIT_PADS],
     render_only: i32,
     target: usize,
-    voices: [KitVoice; 32],
-    next: usize,
+    /// `KIT_VOICES` playing, then `KIT_FADING` cut off by a newer hit
+    voices: [KitVoice; KIT_VOICES + KIT_FADING],
+    ages: crate::inst::Ages,
+    fades: crate::inst::Ages,
 }
 
 impl KitPlayer {
     fn new() -> Self {
-        Self { p: Params::new(&DRUM_KIT_INFO), sr: 48000.0, pads: std::array::from_fn(|_| None), mix: [PadState::default(); KIT_PADS], base: [PadState::default(); KIT_PADS], maps: vec![], staged: (0, 0, 0, 0.0, 1.0), maps_due: false, has_fx: [false; KIT_PADS], render_only: -1, target: 0, voices: [KitVoice::default(); 32], next: 0 }
+        Self { p: Params::new(&DRUM_KIT_INFO), sr: 48000.0, pads: std::array::from_fn(|_| None), mix: [PadState::default(); KIT_PADS], base: [PadState::default(); KIT_PADS], maps: vec![], staged: (0, 0, 0, 0.0, 1.0), maps_due: false, has_fx: [false; KIT_PADS], render_only: -1, target: 0, voices: [KitVoice::default(); KIT_VOICES + KIT_FADING], ages: Default::default(), fades: Default::default() }
     }
 
     /// The pads' settings as played: their own, then each macro's mapped controls set from it
@@ -1384,16 +1430,27 @@ impl Plugin for KitPlayer {
         let sens = self.p.g(2) / 100.0;
         let vel = velocity as f32 / 127.0;
         let gain = 1.0 - sens + sens * vel * vel;
-        let slot = self.voices.iter().position(|v| !v.on).unwrap_or_else(|| {
-            self.next = (self.next + 1) % self.voices.len();
-            self.next
-        });
+        // (a free voice, else the one started longest ago, as every instrument picks - taken in
+        // turn, one just started went while older tails rang on - and it fades out: #1450)
+        let (playing, fading) = self.voices.split_at_mut(KIT_VOICES);
+        let slot = self.ages.pick(playing.iter().map(|v| v.on));
+        if playing[slot].on {
+            let k = self.fades.pick(fading.iter().map(|v| v.on));
+            fading[k] = playing[slot];
+            fading[k].cut_at(offset);
+        }
         self.voices[slot] = KitVoice { pad, pos: -(offset as f64), gain, on: true, cut: None };
     }
-    fn all_notes_off(&mut self) {
-        for v in self.voices.iter_mut().filter(|v| v.on) {
-            v.cut_at(0);
+    /// All Sound Off and All Notes Off: every hit fades out at once, as at Stop (#1451).
+    fn midi(&mut self, offset: usize, msg: [u8; 3]) {
+        if matches!((msg[0] & 0xF0, msg[1]), (0xB0, 120 | 123)) {
+            for v in self.voices.iter_mut().filter(|v| v.on) {
+                v.cut_at(offset);
+            }
         }
+    }
+    fn all_notes_off(&mut self) {
+        self.midi(0, [0xB0, 123, 0]);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if self.maps_due {
@@ -1525,7 +1582,7 @@ pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
             w: 0,
             hp: [flat, flat],
             lp: [flat, flat],
-            tempo: 120.0,
+            bars: Bars::default(), tempo: 120.0,
             mphase: 0.0,
             cur: [0.0; 2],
             fade_from: [0.0; 2],
@@ -2053,7 +2110,7 @@ mod long_echo_tests {
     #[test]
     fn the_echo_line_reads_between_samples_at_192_khz() {
         let flat = Biquad::default();
-        let mut e = Echo { p: Params::new(&ECHO_INFO), sr: 48000.0, buf: [vec![], vec![]], w: 0, hp: [flat, flat], lp: [flat, flat], tempo: 120.0, mphase: 0.0, cur: [0.0; 2], fade_from: [0.0; 2], fade_t: [1.0; 2], sway: [1.0; 2], fade_sway: [1.0; 2] };
+        let mut e = Echo { p: Params::new(&ECHO_INFO), sr: 48000.0, buf: [vec![], vec![]], w: 0, hp: [flat, flat], lp: [flat, flat], tempo: 120.0, bars: Bars::default(), mphase: 0.0, cur: [0.0; 2], fade_from: [0.0; 2], fade_t: [1.0; 2], sway: [1.0; 2], fade_sway: [1.0; 2] };
         e.prepare(192_000.0, 1024, 2);
         let len = e.buf[0].len();
         for (i, v) in e.buf[0].iter_mut().enumerate() {

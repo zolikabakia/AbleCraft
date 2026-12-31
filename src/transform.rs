@@ -41,6 +41,8 @@ const fn p(name: &'static str, min: i32, max: i32, default: i32, fmt: Fmt) -> Pa
 pub struct Ctx<'a> {
     pub in_scale: &'a dyn Fn(u8) -> bool,
     pub root: u8,
+    /// How long a bar is where the clip is, in beats.
+    pub bar: f64,
 }
 
 pub struct Tool {
@@ -516,7 +518,8 @@ fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
 
 fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     // chords built from the scale: one chord per step length, walking a degree pattern
-    let step = STEPS.get(v[0] as usize).map(|s| s.1).unwrap_or(1.0) * 4.0;
+    // ("1 Bar" is one of the clip's own: in 3/4 the chords came every four beats - #1448)
+    let step = crate::fx::Bars::of_len(ctx.bar).step(STEPS.get(v[0] as usize).map(|s| s.1).unwrap_or(1.0) * 4.0).0;
     let voices = v[1].clamp(2, 6) as usize;
     let low = v[2];
     let pattern: &[usize] = match v[3] {
@@ -606,7 +609,7 @@ mod tests {
     }
 
     fn ctx() -> Ctx<'static> {
-        Ctx { in_scale: &major, root: 0 }
+        Ctx { in_scale: &major, root: 0, bar: 4.0 }
     }
 
     fn run(t: &Tool, c: &mut Clip, vals: Option<Vec<i32>>) {

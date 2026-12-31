@@ -428,37 +428,45 @@ fn no_effect_rests_before_its_sound_is_out() {
     assert!(cases.len() > 500 && wrong.is_empty(), "{} of {}:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
+/// `x` at 120 BPM on a track with `kind`, as the engine plays it, in a Set changed by `edit`.
+fn on_a_track(kind: &str, sr: f32, set: &[(&str, f32)], x: &[f32], edit: impl FnOnce(&mut Song)) -> Vec<f32> {
+    let mut s = Song::empty();
+    s.tempo = 120.0;
+    let t = s.add_track(crate::model::TrackKind::Audio, 0);
+    let beats = x.len() as f64 * 2.0 / sr as f64;
+    let mut c = crate::model::Clip::midi("x", [0, 0, 0], beats);
+    c.audio = Some(crate::model::AudioRef { path: "x.wav".into(), data: Some(Arc::new(crate::model::AudioData::new(sr, vec![x.to_vec()]))) });
+    c.gain_db = 0.0;
+    s.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, beats, c));
+    let mut d = s.device(kind).unwrap();
+    for (id, v) in set {
+        d.set(id, *v);
+    }
+    s.tracks[t].devices = vec![d];
+    edit(&mut s);
+    let mut rt = crate::engine::Rt::new_offline(&s, sr);
+    rt.back_to_arrangement();
+    rt.sync(&s);
+    rt.beat = 0.0;
+    rt.playing = true;
+    let mut out = vec![];
+    for _ in 0..x.len() / 64 {
+        rt.render(64);
+        out.extend(rt.out.chunks(2).map(|f| f[0]));
+    }
+    out
+}
+
 /// The three of #1368 on a track, played by the engine: a click's later sound comes out, and none of
 /// it under the next click a second later.
 #[test]
 fn a_late_repeat_is_heard_on_a_track() {
     for (kind, sr, set) in [("auto_filter", 48_000.0, &[("type", 6.0), ("freq", 50.0), ("res", 90.0)][..]), ("pitch_correct", 48_000.0, &[("shift", 7.0)][..]), ("speaker_cab", 96_000.0, &[("mic", 2.0), ("mix", 100.0)][..])] {
-        let mut s = Song::empty();
-        s.tempo = 120.0;
-        let t = s.add_track(crate::model::TrackKind::Audio, 0);
-        let mut c = crate::model::Clip::midi("clicks", [0, 0, 0], 4.0);
         let mut x = vec![0.0; sr as usize * 2];
         for k in [0, sr as usize] {
             x[k + 64] = 1.0;
         }
-        c.audio = Some(crate::model::AudioRef { path: "clicks.wav".into(), data: Some(Arc::new(crate::model::AudioData::new(sr, vec![x.clone()]))) });
-        c.gain_db = 0.0;
-        s.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, c));
-        let mut d = s.device(kind).unwrap();
-        for (id, v) in set {
-            d.set(id, *v);
-        }
-        s.tracks[t].devices = vec![d];
-        let mut rt = crate::engine::Rt::new_offline(&s, sr);
-        rt.back_to_arrangement();
-        rt.sync(&s);
-        rt.beat = 0.0;
-        rt.playing = true;
-        let mut out = vec![];
-        for _ in 0..sr as usize * 2 / 64 {
-            rt.render(64);
-            out.extend(rt.out.chunks(2).map(|f| f[0]));
-        }
+        let out = on_a_track(kind, sr, set, &x, |_| {});
         // the same clicks through the device alone, never rested
         let alone = &through(device(kind, sr, set).as_mut(), &x)[0];
         let half = sr as usize - 256;
@@ -471,5 +479,217 @@ fn a_late_repeat_is_heard_on_a_track() {
         // (what comes after the first silence is there: as large a part of it as of the whole)
         let late = |v: &[f32]| energy(&v[2_000..half]) / energy(&v[..half]);
         assert!((late(&out) - late(alone)).abs() < 0.05 * late(alone).max(1e-3), "{kind}: {} of its sound comes late, {} alone", late(&out), late(alone));
+    }
+}
+
+/// A hit just after the bar line, with silence before it, is caught and repeated by Stutter Repeat:
+/// the engine rests the effect in a silence, and its waking was taken for a jump of the song (#1444).
+/// One between two lines isn't, the effect rested or not.
+#[test]
+fn a_stutter_catches_a_hit_after_a_silence() {
+    let hit = 720;
+    for (at, repeated) in [(4 * 24_000 + 600, true), (3 * 24_000 + 600, false), (600, true), (8 * 24_000 + 600, true)] {
+        let mut x = vec![0.0; 12 * 24_000];
+        x[at..at + hit].fill(0.5);
+        let y = on_a_track("beat_repeat", SR, &[], &x, |_| {});
+        let loud = |from: usize| level(&y[from + 100..from + hit - 100]);
+        assert!(loud(at) > 0.1, "the hit at {at} itself");
+        // (Interval 1 Bar, Grid 1/16, Gate 8: the bar's first sixteenth eight times more)
+        for k in 1..=8 {
+            assert_eq!(loud(at + k * 6_000) > 0.1, repeated, "a hit at {at}, repeat {k}: {}", loud(at + k * 6_000));
+        }
+        assert!(loud(at + 9 * 6_000) < 1e-3, "and no more");
+    }
+    // the song jumped to between two lines while it rested: the next line is the first
+    let mut p = device("beat_repeat", SR, &[]);
+    let mut play = |from: f64, blocks: usize, x: f32| -> Vec<f32> {
+        (0..blocks).flat_map(|k| {
+            p.set_transport(&Transport { playing: true, tempo: 120.0, quarters: from + (k * 512) as f64 / 24_000.0, ..Default::default() });
+            // (resting: told where the song is, not played)
+            if x == 0.0 {
+                return vec![0.0; 512];
+            }
+            let mut io = vec![(0..512).map(|i| x + (k * 512 + i) as f32 * 1e-5).collect::<Vec<f32>>(); 2];
+            p.process(&mut io, 512);
+            io.swap_remove(0)
+        }).collect()
+    };
+    play(0.0, 1, 0.1);
+    play(512.0 / 24_000.0, 4, 0.0);
+    play(5.0, 4, 0.0);
+    let y = play(5.0 + 4.0 * 512.0 / 24_000.0, 40, 0.1);
+    assert!(y.windows(2).all(|w| w[1] > w[0]), "as it came in, not repeated");
+}
+
+/// "1 Bar" and "2 Bars" are the Set's own bars: in 3/4, and after a change to 4/4, what a synced
+/// effect or modulator does stays on the bar lines (#1448).
+#[test]
+fn synced_bars_are_the_sets_bars() {
+    // 3/4 for three bars (lines at 0, 3, 6), then 4/4 (9, 13, 17, 21)
+    let signature = |s: &mut Song| {
+        (s.sig_num, s.sig_den) = (3, 4);
+        s.sig_changes = vec![crate::model::SigChange { beat: 9.0, num: 4, den: 4 }];
+        s.fix();
+    };
+    let steady = vec![0.5; 21 * 24_000];
+    let near = |y: &[f32], beat: f64| level(&y[(beat * 24_000.0) as usize..][..1_200]);
+    let bars = [3.0, 6.0, 9.0, 13.0, 17.0];
+    // Pump ducks on each line, and is back up before the next
+    let y = on_a_track("pump", SR, &[("rate", 11.0)], &steady, signature);
+    for b in bars {
+        assert!(near(&y, b + 0.02) < 0.5 * near(&y, b - 0.1), "Pump at {b}: {} then {}", near(&y, b - 0.1), near(&y, b + 0.02));
+    }
+    // 2 Bars: every second line, across the change (0, 6, 13, 21)
+    let y = on_a_track("pump", SR, &[("rate", 12.0)], &steady, signature);
+    for (b, ducks) in [(3.0, false), (6.0, true), (9.0, false), (13.0, true), (17.0, false)] {
+        assert_eq!(near(&y, b + 0.02) < 0.5 * near(&y, b - 0.1), ducks, "Pump on 2 Bars at {b}");
+    }
+    // Auto Filter's square LFO: open for the first half of the bar
+    let hiss: Vec<f32> = (0..steady.len()).map(|i| if i % 4 < 2 { 0.4 } else { -0.4 }).collect();
+    let set = [("freq", 1_000.0), ("lfo_amount", 100.0), ("lfo_shape", 4.0), ("lfo_sync", 1.0), ("lfo_sync_rate", 11.0)];
+    let shapes = crate::fx::info("auto_filter").unwrap().params.iter().find(|p| p.id == "lfo_shape").unwrap().choices;
+    let square = shapes.iter().position(|s| *s == "Square").expect("a square LFO") as f32;
+    let set: Vec<(&str, f32)> = set.iter().map(|&(k, v)| (k, if k == "lfo_shape" { square } else { v })).collect();
+    let y = on_a_track("auto_filter", SR, &set, &hiss, signature);
+    for b in bars {
+        let (before, after) = (near(&y, b - 0.1), near(&y, b + 0.02));
+        assert!(before.max(after) > 3.0 * before.min(after), "Auto Filter turns at {b}: {before}, {after}");
+    }
+    // Stutter Repeat catches the bar's first sixteenth, at the default Interval of 1 Bar
+    let ramp: Vec<f32> = (0..steady.len()).map(|i| 0.1 + i as f32 / 800_000.0).collect();
+    let y = on_a_track("beat_repeat", SR, &[], &ramp, signature);
+    let dry = on_a_track("beat_repeat", SR, &[("chance", 0.0)], &ramp, signature);
+    for b in bars {
+        let i = (b * 24_000.0) as usize;
+        assert!((y[i + 3_000] - dry[i + 3_000]).abs() < 1e-3 && (y[i + 9_000] - dry[i + 3_000]).abs() < 2e-3, "Stutter Repeat at {b}");
+    }
+    // the delays: one bar of 3/4 is 1.5 seconds
+    let mut click = vec![0.0; 9 * 24_000];
+    click[0] = 1.0;
+    for (kind, set) in [("tempo_echo", &[("sync", 1.0), ("sync_l", 11.0), ("sync_r", 11.0), ("mix", 100.0), ("mod", 0.0)][..]), ("grain_delay", &[("sync", 1.0), ("sync_rate", 11.0), ("mix", 100.0), ("spray", 0.0)][..])] {
+        let has = crate::fx::info(kind).unwrap().params;
+        let set: Vec<(&str, f32)> = set.iter().copied().filter(|(id, _)| has.iter().any(|p| p.id == *id)).collect();
+        let mut x = click.clone();
+        x[..2_400].fill(0.5);
+        let y = on_a_track(kind, SR, &set, &x, signature);
+        let first = y.iter().position(|v| v.abs() > 0.02).expect("an echo");
+        assert!((70_000..74_500).contains(&first), "{kind}: the first echo at {first}");
+    }
+}
+
+/// Multi Drive with nothing coming in gives nothing, whichever stage is on Rectify: its resting
+/// level went out as a thump whenever the effect started (#1453). A sound is rectified as before.
+#[test]
+fn a_rectifier_starts_without_a_thump() {
+    for routing in 0..4 {
+        for (one, two) in [(4.0, 0.0), (0.0, 4.0), (4.0, 4.0), (4.0, 3.0)] {
+            let set = [("routing", routing as f32), ("shape1", one), ("shape2", two), ("feedback", 40.0)];
+            let mut p = device("multi_drive", SR, &set);
+            let y = through(p.as_mut(), &[0.0; 9_600]);
+            assert!(y.iter().flatten().all(|v| v.abs() < 1e-5), "routing {routing}, shapes {one} and {two}");
+        }
+    }
+    let mut p = device("multi_drive", SR, &[("routing", 0.0), ("shape1", 4.0), ("drive1", 0.0)]);
+    let y = &through(p.as_mut(), &tone(200.0, 48_000))[0][24_000..];
+    assert!(part_at(y, 400.0) > 10.0 * part_at(y, 200.0), "folded up: an octave higher");
+}
+
+/// Pitch Correct holds a low voice steady at every sample rate: its window was 1,400 samples at each
+/// of them, at 96 kHz half a period of this one, and its two heads cancelled each other (#1447).
+#[test]
+fn a_low_voice_is_corrected_steadily_at_every_rate() {
+    for sr in [44_100.0, 48_000.0, 88_200.0, 96_000.0, 192_000.0] {
+        // (in C major, 70 Hz goes up to D)
+        let mut p = device("pitch_correct", sr, &[("speed", 1.0), ("scale", 0.0), ("mix", 100.0)]);
+        let y = &through(p.as_mut(), &crate::dsp_common::test_util::sine(70.0, sr, sr as usize * 3))[0][sr as usize..];
+        // (each piece two periods long)
+        let pieces: Vec<f32> = y.chunks_exact((sr / 35.0) as usize).map(level).collect();
+        let (lo, hi) = pieces.iter().fold((f32::MAX, 0f32), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        assert!(lo > 0.7 * hi, "at {sr} Hz: from {lo} to {hi}");
+    }
+}
+
+/// All Sound Off and All Notes Off (a controller's panic button) end a kit's and the One-Shot
+/// Sampler's hits, which play on whatever the keys do; other controllers don't (#1451).
+#[test]
+fn a_panic_ends_the_samplers_hits() {
+    for (kind, pad) in [("drum_kit", true), ("drum_sampler", false)] {
+        for (cc, ends) in [(120, true), (123, true), (1, false)] {
+            let mut p = device(kind, SR, &[]);
+            if pad {
+                p.set_param("target_pad", (60 - crate::fx::KIT_BASE_NOTE) as f32);
+            }
+            p.set_sample(sample(vec![0.5; 96_000]));
+            p.note_on(0, 60, 127);
+            assert!(level(&through(p.as_mut(), &[0.0; 4_800])[0][2_400..]) > 0.05, "{kind} plays");
+            p.midi(0, [0xB0, cc, 0]);
+            let y = &through(p.as_mut(), &[0.0; 4_800])[0][3_600..];
+            assert_eq!(level(y) < 1e-3, ends, "{kind}, CC {cc}: {}", level(y));
+        }
+    }
+}
+
+/// With all its voices sounding, a kit's new hit takes the one started longest ago - not one struck
+/// a moment before - and that one fades out (#1450).
+#[test]
+fn a_full_kit_lets_the_oldest_hit_go() {
+    let pad = |p: &mut dyn Plugin, note: u8, x: Vec<f32>| {
+        p.set_param("target_pad", (note - crate::fx::KIT_BASE_NOTE) as f32);
+        p.set_sample(sample(x));
+    };
+    // each hit's own tone, so each can be told apart
+    let hz = |k: usize| 300.0 + 100.0 * k as f32;
+    let mut p = device("drum_kit", SR, &[]);
+    for k in 0..34 {
+        pad(p.as_mut(), 40 + k as u8, tone(hz(k), 96_000).iter().map(|v| v * 0.1).collect());
+    }
+    // 31 ringing, one of them over: then a kick takes the free voice and a snare the oldest
+    for k in 0..31 {
+        p.note_on(0, 40 + k as u8, 127);
+        through(p.as_mut(), &[0.0; 64]);
+    }
+    p.note_on(0, 71, 127);
+    p.note_on(0, 72, 127);
+    p.note_on(0, 73, 127);
+    let y = &through(p.as_mut(), &[0.0; 24_000])[0];
+    let part = |k: usize| part_at(&y[4_800..], hz(k));
+    let usual = part(10);
+    let gone: Vec<usize> = (0..34).filter(|&k| part(k) < 0.1 * usual).collect();
+    assert_eq!(gone, [0, 1], "the two that began first made room");
+    // and they didn't end with a click: a steady sound let go of falls over some milliseconds
+    let mut p = device("drum_kit", SR, &[]);
+    pad(p.as_mut(), 40, vec![0.5; 96_000]);
+    pad(p.as_mut(), 41, vec![0.0; 96_000]);
+    for _ in 0..32 {
+        p.note_on(0, 40, 127);
+    }
+    let before = through(p.as_mut(), &[0.0; 64])[0][63];
+    p.note_on(0, 41, 127);
+    let y = &through(p.as_mut(), &[0.0; 960])[0];
+    let step = y.iter().fold((before, 0f32), |(was, most), v| (*v, most.max((v - was).abs()))).1;
+    let fell = before - y[959];
+    assert!(fell > 0.0 && step < 0.05 * fell, "a step of {step} of the {fell} it fell");
+}
+
+/// A note begun while Cycle Blend's sample is still being analysed, and held until it is, sounds from
+/// then; one let go before doesn't (#1452).
+#[test]
+fn a_held_note_waits_for_cycle_blends_sample() {
+    for held in [true, false] {
+        let mut p = device("cycle_blend", SR, &[]);
+        // (as while playing: the analysis on a thread of its own, some of it left when the note comes)
+        p.set_offline(false);
+        let s = sample(tone(if held { 220.0 } else { 221.0 }, 960_000)).unwrap();
+        p.set_sample(Some(s.clone()));
+        p.note_on(0, 57, 100);
+        if !held {
+            p.note_off(64, 57);
+        }
+        assert_eq!(level(&through(p.as_mut(), &[0.0; 128])[0]), 0.0);
+        while crate::cycleblend::analysis_ready(&s).is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let loud = level(&through(p.as_mut(), &[0.0; 4_800])[0]);
+        assert_eq!(loud > 0.01, held, "held: {held}, {loud}");
     }
 }

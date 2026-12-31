@@ -583,7 +583,7 @@ fn a_synced_delay_keeps_its_times() {
     let app = opened(&dir, &pairs.iter().map(|&(l, r, link)| delay(l, r, link)).collect::<String>());
     for (d, &(l, r, link)) in app.song.tracks[0].devices.iter().zip(&pairs) {
         // (at the Set's 120 BPM a sixteenth is 125 ms)
-        let (ms_l, ms_r) = crate::fx::echo_times(&d.params, 120.0);
+        let (ms_l, ms_r) = crate::fx::echo_times(&d.params, 120.0, Default::default());
         assert!((ms_l - sixteenths[l] * 125.0).abs() < 0.01 && (ms_r - sixteenths[if link { l } else { r }] * 125.0).abs() < 0.01, "{l} {r}: {ms_l} {ms_r}");
         assert_eq!(d.get("sync"), Some(if !link && (l == 4 || r == 4) { 0.0 } else { 1.0 }), "{l} {r}");
     }

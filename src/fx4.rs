@@ -878,6 +878,10 @@ impl Plugin for MultiDrive {
         let fbt = self.p.g(8) * 0.001 * self.sr;
         let out_g = db_to_gain(self.p.g(10));
         let mix = self.p.g(11) / 100.0;
+        // (what each stage gives with nothing coming in - Rectify's is -0.5 - left out of what its
+        // filter hears, and so of the way out: let in when the effect starts, it thumped - #1453)
+        let rest1 = shape(0.0, s1);
+        let rest2 = shape(if route == 1 { rest1 * d2 } else { 0.0 }, s2);
         for i in 0..n {
             let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
             let mut x = [dry[0] + self.fb[0].read(fbt) * fbk, dry[1] + self.fb[1].read(fbt) * fbk];
@@ -886,14 +890,14 @@ impl Plugin for MultiDrive {
             }
             let mut y = [0.0f32; 2];
             for c in 0..2 {
-                let a = self.f1[c].process_sample(shape(x[c] * d1, s1));
+                let a = self.f1[c].process_sample(shape(x[c] * d1, s1) - rest1);
                 y[c] = match route {
                     0 => a,
-                    1 => self.f2[c].process_sample(shape(a * d2, s2)),
-                    2 => (a + self.f2[c].process_sample(shape(x[c] * d2, s2))) * 0.6,
+                    1 => self.f2[c].process_sample(shape((a + rest1) * d2, s2) - rest2),
+                    2 => (a + self.f2[c].process_sample(shape(x[c] * d2, s2) - rest2)) * 0.6,
                     // mid/side: stage 1 on the mid, stage 2 on the side
                     _ => {
-                        if c == 0 { a } else { self.f2[c].process_sample(shape(x[c] * d2, s2)) }
+                        if c == 0 { a } else { self.f2[c].process_sample(shape(x[c] * d2, s2) - rest2) }
                     }
                 };
             }
@@ -1714,6 +1718,8 @@ static PC_PARAMS: [ParamInfo; 6] = [
 ];
 pub static PC_INFO: PluginInfo = PluginInfo { id: "pitch_correct", name: "Pitch Correct", short_name: "Correct", category: Category::PitchShift, params: &PC_PARAMS, is_instrument: false, audiosuite: false };
 
+/// The window its two read heads sweep, in samples at 48 kHz and below; as long in time at the
+/// rates above (`PitchCorrect::win`).
 const PC_WIN: f32 = 1400.0;
 
 /// Finds the pitch of a voice or a solo instrument and pulls it to the nearest note of the
@@ -1740,6 +1746,11 @@ pub struct PitchCorrect {
 impl PitchCorrect {
     pub fn new() -> Self {
         Self { p: Params::new(&PC_INFO), sr: 48000.0, ana: vec![0.0; 2048], ana_w: 0, since: 0, work: vec![0.0; 1024], scratch: vec![], ratio: 1.0, target: 1.0, lines: [Ring::new(8), Ring::new(8)], head: 0.5, dry: [Ring::new(8), Ring::new(8)], still: 1.0 }
+    }
+    /// The window in samples: 29 ms at 48 kHz, and at a higher rate as long. (Shorter there than a
+    /// low voice's period, its two heads cancelled each other at every crossfade - #1447.)
+    fn win(&self) -> f32 {
+        PC_WIN * (self.sr / 48_000.0).max(1.0)
     }
     /// The analysis's step down in rate: to about 24 kHz, so a low voice's period fits the
     /// window at any rate (at 96 kHz halving left too short a window and nothing was found - #46).
@@ -1792,7 +1803,7 @@ impl Plugin for PitchCorrect {
         self.ana = vec![0.0; 1024 * dec];
         self.ana_w = 0;
         self.scratch = Vec::with_capacity(2 * ((sr / dec as f32 / 60.0) as usize + 1));
-        let n = (PC_WIN * 2.0) as usize + 8;
+        let n = (self.win() * 2.0) as usize + 8;
         self.lines = [Ring::new(n), Ring::new(n)];
         self.dry = [Ring::new(n), Ring::new(n)];
         self.reset();
@@ -1806,11 +1817,11 @@ impl Plugin for PitchCorrect {
         self.still = 1.0;
     }
     fn latency(&self) -> usize {
-        (PC_WIN * 0.5) as usize
+        (self.win() * 0.5) as usize
     }
     /// Its read heads reach the whole window back, past the latency (#1368).
     fn tail_samples(&self) -> usize {
-        PC_WIN as usize + 2
+        self.win() as usize + 2
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
@@ -1822,6 +1833,7 @@ impl Plugin for PitchCorrect {
         let shift = 2f32.powf(self.p.g(4) / 12.0);
         let mix = self.p.g(5) / 100.0;
         let len = self.ana.len();
+        let win = self.win();
         for i in 0..n {
             let m = if nc > 1 { (io[0][i] + io[1][i]) * 0.5 } else { io[0][i] };
             self.ana[self.ana_w] = m;
@@ -1835,7 +1847,7 @@ impl Plugin for PitchCorrect {
             self.ratio = self.target + (self.ratio - self.target) * glide;
             let r = self.ratio * shift;
             // with nothing to correct, over to one head at the latency, fading in about 20 ms;
-            // the two heads left wherever they stopped, 700 samples apart, comb-filtered the
+            // the two heads left wherever they stopped, half a window apart, comb-filtered the
             // voice (#136). They start again from there - head 0.5 is that one head alone.
             let at_rest = (r - 1.0).abs() < 5e-4;
             if at_rest {
@@ -1849,7 +1861,7 @@ impl Plugin for PitchCorrect {
             // two read heads sweeping through a short window, crossfaded (a classic
             // delay-line pitch shifter)
             if !(at_rest && self.still >= 1.0) {
-                self.head = (self.head + (1.0 - r) / PC_WIN).rem_euclid(1.0);
+                self.head = (self.head + (1.0 - r) / win).rem_euclid(1.0);
             }
             let h2 = crate::inst::fr(self.head + 0.5);
             let w1 = 1.0 - (self.head * 2.0 - 1.0).abs();
@@ -1857,12 +1869,12 @@ impl Plugin for PitchCorrect {
             for c in 0..nc {
                 let x = io[c][i];
                 self.lines[c].push(x);
-                let moving = self.lines[c].read(1.0 + self.head * PC_WIN) * w1 + self.lines[c].read(1.0 + h2 * PC_WIN) * w2;
-                let one = self.lines[c].read(1.0 + 0.5 * PC_WIN);
+                let moving = self.lines[c].read(1.0 + self.head * win) * w1 + self.lines[c].read(1.0 + h2 * win) * w2;
+                let one = self.lines[c].read(1.0 + 0.5 * win);
                 let y = moving + (one - moving) * self.still;
-                // (the dry sound delayed as the wet is: they met 700 samples apart - #127)
+                // (the dry sound delayed as the wet is: they met half a window apart - #127)
                 self.dry[c].push(x);
-                let d = self.dry[c].read(1.0 + 0.5 * PC_WIN);
+                let d = self.dry[c].read(1.0 + 0.5 * win);
                 io[c][i] = blend(d, y, mix);
             }
         }
