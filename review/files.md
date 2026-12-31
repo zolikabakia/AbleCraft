@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
+progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
 
 ### - [x] 1356. On Windows, opening a Set from Explorer while the program runs may leave its window behind the others (Low)
 

@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
+progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -137,3 +137,84 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/detail.rs:697`: The Load Kit action takes what `library::load_kit` returns and replaces only `pads` and `preset`, so the old `pad_mix` (level, mute, tuning, choke) and the pads' effect `chains` stay on the same notes. Example: Slice to New MIDI Track of a clip transposed by -5 makes a Drum Kit with every pad tuned -5. The person then uses Load Kit on it and picks Core House Kit. All its drums play 5 semitones low. With a kit whose snare pad was muted, the new kit's snare is silent.
 
 **Fix:** Clear `pad_mix` and the pad chains when a kit is loaded, and forget the automation of the devices removed with them, as a device swap does.
+
+### - [ ] 1611. Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/actions.rs:110`: `loop_selected_clip` takes `arr_sel` first without looking at the view, and that selection outlives a switch to the Session View. The Edit menu offers Loop Selection for a time selection only in the Arrangement, but the shortcut skips that check; #1383 covered only the picked clip. Example: Select bars 5-8 in the Arrangement, press Tab to go to the Session View, pick a Session clip and press Ctrl+L. The song's loop is replaced by bars 5-8 and turned on with nothing on screen showing why, while the menu entry for the same command is greyed.
+
+**Fix:** Use `arr_sel` here only when `self.view == View::Arrange`.
+
+### - [ ] 1612. Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:7267`: `surface_act` runs `write_rides(&before)` after every action, and it takes the change made by `Act::Undo` for a hand on the fader. Example: Automation Arm is on and the timeline plays. Move a track's volume on screen, then press Undo on the surface. `undo()` puts `volume_db` back, `write_rides` sees `volume_db != before` and starts a ride that writes the volume lane. The next commit keeps that lane as a new step, so the Undo leaves automation nobody drew and Redo is cleared.
+
+**Fix:** Write rides only for the volume and pan actions, not for Undo.
+
+### - [ ] 1613. Recordings that could not be written to disk in one Set stay pending after another Set is opened (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:4901`: The new, unchanged Set then counts as modified. `replace_song` (with `forget_recording`, 5005) never empties `unsaved_takes` or `take_note`. Example: A take can't be written because the disk is full or the folder is gone. Choose New or Open, then Don't Save. The fresh Set still asks "Save changes?" on New, Open and Quit, saving it is reported as not saved while the disk keeps failing, and the discarded take of the old Set is tried again every 30 seconds.
+
+**Fix:** Clear both in `replace_song`.
+
+### - [ ] 1614. Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/arrange.rs:1270`: The end of the drag calls `set_position(a)`, which moves the playing song. `move_insert_marker` was made for this case (#1557). Moving a selection with the arrow keys does the same (src/app.rs:7094). Example: The song plays at bar 40. Drag a selection over bars 5 to 8 to copy them. On release `set_position` calls `engine.locate(16.0)` and the song jumps from bar 40 to bar 5. Select Track Content (src/session.rs:1887) already uses `move_insert_marker`, so there the song plays on.
+
+**Fix:** Call `move_insert_marker` in both places.
+
+### - [ ] 1615. Group on a device silently stops the modulation on it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/detail.rs:235`: The device moves into a rack, but `modulate` (src/engine.rs:2964) looks for its targets only among the track's own devices, and it is called only for modulators that sit on the track itself (6982). The Map button (749) looks there too, so it reads "Map" and offers no Unmap All, though the mapping is still kept. Example: An LFO on a track is mapped to an Auto Filter's cutoff. Choose Group in the filter's menu. The filter now sits in a rack's chain with the same id, `t.devices.iter().find` doesn't find it, and the cutoff stops moving without a word. Grouping the LFO itself also stops it, because nothing runs modulators inside a chain.
+
+**Fix:** Find targets inside racks in both places, and don't offer Group on a modulator.
+
+### - [ ] 1616. A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/arrange.rs:1051`: Crossing into the other lane calls `put_back_clip_automation`, which empties `arr_move_auto`, so nothing follows the clip for the rest of the drag. Example: A clip at bar 1 has volume points under it and Lock Envelopes is off. Drag it right, let the pointer stray one lane down, come back up and drop it at bar 9. The clip lands at bar 9 and its volume points stay at bar 1. The same drag without the detour moves them.
+
+**Fix:** Keep the points with their home places until the drop, and let them follow again when the clip is back on its first track.
+
+### - [ ] 1617. Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/detail.rs:2280`: The press frame sets `pr_key` and `pr_key_heard` (2328-2329), even with Preview off. On release `quick_click` is therefore false, and the selection at 2292 needs `drag_started()` or `quick_click`. Example: Open a MIDI clip with several C3 notes and click the C3 key normally, with press and release in different frames. `held_key` is `Some` on the release frame, so `quick_click` is false, and the pointer never moved, so `drag_started()` is false too. Nothing is selected, although the comment says pressing a key selects every note of that pitch.
+
+**Fix:** Select on the press or on `kresp.clicked()`, and keep `quick_click` for the sound only.
+
+### - [ ] 1618. Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot" (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:7757`: `audio_record_into_slot` starts the engine, but `audio_input_tick` ends every slot take when `rv.playing` is false. That is the screen's copy, and `play()` does not publish it. Found by reading, not reproduced. Example: The transport is stopped and the sound card uses a large buffer. Click the record button of an empty slot on an armed audio track. If no audio block is published before the next frame's `read_engine`, `rv.playing` is still false, `finish_slot_take` removes the take, and nothing is recorded while the song plays on.
+
+**Fix:** Decide on `engine.lock().playing`.
+
+### - [ ] 1619. After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/app.rs:7029`: The arrow keys call `sel.set_device` without letting the clip go, as `pick_device` does (#1269), and those commands look at the clip first. `start_hot_swap` (4088) does the same. Example: Select a clip, click an empty part of the device chain so that it has the keys, press Right to highlight a device, then press Delete. The clip is deleted and the highlighted device stays.
+
+**Fix:** Use `pick_device` in both places.

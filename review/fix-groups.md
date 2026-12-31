@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(75).md`](../ISSUES(75).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(89).md`](../ISSUES(89).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 20:42 UTC: every finding of `ISSUES(75).md` in its group.
+As of 2026-12-31 20:49 UTC: every finding of `ISSUES(89).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -148,18 +148,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1595 (Medium): A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word
 - #1596 (Medium): A Live Drum Rack's macros are lost without being named, along with their mappings and automation
 
-## 91. Recording keeps the take (1 Low)
+## 91. Recording keeps the take (2 Medium, 1 Low)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1578 (Low): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)
+- #1613 (Medium): Recordings that could not be written to disk in one Set stay pending after another Set is opened
+- #1618 (Medium): Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot"
 
-## 68. Notes and controllers in the engine (2 Medium)
+## 68. Notes and controllers in the engine (1 High, 2 Medium)
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
 - #1580 (Medium): A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame
 - #1582 (Medium): MIDI Humanize can silence a looping sustained note shortly after it restarts
+- #1607 (High): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
 
 ## 71. Per-block work and modulation (1 Medium)
 
@@ -186,11 +189,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1585 (Medium): Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track
 
-## 65. Renders for freeze, bounce, export and consolidate (1 High)
+## 65. Renders for freeze, bounce, export and consolidate (2 High, 1 Medium)
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
 - #1586 (High): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
+- #1606 (High): Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note
+- #1608 (Medium): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
 
 ## 74. Network Sync and assistant connection (1 Medium)
 
@@ -224,11 +229,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1598 (Medium): On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to
 
-## 80. Audio to notes, grooves and tempo lanes (1 Medium)
+## 80. Audio to notes, grooves and tempo lanes (3 Medium)
 
 **Shared fix:** Use the clip as it is heard.
 
 - #1599 (Medium): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
+- #1609 (Medium): Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch
+- #1610 (Medium): Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note
 
 ## 82. Voices, tails and state in devices (1 Medium)
 
@@ -242,11 +249,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1602 (Medium): The Auto Filter's Comb type can crackle or sound gritty while its frequency moves
 
-## 85. Note, envelope and marker editing (1 Medium)
+## 85. Note, envelope and marker editing (2 Medium)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1603 (Medium): Span's Legato cuts a sounding note short at a switched-off note
+- #1617 (Medium): Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does
 
 ## 97. Effects: held sound, tails and stereo (2 Medium)
 
@@ -254,3 +262,24 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1604 (Medium): The Bus Compressor holds the sound down after a pause, however long the pause was
 - #1605 (Medium): Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound
+
+## 99. Commands act on what is shown and picked (4 Medium)
+
+**Shared fix:** One check for what a command works on; no Undo step when nothing changes.
+
+- #1611 (Medium): Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen
+- #1612 (Medium): Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation
+- #1614 (Medium): Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection
+- #1619 (Medium): After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device
+
+## 83. Song model checks and references (1 Medium)
+
+**Shared fix:** Range-check what files hold; scale every beat a clip stores.
+
+- #1615 (Medium): Group on a device silently stops the modulation on it
+
+## 92. Clips and views drawn (1 Medium)
+
+**Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
+
+- #1616 (Medium): A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off

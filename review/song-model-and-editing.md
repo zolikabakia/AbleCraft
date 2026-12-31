@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(75).md`](../ISSUES(75).md).
+progress and the Work list of every finding are in [`ISSUES(89).md`](../ISSUES(89).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -15,3 +15,48 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/transform.rs:217`: `span` builds its list of next starts from every target note, switched-off ones included, though Glue, Ornament and Connect leave those out (#1113). Example: Notes at beats 0 and 2 with a deactivated note at beat 1, Span > Legato on all: the note at 0 ends at beat 1 and leaves a silent beat, instead of lasting to beat 2.
 
 **Fix:** Take the starts only from notes that are not `off`; the clip panel's Legato button (src/clippanel.rs, about line 1020) builds its list the same way.
+
+### - [ ] 1606. Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/editops.rs:362`: `midi_range_clip` trims each clip with `heard_part`, and `arr_clip_notes` (line 113) then drops every note that started before the trimmed offset, although it was sounding there. `put_clip` also cuts the original at the range start, so nothing plays the remainder. Consolidate Time to New Scene uses the same function. Example: A pad clip at beats 0-8 has one note from 0 to 8. Select beats 4-8 and press Ctrl+J: before, the note sounds to beat 8. After, the left piece ends at 4 and the new 4-8 clip has no notes, so beats 4-8 are silent.
+
+**Fix:** When `at` falls inside a clip (not at the clip's own start), also take the notes already sounding at `at`, in the pass of the loop playing there, as `Note::part` from beat 0 of the new clip.
+
+### - [ ] 1607. Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' (High)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/model.rs:814`: The left piece ends the note at its edge. The right piece only has an offset past the note's start, and the engine's `emit_notes` never starts it, because `chase_notes` runs only when playback starts or jumps. It reaches every edit that uses `split_clips_at`, such as Split, Insert Silence, Paste Time and a clip dropped over another. Example: A clip at beats 0-8 holds one note from 0 to 8. Split it at beat 4 and play from 0: the note stops at beat 4. Start playback at beat 5 instead and Chase MIDI Notes makes the same note sound, so the clip plays differently depending on where playback starts.
+
+**Fix:** Have the engine chase notes at the start of a clip whose `offset` is above 0, or have `split` give the right piece the remainder of notes held across the cut.
+
+### - [ ] 1608. Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/editops.rs:977`: While a clip plays, its Pan envelope replaces the track's pan. `render_audio_range` leaves that envelope in the render (`engine::render_track` strips only Send envelopes from clips) and does not carry it to the new clip, so the track's own pan or Pan lane is then applied on top of the baked-in pan. Freeze goes through the same `render_track`, and `freeze_track` also keeps only Send and panner envelopes. Example: A track is panned hard right and its audio clip has a Pan envelope at hard left, so the clip is heard on the left. After Consolidate the file holds sound only in its left channel and the clip has no Pan envelope. The track's hard-right pan then turns that channel down to nothing, and the part goes silent.
+
+**Fix:** Strip Pan clip envelopes in `render_track`, and keep `AutoTarget::Pan` in the `heard_envelopes` filters here and in `freeze_track`.
+
+### - [ ] 1609. Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/editops.rs:768`: It always tunes the pads by the clip's Transpose and Detune, but in Repitch mode the engine ignores both (`warped_sample` reads straight from the timeline) and the pitch comes from the Set's tempo against `warp_bpm`. Convert to MIDI already handles this case (#1351), but Slice does not. Example: A 120 BPM loop in Repitch mode plays in a 90 BPM Set, so it is heard about 5 semitones low. Slicing it gives pads that play at the file's original pitch and speed, with a gap after each slice. If Transpose is +12, the slices also play an octave up, which was never heard in the clip.
+
+**Fix:** For a clip that is warped in a mode with no grain, set the pads' tune to `12 * log2(tempo / warp_bpm)`, using the tempo where the clip stands and allowing for warp markers, instead of Transpose and Detune.
+
+### - [ ] 1610. Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+
+`src/model.rs:2116`: `played_region` stretches the region to at least 0.25 beats even when it is looped, so `to` lands past the loop's end and the made clip loops every 0.25 beats. The editor allows loops down to a 1/32 grid step (0.125 beats). An unlooped piece placed shorter than 0.25 beats also takes in audio past its end. Example: A warped audio clip stutters on a loop from beat 1.0 to 1.125. Slicing or converting it gives a MIDI clip that loops 1.0 to 1.25, so the stutter repeats at half the rate and plays 0.125 beats of audio that was never heard.
+
+**Fix:** Use the 1/16-beat minimum that clips have (0.0625) instead of 0.25, or skip the stretch when `looped`.
