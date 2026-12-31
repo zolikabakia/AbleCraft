@@ -17,7 +17,7 @@ fn bq(kind: FilterType, f: f32, q: f32, sr: f32) -> Biquad {
     Biquad::design(kind, f.clamp(10.0, sr * 0.45), q, 0.0, sr)
 }
 
-use crate::dsp_common::{DcBlock, Ring, Rng, ThreeBand, plugin_basics as basics};
+use crate::dsp_common::{DcBlock, Faded, Ring, Rng, ThreeBand, plugin_basics as basics};
 
 /// Mixes `wet` into `dry` by `mix` (0..1).
 fn blend(dry: f32, wet: f32, mix: f32) -> f32 {
@@ -168,10 +168,12 @@ pub struct Chorus {
     hp_x: [f32; 2],
     warm: [f32; 2],
     fb: [f32; 2],
+    /// The sweep's middle and how far it goes, in samples.
+    sweep: Faded<(f32, f32)>,
 }
 impl Chorus {
     pub fn new() -> Self {
-        Self { p: Params::new(&CHORUS_INFO), sr: 48000.0, line: [Ring::new(8), Ring::new(8)], phase: 0.0, hp: [0.0; 2], hp_x: [0.0; 2], warm: [0.0; 2], fb: [0.0; 2] }
+        Self { p: Params::new(&CHORUS_INFO), sr: 48000.0, line: [Ring::new(8), Ring::new(8)], phase: 0.0, hp: [0.0; 2], hp_x: [0.0; 2], warm: [0.0; 2], fb: [0.0; 2], sweep: Faded::new() }
     }
 }
 impl Plugin for Chorus {
@@ -180,8 +182,10 @@ impl Plugin for Chorus {
         self.sr = sr.max(1.0);
         let len = (self.sr * 0.08) as usize;
         self.line = [Ring::new(len), Ring::new(len)];
+        self.sweep.clear();
     }
     fn reset(&mut self) {
+        self.sweep.clear();
         self.line.iter_mut().for_each(Ring::clear);
         self.hp = [0.0; 2];
         self.hp_x = [0.0; 2];
@@ -206,7 +210,7 @@ impl Plugin for Chorus {
         let (offset, shape) = (g(12) / 360.0, g(13) / 100.0);
         let inc = rate / self.sr;
         // sweep depth in samples: vibrato sweeps wider, around a shorter delay
-        let (centre, swing) = match mode {
+        let sweep = match mode {
             2 => (0.004 * self.sr, (0.0035 * amount) * self.sr),
             _ => (base_ms * 0.001 * self.sr, (0.006 * amount) * self.sr),
         };
@@ -225,6 +229,7 @@ impl Plugin for Chorus {
                 };
                 self.line[c].push(hp + self.fb[c] * fbk);
             }
+            let sweep = self.sweep.at(sweep, self.sr);
             for c in 0..2 {
                 let side = if c == 0 { -1.0 } else { 1.0 };
                 // (what goes round again: the three voices together at most as loud as the line they
@@ -237,23 +242,25 @@ impl Plugin for Chorus {
                         let mut acc = 0.0;
                         for (v, w) in [(0usize, 0.5 - 0.5 * side * width.min(1.0)), (1, 1.0), (2, 0.5 + 0.5 * side * width.min(1.0))] {
                             let ph = self.phase + v as f32 / 3.0;
-                            let d = centre + swing * (0.5 + 0.5 * (ph * TAU).sin());
-                            acc += self.line[c].read(d) * w;
+                            let at = 0.5 + 0.5 * (ph * TAU).sin();
+                            acc += sweep.read(|(centre, swing)| self.line[c].read(centre + swing * at)) * w;
                         }
                         again = Some(acc * 0.5);
                         acc * 0.55
                     }
                     2 => {
                         let ph = self.phase + if c == 1 { offset } else { 0.0 };
-                        self.line[c].read(centre + swing * (0.5 + 0.5 * chorus_wave(ph, shape)))
+                        let at = 0.5 + 0.5 * chorus_wave(ph, shape);
+                        sweep.read(|(centre, swing)| self.line[c].read(centre + swing * at))
                     }
                     _ => {
                         // two lines, their sweeps a quarter cycle apart at full Width
                         let ph = self.phase + if c == 1 { 0.25 * width } else { 0.0 };
-                        self.line[c].read(centre + swing * (0.5 + 0.5 * (ph * TAU).sin()))
+                        let at = 0.5 + 0.5 * (ph * TAU).sin();
+                        sweep.read(|(centre, swing)| self.line[c].read(centre + swing * at))
                     }
                 };
-                self.fb[c] = again.unwrap_or(y).clamp(-2.0, 2.0);
+                self.fb[c] = again.unwrap_or(y).clamp(-2.0f32, 2.0);
                 // warmth: a little drive and a darker top
                 let y = if warmth > 0.0 { (y * (1.0 + warmth * 2.0)).tanh() / (1.0 + warmth) } else { y };
                 self.warm[c] = y + (self.warm[c] - y) * warm_a;
@@ -833,11 +840,12 @@ pub struct MultiDrive {
     /// After the drive stages: Rectify's offset taken out before the tone and feedback (#129).
     dc: [DcBlock; 2],
     key: (f32, f32, f32),
+    back: Faded<f32>,
 }
 impl MultiDrive {
     pub fn new() -> Self {
         let b = || bq(FilterType::LowPass, 1000.0, 0.7, 48000.0);
-        Self { p: Params::new(&DRIVE_INFO), sr: 48000.0, f1: [b(), b()], f2: [b(), b()], lo: [b(), b()], hi: [b(), b()], fb: [Ring::new(8), Ring::new(8)], dc: [DcBlock::new(48000.0); 2], key: (-1.0, -1.0, -999.0) }
+        Self { p: Params::new(&DRIVE_INFO), sr: 48000.0, f1: [b(), b()], f2: [b(), b()], lo: [b(), b()], hi: [b(), b()], fb: [Ring::new(8), Ring::new(8)], dc: [DcBlock::new(48000.0); 2], key: (-1.0, -1.0, -999.0), back: Faded::new() }
     }
     fn design(&mut self) {
         let k = (self.p.g(3), self.p.g(6), self.p.g(9));
@@ -861,9 +869,11 @@ impl Plugin for MultiDrive {
         self.fb = [Ring::new((sr * 1.05) as usize), Ring::new((sr * 1.05) as usize)];
         self.dc = [DcBlock::new(sr); 2];
         self.key = (-1.0, -1.0, -999.0);
+        self.back.clear();
         self.design();
     }
     fn reset(&mut self) {
+        self.back.clear();
         self.fb.iter_mut().for_each(Ring::clear);
         self.dc.iter_mut().for_each(DcBlock::reset);
         for f in self.f1.iter_mut().chain(self.f2.iter_mut()).chain(self.lo.iter_mut()).chain(self.hi.iter_mut()) {
@@ -889,7 +899,8 @@ impl Plugin for MultiDrive {
         let rest2 = shape(if route == 1 { rest1 * d2 } else { 0.0 }, s2);
         for i in 0..n {
             let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
-            let mut x = [dry[0] + self.fb[0].read(fbt) * fbk, dry[1] + self.fb[1].read(fbt) * fbk];
+            let back = self.back.at(fbt, self.sr);
+            let mut x = [dry[0] + back.read(|t| self.fb[0].read(t)) * fbk, dry[1] + back.read(|t| self.fb[1].read(t)) * fbk];
             if route == 3 {
                 x = [(x[0] + x[1]) * 0.5, (x[0] - x[1]) * 0.5];
             }
@@ -959,10 +970,14 @@ pub struct DualReverb {
     shim_ph: f32,
     /// how far Freeze has taken the lines over to whole, still lengths (1: all the way)
     still: f32,
+    /// The Predelay in samples and the room's scale (`size`).
+    room: Faded<(f32, f32)>,
+    /// What each line kept of the sound each time round when the last block ended.
+    kept: Option<[f32; 8]>,
 }
 impl DualReverb {
     pub fn new() -> Self {
-        Self { p: Params::new(&DREV_INFO), sr: 48000.0, pre: [Ring::new(8), Ring::new(8)], lines: vec![], damp: [0.0; 8], lfo: 0.0, shim: Ring::new(8), shim_ph: 0.0, still: 0.0 }
+        Self { p: Params::new(&DREV_INFO), sr: 48000.0, pre: [Ring::new(8), Ring::new(8)], lines: vec![], damp: [0.0; 8], lfo: 0.0, shim: Ring::new(8), shim_ph: 0.0, still: 0.0, room: Faded::new(), kept: None }
     }
     /// The room's scale for the reflections and the lines (the Size control, per algorithm).
     fn size(&self) -> f32 {
@@ -986,6 +1001,8 @@ impl Plugin for DualReverb {
         self.lines.iter_mut().for_each(Ring::clear);
         self.shim.clear();
         self.damp = [0.0; 8];
+        self.room.clear();
+        self.kept = None;
     }
     /// The wet sound still to come after the input goes quiet: it starts after the predelay and
     /// the last early reflection, then decays. Counting only the decay let the engine rest it
@@ -1011,9 +1028,11 @@ impl Plugin for DualReverb {
         let mix = self.p.g(9) / 100.0;
         let freeze = self.p.g(10) >= 0.5;
         let k = self.sr / 48000.0;
-        let lens: [f32; 8] = std::array::from_fn(|j| FDN_LENS[j] * k * size);
+        let line = |j: usize, size: f32| FDN_LENS[j] * k * size;
         // frozen: no loss round the lines and no damping, so the tail neither fades nor dulls
-        let gains: [f32; 8] = std::array::from_fn(|j| if freeze { 1.0 } else { 10f32.powf(-3.0 * lens[j] / (decay * self.sr)) });
+        let gains: [f32; 8] = std::array::from_fn(|j| if freeze { 1.0 } else { 10f32.powf(-3.0 * line(j, size) / (decay * self.sr)) });
+        // (over from the last block's, not in one step)
+        let kept = self.kept.replace(gains).unwrap_or(gains);
         let dc = if freeze { 0.0 } else { (-TAU * damp_f / self.sr).exp() };
         // (the wobble's phase counted in turns: its eight sines the fast kind, wrapped without
         // a remainder call)
@@ -1024,15 +1043,15 @@ impl Plugin for DualReverb {
             let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
             self.pre[0].push(dry[0]);
             self.pre[1].push(dry[1]);
-            let x = [self.pre[0].read(pre), self.pre[1].read(pre)];
+            let room = self.room.at((pre, size), self.sr);
+            let x = [room.read(|(pre, _)| self.pre[0].read(pre)), room.read(|(pre, _)| self.pre[1].read(pre))];
             // early reflections
             let mut er = [0.0f32; 2];
             for (j, (t, g)) in ER_TAPS.iter().enumerate() {
                 // (the right side's a little later: the reflections only, not the predelay with
                 // them - at 250 ms every one came 17 ms after its left partner - #1363)
-                let d = t * self.sr * size;
-                er[0] += self.pre[j % 2].read(pre + d) * g;
-                er[1] += self.pre[(j + 1) % 2].read(pre + d * 1.07) * g;
+                er[0] += room.read(|(pre, size)| self.pre[j % 2].read(pre + t * self.sr * size)) * g;
+                er[1] += room.read(|(pre, size)| self.pre[(j + 1) % 2].read(pre + t * self.sr * size * 1.07)) * g;
             }
             // late tail: read, mix (a Householder reflection), damp, feed back
             self.lfo = crate::inst::fr(self.lfo + lfo_inc);
@@ -1044,10 +1063,11 @@ impl Plugin for DualReverb {
             for j in 0..8 {
                 if self.still < 1.0 {
                     let wob = crate::inst::sin_t(self.lfo + j as f32 / TAU) * modu * 12.0;
-                    o[j] = self.lines[j].read(lens[j] + wob + 2.0);
+                    o[j] = room.read(|(_, size)| self.lines[j].read(line(j, size) + wob + 2.0));
                 }
                 if self.still > 0.0 {
-                    o[j] += (self.lines[j].read((lens[j] + 2.0).round()) - o[j]) * self.still;
+                    let held = room.read(|(_, size)| self.lines[j].read((line(j, size) + 2.0).round()));
+                    o[j] += (held - o[j]) * self.still;
                 }
             }
             let s: f32 = o.iter().sum::<f32>() * 0.25;
@@ -1057,8 +1077,9 @@ impl Plugin for DualReverb {
                 + self.shim.read(shim_len * (1.0 - ph2) + 1.0) * (1.0 - (ph2 * 2.0 - 1.0).abs());
             self.shim_ph = crate::inst::fr(self.shim_ph + 1.0 / shim_len);
             let inp = if freeze { 0.0 } else { (x[0] + x[1]) * 0.5 + shim_in * shimmer * 0.6 };
+            let on = (i + 1) as f32 / n as f32;
             for j in 0..8 {
-                let v = (o[j] - s) * gains[j];
+                let v = (o[j] - s) * (kept[j] + (gains[j] - kept[j]) * on);
                 self.damp[j] = v * (1.0 - dc) + self.damp[j] * dc;
                 let sign = if j % 2 == 0 { 1.0 } else { -1.0 };
                 self.lines[j].push(self.damp[j] + inp * 0.35 * sign);
@@ -1600,6 +1621,12 @@ pub struct SatLimiter {
     win_len: usize,
     /// the sample number, for what has left the window
     t: u64,
+    /// The gain of each of the last `ramp_len` samples, and their sum: Lookahead plays their
+    /// mean, which is down where a peak needs it just as the peak comes out (`ramped`).
+    ramp: Vec<f32>,
+    ramp_at: usize,
+    ramp_len: usize,
+    ramp_sum: f64,
     gr: f32,
     tilt: [[Biquad; 2]; 2],
     key: f32,
@@ -1607,7 +1634,7 @@ pub struct SatLimiter {
 impl SatLimiter {
     pub fn new() -> Self {
         let b = || bq(FilterType::LowShelf, 300.0, 0.7, 48000.0);
-        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, win: vec![(1.0, 0); 8], win_at: 0, win_len: 0, t: 0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
+        Self { p: Params::new(&SL_INFO), sr: 48000.0, la: [Ring::new(8), Ring::new(8)], env: 1.0, win: vec![(1.0, 0); 8], win_at: 0, win_len: 0, t: 0, ramp: vec![1.0; 8], ramp_at: 0, ramp_len: 0, ramp_sum: 0.0, gr: 0.0, tilt: [[b(), b()], [b(), b()]], key: -999.0 }
     }
     /// The gain sample `t` wants (`want`) taken into the window of the last `la + 1` samples;
     /// gives the lowest wanted in it. (A gain no lower than a newer one can't be the lowest
@@ -1631,6 +1658,25 @@ impl SatLimiter {
         self.t += 1;
         self.win[self.win_at].0
     }
+    /// The gain to play: the mean of `env` over the last `la + 1` samples. The gain dropped in one
+    /// step as a peak entered the lookahead, a click 3 ms ahead of every loud hit (#1539); as every
+    /// one of those samples knows the peak by the time it comes out, their mean is low enough then.
+    fn ramped(&mut self, la: usize) -> f32 {
+        let len = (la + 1).min(self.ramp.len());
+        if len != self.ramp_len {
+            (self.ramp_len, self.ramp_at) = (len, 0);
+            self.ramp[..len].fill(self.env);
+            self.ramp_sum = self.env as f64 * len as f64;
+        }
+        self.ramp_sum += self.env as f64 - self.ramp[self.ramp_at] as f64;
+        self.ramp[self.ramp_at] = self.env;
+        self.ramp_at = (self.ramp_at + 1) % len;
+        if self.ramp_at == 0 {
+            // (added up afresh each time round: no rounding piles up)
+            self.ramp_sum = self.ramp[..len].iter().map(|g| *g as f64).sum();
+        }
+        (self.ramp_sum / len as f64) as f32
+    }
     /// The Lookahead's delay in whole samples (3 ms rounded), so the latency reported for
     /// compensation is the delay it adds.
     fn lookahead(&self) -> usize {
@@ -1645,12 +1691,15 @@ impl Plugin for SatLimiter {
         self.la = [Ring::new(n), Ring::new(n)];
         self.win = vec![(1.0, 0); n];
         (self.win_at, self.win_len) = (0, 0);
+        self.ramp = vec![1.0; n];
+        self.ramp_len = 0;
         self.key = -999.0;
     }
     fn reset(&mut self) {
         self.la.iter_mut().for_each(Ring::clear);
         self.env = 1.0;
         (self.win_at, self.win_len) = (0, 0);
+        self.ramp_len = 0;
     }
     fn latency(&self) -> usize {
         if self.p.g(5) >= 0.5 { self.lookahead() } else { 0 }
@@ -1699,9 +1748,10 @@ impl Plugin for SatLimiter {
             } else {
                 self.env = target + (self.env - target) * rel;
             }
-            max_gr = max_gr.max(-20.0 * self.env.max(1e-6).log10());
+            let gain = self.ramped(la as usize);
+            max_gr = max_gr.max(-20.0 * gain.max(1e-6).log10());
             for c in 0..nc {
-                io[c][i] = (x[c] * self.env).clamp(-ceil, ceil);
+                io[c][i] = (x[c] * gain).clamp(-ceil, ceil);
             }
         }
         self.gr = max_gr;

@@ -511,10 +511,11 @@ pub struct Resonators {
     buf: Vec<Vec<f32>>,
     pos: [usize; RES_N],
     damp: [f32; RES_N],
+    lens: crate::dsp_common::Faded<[f32; RES_N]>,
 }
 impl Resonators {
     pub fn new() -> Self {
-        Self { p: Params::new(&RES_INFO), sr: 48000.0, input: bq(BP, 500.0, 0.5, 0.0, 48000.0), buf: vec![], pos: [0; RES_N], damp: [0.0; RES_N] }
+        Self { p: Params::new(&RES_INFO), sr: 48000.0, input: bq(BP, 500.0, 0.5, 0.0, 48000.0), buf: vec![], pos: [0; RES_N], damp: [0.0; RES_N], lens: crate::dsp_common::Faded::new() }
     }
     /// The loops' feedback and low-pass.
     fn loops(&self) -> (f32, f32) {
@@ -534,12 +535,14 @@ impl Plugin for Resonators {
         let len = (sr / 8.0) as usize + 4;
         self.buf = vec![vec![0.0; len]; RES_N];
         self.pos = [0; RES_N];
+        self.lens.clear();
     }
     fn reset(&mut self) {
         for b in self.buf.iter_mut() {
             b.fill(0.0);
         }
         self.damp = [0.0; RES_N];
+        self.lens.clear();
     }
     /// The longest any of them rings (to -60 dB; two rounds of its loop at least, 10 s at most): a
     /// short hit was rested before a low note's first repeat, and never rang (#1112).
@@ -572,11 +575,15 @@ impl Plugin for Resonators {
             let exc = self.input[0].process_sample(x);
             let mut l = 0.0;
             let mut r = 0.0;
+            // (another note fades in, its loop's length not jumped to - #1541)
+            let place = self.lens.at(lens, self.sr);
             for k in 0..RES_N {
                 let b = &mut self.buf[k];
                 let p = self.pos[k];
-                let (at, f) = read_at(p, len, lens[k]);
-                let past = b[at] + (b[if at + 1 == len { 0 } else { at + 1 }] - b[at]) * f;
+                let past = place.read(|lens| {
+                    let (at, f) = read_at(p, len, lens[k]);
+                    b[at] + (b[if at + 1 == len { 0 } else { at + 1 }] - b[at]) * f
+                });
                 // a comb filter with a little low-pass in its loop: the colour darkens the ring
                 self.damp[k] += lp * (past - self.damp[k]);
                 let y = exc + self.damp[k] * fb;

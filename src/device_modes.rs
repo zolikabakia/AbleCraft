@@ -42,8 +42,8 @@ pub fn idle(d: &Device, id: &str) -> Option<&'static str> {
         "chorus" if matches!(id, "offset" | "shape") && !is("mode", 2.0) => Some("Only in the Vibrato mode."),
         "compressor" if id == "sc_hpf_freq" && !on("sc_hpf_on") => Some("SC HPF is off."),
         "auto_filter" => match id {
-            // (the filter types: 4 is Morph)
-            "morph" if !is("type", 4.0) => Some("Only with the Morph filter type."),
+            // (the filter types: 4 is Morph, 9 Vowel, where it picks the vowel - #1560)
+            "morph" if !is("type", 4.0) && !is("type", 9.0) => Some("Only with the Morph and Vowel filter types."),
             "lfo_rate" if on("lfo_sync") => Some("LFO Sync is on: the rate comes from Sync Rate."),
             "lfo_sync_rate" if !on("lfo_sync") => Some("LFO Sync is off: the rate comes from LFO Rate."),
             "env_release" if v("env").abs() < 0.01 => Some("Env Amount is 0: the envelope moves nothing."),

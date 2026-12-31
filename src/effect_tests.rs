@@ -683,3 +683,177 @@ fn a_held_note_waits_for_cycle_blends_sample() {
         assert_eq!(loud > 0.01, held, "held: {held}, {loud}");
     }
 }
+
+/// The Auto Filter's cutoff thrown over many octaves at once, by its LFO or by hand, never bursts: the
+/// Clean circuit put out up to a hundred thousand million times full scale (#1537).
+#[test]
+fn a_filter_thrown_over_octaves_never_bursts() {
+    for sr in [44_100.0, 48_000.0, 96_000.0] {
+        let x = crate::dsp_common::test_util::sine(220.0, sr, 96_000);
+        for (ty, slope, base, amount) in [(0.0, 0.0, 1_200.0, 100.0), (0.0, 1.0, 5_000.0, 50.0), (1.0, 0.0, 1_200.0, 100.0), (2.0, 1.0, 1_200.0, 100.0), (3.0, 0.0, 1_200.0, 100.0)] {
+            // (the LFO: Triangle, Saw Down, Square, Random; then none, Frequency turned instead)
+            for shape in [1.0, 2.0, 3.0, 4.0, -1.0f32] {
+                let mut p = device("auto_filter", sr, &[("type", ty), ("slope", slope), ("freq", base), ("lfo_amount", if shape < 0.0 { 0.0 } else { amount }), ("lfo_shape", shape.max(0.0)), ("lfo_rate", 7.0)]);
+                let mut most = 0f32;
+                for (k, part) in x.chunks(960).enumerate() {
+                    if shape < 0.0 {
+                        p.set_param("freq", if k % 2 == 0 { 60.0 } else { 19_000.0 });
+                    }
+                    most = through(p.as_mut(), part).iter().flatten().fold(most, |m, v| m.max(v.abs()));
+                }
+                assert!(most.is_finite() && most < 4.0, "type {ty}, LFO shape {shape} at {sr}: {most}");
+            }
+        }
+    }
+}
+
+/// The Saturating Limiter's gain comes down over its Lookahead, and is down when the hit comes out: it
+/// dropped in one step 3 ms before, a click ahead of every loud hit (#1539).
+#[test]
+fn a_look_ahead_limiter_comes_down_without_a_click() {
+    for sr in [44_100.0, 48_000.0, 96_000.0] {
+        let x: Vec<f32> = (0..sr as usize).map(|i| {
+            let hit = if (24_000..24_300).contains(&i) { 1.6 } else { 0.0 };
+            0.8 * (TAU * 60.0 * i as f32 / sr).sin() + hit
+        }).collect();
+        let mut p = device("color_limiter", sr, &[("saturation", 0.0)]);
+        let y = through(p.as_mut(), &x)[0].clone();
+        let late = p.latency();
+        assert!(late > 100);
+        let ceiling = 10f32.powf(-0.3 / 20.0);
+        // (sin's own largest step here is 0.007)
+        let step = (20_000..24_000 + late - 1).map(|i| (y[i + 1] - y[i]).abs()).fold(0.0, f32::max);
+        assert!(step < 0.02, "before the hit at {sr}: a step of {step}");
+        // the whole hit by its gain, not cut off at the ceiling
+        let gain = |i: usize| y[i + late] / x[i];
+        let peak = (24_000..24_300).map(|i| x[i]).fold(0.0, f32::max);
+        for i in 24_000..24_300 {
+            assert!(y[i + late] <= ceiling + 1e-5 && gain(i) <= ceiling / x[i] + 1e-4, "sample {i} at {sr}");
+        }
+        let jump = (24_000..24_299).map(|i| (gain(i + 1) - gain(i)).abs()).fold(0.0, f32::max);
+        assert!(jump < 0.01 && gain(24_000) < ceiling / x[24_000] + 1e-4 && peak > 1.6, "the gain is steady through the hit: {jump}");
+    }
+    // Lookahead off: as before, at once
+    let mut p = device("color_limiter", SR, &[("saturation", 0.0), ("lookahead", 0.0)]);
+    let y = through(p.as_mut(), &[vec![0.1; 640], vec![2.0; 64]].concat())[0].clone();
+    assert!((y[639] - 0.1).abs() < 1e-3 && (y[640] - 0.966).abs() < 1e-2, "{} {}", y[639], y[640]);
+}
+
+/// A chord of long, dense grains sounds steady: each note used its share of the grains up in a
+/// burst, then began none until they ended, and the level swung once every Grain Size (#1538).
+#[test]
+fn a_dense_chord_of_grains_is_steady() {
+    for (kind, set) in [
+        ("grain_player", &[("density", 200.0), ("size", 1_000.0), ("spread", 0.0)][..]),
+        ("grain_cloud", &[("density", 200.0), ("size", 1_000.0), ("spread", 0.0)][..]),
+        ("grain_studio", &[("size", 1_000.0), ("shape", 50.0)][..]),
+        ("grain_studio", &[("size", 1_000.0), ("mode", 1.0)][..]),
+    ] {
+        for notes in [2, 4, 8] {
+            let mut p = device(kind, SR, set);
+            for id in ["sustain", "s1"] {
+                p.set_param(id, 100.0);
+            }
+            // (a sample that is 0.5 all through: what is heard is how many grains sound, and how loud)
+            p.set_sample(sample(vec![0.5; 192_000]));
+            for k in 0..notes {
+                p.note_on(0, 48 + 3 * k, 100);
+            }
+            let y = through(p.as_mut(), &vec![0.0; 240_000])[0].clone();
+            let level: Vec<f32> = y[96_000..].chunks(2_400).map(rms).collect();
+            let (low, high) = level.iter().fold((f32::MAX, 0f32), |(a, b), v| (a.min(*v), b.max(*v)));
+            assert!(high > 0.01 && high < low * 1.6, "{kind} {set:?}, {notes} notes: from {low} to {high}");
+        }
+    }
+}
+
+/// A delay time turned while sound plays moves over without a crackle (#1541): the Stereo Widener's,
+/// and its siblings'.
+#[test]
+fn a_delay_turned_while_it_sounds_doesnt_crackle() {
+    type Way = (&'static str, &'static [(&'static str, f32)], &'static str, f32, f32);
+    let ways: [Way; 12] = [
+        ("stereo_widener", &[("width", 100.0), ("mono_below", 20.0)], "haas", 0.0, 20.0),
+        ("time_align", &[], "left", 0.0, 60.0),
+        ("time_align", &[("link", 0.0)], "right", 10.0, 0.0),
+        ("filter_delay", &[("dry", -36.0), ("m_sync", 0.0), ("m_freq", 200.0), ("m_fb", 0.0), ("l_on", 0.0), ("r_on", 0.0)], "m_time", 20.0, 80.0),
+        ("multi_drive", &[("drive1", 0.0), ("drive2", 0.0), ("feedback", 60.0)], "fb_time", 5.0, 40.0),
+        ("dual_reverb", &[("mix", 100.0), ("modulation", 0.0)], "predelay", 10.0, 60.0),
+        ("dual_reverb", &[("mix", 100.0), ("modulation", 0.0)], "size", 20.0, 90.0),
+        ("dual_reverb", &[("mix", 100.0), ("early", 0.0)], "size", 90.0, 20.0),
+        ("chorus", &[("mix", 100.0), ("warmth", 0.0)], "delay", 5.0, 25.0),
+        ("chorus", &[("mix", 100.0), ("warmth", 0.0), ("mode", 1.0)], "delay", 25.0, 5.0),
+        ("chorus", &[("mix", 100.0), ("warmth", 0.0), ("mode", 2.0)], "depth", 20.0, 100.0),
+        ("resonators", &[("mix", 100.0), ("filter", 200.0)], "note", 40.0, 60.0),
+    ];
+    let x = tone(200.0, 96_000);
+    // how sharply a sound bends, for how loud it is: a click is a jump, a tone's bends are small
+    let sharp = |y: &[f32]| y.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max) / y.iter().fold(0f32, |m, v| m.max(v.abs()));
+    for (kind, set, id, from, to) in ways {
+        let play = |moves: bool| {
+            let mut p = device(kind, SR, set);
+            p.set_transport(&Transport { playing: true, tempo: 120.0, ..Default::default() });
+            for (k, _) in set {
+                assert!(p.param(k).is_some(), "{kind} has no {k}");
+            }
+            assert!(p.set_param(id, from), "{kind} has no {id}");
+            let mut out = [vec![], vec![]];
+            for (k, part) in x.chunks(512).enumerate() {
+                // (a new value every 512 samples, from half a second on)
+                if moves && k > 50 {
+                    p.set_param(id, from + (to - from) * ((k - 50) as f32 / 60.0).min(1.0));
+                }
+                let y = through(p.as_mut(), part);
+                for c in 0..2 {
+                    out[c].extend_from_slice(&y[c]);
+                }
+            }
+            sharp(&out[0][24_000..]).max(sharp(&out[1][24_000..]))
+        };
+        let (still, turned) = (play(false), play(true));
+        assert!(turned < still + 0.012, "{kind} {id}: bends by {turned}, {still} left alone");
+    }
+}
+
+/// Stutter Repeat repeats too when its lines come no further apart than the slice is long: each line
+/// threw away the slice being caught, and nothing was ever repeated (#1542).
+#[test]
+fn a_stutter_repeats_with_lines_as_close_as_its_grid() {
+    let x: Vec<f32> = (0..96_000).map(|i| 0.1 + i as f32 / 200_000.0).collect();
+    // (Interval, Grid: 1/16 and 1/16, 1/32 and 1/16, 1/8 and 1/8, 1/16 and 1/8; Gate 2 sixteenths)
+    for (interval, grid, slice) in [(1.0, 1.0, 6_000), (0.0, 1.0, 6_000), (2.0, 2.0, 12_000), (1.0, 2.0, 12_000)] {
+        let y = on_a_track("beat_repeat", SR, &[("interval", interval), ("grid", grid), ("gate", 2.0), ("mode", 1.0)], &x, |_| {});
+        // a slice as it came in, Gate of it again, and the next slice
+        let round = slice + 12_000;
+        for i in (100..90_000).step_by(700) {
+            let (r, k) = (i / round, i % round);
+            // (a line may fall a sample beside its place)
+            if (k + 4) % slice < 8 {
+                continue;
+            }
+            let want = x[r * round + if k < slice { k } else { (k - slice) % slice }];
+            assert!((y[i] - want).abs() < 2e-3, "Interval {interval}, Grid {grid}: {} at {i}, not {want}", y[i]);
+        }
+    }
+    // lines further apart still cut the repeats short: a long Gate begins again on each
+    let y = on_a_track("beat_repeat", SR, &[("interval", 3.0), ("grid", 1.0), ("gate", 16.0), ("mode", 1.0)], &x, |_| {});
+    assert!((y[24_100] - x[24_100]).abs() < 2e-3 && (y[30_100] - x[24_100]).abs() < 2e-3, "{} {}", y[24_100], y[30_100]);
+}
+
+/// The Auto Filter's Morph is drawn as doing nothing just in the types it does nothing in: Vowel
+/// uses it too, and was said not to (#1560).
+#[test]
+fn morph_is_idle_only_where_it_does_nothing() {
+    let x: Vec<f32> = tone(110.0, 9_600).iter().map(|v| v.signum() * 0.3).collect();
+    let types = crate::fx::info("auto_filter").unwrap().params[0].choices.len();
+    let mut used = 0;
+    for ty in 0..types {
+        let play = |morph: f32| through(device("auto_filter", SR, &[("type", ty as f32), ("morph", morph)]).as_mut(), &x)[0].clone();
+        let does = play(0.0) != play(60.0);
+        used += does as usize;
+        let mut d = Song::empty().device("auto_filter").unwrap();
+        d.set("type", ty as f32);
+        assert_eq!(crate::device_modes::idle(&d, "morph").is_none(), does, "type {ty}");
+    }
+    assert_eq!(used, 2, "Morph and Vowel");
+}

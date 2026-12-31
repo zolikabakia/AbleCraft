@@ -729,6 +729,7 @@ impl Granular {
             self.win = (self.g("tilt") / 100.0, self.g("win_shape") / 100.0, self.g("spike") / 100.0);
         }
         let freeze = kind == Kind::Cloud && self.on("freeze");
+        let share = self.grain_share() as f32;
         let glide = if self.kind == Kind::Studio { (-(bs as f32) / (self.g("glide") * 0.001).max(1e-4)).exp() } else { 0.0 };
         for vi in 0..MAX_VOICES {
             if !self.voices[vi].on {
@@ -836,6 +837,16 @@ impl Granular {
                 }
             };
             st.rate_random = if kind == Kind::Stream { self.g("rate_random") / 100.0 } else { 0.0 };
+            // no more grains a second than its share lets sound one after the other: asked for more,
+            // it used its share up in a burst, then none began until they ended, and the level
+            // swung once every Grain Size (#1538)
+            let long = st.size * match (kind, self.g("mode").round() as usize) {
+                (Kind::Studio, 1) => 0.5,
+                // (Cloud's sizes vary: how long one is on average)
+                (Kind::Studio, 2) => 0.75 + st.variation * 0.5,
+                _ => 1.0,
+            };
+            st.rate = st.rate.min(self.sr / ((long * self.sr).max(16.0) / share + 1.0));
             let vref = &mut self.voices[vi];
             vref.set = st;
             vref.lfo_phase = lfo_ph;

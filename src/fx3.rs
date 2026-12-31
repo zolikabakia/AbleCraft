@@ -26,7 +26,7 @@ fn pan_gains(p: f32) -> (f32, f32) {
     (a.cos() * std::f32::consts::SQRT_2, a.sin() * std::f32::consts::SQRT_2)
 }
 
-use crate::dsp_common::{Ring, Rng, ThreeBand, plugin_basics};
+use crate::dsp_common::{Faded, Ring, Rng, ThreeBand, plugin_basics};
 
 // ------------------------------------------------------------------ Time Align
 
@@ -42,10 +42,11 @@ pub struct TimeAlign {
     p: Params,
     sr: f32,
     r: [Ring; 2],
+    at: [Faded<f32>; 2],
 }
 impl TimeAlign {
     pub fn new() -> Self {
-        Self { p: Params::new(&ALIGN_INFO), sr: 48000.0, r: [Ring::new(5000), Ring::new(5000)] }
+        Self { p: Params::new(&ALIGN_INFO), sr: 48000.0, r: [Ring::new(5000), Ring::new(5000)], at: [Faded::new(), Faded::new()] }
     }
 }
 impl Plugin for TimeAlign {
@@ -54,9 +55,11 @@ impl Plugin for TimeAlign {
         self.sr = sr;
         let len = (sr * 0.11) as usize + 8;
         self.r = [Ring::new(len), Ring::new(len)];
+        self.at.iter_mut().for_each(Faded::clear);
     }
     fn reset(&mut self) {
         self.r.iter_mut().for_each(Ring::clear);
+        self.at.iter_mut().for_each(Faded::clear);
     }
     /// The delayed sound still to come after the input goes quiet: the longer side's delay (the
     /// engine rested it after three silent blocks, before a delayed hit came out - #657).
@@ -74,7 +77,7 @@ impl Plugin for TimeAlign {
             for i in 0..n {
                 let x = io[c][i];
                 self.r[c].push(x);
-                io[c][i] = if d < 0.5 { x } else { self.r[c].read(d + 1.0) };
+                io[c][i] = self.at[c].at(d, self.sr).read(|d| if d < 0.5 { x } else { self.r[c].read(d + 1.0) });
             }
         }
     }
@@ -238,11 +241,11 @@ pub struct FilterDelay {
     p: Params,
     sr: f32,
     tempo: f64,
-    lines: [(Ring, Biquad); 3],
+    lines: [(Ring, Biquad, Faded<f32>); 3],
 }
 impl FilterDelay {
     pub fn new() -> Self {
-        let mk = || (Ring::new(16), bq(BP, 800.0, 1.0, 0.0, 48000.0));
+        let mk = || (Ring::new(16), bq(BP, 800.0, 1.0, 0.0, 48000.0), Faded::new());
         Self { p: Params::new(&FD_INFO), sr: 48000.0, tempo: 120.0, lines: [mk(), mk(), mk()] }
     }
 }
@@ -258,12 +261,14 @@ impl Plugin for FilterDelay {
         let len = (sr * 12.2) as usize;
         for l in self.lines.iter_mut() {
             l.0 = Ring::new(len);
+            l.2.clear();
         }
     }
     fn reset(&mut self) {
         for l in self.lines.iter_mut() {
             l.0.clear();
             l.1.reset();
+            l.2.clear();
         }
     }
     fn set_transport(&mut self, t: &Transport) {
@@ -292,7 +297,7 @@ impl Plugin for FilterDelay {
             let (mut ol, mut or) = (l_in * dry, r_in * dry);
             for (k, l) in self.lines.iter_mut().enumerate() {
                 let (on, d, fb, pan, vol) = set[k];
-                let delayed = l.0.read(d);
+                let delayed = l.2.at(d, self.sr).read(|d| l.0.read(d));
                 let x = if on { ins[k] } else { 0.0 };
                 let y = l.1.process_sample(x + delayed * fb);
                 l.0.push(y);
@@ -693,10 +698,16 @@ impl StutterRepeat {
         let grid = self.bars.step(BR_GRID_B[self.p.g(2) as usize % 6]).0;
         (samples(grid).clamp(16, self.buf[0].len().max(16)), samples(self.p.g(4).round().max(1.0) as f64 * 0.25))
     }
-    /// An Interval's line: with Chance, a slice is caught from here and repeated.
+    /// An Interval's line: with Chance, a slice is caught from here and repeated. (Lines no further
+    /// apart than the slice is long would each throw away the one being caught, so nothing was ever
+    /// repeated: they pass until its Gate of repeats is over - #1542.)
     fn line(&mut self) {
+        let (slice, gate) = self.lengths();
+        // (a few samples off count as over: a line and the last repeat's end fall together)
+        if self.left > 16 && self.interval().0 * 60.0 / self.tempo * self.sr as f64 <= slice as f64 + 1.0 {
+            return;
+        }
         if self.rng.next() < self.p.g(3) / 100.0 {
-            let (slice, gate) = self.lengths();
             self.slice = slice;
             // (the slice as it is caught, then Gate of repeats: Gate counted the catching
             // too, so one no longer than Grid gave no repeat at all - #1364)

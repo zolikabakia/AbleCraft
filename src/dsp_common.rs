@@ -196,6 +196,59 @@ impl Ring {
     }
 }
 
+/// Where a delay line is read (a time, or several), for a control turned while sound plays: the new
+/// place fades in over the old one in 10 ms, and what it was turned to meanwhile comes next. (A read
+/// that jumped straight there clicked at every step - #1541.)
+pub(crate) struct Faded<T> {
+    now: Option<T>,
+    was: Option<T>,
+    /// how much of the new place is heard
+    t: f32,
+}
+
+impl<T: Copy + PartialEq> Faded<T> {
+    pub(crate) const fn new() -> Self {
+        Self { now: None, was: None, t: 0.0 }
+    }
+
+    /// Nothing sounds: the next place is taken at once.
+    pub(crate) fn clear(&mut self) {
+        (self.now, self.was) = (None, None);
+    }
+
+    /// One sample on, with the control at `to`.
+    pub(crate) fn at(&mut self, to: T, sr: f32) -> Place<T> {
+        let now = *self.now.get_or_insert(to);
+        if self.was.is_none() && now != to {
+            (self.now, self.was, self.t) = (Some(to), Some(now), 0.0);
+        }
+        if self.was.is_some() {
+            self.t += 100.0 / sr;
+            if self.t >= 1.0 {
+                self.was = None;
+            }
+        }
+        Place { now: self.now.unwrap_or(to), was: self.was.map(|w| (w, self.t)) }
+    }
+}
+
+/// Where to read for one sample (`Faded::at`).
+#[derive(Clone, Copy)]
+pub(crate) struct Place<T> {
+    now: T,
+    was: Option<(T, f32)>,
+}
+
+impl<T: Copy> Place<T> {
+    /// What `line` gives there.
+    pub(crate) fn read(&self, line: impl Fn(T) -> f32) -> f32 {
+        let y = line(self.now);
+        let Some((was, t)) = self.was else { return y };
+        let old = line(was);
+        old + (y - old) * t
+    }
+}
+
 /// `info`, `set_param` and `param` for an effect whose controls live in a `Params` field `p`.
 macro_rules! plugin_basics {
     ($info:expr) => {

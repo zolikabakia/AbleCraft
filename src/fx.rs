@@ -485,11 +485,10 @@ impl Plugin for AutoFilter {
                     let ty_k = ty.min(3);
                     let mut g = g0;
                     if circuit == 0 {
-                        // the clean filter: its divisor glides too (no division per sample),
-                        // and its output is a weighted sum of the four (no choice per sample)
-                        let dv = |g: f32| 1.0 / (1.0 + g * (k + g));
-                        let (d0, d1) = (dv(g0), dv(g1));
-                        let dd = (d1 - d0) / (end - i) as f32;
+                        // the clean filter: its output is a weighted sum of the four (no choice per
+                        // sample). Its divisor is worked out from the tuning of each sample: gliding in
+                        // a straight line between the two ends' it was far too large on the way
+                        // through a wide jump, and the filter burst out (#1537)
                         // weights of (low, band, high, input): low-, high-, band-pass, notch
                         let (wl, wb, wh, wx) = match ty_k {
                             1 => (0.0, 0.0, 1.0, 0.0),
@@ -500,12 +499,11 @@ impl Plugin for AutoFilter {
                         for st in 0..stages {
                             let [s1, s2] = &mut self.svf[st][c];
                             let (mut a, mut b) = (*s1, *s2);
-                            let (mut gg, mut ddv) = (g0, d0);
+                            let mut gg = g0;
                             for s in &mut io[c][i..end] {
                                 gg += dg;
-                                ddv += dd;
                                 let x = *s;
-                                let hp = (x - (k + gg) * a - b) * ddv;
+                                let hp = (x - (k + gg) * a - b) / (1.0 + gg * (k + gg));
                                 let v1 = gg * hp;
                                 let bp = v1 + a;
                                 let v2 = gg * bp;

@@ -366,10 +366,11 @@ pub struct StereoWidener {
     hp: Biquad,
     buf: Vec<f32>,
     w: usize,
+    late: crate::dsp_common::Faded<usize>,
 }
 impl StereoWidener {
     pub fn new() -> Self {
-        Self { p: Params::new(&SW_INFO), sr: 48000.0, hp: Biquad::design(FilterType::HighPass, 120.0, 0.707, 0.0, 48000.0), buf: vec![0.0; 2048], w: 0 }
+        Self { p: Params::new(&SW_INFO), sr: 48000.0, hp: Biquad::design(FilterType::HighPass, 120.0, 0.707, 0.0, 48000.0), buf: vec![0.0; 2048], w: 0, late: crate::dsp_common::Faded::new() }
     }
 }
 impl Plugin for StereoWidener {
@@ -378,10 +379,12 @@ impl Plugin for StereoWidener {
         self.sr = sr;
         self.buf = vec![0.0; (sr * 0.032) as usize + 4];
         self.w = 0;
+        self.late.clear();
     }
     fn reset(&mut self) {
         self.hp.reset();
         self.buf.fill(0.0);
+        self.late.clear();
     }
     /// The right side comes out as late as Delay says: rested sooner, a click's right half stayed
     /// in the line until the next sound (#1112).
@@ -405,10 +408,11 @@ impl Plugin for StereoWidener {
             let side = self.hp.process_sample((l - r) * 0.5) * width;
             let (nl, nr) = (mid + side, mid - side);
             self.buf[self.w] = nr;
-            let late = self.buf[(self.w + len - d) % len];
+            // (no delay is the sample just written)
+            let late = self.late.at(d, self.sr).read(|d| self.buf[(self.w + len - d) % len]);
             self.w = (self.w + 1) % len;
             io[0][i] = nl * out;
-            io[1][i] = if d == 0 { nr } else { late } * out;
+            io[1][i] = late * out;
         }
     }
 }
