@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(111).md`](../ISSUES(111).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(120).md`](../ISSUES(120).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 08:38 UTC: every finding of `ISSUES(111).md` in its group.
+As of 2026-12-31 08:43 UTC: every finding of `ISSUES(120).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -54,13 +54,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #788 (Medium - fixed, not yet verified): On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own (#727's fix)
 - #1523 (Low): On a keyboard that isn't QWERTY, the computer MIDI keyboard plays other notes while a plug-in's window is in front than it does in AbleCraft's own window
 
-## 6. Interface details (3 Low)
+## 6. Interface details (4 Low)
 
 **Shared fix:** Small per-widget fixes.
 
 - #603 (Low - fixed, not yet verified): Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open
 - #531 (Low - fixed, not yet verified): Velocity Ramp uses the old values on the frame they are dragged or reset
 - #424 (Low - fixed, not yet verified): An effect added to an empty drum pad names its chain after the wrong note
+- #1560 (Low): The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on
 
 ## 1. CI workflows (2 Low)
 
@@ -163,12 +164,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1498 (Low): Stems are thrown away when Collect All and Save is used while they are being separated: the clip is matched by its sample's path too, which Collect All changes
 - #1499 (Low): When the track was frozen while its stems were separated, the message says the clip is no longer there instead of that the track was frozen: a frozen track holds its render, so the clip isn't found first
 
-## 100. Panels: readable, scrolling and only edits count (2 Low)
+## 100. Panels: readable, scrolling and only edits count (1 Medium, 2 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
 - #1494 (Low): Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9)
 - #1525 (Low): A missing plug-in's placeholder cuts off the start of the plug-in's name
+- #1562 (Medium): In the light themes, what is typed into a control bar number (tempo, position and so on) can hardly be read
 
 ## 68. Notes and controllers in the engine (1 High, 3 Medium)
 
@@ -274,13 +276,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1537 (High): The Auto Filter can put out an enormous burst (thousands to trillions of times full scale) when its cutoff jumps many octaves at once
 
-## 85. Note, envelope and marker editing (2 Medium, 1 Low)
+## 85. Note, envelope and marker editing (3 Medium, 1 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1540 (Medium): Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end
 - #1552 (Medium): Just pressing a clip's right edge in the Arrangement can change its length, without any movement
 - #1558 (Low): A quick drag on a clip envelope point can add a new point instead of moving the one grabbed
+- #1559 (Medium): The clip panel's Legato button squashes notes to almost nothing in a clip with Loop off whose End marker lies past the loop's length
 
 ## 91. Recording keeps the take (2 High, 1 Medium)
 
@@ -298,15 +301,26 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1547 (Medium): Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste
 - #1549 (Medium): A Shift block of Session slots covers other slots after a scene is put in or taken out inside it
 
-## 94. The time ruler and its tests (2 Medium)
+## 94. The time ruler and its tests (3 Medium)
 
 **Shared fix:** Bar lines and bar numbers come from the ruler; each rule has a test that fails without it.
 
 - #1546 (Medium): Two bars in a row get the same number when a time signature change comes less than half a bar after a bar line
 - #1550 (Medium): In a Set that begins with a short time signature, a beat-sized grid snaps only to whole bars after a change to a longer one
+- #1563 (Medium): For an Arrangement clip after a time signature change, the clip panel counts Start, End, Position and Length in bars of the Set's first signature, and shows that signature under Signature (line 534)
 
-## 99. Commands act on what is shown and picked (1 Medium)
+## 99. Commands act on what is shown and picked (2 Medium)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1551 (Medium): A clip dragged sideways and then onto another track leaves the first track's automation shifted for good
+- #1561 (Medium): Letting go of a browser drag over the browser, the Info View or the History panel can still replace a Drum Kit pad that is scrolled out of sight beneath it
+
+## 104. Export from the command line (4 Medium)
+
+**Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
+
+- #1564 (Medium): `--export` can still write a file with a plug-in's part missing, say "exported ..." and end with code 0
+- #1565 (Medium): On a computer where no plug-in scan has been saved yet, `--export` refuses a Set and says its plug-ins are not installed although they are
+- #1566 (Medium): `--export` can't export a Live Set, although the command line accepts one and the manual's table says an .als opens too
+- #1567 (Medium): `--export` refuses a Set for samples the export would never play

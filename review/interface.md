@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(111).md`](../ISSUES(111).md).
+progress and the Work list of every finding are in [`ISSUES(120).md`](../ISSUES(120).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -239,3 +239,48 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/detail.rs:1442`: The Envelopes tab looks for a point near the pointer's position when the drag is recognised, which is already several pixels from the press, while a point is only found within 7 px. Alt+drag picks its line segment (line 1386) the same way. Example: Press on an envelope point and flick the mouse 20 px sideways within one frame. `near(pos)` finds nothing, so a second point is added at the pointer and dragged, and the original point stays where it was.
 
 **Fix:** Use the pointer's `press_origin()`, as the MPE editor does since #443.
+
+### - [ ] 1559. The clip panel's Legato button squashes notes to almost nothing in a clip with Loop off whose End marker lies past the loop's length (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/clippanel.rs:1009`: It takes `nc.length` as the clip's end, while such a clip plays on to its End marker. This is a separate copy of the mistake recorded for Span's Legato in transform.rs (#1540). Example: MIDI clip with Loop off, length 4 beats, End at 8, and one-beat notes at 0, 2, 5 and 7. Press Legato: the note at 7 has no next note, so its length becomes max(4 - 7, 0.0625) = 1/16 beat instead of 1 beat. With a last note at 3, it stops at beat 4 instead of 8.
+
+**Fix:** Use `crate::model::clip_end(nc)`.
+
+### - [ ] 1560. The Auto Filter's Morph knob is dimmed and the Info View says it does nothing ("Only with the Morph filter type") while the Vowel type is on (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/device_modes.rs:46`: In Vowel, Morph picks the vowel (`vowel_formants(morph, f)` in fx.rs:614). `idle` only knows type 4. Example: Add an Auto Filter and set Filter Type to Vowel. Morph is drawn grey with "Does nothing right now: Only with the Morph filter type", yet turning it changes the vowel heard and the curve shown.
+
+**Fix:** Do not call `morph` idle for type 9 either, and mention Vowel in the text.
+
+### - [ ] 1561. Letting go of a browser drag over the browser, the Info View or the History panel can still replace a Drum Kit pad that is scrolled out of sight beneath it (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/kitview.rs:218`: The drop test only asks whether the pointer is inside the pad's rectangle, not whether that part of the pad shows. The rack's chain has the same mistake (rackview.rs:502), where a device is added to the chain. Example: With Full-Height Browser on and a kit's Chain List and Pad Panel open, scroll the Device View right until the pads lie under the browser. Drag a sample from the browser, change your mind and let go over the browser at the height of the Device View. The hidden pad there gets the sample in place of its own.
+
+**Fix:** Test the pointer against the rectangle intersected with `ui.clip_rect()`, or use `ui.rect_contains_pointer`.
+
+### - [ ] 1562. In the light themes, what is typed into a control bar number (tempo, position and so on) can hardly be read (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/controlbar.rs:280`: `type_in` draws fixed white text on `theme::g(20)`, which is a light grey in those themes. Example: Choose PhotoCraft Pro (Light) and type a tempo in the control bar. The digits are white on about (201,201,201), a contrast of about 1.7:1.
+
+**Fix:** Use `theme::on_fill(theme::g(20))` or `g(255)`.
+
+### - [ ] 1563. For an Arrangement clip after a time signature change, the clip panel counts Start, End, Position and Length in bars of the Set's first signature, and shows that signature under Signature (line 534) (Medium)
+
+- **Status:** Open
+- **Found:** 2026-12-31 08:43 UTC, commit `486c0b95` (Cycle 18 medium review)
+
+`src/clippanel.rs:313`: `clip_bar_len` ignores where the clip lies, although `run_note_tool` in the same file (lines 156-159) uses the signature in force there. The note editor's bar lines and status line have the same mistake (detail.rs:2007 and 2835). Example: A Set starts in 4/4 and changes to 3/4 at bar 9. Select a 3-beat clip at bar 9 with no signature of its own: the panel shows 4/4 and a length of 0.3.0 instead of 3/4 and 1.0.0. Dragging a bar field moves it by 4 beats, and the editor's bar lines miss the ruler's.
+
+**Fix:** Use one helper that gives the clip's own signature, else the one at its place in the Arrangement.
