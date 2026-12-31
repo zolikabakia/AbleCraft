@@ -54,6 +54,9 @@ recordings, renders, slices and consolidations go into `Samples/...` beside the 
     88.2 and 96 kHz give those, and like every MP3 the file starts with a few hundredths of a
     second of silence.
   - The format you used last is picked next time.
+- When a device or plug-in crashes or gives broken sound while the file is made, the message names it
+  and its track: the file is there, without that part. (`ablecraft --export` ends with an error code
+  then.) Freeze, Bounce and Consolidate leave the track as it was.
 - **Tracks**: the Main mix alone, or **Main mix and each track** - a folder gets Main plus one
   file per track, all the same length so they line up (a track plays with the groups it goes
   through; returns and Main's devices are left out). A track that is muted has its sound in its own

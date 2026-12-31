@@ -344,7 +344,9 @@ mod tests {
         let dir = crate::test_dir::TestDir::new("demo3");
         let p = dir.join("demo3.wav");
         let opts = crate::engine::ExportOpts { sr: 24_000, bits: 32, tail_secs: 0.0, ..Default::default() };
-        let (secs, peak) = crate::engine::export_with(&s, &p.to_string_lossy(), &opts).unwrap();
+        let made = crate::engine::export_with(&s, &p.to_string_lossy(), &opts).unwrap();
+        assert!(made.trouble.is_empty(), "{:?}", made.trouble);
+        let (secs, peak) = (made.secs, made.peak);
         let a = crate::model::load_audio(&p.to_string_lossy()).unwrap();
         assert!((secs - 180.0).abs() < 0.01, "{secs} s");
         assert!(peak <= 0.5 && peak > -12.0, "peak {peak} dB");

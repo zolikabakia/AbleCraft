@@ -340,8 +340,27 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
     }
     // (the whole arrangement unless --loop asks for the loop)
     let range = if cli.loop_only { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
-    let (s, _) = engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }).map_err(failed)?;
-    Ok(format!("exported {s:.1} s ({}) to {out} ({})", if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()))
+    let made = engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }).map_err(failed)?;
+    made_whole(&made, format!("exported {:.1} s ({}) to {out} ({})", made.secs, if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()))
+}
+
+/// `said` of the export `made`; an error when a device crashed in it or gave broken sound: the file is
+/// there, with its part missing, and exit code 0 passed it on as whole (#1487).
+fn made_whole(made: &engine::Exported, said: String) -> Result<String, String> {
+    if made.trouble.is_empty() { Ok(said) } else { Err(made.say(&said)) }
+}
+
+/// `--make-demo3 DIR`: `song` (the 3-minute demo) as a Set file and a rendered AAC (M4A) file.
+fn write_demo3(dir: &str, song: &model::Song) -> Result<String, String> {
+    let dir = PathBuf::from(dir);
+    let set = dir.join("AbleCraft 3-Minute Demo.ablecraft");
+    let audio = dir.join("AbleCraft 3-Minute Demo.m4a");
+    let _ = std::fs::create_dir_all(&dir);
+    let failed = |e: String| format!("couldn't write the demo: {e}");
+    serde_json::to_string(song).map_err(|e| e.to_string()).and_then(|t| files::write_atomic(&set, t)).map_err(failed)?;
+    let opts = engine::ExportOpts { sr: 48_000, format: engine::ExportFormat::Aac, kbps: 256, tail_secs: 0.0, ..Default::default() };
+    let made = engine::export_with(song, &audio.to_string_lossy(), &opts).map_err(failed)?;
+    made_whole(&made, format!("wrote {} and {} ({:.1} s, peak {:.1} dB)", set.display(), audio.display(), made.secs, made.peak))
 }
 
 /// The window's App with the first of `sets` open. The others are said - in the window and on the
@@ -501,17 +520,9 @@ fn main() -> eframe::Result<()> {
         }
         // the 3-minute demo song as a Set file and a rendered AAC (M4A) file in DIR
         Mode::MakeDemo3(dir) => {
-            let dir = PathBuf::from(dir);
-            let song = demo_song3::song();
-            let set = dir.join("AbleCraft 3-Minute Demo.ablecraft");
-            let audio = dir.join("AbleCraft 3-Minute Demo.m4a");
-            let _ = std::fs::create_dir_all(&dir);
-            let saved = serde_json::to_string(&song).map_err(|e| e.to_string()).and_then(|t| files::write_atomic(&set, t));
-            let opts = engine::ExportOpts { sr: 48_000, format: engine::ExportFormat::Aac, kbps: 256, tail_secs: 0.0, ..Default::default() };
-            let rendered = engine::export_with(&song, &audio.to_string_lossy(), &opts);
-            match (saved, rendered) {
-                (Ok(()), Ok((s, peak))) => println!("wrote {} and {} ({s:.1} s, peak {peak:.1} dB)", set.display(), audio.display()),
-                (a, b) => fail(format!("couldn't write the demo: {:?} {:?}", a.err(), b.err())),
+            match write_demo3(dir, &demo_song3::song()) {
+                Ok(said) => println!("{said}"),
+                Err(e) => fail(e),
             }
             plugins::finish(0);
             return Ok(());
@@ -1473,6 +1484,49 @@ mod cli_tests {
         let main = repo_text("src/main.rs").expect("this file");
         let arm = main.split(concat!("Mode::Export(out) =", "> {")).nth(1).and_then(|a| a.split("plugins::finish(0)").next()).expect("main's part for it");
         assert!(arm.contains("export_set(&cli, out)") && arm.contains("Err(e) => fail(e)") && arm.lines().count() < 8, "{arm}");
+    }
+
+    /// `--export` and `--make-demo3` of a Set with a device that crashes, or gives sound that is no
+    /// number, name it and its track and fail; the file is there, without that part. They said all was
+    /// well (#1487).
+    #[test]
+    fn an_export_says_what_crashed() {
+        use plugins::stand_in;
+        stand_in::register();
+        let dir = crate::test_dir::TestDir::new("export-1487");
+        for (state, says) in [(&b"plays"[..], None), (stand_in::BREAKS, Some("crashed")), (stand_in::NO_NUMBER, Some("broken sound"))] {
+            let mut s = model::Song::empty();
+            let t = s.add_track(model::TrackKind::Audio, 0);
+            s.tracks[t].name = "Strings".into();
+            let mut c = model::Clip::midi("tone", [0, 0, 0], 4.0);
+            let tone: Vec<f32> = (0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
+            let wav = dir.join("tone.wav").to_string_lossy().to_string();
+            engine::write_render(&tone, &wav, 48_000).unwrap();
+            c.audio = Some(model::AudioRef { path: wav, data: None });
+            s.tracks[t].arrangement.push(model::ArrClip::new(0.0, 4.0, c));
+            let mut d = s.device("stereo_utility").unwrap();
+            (d.kind, d.state) = (stand_in::ID.into(), Some(state.to_vec()));
+            s.tracks[t].devices = vec![d];
+            let set = dir.join("song.ablecraft").to_string_lossy().to_string();
+            std::fs::write(&set, serde_json::to_string(&s).unwrap()).unwrap();
+            let out = dir.join("mix.wav").to_string_lossy().to_string();
+            // (the stand-in is in no list of plug-ins here)
+            let cli = p(&["--export", &out, &set, "--skip-missing"]).unwrap();
+            let folder = dir.join("demo").to_string_lossy().to_string();
+            for r in [export_set(&cli, &out), write_demo3(&folder, &s)] {
+                match says {
+                    None => assert!(r.as_ref().is_ok_and(|said| !said.contains("not all")), "{r:?}"),
+                    Some(what) => assert!(r.as_ref().is_err_and(|e| e.contains(what) && e.contains("on Strings")), "{what}: {r:?}"),
+                }
+            }
+            assert!(std::path::Path::new(&out).is_file() && dir.join("demo/AbleCraft 3-Minute Demo.m4a").is_file(), "written");
+        }
+        // (an error of either ends the program with code 1)
+        let main = repo_text("src/main.rs").expect("this file");
+        for call in [concat!("match export_", "set(&cli, out) {"), concat!("match write_", "demo3(dir, &demo_song3::song()) {")] {
+            let arm: String = main.split(call).nth(1).unwrap_or_else(|| panic!("{call}")).split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(arm.starts_with(concat!("Ok(said) => println!(\"{sa", "id}\"), Err(e) => fail(e),")), "{call}");
+        }
     }
 
     /// Several Sets named: the first opens and the others are said in the window, however it came to

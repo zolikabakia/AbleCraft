@@ -188,8 +188,8 @@ impl ExportJob {
 
     /// `run`, stopped (an error) once `deadline` passes.
     pub fn run_by(&self, song: &Song, deadline: Option<std::time::Instant>) -> Result<String, String> {
-        let (secs, peak) = crate::engine::export_by(song, &self.path.to_string_lossy(), &self.opts, deadline)?;
-        Ok(format!("Exported {secs:.1} s ({}) to {}, peak {peak:.1} dB.", self.opts.format.label(), self.path.display()))
+        let x = crate::engine::export_by(song, &self.path.to_string_lossy(), &self.opts, deadline)?;
+        Ok(x.say(&format!("Exported {:.1} s ({}) to {}, peak {:.1} dB", x.secs, self.opts.format.label(), self.path.display(), x.peak)) + ".")
     }
 }
 /// The most notes one call writes, and the most a clip holds after it (each edit keeps a copy of

@@ -159,8 +159,8 @@ impl Plugin for SpeakerCab {
         }
         self.room.iter_mut().for_each(Ring::clear);
     }
-    /// The Far microphone's floor bounce, a moment after the sound: at 96 kHz the effect was rested
-    /// before it came (#1368).
+    /// The Far microphone's floor bounce, a moment after the sound: at 96 kHz, with a very quiet sound,
+    /// the effect was rested before it came (a loud one's filters ring until then - #1418).
     fn tail_samples(&self) -> usize {
         if self.p.g(1) as usize == 2 { self.room[0].len() } else { 0 }
     }

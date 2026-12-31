@@ -717,6 +717,10 @@ pub(crate) mod stand_in {
     /// The stand-in's id (a CLAP id, so it counts as hosted).
     pub const ID: &str = "clap:test.stand-in-with-a-patch";
     pub const SILENT: &[u8] = b"silent";
+    /// Its code panics when it plays.
+    pub const BREAKS: &[u8] = b"breaks";
+    /// It gives sound that is no number.
+    pub const NO_NUMBER: &[u8] = b"no number";
 
     thread_local!(static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
@@ -746,6 +750,10 @@ pub(crate) mod stand_in {
             self.0.process(io, frames);
             if self.1 == SILENT {
                 io.iter_mut().for_each(|c| c.fill(0.0));
+            }
+            assert!(self.1 != BREAKS, "a plug-in made to break by a test");
+            if self.1 == NO_NUMBER {
+                io.iter_mut().for_each(|c| c.fill(f32::NAN));
             }
         }
         fn save_state(&mut self) -> Option<Vec<u8>> {

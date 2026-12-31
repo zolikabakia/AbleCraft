@@ -5559,7 +5559,7 @@ impl App {
         self.keep_hosted_states();
         let opts = crate::engine::ExportOpts { xfader: self.song.xfader, ..self.export_opts };
         match crate::engine::export_with(&self.song, &p.to_string_lossy(), &opts) {
-            Ok((secs, peak)) => self.notify(&format!("Exported {:.1} s (peak {:.1} dB) to {}", secs, peak, p.display())),
+            Ok(x) => self.notify(&x.say(&format!("Exported {:.1} s (peak {:.1} dB) to {}", x.secs, x.peak, p.display()))),
             Err(e) => self.notify(&format!("Export failed: {e}")),
         }
     }
@@ -5583,6 +5583,8 @@ impl App {
         opts.normalize = false;
         let mut n = 0;
         let mut fails = vec![];
+        // (what isn't right in them, each once: a crashed device is in Main and in its own stem)
+        let mut all = crate::engine::Exported::default();
         // Main and every track rendered side by side over the processor's cores
         let jobs: Vec<Option<usize>> = std::iter::once(None).chain((0..self.song.tracks.len()).map(Some)).collect();
         let song = &self.song;
@@ -5597,15 +5599,22 @@ impl App {
         });
         for r in results {
             match r {
-                Ok(_) => n += 1,
+                Ok(x) => {
+                    n += 1;
+                    for t in x.trouble {
+                        if !all.trouble.contains(&t) {
+                            all.trouble.push(t);
+                        }
+                    }
+                }
                 Err(e) => fails.push(e),
             }
         }
         let took = started.elapsed().as_secs_f64();
         if fails.is_empty() {
-            self.notify(&format!("Exported {n} files to {} in {took:.1} s", dir.display()));
+            self.notify(&all.say(&format!("Exported {n} files to {} in {took:.1} s", dir.display())));
         } else {
-            self.notify(&format!("Exported {n} files; {} failed ({})", fails.len(), fails[0]));
+            self.notify(&all.say(&format!("Exported {n} files; {} failed ({})", fails.len(), fails[0])));
         }
     }
 

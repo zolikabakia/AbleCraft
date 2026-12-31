@@ -163,8 +163,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tests share no program-wide state.
 
-- #1418 (Low): The two tests of #1368 say they show the Speaker Cabinet's Far microphone losing its bounce at 96 kHz, but both pass with its tail_samples taken out: the filters ring past the bounce, so the effect was never rested early for any sound one can hear
-- #1486 (Medium): The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed
+- #1418 (Low - fixed, not yet verified): The two tests of #1368 say they show the Speaker Cabinet's Far microphone losing its bounce at 96 kHz, but both pass with its tail_samples taken out: the filters ring past the bounce, so the effect was never rested early for any sound one can hear
+- #1486 (Medium - fixed, not yet verified): The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed
 
 ## 66. Session launch, stop and recording state (1 Medium)
 
@@ -236,7 +236,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1442 (Low - fixed, not yet verified): Loading an ordinary SoundFont that has more than one preset says its samples weren't found, although every one loaded
 - #1463 (Low - fixed, not yet verified): The Set written by `ablecraft --make-demo` opens without its drum loop unless AbleCraft is started from the same folder
-- #1487 (Medium): `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file
+- #1487 (Medium - fixed, not yet verified): `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file
 
 ## 98. Musical time in devices and the window kept free (2 Medium)
 

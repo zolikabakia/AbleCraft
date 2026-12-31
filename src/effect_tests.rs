@@ -351,9 +351,9 @@ fn a_changed_response_makes_no_click() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The loudest sound `p` makes of a click at `sr` after the engine would have put it to rest (it was
-/// silent for as long as the engine waits; 0: all of its sound came out).
-fn lost(p: &mut dyn Plugin, sr: f32) -> f32 {
+/// The loudest sound `p` makes of a click of `level` at `sr` after the engine would have put it to rest
+/// (it was silent for as long as the engine waits; 0: all of its sound came out).
+fn lost(p: &mut dyn Plugin, sr: f32, level: f32) -> f32 {
     let (mut quiet, mut most) = (0, 0f32);
     let waits = crate::engine::rest_wait(p, 64);
     // (running for a while: a read head that moves isn't where it began)
@@ -361,7 +361,7 @@ fn lost(p: &mut dyn Plugin, sr: f32) -> f32 {
     for k in 0..(sr * 0.15) as usize / 64 {
         let mut io = vec![vec![0.0f32; 64]; 2];
         if k == 0 {
-            io.iter_mut().for_each(|c| c[0] = 1.0);
+            io.iter_mut().for_each(|c| c[0] = level);
         }
         p.process(&mut io, 64);
         if k == 0 {
@@ -380,9 +380,10 @@ fn lost(p: &mut dyn Plugin, sr: f32) -> f32 {
 }
 
 /// No effect is put to rest while it still has something to play, whatever its controls: the Auto
-/// Filter's Comb lost its ringing, Pitch Correct and the Far microphone at 96 kHz their last sound,
-/// and played it under the next one (#1368). Every effect, with each choice and each control at both
-/// ends of its range.
+/// Filter's Comb lost its ringing and Pitch Correct its last sound, and played it under the next one
+/// (#1368); the Speaker Cabinet's Far microphone at 96 kHz the bounce of a very quiet one - a loud
+/// one's filters ring until it has come (#1418). Every effect, with each choice and each control at both
+/// ends of its range, a loud click and a very quiet one.
 #[test]
 fn no_effect_rests_before_its_sound_is_out() {
     // (a device, a rate, the controls set)
@@ -419,8 +420,11 @@ fn no_effect_rests_before_its_sound_is_out() {
             p.set_param(id, *v);
         }
         p.prepare(*sr, 64, 2);
-        let lost = lost(p.as_mut(), *sr);
-        (lost > 1e-4).then(|| format!("{kind} at {sr} {set:?}: {lost} never came out"))
+        [1.0, 1e-4].into_iter().find_map(|level| {
+            p.reset();
+            let lost = lost(p.as_mut(), *sr, level);
+            (lost > (level * 1e-4).max(5e-6)).then(|| format!("{kind} at {sr} {set:?}: {lost} of a click of {level} never came out"))
+        })
     })
     .into_iter()
     .flatten()
@@ -457,14 +461,14 @@ fn on_a_track(kind: &str, sr: f32, set: &[(&str, f32)], x: &[f32], edit: impl Fn
     out
 }
 
-/// The three of #1368 on a track, played by the engine: a click's later sound comes out, and none of
-/// it under the next click a second later.
+/// The three of #1368 on a track, played by the engine: a click's later sound comes out - for the Far
+/// microphone a very quiet click's (#1418) - and none of it under the next click a second later.
 #[test]
 fn a_late_repeat_is_heard_on_a_track() {
-    for (kind, sr, set) in [("auto_filter", 48_000.0, &[("type", 6.0), ("freq", 50.0), ("res", 90.0)][..]), ("pitch_correct", 48_000.0, &[("shift", 7.0)][..]), ("speaker_cab", 96_000.0, &[("mic", 2.0), ("mix", 100.0)][..])] {
+    for (kind, sr, level, set) in [("auto_filter", 48_000.0, 1.0, &[("type", 6.0), ("freq", 50.0), ("res", 90.0)][..]), ("pitch_correct", 48_000.0, 1.0, &[("shift", 7.0)][..]), ("speaker_cab", 96_000.0, 1e-4, &[("mic", 2.0), ("mix", 100.0)][..])] {
         let mut x = vec![0.0; sr as usize * 2];
         for k in [0, sr as usize] {
-            x[k + 64] = 1.0;
+            x[k + 64] = level;
         }
         let out = on_a_track(kind, sr, set, &x, |_| {});
         // the same clicks through the device alone, never rested

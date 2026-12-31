@@ -47,6 +47,8 @@ struct DevRt {
     /// Its code panicked: switched off from then on (silent for an instrument, passed through
     /// for an effect) until it is made again - not run, and panicking, every block
     faulted: bool,
+    /// It gave a sample that is no number: silenced, and the device reset (`not_a_number_out`)
+    bad_out: bool,
     /// Its retry (switching it off) failed too: not tried again until it is switched on and off
     retry_failed: bool,
     /// Delay Compensation inside a drum kit whose pads have effects: lines for the plain pads,
@@ -5986,6 +5988,35 @@ pub(crate) fn faults(rt: &Rt) -> (Vec<String>, usize) {
     (out, panics)
 }
 
+/// What went wrong while `rt` played `song`: each device switched off after a crash or silenced for
+/// numbers that are none (`all`: those too), by its name and its track's, and each track that crashed.
+/// A render nobody hears being made says it with this: its part is missing from the file (#1486,
+/// #1487).
+fn render_troubles(rt: &Rt, song: &Song, all: bool) -> Vec<String> {
+    fn walk(ds: &[DevRt], song: &Song, track: &str, all: bool, out: &mut Vec<String>) {
+        for d in ds {
+            let name = || song.find_device(d.uid).map_or_else(|| d.kind.clone(), |x| x.display_name());
+            if d.faulted {
+                out.push(format!("{} on {track} crashed, and its part is missing from there on", name()));
+            } else if d.bad_out && all {
+                out.push(format!("{} on {track} gave broken sound, silenced where it did", name()));
+            }
+            for c in d.chains.iter().chain(d.returns.iter()) {
+                walk(&c.devs, song, track, all, out);
+            }
+        }
+    }
+    let mut out = vec![];
+    for t in song.all_tracks() {
+        let Some(tr) = rt.tracks.get(&t.uid) else { continue };
+        walk(&tr.devs, song, &t.name, all, &mut out);
+        if tr.panics > 0 {
+            out.push(format!("{} crashed: parts of it are missing", t.name));
+        }
+    }
+    out
+}
+
 /// Every device the engine has (in racks' and kits' chains too): its kind and whether it runs
 /// Hi-Quality, by id.
 fn device_ids(rt: &Rt) -> HashMap<u64, (String, bool)> {
@@ -6269,7 +6300,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 128 } else { 0 }), retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
                         if crate::plugins::is_hosted(&d.kind) {
                             dr.rest = vec![(0.0, None); dr.plugin.info().params.len()];
                         }
@@ -6885,6 +6916,7 @@ fn not_a_number_out(d: &mut DevRt, buf: &mut [Vec<f32>], n: usize) {
         }
     }
     if bad {
+        d.bad_out = true;
         let p = &mut d.plugin;
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.reset())).is_err() {
             d.faulted = true;
@@ -8104,14 +8136,31 @@ impl Default for ExportOpts {
     }
 }
 
-/// Renders the arrangement offline with the given options. Returns (seconds, peak dB).
-pub fn export_with(song: &Song, path: &str, o: &ExportOpts) -> Result<(f64, f32), String> {
+/// An export that was written.
+#[derive(Clone, Debug, Default)]
+pub struct Exported {
+    pub secs: f64,
+    /// In dB
+    pub peak: f32,
+    /// What isn't right in the file, for the person: a device crashed, or gave broken sound.
+    pub trouble: Vec<String>,
+}
+
+impl Exported {
+    /// `said`, and what isn't right in the file.
+    pub fn say(&self, said: &str) -> String {
+        if self.trouble.is_empty() { said.into() } else { format!("{said} - but not all of it is right: {}", self.trouble.join("; ")) }
+    }
+}
+
+/// Renders the arrangement offline with the given options.
+pub fn export_with(song: &Song, path: &str, o: &ExportOpts) -> Result<Exported, String> {
     export_by(song, path, o, None)
 }
 
 /// `export_with`, given up (an error, no file) once `deadline` passes - for a render nobody waits
 /// for any more (an assistant's export past its answer time).
-pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::time::Instant>) -> Result<(f64, f32), String> {
+pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::time::Instant>) -> Result<Exported, String> {
     // (an MP3 is made at 44.1 or 48 kHz: 88.2 and 96 kHz give those)
     let sr = o.format.rate_for(o.sr);
     let mut rt = Rt::new_offline(song, sr as f32);
@@ -8137,6 +8186,13 @@ pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::
     // Main Out 5.1: a six-channel file (an MP3 gets the stereo fold-down)
     let nch = if song.surround && o.format != ExportFormat::Mp3 { 6 } else { 2 };
     let mut data = render_until(&mut rt, end, total, nch, deadline)?;
+    let mut trouble = render_troubles(&rt, &s, true);
+    // (what the mix itself made of too loud a sound: `max` passes over a NaN, and a file full of
+    // them said it was fine - #1486)
+    let bad = data.iter_mut().filter(|v| !v.is_finite()).map(|v| *v = 0.0).count();
+    if bad > 0 {
+        trouble.push(format!("{bad} samples of the mix were broken, and are silent"));
+    }
     let peak = data.iter().fold(0f32, |m, v| m.max(v.abs()));
     if o.normalize && peak > 1e-6 {
         let g = 0.989 / peak;
@@ -8150,7 +8206,7 @@ pub fn export_by(song: &Song, path: &str, o: &ExportOpts, deadline: Option<std::
         ExportFormat::Mp3 => write_mp3(&data, path, sr, o.kbps),
         f => write_other(f, &data, nch, path, sr, o.bits, o.kbps),
     }?;
-    Ok((total as f64 / sr as f64, soundcraft_dsp::gain_to_db(peak)))
+    Ok(Exported { secs: total as f64 / sr as f64, peak: soundcraft_dsp::gain_to_db(peak), trouble })
 }
 
 /// Plays `rt` (already started) for `total` frames of `nch` channels (2, or 6 for Main Out 5.1):
@@ -8321,6 +8377,12 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
     let tail = 2.0 * sr as f64;
     let total = (crate::model::secs_between(&s, 0.0, end) * sr as f64 + tail) as usize;
     let data = render_until(&mut rt, end, total, 2, None)?;
+    // (Freeze, Bounce and Consolidate put it in the place of what it is made from: with a device's
+    // part missing, that was lost without a word. Switched off, it isn't in the render - #1487)
+    let trouble = render_troubles(&rt, &s, false);
+    if !trouble.is_empty() {
+        return Err(format!("Not rendered: {} - switch it off to go on without it", trouble.join("; ")));
+    }
     // (the tail's beats at the tempo where the song ends)
     let beats = end + 2.0 * crate::model::tempo_at(&s, end).unwrap_or(s.tempo) / 60.0;
     Ok((data, beats))
@@ -11394,7 +11456,7 @@ mod export_tests {
         let dir = crate::test_dir::TestDir::new("export-loop-end");
         let path = dir.join("loop.wav");
         // (4 beats at 120 BPM and 44.1 kHz is 88,200 frames: 86 blocks and a bit)
-        let (_, peak_db) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, range: ExportRange::Loop, tail_secs: 1.0, ..Default::default() }).expect("export");
+        let Exported { peak: peak_db, .. } = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, range: ExportRange::Loop, tail_secs: 1.0, ..Default::default() }).expect("export");
         assert!(peak_db < -90.0, "the note on the loop end is heard: {peak_db} dB");
     }
 
@@ -11404,7 +11466,7 @@ mod export_tests {
         let song = Song::empty();
         let dir = crate::test_dir::TestDir::new("export-flac");
         let path = dir.join("out.flac");
-        let (secs, _) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, format: ExportFormat::Flac, ..Default::default() }).expect("flac export");
+        let Exported { secs, .. } = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 44_100, format: ExportFormat::Flac, ..Default::default() }).expect("flac export");
         let data = crate::model::load_audio(&path.to_string_lossy()).expect("flac reads back");
         assert_eq!(data.sr, 44_100.0);
         assert!((data.seconds() - secs).abs() < 0.1, "flac length {} vs reported {secs}", data.seconds());
@@ -11423,7 +11485,7 @@ mod export_tests {
         song.tracks[t].arrangement.push(crate::model::ArrClip::new(0.0, 4.0, c));
         let dir = crate::test_dir::TestDir::new("export-mp3");
         let path = dir.join("out.mp3");
-        let (secs, _) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 96_000, format: ExportFormat::Mp3, kbps: 256, ..Default::default() }).expect("mp3 export");
+        let Exported { secs, .. } = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 96_000, format: ExportFormat::Mp3, kbps: 256, ..Default::default() }).expect("mp3 export");
         let data = crate::model::load_audio(&path.to_string_lossy()).expect("mp3 reads back");
         assert_eq!(data.sr, 48_000.0, "96 kHz asked: made at 48");
         assert!((data.seconds() - secs).abs() < 0.1, "mp3 length {} vs reported {secs}", data.seconds());
@@ -11446,7 +11508,7 @@ mod export_tests {
         for f in ExportFormat::ALL {
             assert_eq!(ExportFormat::from_key(f.key()), Some(f));
             let path = dir.join(format!("out-{}.{}", f.key(), f.ext()));
-            let (secs, _) = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 48_000, bits: 24, format: f, kbps: 192, ..Default::default() }).unwrap_or_else(|e| panic!("{f:?}: {e}"));
+            let Exported { secs, .. } = export_with(&song, &path.to_string_lossy(), &ExportOpts { sr: 48_000, bits: 24, format: f, kbps: 192, ..Default::default() }).unwrap_or_else(|e| panic!("{f:?}: {e}"));
             let data = crate::model::load_audio(&path.to_string_lossy()).unwrap_or_else(|e| panic!("{f:?} reads back: {e}"));
             assert_eq!(data.sr, 48_000.0, "{f:?}");
             assert!((data.seconds() - secs).abs() < 0.1, "{f:?}: length {} vs {secs}", data.seconds());
@@ -12012,7 +12074,7 @@ mod export_range_tests {
         let dir = crate::test_dir::TestDir::new("export-loop");
         let p = dir.join("loop.wav");
         let o = ExportOpts { range: ExportRange::Loop, tail_secs: 0.0, ..Default::default() };
-        let (_, peak) = export_with(&s, &p.to_string_lossy(), &o).unwrap();
+        let Exported { peak, .. } = export_with(&s, &p.to_string_lossy(), &o).unwrap();
         assert!(peak > -40.0, "the held note sounds in the loop's export: peak {peak} dB");
     }
 
@@ -14240,8 +14302,8 @@ mod tempo_lane_render_tests {
         let s = slowing_song();
         let td = crate::test_dir::TestDir::new("stem-lane");
         let opts = ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.0, ..Default::default() };
-        let (main, _) = export_by(&s, &td.join("main.wav").to_string_lossy(), &opts, None).expect("the mix");
-        let (stem, _) = export_by(&stem_song(&s, 0), &td.join("stem.wav").to_string_lossy(), &opts, None).expect("the stem");
+        let main = export_by(&s, &td.join("main.wav").to_string_lossy(), &opts, None).expect("the mix").secs;
+        let stem = export_by(&stem_song(&s, 0), &td.join("stem.wav").to_string_lossy(), &opts, None).expect("the stem").secs;
         assert!((stem - main).abs() < 0.05, "the stem lasts as long as the mix: {stem} s against {main} s");
     }
 
@@ -14252,7 +14314,7 @@ mod tempo_lane_render_tests {
         let dir = crate::test_dir::TestDir::new("lane");
         let path = dir.join("x.wav");
         let opts = ExportOpts { sr: 48_000, bits: 32, tail_secs: 0.0, ..Default::default() };
-        let (secs, _) = export_by(&s, &path.to_string_lossy(), &opts, None).expect("exports");
+        let secs = export_by(&s, &path.to_string_lossy(), &opts, None).expect("exports").secs;
         assert!((secs - 8.0).abs() < 0.05, "the whole song: {secs} s");
         let (data, beats) = render_track(&s, 0, 48_000).expect("renders");
         assert!((data.len() as f64 / 2.0 / 48_000.0 - 10.0).abs() < 0.05, "8 s and the 2 s tail: {}", data.len() / 2);

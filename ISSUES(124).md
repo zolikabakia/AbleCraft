@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1368 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 111 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 114 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 12 | Nothing to verify yet |
+| Open, not fixed (here) | 9 | Nothing to verify yet |
 | Numbered findings | 1492 | 1368 fully verified (91 %) |
 
 Separately:
@@ -344,11 +344,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1450 | Instruments and effects | Low | With all 32 Drum Sampler Kit voices sounding, a new hit can cut off one that has only just started, while older tails ring on | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
 | 1451 | Instruments and effects | Low | The Drum Sampler Kit ignores All Sound Off (CC 120) and All Notes Off (CC 123) | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
 | 1453 | Instruments and effects | Low | Multi Drive's Rectify shape makes a thump whenever the effect starts, even with nothing coming in | Fixed, not yet verified | 2026-12-31 04:18 | 2026-12-31 05:25 |  |
-| 1486 | Tests and startup | Medium | The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed | Open | 2026-12-31 04:25 |  |  |
-| 1487 | Tests and startup | Medium | `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file | Open | 2026-12-31 04:25 |  |  |
+| 1486 | Tests and startup | Medium | The stress test reports "No problems" for an export full of NaN or infinite samples, or one whose device crashed | Fixed, not yet verified | 2026-12-31 04:25 | 2026-12-31 05:56 |  |
+| 1487 | Tests and startup | Medium | `ablecraft --export` says "exported ..." and ends with code 0 when a device crashed during the render and its part is missing from the file | Fixed, not yet verified | 2026-12-31 04:25 | 2026-12-31 05:56 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1418 | Tests and startup | Low | The two tests of #1368 say they show the Speaker Cabinet's Far microphone losing its bounce at 96 kHz, but both pass with its tail_samples taken out: the filters ring past the bounce, so the effect was never rested early for any sound one can hear | Open | 2026-12-31 03:53 |  |  |
+| 1418 | Tests and startup | Low | The two tests of #1368 say they show the Speaker Cabinet's Far microphone losing its bounce at 96 kHz, but both pass with its tail_samples taken out: the filters ring past the bounce, so the effect was never rested early for any sound one can hear | Fixed, not yet verified | 2026-12-31 03:53 | 2026-12-31 05:56 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |

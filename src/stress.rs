@@ -657,6 +657,10 @@ fn torture_play(rt: &mut Rt, s: &Song, d: &mut Dice, out: &mut TortureResult, bl
     Ok(())
 }
 
+/// The loudest an export of the stress test may be, in dB: its piles of effects with their controls
+/// anywhere are loud, but not this loud.
+const LOUDEST_DB: f32 = 120.0;
+
 /// One export of `s` on a thread of its own: a random format, the loop or a short whole Set,
 /// sometimes a stem. The file must be there and hold more than its header.
 fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64, live: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> std::thread::JoinHandle<Result<u64, String>> {
@@ -694,9 +698,11 @@ fn torture_export(s: Song, dir: std::path::PathBuf, k: usize, pick: u64, live: s
         }
         let path = dir.join(format!("export-{k}.{}", format.ext()));
         let p = path.to_string_lossy().to_string();
-        let (secs, peak) = crate::engine::export_with(&s, &p, &o).map_err(|e| format!("export {k} ({format:?}): {e}"))?;
-        if !secs.is_finite() || secs <= 0.0 || peak.is_nan() {
-            return Err(format!("export {k} ({format:?}): {secs} s, peak {peak} dB"));
+        let x = crate::engine::export_with(&s, &p, &o).map_err(|e| format!("export {k} ({format:?}): {e}"))?;
+        // (a device that crashed or gave broken numbers, and a peak no Set comes near: the peak was
+        // asked only whether it is NaN, which it never is - #1486)
+        if !x.secs.is_finite() || x.secs <= 0.0 || !x.peak.is_finite() || x.peak > LOUDEST_DB || !x.trouble.is_empty() {
+            return Err(format!("export {k} ({format:?}): {} s, peak {} dB; {}", x.secs, x.peak, x.trouble.join("; ")));
         }
         let bytes = std::fs::metadata(&path).map(|m| m.len()).map_err(|e| format!("export {k} ({format:?}): no file: {e}"))?;
         if bytes < 128 {
@@ -1120,6 +1126,35 @@ mod tests {
         for k in ["remove a device", "move a device to another track", "take an effect out"] {
             assert!(seen.contains(k), "the runs tried \"{k}\": {seen:?}");
         }
+    }
+
+    /// An export of the stress test whose device crashes, gives sound that is no number, or is louder
+    /// than anything can be, is a problem found: it said none (#1486).
+    #[test]
+    fn a_broken_export_is_a_problem() {
+        use crate::plugins::stand_in;
+        stand_in::register();
+        let dir = crate::test_dir::TestDir::new("stress-1486");
+        let export = |state: &[u8], gain: f32, volume_db: f32| {
+            let mut s = Song::empty();
+            let t = s.add_track(TrackKind::Audio, 0);
+            let mut c = Clip::midi("tone", [0, 0, 0], 4.0);
+            c.audio = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![gain; 96_000]]))) });
+            s.tracks[t].arrangement.push(ArrClip::new(0.0, 4.0, c));
+            let mut d = s.device("stereo_utility").unwrap();
+            (d.kind, d.state) = (stand_in::ID.into(), Some(state.to_vec()));
+            s.tracks[t].devices = if state.is_empty() { vec![] } else { vec![d] };
+            s.tracks[t].volume_db = volume_db;
+            // (pick 1: FLAC at 44.1 kHz, not a stem)
+            torture_export(s, dir.to_path_buf(), 0, 1, Default::default()).join().unwrap()
+        };
+        assert!(export(b"plays", 0.2, 0.0).is_ok());
+        assert!(export(stand_in::BREAKS, 0.2, 0.0).is_err_and(|e| e.contains("crashed")));
+        assert!(export(stand_in::NO_NUMBER, 0.2, 0.0).is_err_and(|e| e.contains("broken sound")));
+        assert!(export(b"plays", 1e9, 0.0).is_err_and(|e| e.contains("peak 1")), "180 dB");
+        // (past any number in the mix itself: no device)
+        let e = export(b"", f32::MAX, 6.0).unwrap_err();
+        assert!(e.contains("samples of the mix were broken"), "{e}");
     }
 
     /// A torture round that fails returns only after every export it started has ended, so no

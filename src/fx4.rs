@@ -741,6 +741,11 @@ impl Plugin for Vocoder {
         self.env = [0.0; VOC_BANDS];
         self.an.iter_mut().chain(self.syn.iter_mut()).for_each(Biquad::reset);
     }
+    /// A quiet sound opens the bands over the envelopes' attack, and the carrier may be near 0 then: a
+    /// cycle of the lowest one, or the effect was rested before it was heard (#1418).
+    fn tail_samples(&self) -> usize {
+        (self.sr * 0.03) as usize
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         if nc == 0 {

@@ -395,6 +395,56 @@ fn a_long_message_stays_in_the_window() {
     }
 }
 
+/// Export Audio, its stems and an assistant's export name the device that crashed in the render; Freeze
+/// and Bounce, which put theirs in the place of the clips, leave the track as it was (#1487).
+#[test]
+fn a_render_says_which_device_crashed() {
+    use crate::plugins::stand_in;
+    stand_in::register();
+    let dir = crate::test_dir::TestDir::new("crash-1487");
+    let mut app = app();
+    app.path = Some(dir.join("Set.ablecraft"));
+    let tone = crate::model::AudioData::new(48_000.0, vec![vec![0.2; 48_000]]);
+    let mut c = clip("tone", 2.0, false);
+    c.notes.clear();
+    c.audio = Some(AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(tone)) });
+    let t = app.song.add_track(TrackKind::Audio, 0);
+    app.song.tracks[t].name = "Strings".into();
+    app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 2.0, c.clone())];
+    app.song.tracks[t].slots[0] = Some(c);
+    // (inside a rack)
+    let mut d = app.song.device("stereo_utility").unwrap();
+    (d.kind, d.state) = (stand_in::ID.into(), Some(stand_in::BREAKS.to_vec()));
+    let mut rack = app.song.device("rack").unwrap();
+    rack.chains = vec![Chain { name: "One".into(), devices: vec![d], ..Default::default() }];
+    app.song.tracks[t].devices = vec![rack];
+    app.changed();
+    app.finish_edit();
+    let named = |app: &App, what: &str| assert!(app.status.contains("on Strings crashed"), "{what}: {}", app.status);
+    app.export_to(&dir.join("mix.wav"));
+    named(&app, "the mix");
+    assert!(app.status.starts_with("Exported") && dir.join("mix.wav").is_file(), "{}", app.status);
+    app.export_stems_to(dir.to_path_buf(), "wav");
+    named(&app, "the stems");
+    assert!(app.status.starts_with("Exported") && app.status.matches("crashed").count() == 1, "{}", app.status);
+    let job = crate::mcp::ExportJob { path: dir.join("theirs.wav"), opts: Default::default() };
+    assert!(job.run(&app.song).unwrap().contains("on Strings crashed"));
+    let was = app.song.clone();
+    app.sel.set_track(TrackRef::Track(t));
+    app.freeze_track(t, true);
+    named(&app, "Freeze");
+    assert!(app.song.tracks[t].frozen.is_none() && app.song.tracks[t].arrangement == was.tracks[t].arrangement, "as it was");
+    let e = app.bounce_piece(t, &was.tracks[t].arrangement[0].clone()).unwrap_err();
+    assert!(e.contains("on Strings crashed"), "{e}");
+    // (switched off, it goes on without it)
+    app.song.tracks[t].devices[0].chains[0].devices[0].on = false;
+    app.changed();
+    app.finish_edit();
+    app.export_to(&dir.join("mix.wav"));
+    assert!(!app.status.contains("crashed"), "{}", app.status);
+    assert!(app.bounce_piece(t, &was.tracks[t].arrangement[0].clone()).is_ok());
+}
+
 /// In every theme, the words on a rack's missing plug-in read on their ground (#1480).
 #[test]
 fn a_missing_plug_in_is_named_readably() {
