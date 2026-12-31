@@ -649,7 +649,7 @@ impl App {
                                 let d = self.sample_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_else(|| "none".into());
                                 ui.label(egui::RichText::new(d).color(DIM()));
                                 if crate::craftdlg::button(ui, "Change...") {
-                                    self.ask_file(craft_dialogs::FileDialog::folder(), |app, _, d| {
+                                    self.ask_file_any_set(craft_dialogs::FileDialog::folder(), |app, _, d| {
                                         app.prefs.sample_dir = Some(d.to_string_lossy().into());
                                         app.set_sample_dir(d);
                                         app.prefs.save();
@@ -694,7 +694,7 @@ impl App {
                                 changed = true;
                             }
                             if let Some(k) = pick_location {
-                                self.ask_file(craft_dialogs::FileDialog::folder(), move |app, _, d| {
+                                self.ask_file_any_set(craft_dialogs::FileDialog::folder(), move |app, _, d| {
                                     let chosen = Some(d.to_string_lossy().into());
                                     match k {
                                         0 => app.prefs.core_library_dir = chosen,
@@ -736,7 +736,7 @@ impl App {
                                 changed = true;
                             }
                             if crate::craftdlg::button(ui, "Add Folder...") {
-                                self.ask_file(craft_dialogs::FileDialog::folder(), |app, _, d| {
+                                self.ask_file_any_set(craft_dialogs::FileDialog::folder(), |app, _, d| {
                                     let s = d.to_string_lossy().to_string();
                                     if !app.prefs.places.contains(&s) {
                                         app.prefs.places.push(s);
@@ -838,7 +838,7 @@ impl App {
                             }
                             if crate::craftdlg::button(ui, "Add Folder...") {
                                 // (a new folder is scanned once it is chosen, as Rescan does)
-                                self.ask_file(craft_dialogs::FileDialog::folder(), |app, _, d| {
+                                self.ask_file_any_set(craft_dialogs::FileDialog::folder(), |app, _, d| {
                                     let s = d.to_string_lossy().to_string();
                                     if !app.prefs.plugin_dirs.contains(&s) {
                                         app.prefs.plugin_dirs.push(s);

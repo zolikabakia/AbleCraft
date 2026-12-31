@@ -73,6 +73,26 @@ Written 2026-12-17; updated 2026-12-30 (cycle 14: its fixes only a try-out can s
 |---|---|---|
 | 1170 | Pop out the Script window, copy some text elsewhere, click in the editor and press Ctrl+V; then select it and press Ctrl+C and Ctrl+X. | The text goes in, is copied, and is cut. |
 
+## With real files of the original's
+
+The tests are made of text in the two ways its files are believed to keep these things; a real file
+shows which it is.
+
+| # | Do this | It passes when |
+|---|---|---|
+| 1344 | Open a Live Set whose instrument rack has a key split and velocity layers. | Each chain plays on its own keys and velocities, as in Live. |
+| 1345 | Drag a rack preset (`.adg`) with two or more chains onto a track. | The rack has every chain, with its devices and level. |
+| 1346 | Drag a drum rack preset with a Simpler loaded from a preset, and a pad with only a synth. | Each pad has its own sample; the synth's pad is empty, and no `.adv` is said to be missing. |
+| 1347 | Open a Live Set with a Sampler that has many samples (a piano, say). | Every key plays its own sample, the loops hold without a click, and quiet and loud notes differ. |
+| 1348 | Open a Live Set, and drag a drum rack preset, with pads turned down, panned, muted and in a choke group. | The pads have those levels, pans, mutes and choke groups. |
+| 1358 | Drag a single device's preset (`.adv`), an effect and an instrument, onto a track. | The device comes in with its settings; one AbleCraft has no version of is named. |
+
+## With AbleCraft behind another window (Windows)
+
+| # | Do this | It passes when |
+|---|---|---|
+| 1356 | Start AbleCraft, put an Explorer window over it and double-click a Set there. | AbleCraft comes to the front with the Set; its taskbar button doesn't just flash. |
+
 ## On Linux
 
 | # | Do this | It passes when |

@@ -22,11 +22,28 @@ pub fn queue(ctx: &egui::Context) -> Dialogs<Then> {
     Dialogs::new(craft_dialogs::Wake::new(move || ctx.request_repaint()))
 }
 
+/// What to do with a list of paths where one was asked for: `then` with the first.
+fn first_of(then: impl FnOnce(&mut App, &egui::Context, PathBuf) + 'static) -> impl FnOnce(&mut App, &egui::Context, Vec<PathBuf>) + 'static {
+    move |app, ctx, paths| {
+        if let Some(p) = paths.into_iter().next() {
+            then(app, ctx, p);
+        }
+    }
+}
+
 impl App {
-    /// Asks for files with `dialog`; `then` runs with the paths once they are chosen.
+    /// Asks for files with `dialog`; `then` runs with the paths once they are chosen - unless another
+    /// Set was opened meanwhile, whose tracks and devices can have the ids of this one's (#1359).
     #[track_caller]
     pub(crate) fn ask_files(&mut self, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, Vec<PathBuf>) + 'static) {
-        self.ask_files_for(0, dialog, then);
+        self.ask_files_for(0, false, dialog, then);
+    }
+
+    /// Asks for one file or folder that isn't for the Set (a preference, a Set to open, a file made
+    /// of what is already in hand): `then` runs with it whatever Set is open by then.
+    #[track_caller]
+    pub(crate) fn ask_file_any_set(&mut self, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, PathBuf) + 'static) {
+        self.ask_files_for(0, true, dialog, first_of(then));
     }
 
     /// ask_files for the thing `who` (a device's id; 0 for none). One request per place in the
@@ -34,7 +51,7 @@ impl App {
     /// then paint) never queues the same dialog twice, while a different dialog asked for in
     /// the same frame (a key and a click, two devices' Load buttons) is still queued (#509).
     #[track_caller]
-    fn ask_files_for(&mut self, who: u64, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, Vec<PathBuf>) + 'static) {
+    fn ask_files_for(&mut self, who: u64, any_set: bool, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, Vec<PathBuf>) + 'static) {
         type Asked = (u64, Vec<(&'static std::panic::Location<'static>, u64)>);
         thread_local!(static ASKED: std::cell::RefCell<Asked> = const { std::cell::RefCell::new((u64::MAX, Vec::new())) });
         let key = (std::panic::Location::caller(), who);
@@ -52,7 +69,14 @@ impl App {
         if again {
             return;
         }
-        self.dialogs.ask(dialog, Box::new(then));
+        let asked_in = self.set_gen;
+        self.dialogs.ask(dialog, Box::new(move |app, ctx, paths| {
+            if any_set || app.set_gen == asked_in {
+                then(app, ctx, paths);
+            } else {
+                app.notify("Another Set was opened while the file dialog was: nothing was done with the choice");
+            }
+        }));
     }
 
     /// Asks for one file or folder; `then` runs with it.
@@ -64,11 +88,7 @@ impl App {
     /// ask_file for the thing `who` (see ask_files_for).
     #[track_caller]
     fn ask_file_for(&mut self, who: u64, dialog: FileDialog, then: impl FnOnce(&mut App, &egui::Context, PathBuf) + 'static) {
-        self.ask_files_for(who, dialog, move |app, ctx, paths| {
-            if let Some(p) = paths.into_iter().next() {
-                then(app, ctx, p);
-            }
-        });
+        self.ask_files_for(who, false, dialog, first_of(then));
     }
 
     /// Changes the device with id `uid` (wherever it is in the Set) and marks the Set changed.
@@ -106,6 +126,12 @@ impl App {
     /// Each frame: the answers that came in run, then a queued dialog shows (with the window as
     /// its parent).
     pub(crate) fn file_dialogs_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        self.file_dialog_answers(ctx);
+        self.dialogs.show_pending(Some(frame));
+    }
+
+    /// Runs what was to be done with each answer that came in.
+    pub(crate) fn file_dialog_answers(&mut self, ctx: &egui::Context) {
         for (then, answer) in self.dialogs.take_answers() {
             match answer {
                 Answer::Paths(paths) => then(self, ctx, paths),
@@ -114,7 +140,6 @@ impl App {
                 Answer::Cancelled | Answer::Message(_) => {}
             }
         }
-        self.dialogs.show_pending(Some(frame));
     }
 
     /// Whether a file dialog is open or waiting to show.

@@ -2,8 +2,8 @@
 //! carries over: tempo and time signature, the tracks (MIDI, audio, group, return) with their
 //! names, colours, volume, pan, mute and sends, the scenes, every session and arrangement
 //! clip (MIDI notes with velocity and chance; audio clips with their sample, warp tempo and
-//! loop), drum racks (their pads' samples), Simpler/Sampler samples, and the devices AbleCraft
-//! has a counterpart for. Devices without one are listed in the returned notes, so the person
+//! loop), drum racks (their pads' samples, levels and effects), racks with their chains' zones and
+//! levels, Simpler/Sampler samples with their zones, and the devices AbleCraft has a counterpart for. Devices without one are listed in the returned notes, so the person
 //! knows what to replace. The program itself is never read or run: only the Set file the
 //! person opens.
 
@@ -363,7 +363,23 @@ pub fn load_preset_device(path: &Path, song: &mut Song) -> Result<(Option<Device
     parse_preset_device(&text, dir, &places, true, song)
 }
 
-/// Whether a preset file holds an audio effect rack (it can go on audio tracks and groups too).
+/// The element of the device a preset holds: right under the root, as a device's own preset
+/// (`.adv`) is believed to keep it (#1358); its rack; else the first device of a `Device`. With none
+/// of them, whatever the root holds, so its name can be said.
+fn preset_node<'a, 'i>(root: roxmltree::Node<'a, 'i>) -> Option<roxmltree::Node<'a, 'i>> {
+    let own = |n: &roxmltree::Node| {
+        let tag = n.tag_name().name();
+        RACKS.contains(&tag) || DEVICE_MAP.iter().any(|(k, _)| *k == tag) || matches!(tag, "PluginDevice" | "AuPluginDevice") || tag.starts_with("MxDevice")
+    };
+    root.children()
+        .find(own)
+        .or_else(|| root.descendants().find(|n| RACKS.contains(&n.tag_name().name()) || n.has_tag_name("DrumGroupDevice")))
+        .or_else(|| root.descendants().find(|n| n.has_tag_name("Device")).and_then(|d| d.children().find(|c| c.is_element())))
+        .or_else(|| root.children().find(|c| c.is_element() && !c.tag_name().name().ends_with("Preset")))
+}
+
+/// Whether a preset file holds an audio effect or a rack of them (it can go on audio tracks and
+/// groups too).
 /// Remembered per file: it is asked while something is dragged.
 pub fn preset_is_audio_effect(path: &Path) -> bool {
     thread_local! {
@@ -378,8 +394,13 @@ pub fn preset_is_audio_effect(path: &Path) -> bool {
         return v;
     }
     let v = crate::library::read_maybe_gz(path).is_ok_and(|t| {
-        let first = ["AudioEffectGroupDevice", "InstrumentGroupDevice", "MidiEffectGroupDevice", "DrumGroupDevice"].iter().filter_map(|tag| t.find(&format!("<{tag}")).map(|at| (at, *tag))).min();
-        first.is_some_and(|(_, tag)| tag == "AudioEffectGroupDevice")
+        let Ok(doc) = roxmltree::Document::parse(&t) else { return false };
+        // (a single effect's preset too, not only a rack's - #1358)
+        preset_node(doc.root_element()).is_some_and(|n| {
+            let tag = n.tag_name().name();
+            let kind = DEVICE_MAP.iter().find(|(k, _)| *k == tag).map(|(_, kind)| *kind);
+            tag == "AudioEffectGroupDevice" || kind.is_some_and(|k| !crate::fx::is_midi_fx(k) && Device::new(0, k).is_some_and(|d| !d.is_instrument()))
+        })
     });
     SEEN.with(|m| m.borrow_mut().insert(path.to_path_buf(), v));
     v
@@ -390,12 +411,7 @@ pub fn parse_preset_device(text: &str, dir: &Path, places: &[PathBuf], load: boo
     let cx = Ctx { dir, places, load };
     let doc = roxmltree::Document::parse(text).map_err(|e| format!("Not a preset file ({e})"))?;
     let mut notes = AlsNotes { skipped_devices: vec![], missing_samples: vec![], folded: vec![], auto_map: vec![] };
-    let root = doc.root_element();
-    // the preset's device: its rack, else the first device the file holds
-    let dn = root
-        .descendants()
-        .find(|n| n.is_element() && (RACKS.contains(&n.tag_name().name()) || n.has_tag_name("DrumGroupDevice")))
-        .or_else(|| root.descendants().find(|n| n.has_tag_name("Device")).and_then(|d| d.children().find(|c| c.is_element())));
+    let dn = preset_node(doc.root_element());
     let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
     if let Some(dn) = dn {
         read_device(dn, &mut holder, song, &cx, &mut notes, 0);
@@ -428,6 +444,11 @@ impl Ctx<'_> {
         }
         found
     }
+
+    /// `sample`, a missing one keeping its path, so Locate Missing Samples can find it later.
+    fn sample_or_path(&self, n: roxmltree::Node, notes: &mut AlsNotes) -> Option<AudioRef> {
+        self.sample(n, notes).or_else(|| crate::library::sample_paths(n).map(|(abs, rel)| AudioRef { path: abs.or(rel).unwrap_or_default(), data: None }))
+    }
 }
 
 fn child<'a, 'i>(n: roxmltree::Node<'a, 'i>, tag: &str) -> Option<roxmltree::Node<'a, 'i>> {
@@ -447,6 +468,78 @@ const MAX_SCENES: usize = 1_000;
 
 fn num(n: roxmltree::Node, tag: &str) -> Option<f64> {
     val(n, tag).and_then(fin::<f64>)
+}
+
+/// A `<Tag><Min Value=".."/><Max Value=".."/></Tag>` range of keys, velocities or selector values,
+/// held to MIDI's 0..127.
+fn midi_range(n: roxmltree::Node, tag: &str) -> Option<(u8, u8)> {
+    let r = child(n, tag)?;
+    let at = |tag: &str| num(r, tag).map(|v| v.clamp(0.0, 127.0) as u8);
+    Some((at("Min")?, at("Max")?))
+}
+
+/// The chains of rack `dn`: inside it, as a Set keeps them, or beside it, as a preset is believed
+/// to (it came in as a rack with no chains, without a word - #1345).
+fn rack_branches<'a, 'i>(dn: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 'i>> {
+    let of = |n: Option<roxmltree::Node<'a, 'i>>| n.map(|b| b.children().filter(|c| c.is_element()).collect::<Vec<_>>()).filter(|v| !v.is_empty());
+    of(child(dn, "Branches")).or_else(|| of(crate::library::branches_beside(dn))).unwrap_or_default()
+}
+
+/// The devices of chain `b`: its own device list in a Set (not one inside a device further down), a
+/// `DevicePresets` with a preset for each in a preset.
+fn branch_devices<'a, 'i>(b: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 'i>> {
+    let list = child(b, "DeviceChain").and_then(|dc| dc.descendants().find(|d| d.has_tag_name("Devices")));
+    let own: Vec<_> = list.map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
+    if !own.is_empty() {
+        return own;
+    }
+    let presets = child(b, "DevicePresets").map(|p| p.children()).into_iter().flatten();
+    presets.filter_map(|p| child(p, "Device")).filter_map(|d| d.children().find(|c| c.is_element())).collect()
+}
+
+/// Chain `b`'s mixer: its own in a Set, inside its `MixerPreset` in a preset.
+fn branch_mixer<'a, 'i>(b: roxmltree::Node<'a, 'i>) -> Option<roxmltree::Node<'a, 'i>> {
+    child(b, "MixerDevice").or_else(|| child(b, "MixerPreset")?.descendants().find(|d| d.is_element() && d.tag_name().name().ends_with("MixerDevice")))
+}
+
+/// Chain `b`'s name, or `other`.
+fn branch_name(b: roxmltree::Node, other: &str) -> String {
+    let name = child(b, "Name").and_then(|n| val(n, "EffectiveName").or_else(|| n.attribute("Value"))).filter(|v| !v.is_empty());
+    short_name(name.unwrap_or(other))
+}
+
+/// The parts of a Sampler (or Simpler) at `dn` that have a sample.
+fn sample_parts<'a, 'i>(dn: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 'i>> {
+    dn.descendants().filter(|x| x.has_tag_name("MultiSamplePart") && x.descendants().any(|d| d.has_tag_name("SampleRef"))).collect()
+}
+
+/// Part `p` of a Sampler as a zone playing `sample`: its keys, velocities, root, tuning, level, pan
+/// and the stretch of the sample it plays and loops.
+fn sample_zone(p: roxmltree::Node, sample: AudioRef) -> Zone {
+    let mut z = Zone::whole(sample, num(p, "RootKey").unwrap_or(60.0).clamp(0.0, 127.0) as u8);
+    if let Some((lo, hi)) = midi_range(p, "KeyRange") {
+        (z.key_lo, z.key_hi) = (lo, hi);
+    }
+    if let Some((lo, hi)) = midi_range(p, "VelocityRange") {
+        (z.vel_lo, z.vel_hi) = (lo.max(1), hi.max(1));
+    }
+    let of = |tag: &str, or: f64| num(p, tag).unwrap_or(or) as f32;
+    z.tune = of("Detune", 0.0).clamp(-100.0, 100.0);
+    z.track = of("TuneScale", 100.0).clamp(-1200.0, 1200.0);
+    z.gain_db = live_gain_db(of("Volume", 1.0));
+    z.pan = of("Panorama", 0.0).clamp(-1.0, 1.0);
+    let frames = |n: Option<roxmltree::Node>, tag: &str| n.and_then(|n| num(n, tag)).unwrap_or(0.0).clamp(0.0, 1e12) as usize;
+    (z.start, z.end) = (frames(Some(p), "SampleStart"), frames(Some(p), "SampleEnd"));
+    // (its sustain loop, forward or back and forth, in frames of the file)
+    let sus = child(p, "SustainLoop");
+    let (from, to) = (frames(sus, "Start"), frames(sus, "End"));
+    if sus.and_then(|l| num(l, "Mode")).is_some_and(|m| m == 1.0 || m == 2.0) && to > from {
+        (z.looped, z.loop_start, z.end) = (true, from.saturating_sub(z.start), to);
+    }
+    if z.end <= z.start {
+        z.end = 0;
+    }
+    z
 }
 
 /// A number from the file - only a finite one: Rust's parser takes "NaN" and "inf", and a NaN
@@ -787,37 +880,31 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         }
         let mut chains = vec![];
         let mut maps = vec![];
-        for b in child(dn, "Branches").map(|b| b.children().filter(|c| c.is_element()).collect::<Vec<_>>()).unwrap_or_default() {
+        for b in rack_branches(dn) {
             let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
-            // the chain's own device list (not one inside a device further down)
-            if let Some(list) = child(b, "DeviceChain").and_then(|dc| dc.descendants().find(|d| d.has_tag_name("Devices"))) {
-                for inner in list.children().filter(|c| c.is_element()) {
-                    let before = holder.devices.len();
-                    read_device(inner, &mut holder, song, cx, notes, depth + 1);
-                    // the controls of it the rack's macros move
-                    if holder.devices.len() == before + 1 {
-                        maps.extend(macro_maps_of(inner, &holder.devices[before], chains.len(), before));
-                    }
+            for inner in branch_devices(b) {
+                let before = holder.devices.len();
+                read_device(inner, &mut holder, song, cx, notes, depth + 1);
+                // the controls of it the rack's macros move
+                if holder.devices.len() == before + 1 {
+                    maps.extend(macro_maps_of(inner, &holder.devices[before], chains.len(), before));
                 }
             }
-            let mixer = child(b, "MixerDevice");
-            let gain = mixer.and_then(|m| manual(m, "Volume")).and_then(|v| fin::<f32>(&v)).unwrap_or(1.0);
-            let name = short_name(child(b, "Name").and_then(|n| val(n, "EffectiveName").or_else(|| n.attribute("Value"))).unwrap_or("Chain"));
-            let mut ch = Chain {
-                name,
-                devices: holder.devices,
-                vol_db: live_gain_db(gain),
-                pan: mixer.and_then(|m| manual(m, "Panorama")).and_then(|v| fin::<f32>(&v)).unwrap_or(0.0).clamp(-1.0, 1.0),
-                mute: mixer.and_then(|m| manual(m, "Speaker")).as_deref() == Some("false"),
-                solo: val(b, "IsSoloed") == Some("true"),
-                ..Default::default()
-            };
+            let mix = branch_mix(b);
+            let mut ch = Chain { name: branch_name(b, "Chain"), devices: holder.devices, vol_db: mix.vol, pan: mix.pan, mute: mix.mute, solo: mix.solo, ..Default::default() };
             // the chain-select zone (0..127)
-            if let Some(r) = child(b, "BranchSelectorRange")
-                && let (Some(lo), Some(hi)) = (num(r, "Min"), num(r, "Max")) {
-                    ch.sel_lo = lo.clamp(0.0, 127.0) as u8;
-                    ch.sel_hi = hi.clamp(0.0, 127.0) as u8;
-                }
+            if let Some((lo, hi)) = midi_range(b, "BranchSelectorRange") {
+                (ch.sel_lo, ch.sel_hi) = (lo, hi);
+            }
+            // the keys and velocities it answers to: a key split played all its chains on every
+            // key (#1344)
+            let zone = |tag: &str| child(b, "ZoneSettings").and_then(|z| midi_range(z, tag)).or_else(|| midi_range(b, tag));
+            if let Some((lo, hi)) = zone("KeyRange") {
+                (ch.key_lo, ch.key_hi) = (lo, hi);
+            }
+            if let Some((lo, hi)) = zone("VelocityRange") {
+                (ch.vel_lo, ch.vel_hi) = (lo.max(1), hi.max(1));
+            }
             chains.push(ch);
         }
         rk.chains = chains;
@@ -876,6 +963,10 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
         }
         return;
     };
+    // (a Sampler with several samples - keys, velocities - is a Multi Sampler with a zone for each:
+    // the one at middle C played over the whole keyboard - #1347)
+    let parts = if kind == "sampler" { sample_parts(dn) } else { vec![] };
+    let kind = if parts.len() > 1 { "multi_sampler" } else { kind };
     let Some(mut d) = song.device(kind) else {
         notes.skipped_devices.push(tag.to_string());
         return;
@@ -905,6 +996,8 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             // each pad's own effects: whatever its chain holds besides the sample player
             // (the rack's own pads, with their own notes: not a drum rack's inside a pad - #716)
             let branches = crate::library::own_drum_branches(dn);
+            let mut mixes = vec![PadMix::default(); crate::fx::KIT_PADS];
+            let mut mixed = std::collections::HashSet::new();
             for b in branches {
                 let Some(v) = crate::library::own_in_branch(b, "ReceivingNote").and_then(|x| x.attribute("Value")).and_then(|v| v.parse::<i32>().ok()) else { continue };
                 // (the file counts the notes down from 128)
@@ -912,40 +1005,50 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                 if !(0..128).contains(&note) {
                     continue;
                 }
-                let Some(list) = child(b, "DeviceChain").and_then(|dc| dc.descendants().find(|x| x.has_tag_name("Devices"))) else { continue };
+                // (the pad's own level, pan, on/off, solo and choke group - the first pad's of a note,
+                // as its sample is: a hi-hat turned down and a muted pad played at full level - #1348)
+                if let Some(i) = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).filter(|i| *i < mixes.len() && mixed.insert(*i)) {
+                    let choke = crate::library::own_in_branch(b, "ChokeGroup").and_then(|c| c.attribute("Value")).and_then(fin::<f64>).unwrap_or(0.0);
+                    mixes[i] = PadMix { choke: choke.clamp(0.0, 16.0) as u8, ..branch_mix(b) };
+                }
+                let name = branch_name(b, "Pad");
+                let mut dropped = vec![];
                 let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
-                for inner in list.children().filter(|c| c.is_element()) {
+                for inner in branch_devices(b) {
                     let t = inner.tag_name().name();
+                    let more = sample_parts(inner).len().saturating_sub(1);
+                    if more > 0 && matches!(t, "OriginalSimpler" | "MultiSampler") {
+                        dropped.push(format!("{more} more sample{}", if more > 1 { "s" } else { "" }));
+                    }
                     if matches!(t, "OriginalSimpler" | "MultiSampler" | "DrumCell" | "DrumSampler") || NOT_DEVICES.contains(&t) {
                         continue;
                     }
                     read_device(inner, &mut holder, song, cx, notes, depth + 1);
                 }
                 // (a pad plays one sample through audio effects: what else is on it is said)
-                let name = short_name(child(b, "Name").and_then(|n| val(n, "EffectiveName")).unwrap_or("Pad"));
-                let mut dropped = vec![];
                 let devices = pad_effects(holder.devices, &mut dropped);
                 notes.skipped_devices.extend(dropped.into_iter().map(|x| format!("{x} (on the drum pad {name})")));
                 if !devices.is_empty() {
                     d.chains.push(Chain { name, devices, key_lo: note as u8, key_hi: note as u8, ..Default::default() });
                 }
             }
+            if mixes.iter().any(|m| *m != PadMix::default()) {
+                d.pad_mix = mixes;
+            }
+        }
+        "multi_sampler" => {
+            for p in parts {
+                if let Some(a) = p.descendants().find(|x| x.has_tag_name("SampleRef")).and_then(|sr| cx.sample_or_path(sr, notes)) {
+                    d.zones.push(sample_zone(p, a));
+                }
+            }
         }
         "sampler" => {
-            // a multisample: the part that covers the middle of the keyboard (else the first),
-            // played from its own root key
-            let parts: Vec<roxmltree::Node> = dn.descendants().filter(|x| x.has_tag_name("MultiSamplePart")).collect();
-            let covers = |p: &roxmltree::Node, k: f64| {
-                let r = child(*p, "KeyRange");
-                let lo = r.and_then(|r| num(r, "Min")).unwrap_or(0.0);
-                let hi = r.and_then(|r| num(r, "Max")).unwrap_or(127.0);
-                (lo..=hi).contains(&k)
-            };
-            let part = parts.iter().find(|p| covers(p, 60.0)).or(parts.first()).copied();
+            // its one part's sample, played from its own root key
+            let part = parts.first().copied();
             let src = part.and_then(|p| p.descendants().find(|x| x.has_tag_name("SampleRef"))).or_else(|| dn.descendants().find(|x| x.has_tag_name("SampleRef")));
             if let Some(sr) = src {
-                // (a missing sample keeps its path, so Locate Missing Samples can find it later)
-                d.sample = cx.sample(sr, notes).or_else(|| crate::library::sample_paths(sr).map(|(abs, rel)| AudioRef { path: abs.or(rel).unwrap_or_default(), data: None }));
+                d.sample = cx.sample_or_path(sr, notes);
             }
             if let Some(root) = part.and_then(|p| num(p, "RootKey")) {
                 d.set("root_note", root.clamp(0.0, 127.0) as f32);
@@ -956,12 +1059,25 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
     t.devices.push(d);
 }
 
+/// Chain `b`'s level, pan, on/off and solo, from its mixer.
+fn branch_mix(b: roxmltree::Node) -> PadMix {
+    let mixer = branch_mixer(b);
+    let of = |tag: &str, or: f32| mixer.and_then(|m| manual(m, tag)).and_then(|v| fin::<f32>(&v)).unwrap_or(or);
+    PadMix {
+        vol: live_gain_db(of("Volume", 1.0)),
+        pan: of("Panorama", 0.0).clamp(-1.0, 1.0),
+        mute: mixer.and_then(|m| manual(m, "Speaker")).as_deref() == Some("false"),
+        solo: val(b, "IsSoloed") == Some("true"),
+        ..Default::default()
+    }
+}
+
 /// What a drum pad keeps of its devices: the audio effects, and of a rack around its sampler the
 /// ones beside the sampler. A synth, a MIDI effect or a rack's other chains can't be on a pad: named
 /// in `dropped`, as they went without a word (#1234).
 fn pad_effects(devices: Vec<Device>, dropped: &mut Vec<String>) -> Vec<Device> {
     // (the sample itself is the pad's: `rack_pads`)
-    let sampler = |d: &Device| d.kind == "sampler";
+    let sampler = |d: &Device| matches!(d.kind.as_str(), "sampler" | "multi_sampler");
     fn plays(d: &Device, sampler: &dyn Fn(&Device) -> bool) -> bool {
         sampler(d) || d.chains.iter().any(|c| c.devices.iter().any(|d| plays(d, sampler)))
     }
@@ -987,6 +1103,13 @@ fn pad_effects(devices: Vec<Device>, dropped: &mut Vec<String>) -> Vec<Device> {
     out
 }
 
+/// The settings in [`PARAM_MAP`] for the file's device `tag`, by their names on AbleCraft's `kind`
+/// (the Multi Sampler has the Sampler's, its velocity under a name of its own).
+fn settings_of(tag: &str, kind: &str) -> Vec<(&'static str, &'static str, Conv)> {
+    let multi = kind == "multi_sampler";
+    PARAM_MAP.iter().filter(|m| m.0 == tag).map(|&(_, key, id, conv)| (key, if multi && id == "velocity" { "vel_sens" } else { id }, conv)).collect()
+}
+
 /// The device's settings the reader knows how to carry: Dry/Wet on every device that has a
 /// 0-100 % mix, and the ones in [`PARAM_MAP`].
 fn apply_settings(dn: roxmltree::Node, tag: &str, d: &mut Device, notes: &mut AlsNotes) {
@@ -1005,7 +1128,7 @@ fn apply_settings(dn: roxmltree::Node, tag: &str, d: &mut Device, notes: &mut Al
             d.set("mix", (v * 100.0).clamp(0.0, 100.0));
             follow("DryWet", "mix", Conv::Scale(100.0));
         }
-    for &(_, key, id, conv) in PARAM_MAP.iter().filter(|m| m.0 == tag) {
+    for (key, id, conv) in settings_of(tag, &d.kind) {
         follow(key, id, conv);
         let (Some(raw), Some((lo, hi))) = (manual(dn, key), range(id)) else { continue };
         let v = match raw.as_str() {
@@ -1061,7 +1184,7 @@ fn macro_maps_of(node: roxmltree::Node, d: &Device, chain: usize, dev: usize) ->
         if info.params.iter().any(|p| p.id == "mix" && p.min == 0.0 && p.max == 100.0) {
             keys.push(("DryWet".into(), "mix", Conv::Scale(100.0)));
         }
-        for &(_, key, id, conv) in PARAM_MAP.iter().filter(|m| m.0 == tag) {
+        for (key, id, conv) in settings_of(tag, &d.kind) {
             keys.push((key.to_string(), id, conv));
         }
     }
@@ -1209,7 +1332,7 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
         let sr = cn.descendants().find(|d| d.has_tag_name("SampleRef"))?;
         // a sample that can't be found keeps its clip, silent, with the file's own path (the
         // original shows such clips too); finding the file later brings it back
-        let a = cx.sample(sr, notes).or_else(|| crate::library::sample_paths(sr).map(|(abs, rel)| AudioRef { path: abs.or(rel).unwrap_or_default(), data: None }))?;
+        let a = cx.sample_or_path(sr, notes)?;
         c.audio = Some(a);
         c.warp = warped;
         if warped {

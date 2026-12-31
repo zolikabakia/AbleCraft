@@ -265,7 +265,8 @@ pub fn parse(text: &str) -> Vec<Region> {
         let later_round = get("seq_position").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|p| p > 1.0);
         let later_layer = get("lorand").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|r| r > 1e-6);
         // a region for a controller only - key -1 (lokey/hikey -1 too) or started by a
-        // controller (on_locc/on_hicc) - isn't played by notes at all (#605)
+        // controller (on_locc/on_hicc, or as `start_...` or `..hdcc..` - #1355) - isn't played by
+        // notes at all (#605)
         // `key` sets lokey, hikey and pitch_keycenter at its own level: nearer the region it wins
         // over theirs from further out (#1089)
         let either = |a: &str, b: &str| [cur, group, master, global].into_iter().find_map(|m| m.get(a).or_else(|| m.get(b)));
@@ -275,7 +276,7 @@ pub fn parse(text: &str) -> Vec<Region> {
         let shift = offset("note_offset") + 12 * offset("octave_offset");
         let key = |v: &String| note_value(v).map(|n| n as i32 + shift);
         let no_key = ["lokey", "hikey"].iter().any(|k| keyed(k).is_some_and(|v| v.trim() == "-1"));
-        let cc_trigger = [cur, group, master, global].iter().any(|m| m.keys().any(|k| k.starts_with("on_locc") || k.starts_with("on_hicc")));
+        let cc_trigger = [cur, group, master, global].iter().any(|m| m.keys().filter_map(|k| k.strip_prefix("on_").or_else(|| k.strip_prefix("start_"))).any(|k| ["locc", "hicc", "lohdcc", "hihdcc"].iter().any(|p| k.starts_with(p))));
         // (`end=-1`: there to choke others, it doesn't sound itself - #1097)
         let no_sound = get("end").is_some_and(|v| v.trim() == "-1");
         // (its keys, moved off either end of the keyboard with the offset: nothing plays it)
@@ -413,12 +414,7 @@ const SFZ_LIMIT: u64 = 64 << 20;
 
 /// An SFZ file's text, refused past `SFZ_LIMIT` before it is read.
 fn read_sfz_text(path: &Path) -> Result<String, String> {
-    let raw = crate::files::read_bytes_limited(path, SFZ_LIMIT, "too big to be an SFZ file")?;
-    // (not UTF-8: read as Latin-1, as older SFZ files are)
-    Ok(match String::from_utf8(raw) {
-        Ok(s) => s,
-        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
-    })
+    crate::files::read_old_text_limited(path, SFZ_LIMIT, "too big to be an SFZ file")
 }
 
 /// How deep `#include`s may go (one including another...).
@@ -1210,5 +1206,11 @@ mod controller_region_tests {
         let text = "<region> sample=piano.wav lokey=0 hikey=127\n<region> sample=pedal.wav lokey=-1 hikey=-1\n<region> sample=key.wav key=-1\n<group> on_locc64=64 on_hicc64=127\n<region> sample=down.wav\n<group>\n<region> sample=up.wav on_hicc64=63\n<region> sample=last.wav key=60";
         let names: Vec<String> = super::parse(text).into_iter().map(|r| r.sample).collect();
         assert_eq!(names, vec!["piano.wav", "last.wav"]);
+        // (each way of writing it - #1355)
+        for by in ["on_locc64=64 on_hicc64=127", "start_locc64=64 start_hicc64=127", "on_lohdcc64=0.5 on_hihdcc64=1", "start_lohdcc64=0.5", "start_hihdcc64=1"] {
+            let text = format!("<region> sample=piano.wav\n<region> sample=pedal.wav {by}\n");
+            let names: Vec<String> = super::parse(&text).into_iter().map(|r| r.sample).collect();
+            assert_eq!(names, vec!["piano.wav"], "{by}");
+        }
     }
 }

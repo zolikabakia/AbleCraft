@@ -198,6 +198,10 @@ mod owner {
         fn GetCurrentProcess() -> *mut c_void;
         fn CloseHandle(h: *mut c_void) -> i32;
     }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn AllowSetForegroundWindow(pid: u32) -> i32;
+    }
     #[link(name = "advapi32")]
     unsafe extern "system" {
         fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
@@ -215,6 +219,13 @@ mod owner {
         let mut pid = 0u32;
         // SAFETY: a query of a pipe handle this process holds open
         (unsafe { GetNamedPipeServerProcessId(pipe, &mut pid) } != 0).then_some(pid)
+    }
+
+    /// Lets process `pid` bring its window to the front, a right this launch has from the person's
+    /// double-click and can pass on once.
+    pub fn may_come_forward(pid: u32) -> bool {
+        // SAFETY: takes a process id, no pointers
+        unsafe { AllowSetForegroundWindow(pid) != 0 }
     }
 
     /// The user (TOKEN_USER) of `process`, as a buffer whose first field points at the SID.
@@ -330,6 +341,8 @@ thread_local! {
     /// For tests: the user SID taken for the pipe's server, in place of its process's (so a test
     /// can name another account's, which no test can run as - #772).
     static SERVER_SID: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+    /// For tests: the processes this thread's launches let come to the front.
+    static LET_FORWARD: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(vec![]) };
 }
 
 /// Whether the AbleCraft answering on `conn` runs as this user. On Windows any account can list
@@ -357,6 +370,25 @@ fn server_is_ours(conn: &Stream) -> bool {
         let _ = conn;
         true
     }
+}
+
+/// Lets the running copy on `conn` come to the front with what it is handed: Windows refuses that to a
+/// program in the background, and only its taskbar button flashed (#1356). Elsewhere nothing is
+/// asked for.
+fn let_it_come_forward(conn: &Stream) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{AsHandle, AsRawHandle};
+        let Stream::NamedPipe(p) = conn;
+        let Some(pid) = owner::server_pid(p.as_handle().as_raw_handle()) else { return };
+        #[cfg(test)]
+        LET_FORWARD.with(|l| l.borrow_mut().push(pid));
+        if !owner::may_come_forward(pid) {
+            log::info!("Windows didn't let the running AbleCraft come to the front");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = conn;
 }
 
 /// The lock two launches take turns on around "connect, else listen": both found no copy
@@ -452,6 +484,7 @@ fn claim_at(name: Name<'static>, paths: &[PathBuf], hand_over: bool) -> Start {
             let _ = conn.write_all(format!("{PROBE}\n").as_bytes()).and_then(|_| conn.flush());
             return Start::Beside;
         }
+        let_it_come_forward(&conn);
         let mut text = String::new();
         for t in &abs {
             text.push_str(t);
@@ -945,6 +978,28 @@ mod tests {
         let start = claim_at(name(), std::slice::from_ref(&set), true);
         SERVER_SID.with(|s| *s.borrow_mut() = None);
         assert!(matches!(start, Start::Handed), "this user's own pipe gets the Set");
+        settle_front();
+    }
+
+    /// The copy a Set is handed to may bring its window to the front - Windows refuses that to a
+    /// program behind others unless the launch the person made says so (#1356) - and one only asked
+    /// whether it runs, or run by another user, may not.
+    #[cfg(windows)]
+    #[test]
+    fn the_running_copy_may_come_to_the_front() {
+        // (the window-forward flag is the process's own: tests that set or read it take turns)
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let name = test_name("forward");
+        let Start::First(Some(_intake)) = claim_at(name(), &[], true) else { panic!("the first launch listens") };
+        let set = std::env::temp_dir().join("Forward.ablecraft");
+        let let_forward = || LET_FORWARD.with(|l| l.borrow_mut().split_off(0));
+        assert!(matches!(claim_at(name(), &[], false), Start::Beside));
+        SERVER_PID.with(|s| s.set(Some(4)));
+        let other = claim_at(name(), std::slice::from_ref(&set), true);
+        SERVER_PID.with(|s| s.set(None));
+        assert!(matches!(other, Start::Beside) && let_forward().is_empty(), "neither only asked nor another user's");
+        assert!(matches!(claim_at(name(), std::slice::from_ref(&set), true), Start::Handed));
+        assert_eq!(let_forward(), [std::process::id()], "the process serving the pipe, here this one");
         settle_front();
     }
 

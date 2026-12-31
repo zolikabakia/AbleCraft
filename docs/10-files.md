@@ -20,15 +20,17 @@ recordings, renders, slices and consolidations go into `Samples/...` beside the 
 ## Opening other programs' files
 
 - **Live Sets** (`.als`): tracks, clips (notes, loops, warp markers), devices with their settings
-  where AbleCraft has the same kind of device, racks with their chains and macro mappings, drum
-  racks' pads and their effects, automation, scenes, groups and returns. Max devices come in as
+  where AbleCraft has the same kind of device, racks with their chains (levels, key and velocity
+  zones) and macro mappings, drum racks' pads with their levels, choke groups and effects,
+  Samplers with a zone for each of their samples (as a Multi Sampler), automation, scenes, groups
+  and returns. Max devices come in as
   AbleCraft's own Envelope Follower, Expression Control or LFO where it has one. What can't come
   in is listed after opening.
 - **Rack presets** (`.adg`, `.adv`) from a Places folder (or dropped in from the desktop): a
-  drum rack loads its samples into a Drum Kit; an instrument, audio or MIDI effect rack becomes a
+  drum rack becomes a Drum Kit with its pads' samples, levels and effects; an instrument, audio or MIDI effect rack becomes a
   Rack with each of its chains and the devices AbleCraft has a version of (the others are
   named in a message); a single device's preset becomes AbleCraft's version of it. An audio
-  effect rack can go on audio tracks and groups too.
+  effect or a rack of them can go on audio tracks and groups too.
 - **Sampled instruments** (`.sfz`, the format most free multi-sampled libraries use) load as one
   Multi Sampler, a zone per sample, each playing its own keys and velocities from its own root
   key (the sample file's own where the instrument says so), level, pan and tuning (they are

@@ -2255,7 +2255,7 @@ impl App {
     }
 
     pub fn add_browser_folder(&mut self) {
-        self.ask_file(craft_dialogs::FileDialog::folder(), |app, _, d| {
+        self.ask_file_any_set(craft_dialogs::FileDialog::folder(), |app, _, d| {
             let s = d.to_string_lossy().to_string();
             if !app.prefs.places.contains(&s) {
                 app.prefs.places.push(s.clone());

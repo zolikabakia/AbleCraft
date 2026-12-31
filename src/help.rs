@@ -187,7 +187,7 @@ impl App {
     /// chooses, then opened in their PDF reader.
     pub fn save_manual_pdf(&mut self) {
         let dialog = craft_dialogs::FileDialog::save().filter("PDF", &["pdf"]).file_name("AbleCraft Manual.pdf");
-        self.ask_file(dialog, |app, _, p| {
+        self.ask_file_any_set(dialog, |app, _, p| {
             let p = if p.extension().is_none() { p.with_extension("pdf") } else { p };
             match crate::manual_pdf::write_manual(&p) {
                 Ok(()) => {

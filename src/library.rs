@@ -408,7 +408,9 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path, places: &[PathBuf]) -
     let branches: Vec<roxmltree::Node> = own_drum_branches(root).into_iter().filter(|b| own_in_branch(*b, "ReceivingNote").is_some()).collect();
     if !branches.is_empty() {
         for b in branches {
-            let Some((abs, rel)) = sample_of(b) else { continue };
+            // (its sample, not the first file named in it: the preset a device came from is one too,
+            // and a pad with only a synth has none - #1346)
+            let Some((abs, rel)) = b.descendants().find(|d| d.has_tag_name("SampleRef")).and_then(sample_of) else { continue };
             let note = own_in_branch(b, "ReceivingNote").and_then(|d| d.attribute("Value")).and_then(|v| v.parse::<i32>().ok()).map(|v| if v > 0 { 128 - v } else { v });
             let Some(a) = load(&abs, &rel) else { continue };
             match note.and_then(|n| n.checked_sub(crate::fx::KIT_BASE_NOTE as i32)).filter(|i| (0..crate::fx::KIT_PADS as i32).contains(i)) {
@@ -439,15 +441,23 @@ pub(crate) fn rack_pads(root: roxmltree::Node, dir: &Path, places: &[PathBuf]) -
     (pads, missing)
 }
 
+/// The chains a preset is believed to keep beside its rack `rack`, not in it: the `BranchPresets` of
+/// the preset whose `Device` the rack is (#1345).
+pub(crate) fn branches_beside<'a, 'i>(rack: roxmltree::Node<'a, 'i>) -> Option<roxmltree::Node<'a, 'i>> {
+    rack.ancestors().skip(1).take(2).find_map(|a| a.children().find(|c| c.has_tag_name("BranchPresets")))
+}
+
 /// Whether `n` is one of a drum rack's pad branches.
 fn is_drum_branch(n: &roxmltree::Node) -> bool {
     n.is_element() && n.tag_name().name().contains("DrumBranch")
 }
 
-/// The pad branches of the drum rack at `root`: its own, not those of a drum rack inside one of
-/// its pads, whose notes claimed other pads (#716).
+/// The pad branches of the drum rack at `root` (inside it, or beside it in a preset): its own, not
+/// those of a drum rack inside one of its pads, whose notes claimed other pads (#716).
 pub(crate) fn own_drum_branches<'a, 'i>(root: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 'i>> {
-    root.descendants().filter(|n| is_drum_branch(n) && !n.ancestors().skip(1).take_while(|a| *a != root).any(|a| is_drum_branch(&a))).collect()
+    let own = |of: roxmltree::Node<'a, 'i>| -> Vec<_> { of.descendants().filter(|n| is_drum_branch(n) && !n.ancestors().skip(1).take_while(|a| *a != of).any(|a| is_drum_branch(&a))).collect() };
+    let inside = own(root);
+    if inside.is_empty() { branches_beside(root).map(own).unwrap_or_default() } else { inside }
 }
 
 /// Pad branch `b`'s own `tag` element (its ReceivingNote): not one of a drum rack inside its pad.
@@ -532,9 +542,20 @@ pub fn save_device_preset(d: &crate::model::Device) -> Result<PathBuf, String> {
 }
 
 fn save_device_preset_in(dir: &Path, d: &crate::model::Device) -> Result<PathBuf, String> {
-    let info = d.info().ok_or("This device has no settings to save.")?;
     let (path, name) = free_path(dir, &d.display_name(), "Preset", PRESET_EXT)?;
-    let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
+    crate::files::write_atomic(&path, whole_preset(d, name)?)?;
+    Ok(path)
+}
+
+/// The settings of `d`'s controls, by control id.
+fn settings_by_id(d: &crate::model::Device) -> Result<Vec<(String, f32)>, String> {
+    let info = d.info().ok_or("This device has no settings to save.")?;
+    Ok(info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect())
+}
+
+/// The text of a preset called `name` with the whole of `d` in it.
+fn whole_preset(d: &crate::model::Device, name: String) -> Result<String, String> {
+    let params = settings_by_id(d)?;
     let mut whole = d.clone();
     whole.leave_set();
     let mut states = vec![];
@@ -544,24 +565,43 @@ fn save_device_preset_in(dir: &Path, d: &crate::model::Device) -> Result<PathBuf
     if text.len() as u64 > PRESET_LIMIT {
         return Err(format!("This device is too big for a preset ({} MB, at most {})", text.len() >> 20, PRESET_LIMIT >> 20));
     }
-    crate::files::write_atomic(&path, text)?;
-    Ok(path)
+    Ok(text)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For tests: the folder this thread's default presets are kept in, never the person's own.
+    pub(crate) static TEST_DEFAULTS: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+fn defaults_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(d) = TEST_DEFAULTS.with(|d| d.borrow().clone()) {
+        return d;
+    }
+    user_library_dir().join("Defaults")
+}
+
+/// Where the default preset for `kind` is kept. A plug-in's kind (`vst3:...`, `clap:...`) holds
+/// what a file name can't, a colon on Windows: anything but letters, digits, `-`, `_` and `.` is
+/// written as `%` and its number (#1353).
 fn default_preset_path(kind: &str) -> PathBuf {
-    user_library_dir().join("Defaults").join(format!("{kind}.{PRESET_EXT}"))
+    let name: String = kind.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    defaults_dir().join(format!("{name}.{PRESET_EXT}"))
 }
 
 /// "Save as Default Preset": the device's current settings become what a fresh copy of this
 /// device starts with.
 pub fn save_default_preset(d: &crate::model::Device) -> Result<(), String> {
-    let info = d.info().ok_or("This device has no settings to save.")?;
     let path = default_preset_path(&d.kind);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let params = info.params.iter().zip(&d.params).map(|(p, v)| (p.id.to_string(), *v)).collect();
-    let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name: String::new(), kind: d.kind.clone(), params, sample: None, device: None, states: vec![] };
+    // (a plug-in's settings are its patch, more than the controls it shows)
+    if crate::plugins::is_hosted(&d.kind) {
+        return crate::files::write_atomic(&path, whole_preset(d, String::new())?);
+    }
+    let file = PresetFile { format: "ablecraft-preset".into(), version: 1, name: String::new(), kind: d.kind.clone(), params: settings_by_id(d)?, sample: None, device: None, states: vec![] };
     let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     crate::files::write_atomic(&path, text)
 }
@@ -604,7 +644,9 @@ pub fn reset_device(d: &mut crate::model::Device) -> Reset {
 /// Gives a fresh device the settings saved with "Save as Default Preset", if any. True when a
 /// saved default was read (false when there is none, or the file is damaged and was skipped).
 pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
-    match load_device_preset(&default_preset_path(&d.kind)) {
+    // (one saved under the plain kind, before its name was written so a file can have it)
+    let plain = defaults_dir().join(format!("{}.{PRESET_EXT}", d.kind));
+    match load_device_preset(&default_preset_path(&d.kind)).or_else(|_| load_device_preset(&plain)) {
         Ok(f) if f.kind.is_empty() || f.kind == d.kind => {
             // (only the controls the device still has count: a preset none of whose controls
             // exist any more set nothing, and is not "a saved default")
@@ -615,6 +657,10 @@ pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
                     d.set(id, *v);
                     any = true;
                 }
+            }
+            if let Some(patch) = f.device.and_then(|p| p.state).filter(|_| crate::plugins::is_hosted(&d.kind)) {
+                d.state = Some(patch);
+                any = true;
             }
             any
         }
@@ -635,11 +681,6 @@ pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
         // (on loading too: a preset saved before saving left them out still names tracks and
         // devices of its old Set - #1210)
         d.leave_set();
-    }
-    // (a network path for its sample, outside the preset's own folder, is never touched)
-    let dir = path.parent().unwrap_or(Path::new("."));
-    if f.sample.as_deref().is_some_and(|s| !may_open(Path::new(s), &[dir])) {
-        f.sample = None;
     }
     Ok(f)
 }
@@ -676,10 +717,11 @@ pub fn device_of_preset(song: &mut crate::model::Song, f: PresetFile, path: &Pat
                 d.set(id, *v);
             }
             if let Some(s) = &f.sample {
-                match load_audio(s) {
-                    Ok(data) => d.sample = Some(AudioRef { path: s.clone(), data: Some(data) }),
+                // (a network path outside the preset's own folder is never touched, only kept - #1354)
+                match may_open(Path::new(s), &[dir]).then(|| load_audio(s)) {
+                    Some(Ok(data)) => d.sample = Some(AudioRef { path: s.clone(), data: Some(data) }),
                     // (its path is kept, as everywhere: Locate Missing Samples finds it - #1238)
-                    Err(_) => {
+                    _ => {
                         d.sample = Some(AudioRef { path: s.clone(), data: None });
                         missing.push(s.clone());
                     }
@@ -1067,10 +1109,10 @@ pub fn parse_scala_scale(text: &str) -> Result<(String, Vec<f32>), String> {
     Ok((desc, cents.iter().map(|c| *c as f32).collect()))
 }
 
-/// A Scala file of any size.
+/// A Scala file of any size (most of the thousands about are older than UTF-8, an accent in their
+/// description - #1352).
 pub fn load_scala_scale(path: &Path) -> Result<(String, Vec<f32>), String> {
-    let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
-    parse_scala_scale(&text)
+    parse_scala_scale(&crate::files::read_old_text_limited(path, PRESET_LIMIT, "too big to be a tuning")?)
 }
 
 #[cfg(test)]

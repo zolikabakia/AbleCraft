@@ -128,8 +128,9 @@ fn separate_whole(ch: &[Vec<f32>], sr: f32) -> [Vec<Vec<f32>>; 4] {
     let win = hann();
     let (sl, sr_) = (stft(&left, &win, &fwd), stft(&right, &win, &fwd));
     let (frames, bins) = (sl.len(), N / 2 + 1);
-    // the mix's level in each bin (the middle of the two sides)
-    let mag: Vec<Vec<f32>> = (0..frames).map(|f| (0..bins).map(|k| ((sl[f][k] + sr_[f][k]) * 0.5).norm()).collect()).collect();
+    // the mix's level in each bin: of the two sides' levels, not of their sum - in that a sound whose
+    // sides are opposite isn't there, and it went half into the drums (#1350)
+    let mag: Vec<Vec<f32>> = (0..frames).map(|f| (0..bins).map(|k| (sl[f][k].norm() + sr_[f][k].norm()) * 0.5).collect()).collect();
     // harmonic: the median along time; percussive: the median across frequency
     let half = MED / 2;
     let mut harm = vec![vec![0.0f32; bins]; frames];
@@ -243,6 +244,27 @@ mod tests {
         // and the stems add back up to the mix
         let worst = (8820..n - 8820).map(|i| (vocals[0][i] + drums[0][i] + bass[0][i] + other[0][i] - l[i]).abs()).fold(0.0f32, f32::max);
         assert!(worst < 1e-3, "sum differs by {worst}");
+    }
+
+    /// A wide sound whose two sides are opposite stays in Other, and clicks between them in Drums:
+    /// half of it was put in each (#1350).
+    #[test]
+    fn a_sound_with_opposite_sides_keeps_its_stem() {
+        let sr = 44_100.0f32;
+        let n = (sr * 2.0) as usize;
+        let click = |i: usize| i % 11_025 < 200;
+        let mut rng = crate::dsp_common::Rng(3);
+        for (part, own) in [(0, 3), (1, 1)] {
+            let l: Vec<f32> = (0..n).map(|i| {
+                let noise = rng.bi();
+                if part == 0 { (std::f32::consts::TAU * 1000.0 * i as f32 / sr).sin() * 0.3 } else if click(i) { noise * 0.5 } else { 0.0 }
+            }).collect();
+            let r: Vec<f32> = l.iter().map(|v| -v).collect();
+            let stems = separate(&[l, r], sr);
+            let energy = |s: &[Vec<f32>]| s.iter().flat_map(|c| &c[4_410..n - 4_410]).map(|v| v * v).sum::<f32>();
+            let share = energy(&stems[own]) / stems.iter().map(|s| energy(s)).sum::<f32>();
+            assert!(share > 0.8, "sound {part}: {share} of it in its own stem");
+        }
     }
 }
 

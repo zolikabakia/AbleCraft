@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 102 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 116 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 33 | Nothing to verify yet |
+| Open, not fixed (here) | 19 | Nothing to verify yet |
 | Numbered findings | 1413 | 1277 fully verified (90 %) |
 
 Separately:
@@ -380,20 +380,20 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1349 | Files | High | Autosave can be off for a whole run without the user knowing | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 01:25 |  |
-| 1344 | Files | Medium | Key splits and velocity layers of a Live instrument rack are lost: every chain plays on every key | Open | 2026-12-31 00:34 |  |  |
-| 1345 | Files | Medium | A Live rack preset (.adg) may load as an empty rack without a word | Open | 2026-12-31 00:34 |  |  |
-| 1346 | Files | Medium | A pad of an imported Live drum rack can get the wrong file as its sample | Open | 2026-12-31 00:34 |  |  |
-| 1347 | Files | Medium | A Sampler with many samples opens from a Live Set as one sample stretched over the whole keyboard, and nothing says so | Open | 2026-12-31 00:34 |  |  |
-| 1348 | Files | Medium | A Live drum rack's pad levels are lost: a pad's own chain volume, pan, mute and solo aren't read | Open | 2026-12-31 00:34 |  |  |
-| 1350 | Files | Medium | Stem separation puts half of a wide, steady sound into Drums | Open | 2026-12-31 00:34 |  |  |
-| 1353 | Files | Medium | "Save as Default Preset" on a hosted plug-in can't work on Windows | Open | 2026-12-31 00:34 |  |  |
-| 1358 | Files | Medium | A Live single-device preset (.adv) may never load | Open | 2026-12-31 00:34 |  |  |
-| 1351 | Files | Low | Convert Melody or Harmony writes the wrong pitches for a clip in Repitch warp mode | Open | 2026-12-31 00:34 |  |  |
-| 1352 | Files | Low | Many Scala tuning files are refused as not being text | Open | 2026-12-31 00:34 |  |  |
-| 1354 | Files | Low | An older device preset whose sample is on a network path loses that path for good | Open | 2026-12-31 00:34 |  |  |
-| 1355 | Files | Low | Some SFZ instruments sound a pedal noise on every key | Open | 2026-12-31 00:34 |  |  |
-| 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Open | 2026-12-31 00:34 |  |  |
-| 1359 | Files | Low | A sample chosen in a Load dialog can land in another Set's device | Open | 2026-12-31 00:34 |  |  |
+| 1344 | Files | Medium | Key splits and velocity layers of a Live instrument rack are lost: every chain plays on every key | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1345 | Files | Medium | A Live rack preset (.adg) may load as an empty rack without a word | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1346 | Files | Medium | A pad of an imported Live drum rack can get the wrong file as its sample | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1347 | Files | Medium | A Sampler with many samples opens from a Live Set as one sample stretched over the whole keyboard, and nothing says so | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1348 | Files | Medium | A Live drum rack's pad levels are lost: a pad's own chain volume, pan, mute and solo aren't read | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1350 | Files | Medium | Stem separation puts half of a wide, steady sound into Drums | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1353 | Files | Medium | "Save as Default Preset" on a hosted plug-in can't work on Windows | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1358 | Files | Medium | A Live single-device preset (.adv) may never load | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1351 | Files | Low | Convert Melody or Harmony writes the wrong pitches for a clip in Repitch warp mode | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1352 | Files | Low | Many Scala tuning files are refused as not being text | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1354 | Files | Low | An older device preset whose sample is on a network path loses that path for good | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1355 | Files | Low | Some SFZ instruments sound a pedal noise on every key | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
+| 1359 | Files | Low | A sample chosen in a Load dialog can land in another Set's device | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1369 | Song model and editing | Medium | Chop repeats a note's whole pitch bend, slide or pressure curve in every part instead of cutting it up | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 01:56 |  |
 | 1384 | Song model and editing | Medium | Cutting an Arrangement clip less than a sixteenth of a beat from its edge leaves two clips playing over each other | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
 | 1386 | Song model and editing | Medium | A MIDI track sent to an external port whose name has a hyphen can also play into one of the Set's own tracks | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |

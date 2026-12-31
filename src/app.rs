@@ -3895,24 +3895,30 @@ impl App {
             }
             BrowserItem::Kit(path) => {
                 // a rack or device preset of the original's: its rack with the chains and their
-                // devices, or its device (a drum rack goes on as a kit, below)
+                // devices, or its device - a drum rack with its pads' levels and effects (#1348), or
+                // without pads as any kit, below
+                let mut said = vec![];
                 if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("adg") || e.eq_ignore_ascii_case("adv"))
-                    && let Ok((Some(d), notes)) = crate::als::load_preset_device(path, &mut self.song)
-                        && d.kind != "drum_kit" {
-                            let mut said = vec![];
-                            if !notes.skipped_devices.is_empty() {
-                                said.push(format!("no AbleCraft version of {}", notes.skipped_devices.join(", ")));
-                            }
-                            // (the samples it couldn't open too: it was silent, and nothing said why - #1242)
-                            if let Some(first) = notes.missing_samples.first() {
-                                said.push(format!("{} of its samples couldn't be opened ({first}{}): Locate Missing Samples can find them", notes.missing_samples.len(), if notes.missing_samples.len() > 1 { "..." } else { "" }));
+                    && let Ok((made, notes)) = crate::als::load_preset_device(path, &mut self.song) {
+                        if !notes.skipped_devices.is_empty() {
+                            said.push(format!("no AbleCraft version of {}", notes.skipped_devices.join(", ")));
+                        }
+                        // (the samples it couldn't open too: it was silent, and nothing said why - #1242)
+                        if let Some(first) = notes.missing_samples.first() {
+                            said.push(format!("{} of its samples couldn't be opened ({first}{}): Locate Missing Samples can find them", notes.missing_samples.len(), if notes.missing_samples.len() > 1 { "..." } else { "" }));
+                        }
+                        if let Some(mut d) = made.filter(|d| d.kind != "drum_kit" || d.pads.iter().any(Option::is_some)) {
+                            if d.kind == "drum_kit" && d.preset.is_empty() {
+                                d.preset = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                             }
                             if !said.is_empty() {
                                 self.notify(&format!("{}: {}", path.display(), said.join("; ")));
                             }
                             return Some(d);
                         }
-                let (name, pads, missing) = crate::library::load_kit(path).map_err(|e| self.status = e).ok()?;
+                    }
+                // (what was found in it but can't be used says more than that no sample was)
+                let (name, pads, missing) = crate::library::load_kit(path).map_err(|e| self.status = if said.is_empty() { e } else { format!("{}: {}", path.display(), said.join("; ")) }).ok()?;
                 if let Some(t) = crate::library::kit_missing_text(&name, &missing) {
                     self.notify(&t);
                 }
@@ -3934,6 +3940,7 @@ impl App {
                 }
                 let mut d = self.song.device(id)?;
                 d.preset = String::new();
+                crate::library::apply_default_preset(&mut d);
                 // like the original, a plug-in shows its own window as soon as it is added
                 self.plugin_open_queue.push((d.uid, name.clone()));
                 Some(d)
@@ -4936,7 +4943,7 @@ impl App {
     pub fn open_dialog(&mut self) {
         // (Live Sets made by the original open too: they are read into a new AbleCraft Set)
         let dialog = craft_dialogs::FileDialog::open().filter("Sets", &["ablecraft", "als"]).filter("AbleCraft Set", &["ablecraft"]).filter("Live Set", &["als"]);
-        self.ask_file(dialog, |app, _, p| app.open_path(&p));
+        self.ask_file_any_set(dialog, |app, _, p| app.open_path(&p));
     }
 
     /// Opens the Set at `p` (an AbleCraft Set or a Live Set): read and its samples decoded on a
@@ -5537,7 +5544,7 @@ impl App {
     /// The Console's Save...: the lines it shows, to a text file.
     pub(crate) fn save_console_text(&mut self, text: String) {
         let dialog = craft_dialogs::FileDialog::save().filter("Text file", &["txt", "log"]).file_name("AbleCraft console.txt");
-        self.ask_file(dialog, move |app, _, p| match crate::files::write_atomic(&p, text) {
+        self.ask_file_any_set(dialog, move |app, _, p| match crate::files::write_atomic(&p, text) {
             Ok(()) => app.notify(&format!("Saved {}", p.display())),
             Err(e) => app.notify(&format!("Couldn't save the Console: {e}")),
         });
@@ -9458,6 +9465,9 @@ mod picks_tests;
 #[cfg(test)]
 #[path = "limits_tests.rs"]
 mod limits_tests;
+#[cfg(test)]
+#[path = "import_tests.rs"]
+mod import_tests;
 #[cfg(test)]
 #[path = "patch_tests.rs"]
 mod patch_tests;

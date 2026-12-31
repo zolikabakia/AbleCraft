@@ -225,12 +225,21 @@ impl App {
         // a straight line from the first frame to the last put a stretched or warped clip's
         // notes at the wrong times - #118)
         let beat = |f: usize| (crate::editops::beat_of_secs(&src.clip, (f0 + f) as f64 / sr as f64, tempo) - b0).max(0.0);
-        // (the pitches heard: the clip's Transpose and Detune on top of the file's - #1093)
-        let shift = (src.clip.transpose + src.clip.detune / 100.0).round() as i32;
+        // (the pitches heard: the clip's Transpose and Detune on top of the file's - #1093 - or, with
+        // Repitch, what the speed it plays at makes of them, from `a` to `z` of its beats - #1351)
+        let repitch = crate::model::WARP_MODES.get(src.clip.warp_mode as usize).is_some_and(|m| m.1 <= 0.0) && src.clip.warp;
+        let shift = |a: f64, z: f64| {
+            if !repitch {
+                return (src.clip.transpose + src.clip.detune / 100.0).round() as i32;
+            }
+            let secs = audio_secs(&src.clip, b0 + z, tempo) - audio_secs(&src.clip, b0 + a, tempo);
+            let bpm = src.arr_start.and_then(|s| crate::model::tempo_at(&self.song, s + a)).unwrap_or(tempo);
+            (12.0 * (secs * bpm / (60.0 * (z - a).max(1e-9))).clamp(1.0 / 64.0, 64.0).log2()).round() as i32
+        };
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let (notes, instrument, label): (Vec<Note>, &str, &str) = match what {
             "drums" => (drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect(), "drum_synth", "Drums"),
-            "melody" => (melody_notes(&x, sr).into_iter().map(|(a, b, p, v)| note((p as i32 + shift).clamp(0, 127) as u8, beat(a), beat(b) - beat(a), v)).collect(), "subtractive_synth", "Melody"),
+            "melody" => (melody_notes(&x, sr).into_iter().map(|(a, b, p, v)| note((p as i32 + shift(beat(a), beat(b))).clamp(0, 127) as u8, beat(a), beat(b) - beat(a), v)).collect(), "subtractive_synth", "Melody"),
             _ => {
                 // a chord a beat, repeated chords joined
                 let mut v: Vec<Note> = vec![];
@@ -239,7 +248,7 @@ impl App {
                 let total = b1 - b0;
                 let flush = |ch: Option<((u8, bool), f64)>, end: f64, v: &mut Vec<Note>| {
                     if let Some(((root, minor), start)) = ch {
-                        let base = 48 + (root as i32 + shift).rem_euclid(12) as u8;
+                        let base = 48 + root;
                         for iv in [0u8, if minor { 3 } else { 4 }, 7] {
                             v.push(note(base + iv, start, end - start, 90));
                         }
@@ -249,6 +258,7 @@ impl App {
                     let e = (b + 1.0).min(total);
                     let (a, z) = (frame_at(b0 + b).saturating_sub(f0), frame_at(b0 + e).saturating_sub(f0).min(x.len()));
                     let c = if z > a + 512 { chord_of(&x[a..z], sr) } else { None };
+                    let c = c.map(|(root, minor)| ((root as i32 + shift(b, e)).rem_euclid(12) as u8, minor));
                     match (last, c) {
                         (Some((lc, _)), Some(cc)) if lc == cc => {}
                         _ => {
@@ -346,6 +356,40 @@ mod tests {
             p.dedup();
             assert_eq!(p, want, "{what}");
         }
+    }
+
+    /// A clip warped with Repitch converts at the pitch its speed gives it, whatever its Transpose
+    /// says (Repitch has no use for it), its melody and its chords: half as fast again is seven
+    /// semitones up, and after a marker that slows it to three quarters five down (#1351).
+    #[test]
+    fn a_repitched_clip_converts_at_the_pitch_heard() {
+        let chord: Vec<f32> = tone(440.0, 4.0).iter().zip(tone(554.37, 4.0)).zip(tone(659.26, 4.0)).map(|((a, b), c)| a + 0.3 * b + 0.3 * c).collect();
+        // (A4 and an A major chord, four seconds: eight beats at 120)
+        let converted = |what: &str, x: Vec<f32>, tempo: f64, markers: Vec<[f64; 2]>, mode: u8| -> Vec<(f64, u8)> {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            app.song.tempo = tempo;
+            let mut c = Clip::midi("a", [0, 0, 0], 8.0);
+            c.audio = Some(AudioRef { path: "c.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![x]))) });
+            (c.warp, c.warp_bpm, c.warp_mode, c.warp_markers) = (true, 120.0, mode, markers);
+            if mode == 3 {
+                c.transpose = 4.0;
+            }
+            app.song.tracks[t].slots[0] = Some(c);
+            app.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+            app.convert_to_midi(what);
+            let mut v: Vec<(f64, u8)> = app.song.tracks[t + 1].slots[0].as_ref().expect(&app.status).notes.iter().map(|n| (n.start.round(), n.pitch)).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            v
+        };
+        assert_eq!(converted("melody", tone(440.0, 4.0), 180.0, vec![], 3), [(0.0, 76)]);
+        assert_eq!(converted("melody", tone(440.0, 4.0), 180.0, vec![], 1), [(0.0, 69)], "Tonal keeps the pitch");
+        assert_eq!(converted("harmony", chord.clone(), 180.0, vec![], 3), [(0.0, 52), (0.0, 56), (0.0, 59)]);
+        // four beats over two seconds of it, then four over one and a half: from beat 4 at three
+        // quarters of the speed, five semitones down
+        let slows = vec![[4.0, 2.0], [8.0, 3.5]];
+        assert_eq!(converted("harmony", chord, 120.0, slows, 3), [(0.0, 57), (0.0, 61), (0.0, 64), (4.0, 52), (4.0, 56), (4.0, 59)]);
     }
 
     #[test]

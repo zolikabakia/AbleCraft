@@ -30,6 +30,13 @@ pub fn read_text_limited(path: &Path, limit: u64) -> Result<String, String> {
     String::from_utf8(raw).map_err(|_| format!("{}: not a text file", path.display()))
 }
 
+/// As `read_text_limited`, for files as older programs write them: one that isn't UTF-8 is read as
+/// Latin-1. Past `limit` it is refused with `too_big`.
+pub fn read_old_text_limited(path: &Path, limit: u64, too_big: &str) -> Result<String, String> {
+    let raw = read_bytes_limited(path, limit, too_big)?;
+    Ok(String::from_utf8(raw).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect()))
+}
+
 /// `rel` (a plain relative path, already checked for `..`, drives and roots) inside `root`, refused
 /// when any part of it below `root` is a link or junction: a link inside the folder would lead
 /// a write (or a read) out of it.

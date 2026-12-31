@@ -99,7 +99,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Write the shared desktop files atomically and escaped, and fall back when the file system has no hard links.
 
 - #700 (Low - fixed, not yet verified): On macOS, a Set opened from Finder is lost when the running copy was started beside another or with ABLECRAFT_MULTI (#428's fix doesn't cover it)
-- #1356 (Low): On Windows, opening a Set from Explorer while the program runs may leave its window behind the others
+- #1356 (Low - fixed, not yet verified): On Windows, opening a Set from Explorer while the program runs may leave its window behind the others
 
 ## 64. Script window (1 Low)
 
@@ -224,12 +224,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
 
-- #1344 (Medium): Key splits and velocity layers of a Live instrument rack are lost: every chain plays on every key
-- #1345 (Medium): A Live rack preset (.adg) may load as an empty rack without a word
-- #1346 (Medium): A pad of an imported Live drum rack can get the wrong file as its sample
-- #1347 (Medium): A Sampler with many samples opens from a Live Set as one sample stretched over the whole keyboard, and nothing says so
-- #1348 (Medium): A Live drum rack's pad levels are lost: a pad's own chain volume, pan, mute and solo aren't read
-- #1358 (Medium): A Live single-device preset (.adv) may never load
+- #1344 (Medium - fixed, not yet verified): Key splits and velocity layers of a Live instrument rack are lost: every chain plays on every key
+- #1345 (Medium - fixed, not yet verified): A Live rack preset (.adg) may load as an empty rack without a word
+- #1346 (Medium - fixed, not yet verified): A pad of an imported Live drum rack can get the wrong file as its sample
+- #1347 (Medium - fixed, not yet verified): A Sampler with many samples opens from a Live Set as one sample stretched over the whole keyboard, and nothing says so
+- #1348 (Medium - fixed, not yet verified): A Live drum rack's pad levels are lost: a pad's own chain volume, pan, mute and solo aren't read
+- #1358 (Medium - fixed, not yet verified): A Live single-device preset (.adv) may never load
 - #1391 (Medium - fixed, not yet verified): Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so
 
 ## 79. Files keep everything and say what is missing (1 High, 3 Medium, 3 Low)
@@ -237,10 +237,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
 - #1349 (High - fixed, not yet verified): Autosave can be off for a whole run without the user knowing
-- #1352 (Low): Many Scala tuning files are refused as not being text
-- #1353 (Medium): "Save as Default Preset" on a hosted plug-in can't work on Windows
-- #1354 (Low): An older device preset whose sample is on a network path loses that path for good
-- #1359 (Low): A sample chosen in a Load dialog can land in another Set's device
+- #1352 (Low - fixed, not yet verified): Many Scala tuning files are refused as not being text
+- #1353 (Medium - fixed, not yet verified): "Save as Default Preset" on a hosted plug-in can't work on Windows
+- #1354 (Low - fixed, not yet verified): An older device preset whose sample is on a network path loses that path for good
+- #1359 (Low - fixed, not yet verified): A sample chosen in a Load dialog can land in another Set's device
 - #1390 (Medium - fixed, not yet verified): Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it
 - #1396 (Medium): `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0
 
@@ -248,15 +248,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Use the clip as it is heard.
 
-- #1350 (Medium): Stem separation puts half of a wide, steady sound into Drums
-- #1351 (Low): Convert Melody or Harmony writes the wrong pitches for a clip in Repitch warp mode
+- #1350 (Medium - fixed, not yet verified): Stem separation puts half of a wide, steady sound into Drums
+- #1351 (Low - fixed, not yet verified): Convert Melody or Harmony writes the wrong pitches for a clip in Repitch warp mode
 - #1369 (Medium - fixed, not yet verified): Chop repeats a note's whole pitch bend, slide or pressure curve in every part instead of cutting it up
 
 ## 78. SFZ and SoundFont playback rules (1 Low)
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1355 (Low): Some SFZ instruments sound a pedal noise on every key
+- #1355 (Low - fixed, not yet verified): Some SFZ instruments sound a pedal noise on every key
 
 ## 97. Effects: held sound, tails and stereo (4 Medium, 1 Low)
 
