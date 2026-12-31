@@ -1,11 +1,51 @@
 //! For tests: draws a view with no window, feeds it mouse and key events as a person would, and
 //! finds its buttons by their label (from the accessibility tree egui builds).
 
+use crate::app::{App, ClipSel, DetailMode};
+use crate::model::{Device, TrackRef};
 use egui::{Event, PointerButton, Rect, pos2, vec2};
 
 /// The primary button pressed or let go at `pos`.
 pub fn button(pos: egui::Pos2, pressed: bool) -> Event {
     Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }
+}
+
+/// A file as egui hands it over when it is dropped on the window.
+#[derive(Debug)]
+pub struct Dropped(pub std::path::PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// The lower panel drawn (twice: what a first frame measures, the next one uses), `size` big.
+fn shown(app: &mut App, detail: DetailMode, size: (f32, f32)) -> Harness {
+    app.finish_edit();
+    app.detail = detail;
+    app.show_detail = true;
+    let mut h = Harness::new(size.0, size.1);
+    for _ in 0..2 {
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
+    }
+    h
+}
+
+/// `devices` alone on track `t`, shown in a Devices panel `height` high.
+pub fn shown_devices(app: &mut App, t: usize, devices: Vec<Device>, height: f32) -> Harness {
+    app.song.tracks[t].devices = devices;
+    app.sel.set_track(TrackRef::Track(t));
+    shown(app, DetailMode::Devices, (1600.0, height))
+}
+
+/// The Arrangement clip `i` of track `t`, shown in the clip panel.
+pub fn shown_clip(app: &mut App, t: usize, i: usize) -> Harness {
+    app.sel.set_clip(Some(ClipSel::Arr(t, i)));
+    shown(app, DetailMode::Clip, (1500.0, 1400.0))
 }
 
 pub struct Harness {

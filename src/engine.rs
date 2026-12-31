@@ -11450,14 +11450,14 @@ mod export_tests {
 mod cycle14_tests {
     use super::*;
 
-    fn clip(name: &str, notes: &[(u8, f64, f64)], len: f64) -> Clip {
+    pub(super) fn clip(name: &str, notes: &[(u8, f64, f64)], len: f64) -> Clip {
         let mut c = Clip::midi(name, [0, 0, 0], len);
         c.notes = notes.iter().map(|&(pitch, start, len)| Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
         c
     }
 
     /// A Set at 120 BPM with `n` synth tracks and four scenes.
-    fn set(n: usize) -> Song {
+    pub(super) fn set(n: usize) -> Song {
         let mut s = Song::empty();
         s.tempo = 120.0;
         s.quant = 4.0;

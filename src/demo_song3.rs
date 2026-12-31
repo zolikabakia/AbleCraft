@@ -29,11 +29,6 @@ fn preset(s: &mut Song, name: &str) -> Option<Device> {
     Some(d)
 }
 
-/// Main-fader position (0..1) for a level in dB, as volume automation stores it.
-fn vol(db: f32) -> f32 {
-    ((db + 70.0) / 76.0).clamp(0.0, 1.0)
-}
-
 /// The chords, one a bar: Am, F, C, G (pad voicings) and their bass roots.
 const PAD: [[u8; 3]; 4] = [[57, 60, 64], [57, 60, 65], [55, 60, 64], [55, 59, 62]];
 const ROOT: [u8; 4] = [33, 29, 36, 31];
@@ -242,22 +237,22 @@ pub fn song() -> Song {
     s.tracks[pi].auto.push(AutoLane {
         target: AutoTarget::Volume,
         points: vec![
-            AutoPoint { beat: 0.0, value: vol(-20.0), curve: 0.0 },
-            AutoPoint { beat: 8.0 * BAR, value: vol(-3.0), curve: 0.0 },
-            AutoPoint { beat: 48.0 * BAR, value: vol(-3.0), curve: 0.0 },
-            AutoPoint { beat: 52.0 * BAR, value: vol(2.0), curve: 0.0 },
-            AutoPoint { beat: 56.0 * BAR, value: vol(-3.0), curve: 0.0 },
+            AutoPoint { beat: 0.0, value: volume_norm(-20.0), curve: 0.0 },
+            AutoPoint { beat: 8.0 * BAR, value: volume_norm(-3.0), curve: 0.0 },
+            AutoPoint { beat: 48.0 * BAR, value: volume_norm(-3.0), curve: 0.0 },
+            AutoPoint { beat: 52.0 * BAR, value: volume_norm(2.0), curve: 0.0 },
+            AutoPoint { beat: 56.0 * BAR, value: volume_norm(-3.0), curve: 0.0 },
         ],
         unlinked: 0.0,
     });
     s.tracks[li].auto.push(AutoLane {
         target: AutoTarget::Volume,
-        points: vec![AutoPoint { beat: 47.0 * BAR, value: vol(0.0), curve: 0.0 }, AutoPoint { beat: 48.0 * BAR, value: vol(-6.0), curve: 0.0 }, AutoPoint { beat: 63.0 * BAR, value: vol(-6.0), curve: 0.0 }, AutoPoint { beat: 64.0 * BAR, value: vol(0.0), curve: 0.0 }],
+        points: vec![AutoPoint { beat: 47.0 * BAR, value: volume_norm(0.0), curve: 0.0 }, AutoPoint { beat: 48.0 * BAR, value: volume_norm(-6.0), curve: 0.0 }, AutoPoint { beat: 63.0 * BAR, value: volume_norm(-6.0), curve: 0.0 }, AutoPoint { beat: 64.0 * BAR, value: volume_norm(0.0), curve: 0.0 }],
         unlinked: 0.0,
     });
     for ti in [pi, ki] {
         let lv = s.tracks[ti].volume_db;
-        let lane = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 88.0 * BAR, value: vol(lv), curve: 0.0 }, AutoPoint { beat: BARS * BAR, value: vol(-70.0), curve: 0.0 }], unlinked: 0.0 };
+        let lane = AutoLane { target: AutoTarget::Volume, points: vec![AutoPoint { beat: 88.0 * BAR, value: volume_norm(lv), curve: 0.0 }, AutoPoint { beat: BARS * BAR, value: volume_norm(-70.0), curve: 0.0 }], unlinked: 0.0 };
         match s.tracks[ti].auto.iter_mut().find(|l| l.target == AutoTarget::Volume) {
             Some(l) => l.points.extend(lane.points),
             None => s.tracks[ti].auto.push(lane),

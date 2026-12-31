@@ -262,9 +262,10 @@ fn a_change_in_a_plug_ins_window_is_asked_about() {
         }
         app.screenshot = None;
         app.prefs.ask_save_on_close = true;
-        let pid = crate::fx::info("stereo_utility").unwrap().params[0].id;
+        let p = &crate::fx::info("stereo_utility").unwrap().params[0];
+        let pid = p.id;
         let v = |app: &App| app.song.tracks[t].device_deep(uid).unwrap().get(pid).unwrap();
-        let new = if v(&app) == crate::fx::info("stereo_utility").unwrap().params[0].max { crate::fx::info("stereo_utility").unwrap().params[0].min } else { crate::fx::info("stereo_utility").unwrap().params[0].max };
+        let new = if v(&app) == p.max { p.min } else { p.max };
         let same = v(&app);
         for (edits, dirty, asks) in [(vec![], false, false), (vec![(pid.to_string(), same)], false, false), (vec![(pid.to_string(), new)], false, true), (vec![], true, true)] {
             app.modified = false;

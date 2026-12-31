@@ -772,8 +772,8 @@ mod tuner_name_tests {
 /// Tempo by the song's tempo and time signature (#1301).
 #[cfg(test)]
 mod auto_pan_rate_tests {
-    use crate::app::{App, DetailMode};
-    use crate::model::{TrackKind, TrackRef};
+    use crate::app::App;
+    use crate::model::TrackKind;
 
     #[test]
     fn the_auto_pans_display_says_the_speed_heard() {
@@ -791,15 +791,7 @@ mod auto_pan_rate_tests {
             for (id, v) in sets {
                 d.set(id, *v);
             }
-            app.song.tracks[t].devices = vec![d];
-            app.finish_edit();
-            app.sel.set_track(TrackRef::Track(t));
-            app.detail = DetailMode::Devices;
-            app.show_detail = true;
-            let mut h = crate::testui::Harness::new(1600.0, 300.0);
-            for _ in 0..2 {
-                h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
-            }
+            let h = crate::testui::shown_devices(&mut app, t, vec![d], 300.0);
             assert!(h.shows(says), "{sets:?} at {tempo} in {sig:?} is {says}: {:?}", h.painted);
         }
     }
@@ -841,8 +833,8 @@ mod drum_pad_release_tests {
 /// (#819: all three wore the high-pass switch's name).
 #[cfg(test)]
 mod chorus_mode_names_tests {
-    use crate::app::{App, DetailMode};
-    use crate::model::{TrackKind, TrackRef};
+    use crate::app::App;
+    use crate::model::TrackKind;
 
     #[test]
     fn each_chorus_mode_button_has_its_own_name() {
@@ -850,15 +842,7 @@ mod chorus_mode_names_tests {
         let t = app.song.add_track(TrackKind::Audio, 0);
         let mut ch = app.song.device("chorus").unwrap();
         ch.set("mode", 1.0);
-        app.song.tracks[t].devices = vec![ch];
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(t));
-        app.detail = DetailMode::Devices;
-        app.show_detail = true;
-        let mut h = crate::testui::Harness::new(1600.0, 420.0);
-        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
+        let h = crate::testui::shown_devices(&mut app, t, vec![ch], 420.0);
         for m in crate::fx4::CHORUS_MODES {
             assert!(h.find(m).is_some(), "{m} is named: {:?}", h.labels());
         }

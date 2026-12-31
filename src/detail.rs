@@ -730,9 +730,8 @@ impl App {
                 let sr = self.engine.lock().sr;
                 let mut live = vec![];
                 // (the tempo and the bar's length where the song is)
-                let (num, den) = self.song.sig_at(self.rv.beat);
                 let tempo = if self.rv.playing && self.rv.tempo > 0.0 { self.rv.tempo } else { self.song.tempo };
-                let time = (tempo, num as f64 * 4.0 / den.max(1) as f64);
+                let time = (tempo, self.song.bar_info(self.rv.beat).2);
                 let edits = crate::devview::device_display(ui, dr, &nd, self.probes.get(&d.uid), sr, time, &mut live);
                 for (k, v) in edits {
                     if let (Some(slot), Some(pi)) = (nd.params.get_mut(k), info.params.get(k)) {
@@ -2579,7 +2578,7 @@ impl App {
                     // by itself, which flattened the chord or phrase once let go there - #1147 did
                     // this for the arrow keys only, #1279)
                     let first = orig.iter().map(|o| o.1).fold(f64::MAX, f64::min);
-                    let (low, high) = orig.iter().fold((127, 0), |(l, h), o| (l.min(o.2 as i32), h.max(o.2 as i32)));
+                    let (low, high) = crate::transform::pitch_span(orig.iter().map(|o| o.2));
                     let (db, dp) = (db.max(-first), dp.clamp(-low, 127 - high));
                     let mut new_pitch = None;
                     for (k, s, pi) in orig {
@@ -2760,7 +2759,7 @@ impl App {
             // stopped there by itself, which flattened a chord or a phrase for good - #1147. An
             // octave that doesn't fit isn't taken: part of one would change the notes' names)
             let picked = || self.sel.notes().iter().filter_map(|&k| clip.notes.get(k));
-            let (low, high) = picked().fold((127, 0), |(l, h), n| (l.min(n.pitch as i32), h.max(n.pitch as i32)));
+            let (low, high) = crate::transform::pitch_span(picked().map(|n| n.pitch));
             let dp = (if up { 1 } else if dn { -1 } else { 0 }) * if sh { 12 } else { 1 };
             let dp = if low + dp < 0 || high + dp > 127 { 0 } else { dp };
             let dt = if rt { g } else if lf { -g } else { 0.0 };

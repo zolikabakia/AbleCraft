@@ -5870,15 +5870,14 @@ pub fn demo_song() -> Song {
     s.loop_len = 16.0;
 
     // automation: the keys swell into the drop, the bass filter sweeps open
-    let vol_norm = |db: f32| ((db + 70.0) / 76.0).clamp(0.0, 1.0);
     s.tracks[ki].auto.push(AutoLane {
         target: AutoTarget::Volume,
         points: vec![
-            AutoPoint { beat: 0.0, value: vol_norm(-14.0), curve: 0.0 },
-            AutoPoint { beat: 16.0, value: vol_norm(-14.0), curve: 0.0 },
-            AutoPoint { beat: 32.0, value: vol_norm(-4.0), curve: 0.0 },
-            AutoPoint { beat: 44.0, value: vol_norm(-4.0), curve: 0.0 },
-            AutoPoint { beat: 48.0, value: vol_norm(-9.0), curve: 0.0 },
+            AutoPoint { beat: 0.0, value: volume_norm(-14.0), curve: 0.0 },
+            AutoPoint { beat: 16.0, value: volume_norm(-14.0), curve: 0.0 },
+            AutoPoint { beat: 32.0, value: volume_norm(-4.0), curve: 0.0 },
+            AutoPoint { beat: 44.0, value: volume_norm(-4.0), curve: 0.0 },
+            AutoPoint { beat: 48.0, value: volume_norm(-9.0), curve: 0.0 },
         ], unlinked: 0.0
     });
     if let Some(uid) = flt_uid {

@@ -3088,7 +3088,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             changed = true;
         }
         p.rect_filled(r, crate::theme::rr(1.0), crate::theme::g(26));
-        let f = ((*db + 70.0) / 76.0).clamp(0.0, 1.0);
+        let f = volume_norm(*db);
         p.rect_filled(Rect::from_min_size(r.min, vec2(r.width() * f, r.height())), crate::theme::rr(1.0), col);
         // the value reads on whatever lies under it: the bar's colour or the empty field
         let under = if r.left() + r.width() * f >= r.center().x { col } else { crate::theme::g(26) };

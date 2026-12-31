@@ -12656,18 +12656,8 @@ mod app_tests {
         app.changed();
         app.finish_edit();
         assert!(app.modified);
-        #[derive(Debug)]
-        struct Dropped(std::path::PathBuf);
-        impl egui::DroppedFile for Dropped {
-            fn path(&self) -> &std::path::Path {
-                &self.0
-            }
-            fn bytes(&self) -> Result<Vec<u8>, String> {
-                std::fs::read(&self.0).map_err(|e| e.to_string())
-            }
-        }
         let ctx = egui::Context::default();
-        let raw = egui::RawInput { dropped_files: vec![Arc::new(Dropped(std::env::temp_dir().join("elsewhere.ablecraft")))], ..Default::default() };
+        let raw = egui::RawInput { dropped_files: vec![Arc::new(crate::testui::Dropped(std::env::temp_dir().join("elsewhere.ablecraft")))], ..Default::default() };
         let c = ctx.clone();
         ctx.run_ui(raw, |_| app.handle_drop(&c)).drop_without_applying_deltas();
         assert!(matches!(app.pending, Some(Pending2::OpenPath(_))), "asked first");
@@ -13614,16 +13604,6 @@ mod app_tests {
     /// each get a place of their own: the last one replaced the others (#1268).
     #[test]
     fn dropping_several_files_keeps_them_all() {
-        #[derive(Debug)]
-        struct Dropped(std::path::PathBuf);
-        impl egui::DroppedFile for Dropped {
-            fn path(&self) -> &std::path::Path {
-                &self.0
-            }
-            fn bytes(&self) -> Result<Vec<u8>, String> {
-                std::fs::read(&self.0).map_err(|e| e.to_string())
-            }
-        }
         let (_dir, files) = temp_wavs("drop", 3);
         for view in [View::Arrange, View::Session] {
             let mut app = App::for_tests();
@@ -13651,7 +13631,7 @@ mod app_tests {
                 _ => None,
             }).expect("a place to drop on");
             frame(&mut app, egui::RawInput { events: vec![egui::Event::PointerMoved(at)], ..Default::default() });
-            let dropped_files = files.iter().map(|f| Arc::new(Dropped(f.clone())) as _).collect();
+            let dropped_files = files.iter().map(|f| Arc::new(crate::testui::Dropped(f.clone())) as _).collect();
             frame(&mut app, egui::RawInput { events: vec![egui::Event::PointerMoved(at)], dropped_files, ..Default::default() });
             let names: Vec<String> = if view == View::Arrange {
                 let mut a: Vec<_> = app.song.tracks[t].arrangement.iter().map(|a| (a.start, a.len, a.clip.name.clone())).collect();

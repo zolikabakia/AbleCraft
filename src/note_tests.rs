@@ -30,20 +30,14 @@ impl Plugin for Ear {
 }
 
 fn clip(notes: &[(u8, f64, f64)], len: f64) -> Clip {
-    let mut c = Clip::midi("c", [0, 0, 0], len);
-    c.notes = notes.iter().map(|&(pitch, start, len)| crate::model::Note { pitch, start, len, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
-    c
+    super::cycle14_tests::clip("c", notes, len)
 }
 
 /// A Set at 120 BPM (half a second a beat) with `n` MIDI tracks, a synth on each, named "1 T"...
 fn set(n: usize) -> Song {
-    let mut s = Song::empty();
-    s.tempo = 120.0;
-    for k in 0..n {
-        let t = s.add_track(TrackKind::Midi, k);
-        let d = s.device("duo_synth").unwrap();
-        s.tracks[t].devices.push(d);
-        s.tracks[t].name = format!("{} T", k + 1);
+    let mut s = super::cycle14_tests::set(n);
+    for (k, t) in s.tracks.iter_mut().enumerate() {
+        t.name = format!("{} T", k + 1);
     }
     s.fix();
     s
@@ -67,7 +61,7 @@ fn blocks(rt: &mut Rt, k: usize) {
     }
 }
 
-/// A MIDI port that writes down, for `k` blocks, each note's pitch, start and end (in blocks).
+/// Connects a MIDI port named "Synth A"; what is sent to it.
 fn port(rt: &mut Rt) -> std::sync::mpsc::Receiver<crate::midi_out::OutMsg> {
     let (tx, rx) = std::sync::mpsc::sync_channel(crate::midi_out::QUEUE);
     rt.midi_out = Some(tx);
@@ -75,6 +69,8 @@ fn port(rt: &mut Rt) -> std::sync::mpsc::Receiver<crate::midi_out::OutMsg> {
     rx
 }
 
+/// What a MIDI port was sent, written down for `k` blocks: each note still on (its pitch and start)
+/// and each that ended (its pitch and length), in blocks.
 #[derive(Default)]
 struct Out {
     now: usize,

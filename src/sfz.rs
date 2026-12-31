@@ -784,23 +784,28 @@ mod tests {
         assert_eq!(e, [2_000.0, 1_000.0, 0.0, 500.0]);
     }
 
+    /// The WAV file `from` with a `smpl` chunk added, as `to`.
+    fn add_smpl(from: &Path, to: &Path, smpl: &[u8]) {
+        let mut w = std::fs::read(from).unwrap();
+        w.extend(b"smpl");
+        w.extend((smpl.len() as u32).to_le_bytes());
+        w.extend(smpl);
+        let len = (w.len() - 8) as u32;
+        w[4..8].copy_from_slice(&len.to_le_bytes());
+        std::fs::write(to, w).unwrap();
+    }
+
     /// A sample with a loop stored in its WAV file loops there when the instrument says nothing
     /// of loops, or only that it loops; `no_loop` doesn't (#1102).
     #[test]
     fn a_wavs_own_loop_is_played() {
         let dir = crate::test_dir::TestDir::new("sfz-1102");
         write_tone(&dir.join("a.wav"), 4_000);
-        let mut w = std::fs::read(dir.join("a.wav")).unwrap();
         let mut smpl = vec![0u8; 60];
         smpl[28..32].copy_from_slice(&1u32.to_le_bytes());
         smpl[44..48].copy_from_slice(&1_000u32.to_le_bytes());
         smpl[48..52].copy_from_slice(&2_999u32.to_le_bytes());
-        w.extend(b"smpl");
-        w.extend((smpl.len() as u32).to_le_bytes());
-        w.extend(smpl);
-        let len = (w.len() - 8) as u32;
-        w[4..8].copy_from_slice(&len.to_le_bytes());
-        std::fs::write(dir.join("a.wav"), w).unwrap();
+        add_smpl(&dir.join("a.wav"), &dir.join("a.wav"), &smpl);
         let zone = |ops: &str| {
             std::fs::write(dir.join("i.sfz"), format!("<region> sample=a.wav {ops}")).unwrap();
             let (d, _) = load(&mut Song::empty(), &dir.join("i.sfz")).unwrap();
@@ -851,16 +856,10 @@ mod tests {
         let dir = crate::test_dir::TestDir::new("sfz-1241");
         // (a 382 Hz tone: 0.05 radians a frame)
         write_tone(&dir.join("bare.wav"), 48_000);
-        let mut w = std::fs::read(dir.join("bare.wav")).unwrap();
         let mut smpl = vec![0u8; 36];
         smpl[12..16].copy_from_slice(&45u32.to_le_bytes());
         smpl[16..20].copy_from_slice(&0x8000_0000u32.to_le_bytes());
-        w.extend(b"smpl");
-        w.extend((smpl.len() as u32).to_le_bytes());
-        w.extend(smpl);
-        let len = (w.len() - 8) as u32;
-        w[4..8].copy_from_slice(&len.to_le_bytes());
-        std::fs::write(dir.join("a2.wav"), w).unwrap();
+        add_smpl(&dir.join("bare.wav"), &dir.join("a2.wav"), &smpl);
         // the pitch heard at a key, in semitones from the sample's own
         let heard = |ops: &str, key: u8| {
             std::fs::write(dir.join("i.sfz"), format!("<region> {ops}")).unwrap();

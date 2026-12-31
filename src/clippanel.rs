@@ -864,7 +864,7 @@ impl App {
                 let steps = crate::widgets::drag_step_count(ui, &bresp, Id::new("cp_pitchbox_acc"), dy, 6.0);
                 // (as far as the highest or lowest of them can go: each stopped at the end of the
                 // range by itself, and the chord was lost - #1293)
-                let (low, high) = tgt.iter().filter_map(|&k| nc.notes.get(k)).fold((127, 0), |(l, h), n| (l.min(n.pitch as i32), h.max(n.pitch as i32)));
+                let (low, high) = crate::transform::pitch_span(tgt.iter().filter_map(|&k| nc.notes.get(k)).map(|n| n.pitch));
                 let steps = steps.clamp(-low, 127 - high);
                 if steps != 0 {
                     // (each picked note once: the selection can hold one twice, and it moved two
@@ -1483,7 +1483,7 @@ fn loop_len_text(span: f64, bar: f64) -> String {
 /// The clip panel's tempo and stretch buttons on a piece of a split Arrangement clip.
 #[cfg(test)]
 mod stretch_tests {
-    use crate::app::{App, ClipSel, DetailMode};
+    use crate::app::App;
     use crate::model::{ArrClip, AudioData, AudioRef, Clip, Note, Song, TrackKind};
 
     /// `:2`, `*2`, a drag and a double-click on Seg. BPM, and Stretch x2 and /2 on a MIDI clip: a
@@ -1509,14 +1509,8 @@ mod stretch_tests {
             right.offset = 9.0;
             app.song.tracks[t].arrangement = vec![ArrClip::new(0.0, 9.0, c), right];
             app.song.fix();
-            app.finish_edit();
-            app.sel.set_clip(Some(ClipSel::Arr(t, 1)));
-            app.detail = DetailMode::Clip;
-            app.show_detail = true;
-            let mut h = crate::testui::Harness::new(1500.0, 1400.0);
+            let mut h = crate::testui::shown_clip(&mut app, t, 1);
             let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
             let id = match what {
                 "half" => egui::Id::new(("cp_wbpm_k", 0usize)),
                 "double" => egui::Id::new(("cp_wbpm_k", 1usize)),
@@ -1633,7 +1627,7 @@ mod arp_tests {
     /// go, as it stands; at the end it is no edit (#1293).
     #[test]
     fn the_pitch_box_keeps_a_chord_at_the_ends_of_the_range() {
-        use crate::app::{App, ClipSel, DetailMode};
+        use crate::app::App;
         for (dy, want) in [(-300.0, [127, 124, 120]), (300.0, [7, 4, 0])] {
             let mut app = App::for_tests();
             app.song = crate::model::Song::empty();
@@ -1643,13 +1637,8 @@ mod arp_tests {
             let mut c = Clip::midi("chord", [0, 0, 0], 4.0);
             c.notes = vec![n(62 + up), n(59 + up), n(55 + up)];
             app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
-            app.finish_edit();
-            app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
-            app.detail = DetailMode::Clip;
-            app.show_detail = true;
-            let mut h = crate::testui::Harness::new(1500.0, 1400.0);
+            let mut h = crate::testui::shown_clip(&mut app, t, 0);
             let frame = |app: &mut App, h: &mut crate::testui::Harness, ev: Vec<egui::Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.detail_view(ui));
-            frame(&mut app, &mut h, vec![]);
             app.sel.set_notes(vec![0, 1, 2]);
             frame(&mut app, &mut h, vec![]);
             let at = h.rect_of(egui::Id::new("cp_pitchbox")).expect("the Pitch box").center();
@@ -1678,21 +1667,15 @@ mod arp_tests {
     /// so (#1299).
     #[test]
     fn add_interval_on_a_big_clip_is_quick_and_bounded() {
-        use crate::app::{App, ClipSel, DetailMode};
+        use crate::app::App;
         let mut app = App::for_tests();
         app.song = crate::model::Song::empty();
         let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
         let mut c = Clip::midi("big", [0, 0, 0], 30_000.0);
         c.notes = (0..60_000).map(|k| Note { pitch: 40 + (k % 12) as u8, start: k as f64 * 0.5, len: 0.25, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
         app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 30_000.0, c)];
-        app.finish_edit();
-        app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
-        app.detail = DetailMode::Clip;
-        app.show_detail = true;
-        let mut h = crate::testui::Harness::new(1500.0, 1400.0);
+        let mut h = crate::testui::shown_clip(&mut app, t, 0);
         let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
         let at = h.rect_of(egui::Id::new("cp_addint")).expect("Add Interval").center();
         let from = std::time::Instant::now();
         h.click(at, false, &mut view);

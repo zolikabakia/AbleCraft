@@ -740,8 +740,8 @@ impl App {
 /// (#624).
 #[cfg(test)]
 mod pan_readout_tests {
-    use crate::app::{App, DetailMode};
-    use crate::model::{Chain, TrackKind, TrackRef};
+    use crate::app::App;
+    use crate::model::{Chain, TrackKind};
 
     #[test]
     fn a_chains_pan_reads_50r_at_full_right() {
@@ -749,15 +749,7 @@ mod pan_readout_tests {
         let t = app.song.add_track(TrackKind::Midi, 0);
         let mut rack = app.song.device("rack").unwrap();
         rack.chains = vec![Chain { name: "Right".into(), pan: 1.0, devices: vec![app.song.device("subtractive_synth").unwrap()], ..Default::default() }];
-        app.song.tracks[t].devices = vec![rack];
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(t));
-        app.detail = DetailMode::Devices;
-        app.show_detail = true;
-        let mut h = crate::testui::Harness::new(1600.0, 360.0);
-        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
+        let h = crate::testui::shown_devices(&mut app, t, vec![rack], 360.0);
         assert!(h.painted.iter().any(|s| s == "50R"), "the chain's pan reads 50R: {:?}", h.painted.iter().filter(|s| s.ends_with('R') || s.ends_with('L')).collect::<Vec<_>>());
         assert!(!h.painted.iter().any(|s| s == "2500R"));
     }
@@ -767,8 +759,8 @@ mod pan_readout_tests {
 /// a rack's Add Device menu doesn't offer it, and Group doesn't put it in a rack (#596).
 #[cfg(test)]
 mod external_in_rack_tests {
-    use crate::app::{App, DetailMode};
-    use crate::model::{Chain, TrackKind, TrackRef};
+    use crate::app::App;
+    use crate::model::{Chain, TrackKind};
 
     #[test]
     fn external_devices_stay_out_of_racks() {
@@ -777,16 +769,9 @@ mod external_in_rack_tests {
         let mut rack = app.song.device("rack").unwrap();
         rack.chains = vec![Chain { name: "One".into(), devices: vec![app.song.device("chorus").unwrap()], ..Default::default() }];
         let ru = rack.uid;
-        app.song.tracks[t].devices = vec![rack];
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(t));
-        app.detail = DetailMode::Devices;
-        app.show_detail = true;
-        let mut h = crate::testui::Harness::new(1600.0, 420.0);
+        let mut h = crate::testui::shown_devices(&mut app, t, vec![rack], 420.0);
         {
             let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
             let add = h.rect_of(egui::Id::new(("rk_adddev", ru))).expect("the chain's Add Device");
             h.click(add.center(), false, &mut view);
             let labels = h.labels();
@@ -795,14 +780,10 @@ mod external_in_rack_tests {
         }
         // Group on an External Audio Effect: it stays as it is
         let a = app.song.add_track(TrackKind::Audio, 0);
-        app.song.tracks[a].devices = vec![app.song.device("ext_fx").unwrap()];
-        let uid = app.song.tracks[a].devices[0].uid;
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(a));
-        let mut h = crate::testui::Harness::new(1600.0, 420.0);
+        let ext = app.song.device("ext_fx").unwrap();
+        let uid = ext.uid;
+        let mut h = crate::testui::shown_devices(&mut app, a, vec![ext], 420.0);
         let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
         let title = h.rect_of(egui::Id::new(("dtitle", uid))).expect("the device's title");
         h.click(title.center(), true, &mut view);
         let group = format!("Group {}", crate::commands::keys("edit.group"));
@@ -846,8 +827,8 @@ mod extract_place_tests {
 /// volume and pan, and the notice names the zones a track can't have (#1292).
 #[cfg(test)]
 mod extract_state_tests {
-    use crate::app::{App, DetailMode};
-    use crate::model::{Chain, Song, TrackKind, TrackRef};
+    use crate::app::App;
+    use crate::model::{Chain, Song, TrackKind};
 
     #[test]
     fn an_extracted_chain_stays_off_or_soloed() {
@@ -863,15 +844,8 @@ mod extract_state_tests {
             }
             rack.chains = vec![Chain { name: "Rest".into(), ..Default::default() }, low];
             let row = egui::Id::new(("rk_ch", rack.uid, 1usize));
-            app.song.tracks[t].devices = vec![rack];
-            app.finish_edit();
-            app.sel.set_track(TrackRef::Track(t));
-            app.detail = DetailMode::Devices;
-            app.show_detail = true;
-            let mut h = crate::testui::Harness::new(1600.0, 360.0);
+            let mut h = crate::testui::shown_devices(&mut app, t, vec![rack], 360.0);
             let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-            h.frame(vec![], &mut view);
-            h.frame(vec![], &mut view);
             let r = h.rect_of(row).expect("the chain's row");
             h.click(r.center(), true, &mut view);
             assert!(h.click_label("Extract Chain", &mut view), "{:?}", h.labels());
@@ -891,50 +865,25 @@ mod extract_state_tests {
 /// (#790).
 #[cfg(test)]
 mod overflow_tests {
-    use crate::app::{App, DetailMode};
-    use crate::model::{Chain, TrackKind, TrackRef};
+    use crate::app::App;
+    use crate::model::{Chain, TrackKind};
 
     #[test]
     fn a_twelve_chain_rack_lets_the_last_chain_and_device_be_picked() {
-        let mut app = App::for_tests();
-        let t = app.song.add_track(TrackKind::Audio, 0);
-        let mut rack = app.song.device("rack").unwrap();
-        let devs: Vec<_> = (0..12).map(|_| app.song.device("chorus").unwrap()).collect();
-        rack.chains = (0..12).map(|k| Chain { name: format!("Chain {}", k + 1), devices: if k == 11 { devs.clone() } else { vec![] }, ..Default::default() }).collect();
-        let ru = rack.uid;
-        app.song.tracks[t].devices = vec![rack];
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(t));
-        app.detail = DetailMode::Devices;
-        app.show_detail = true;
-        let mut h = crate::testui::Harness::new(1600.0, 300.0);
-        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        h.frame(vec![], &mut view);
-        h.frame(vec![], &mut view);
+        let (mut app, mut h, ru) = shown(|app, r| {
+            let devs: Vec<_> = (0..12).map(|_| app.song.device("chorus").unwrap()).collect();
+            r.chains = (0..12).map(|k| Chain { name: format!("Chain {}", k + 1), devices: if k == 11 { devs.clone() } else { vec![] }, ..Default::default() }).collect();
+        });
         let last = egui::Id::new(("rk_ch", ru, 11usize));
         assert!(h.rect_of(last).is_none(), "the panel is too small for 12 chains");
-        for _ in 0..12 {
-            if h.rect_of(last).is_some() {
-                break;
-            }
-            let down = h.rect_of(egui::Id::new(("rk_chain_down", ru))).expect("the list's down arrow");
-            h.click(down.center(), false, &mut view);
-        }
-        let row = h.rect_of(last).expect("the last chain is reached");
-        h.click(row.center(), false, &mut view);
-        h.frame(vec![], &mut view);
+        let row = reach(&mut app, &mut h, egui::Id::new(("rk_chain_down", ru)), last);
+        let view = |app: &mut App, h: &mut crate::testui::Harness, at: egui::Rect| h.click(at.center(), false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        view(&mut app, &mut h, row);
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
         let last_tab = egui::Id::new(("rk_dev", ru, 11usize, 11usize));
-        for _ in 0..12 {
-            if h.rect_of(last_tab).is_some() {
-                break;
-            }
-            let right = h.rect_of(egui::Id::new(("rk_tab_scroll", ru, 11usize)).with("right")).expect("the tabs' right arrow");
-            h.click(right.center(), false, &mut view);
-        }
-        let tab = h.rect_of(last_tab).expect("the last device's tab is reached");
-        h.click(tab.center(), false, &mut view);
-        drop(view);
-        let rack = &app.song.tracks[t].devices[0];
+        let tab = reach(&mut app, &mut h, egui::Id::new(("rk_tab_scroll", ru, 11usize)).with("right"), last_tab);
+        view(&mut app, &mut h, tab);
+        let rack = rack(&app);
         assert_eq!(rack.sel_chain, 11, "the last chain picked");
         assert_eq!(rack.sel_in_chain, 11, "the last device picked");
     }
@@ -946,15 +895,7 @@ mod overflow_tests {
         let mut rack = app.song.device("rack").unwrap();
         edit(&mut app, &mut rack);
         let ru = rack.uid;
-        app.song.tracks[t].devices = vec![rack];
-        app.finish_edit();
-        app.sel.set_track(TrackRef::Track(t));
-        app.detail = DetailMode::Devices;
-        app.show_detail = true;
-        let mut h = crate::testui::Harness::new(1600.0, 300.0);
-        for _ in 0..2 {
-            h.frame(vec![], &mut |ui: &mut egui::Ui| app.detail_view(ui));
-        }
+        let h = crate::testui::shown_devices(&mut app, t, vec![rack], 300.0);
         (app, h, ru)
     }
 

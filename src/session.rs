@@ -2492,7 +2492,7 @@ impl App {
             self.hint(&resp, "Solo / Cue Mode", "Solo: a track's Solo button silences the other tracks. Cue: the buttons turn into cue (headphone) buttons for listening to a track without silencing the rest of the mix. Click to switch.");
             let kr = Rect::from_center_size(pos2(sr.center().x, sr.bottom() + 19.0), vec2(30.0, 30.0));
             if kr.bottom() < r.bottom() && kr.intersects(clip) {
-                let mut norm = ((self.song.cue_db + 70.0) / 76.0).clamp(0.0, 1.0);
+                let mut norm = volume_norm(self.song.cue_db);
                 let kresp = knob_at(ui, Id::new("cue_vol"), "Preview Volume", kr, &mut norm, 70.0 / 76.0, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), false);
                 if kresp.changed() {
                     self.song.cue_db = (norm * 76.0 - 70.0).clamp(-70.0, 6.0);

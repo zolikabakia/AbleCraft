@@ -45,11 +45,8 @@ fn live_gain_db(v: f32) -> f32 {
 impl AutoConv {
     fn norm(self, v: f32) -> f32 {
         match self {
-            AutoConv::VolGain => {
-                let db = live_gain_db(v);
-                ((db + 70.0) / 76.0).clamp(0.0, 1.0)
-            }
-            AutoConv::Pan => ((v + 1.0) * 0.5).clamp(0.0, 1.0),
+            AutoConv::VolGain => volume_norm(live_gain_db(v)),
+            AutoConv::Pan => pan_norm(v),
             AutoConv::Linear => v.clamp(0.0, 1.0),
             AutoConv::Tempo => crate::model::tempo_to_norm(v as f64),
             AutoConv::Param(c, pi) => pi.to_normalized(conv_value(c, v, pi.min).clamp(pi.min, pi.max)),

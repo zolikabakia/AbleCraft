@@ -16,6 +16,12 @@ pub enum Fmt {
     Choice(&'static [&'static str]),
 }
 
+/// The lowest and the highest of these pitches ((127, 0) of none): how far they can move together
+/// is `-lowest` down and `127 - highest` up.
+pub fn pitch_span(pitches: impl Iterator<Item = u8>) -> (i32, i32) {
+    pitches.fold((127, 0), |(l, h), p| (l.min(p as i32), h.max(p as i32)))
+}
+
 pub const STEPS: [(&str, f64); 5] = [("1/32", 0.125), ("1/16", 0.25), ("1/8", 0.5), ("1/4", 1.0), ("1/2", 2.0)];
 
 #[derive(Clone, Copy)]
