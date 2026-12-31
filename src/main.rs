@@ -1021,7 +1021,7 @@ mod packaging_tests {
             let out = std::process::Command::new("sh").args(args).current_dir(dir).envs(env.iter().copied()).output().ok()?;
             Some((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)))
         };
-        if cfg!(windows) && run(&["-c", "command -v sed && command -v awk && command -v uname"]).is_none_or(|r| !r.0) {
+        if cfg!(windows) && run(&["-c", "command -v sed && command -v tr && command -v uname"]).is_none_or(|r| !r.0) {
             return None;
         }
         Some(run(args).expect("sh runs"))

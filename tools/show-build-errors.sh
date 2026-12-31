@@ -7,5 +7,7 @@ extra=${1:+|$1}
 # neither the error nor its place - #1398)
 esc=$(printf '\033')
 plain() { sed "s/$esc\[[0-9;]*[A-Za-z]//g" build.log; }
-echo "::error title=Errors::$(plain | grep -E "^error|^ *--> |could not|panicked$extra|No such file" | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-echo "::error title=End of the log::$(plain | tail -30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+# (the lines as one, the way an annotation takes them)
+joined() { sed 's/%/%25/g; s/$/%0A/' | tr -d '\n'; }
+echo "::error title=Errors::$(plain | grep -E "^error|^ *--> |could not|panicked$extra|No such file" | head -40 | joined)"
+echo "::error title=End of the log::$(plain | tail -30 | joined)"
