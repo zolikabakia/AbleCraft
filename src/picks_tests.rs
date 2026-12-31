@@ -387,7 +387,10 @@ fn quantization_steps_reach_eight_bars() {
 /// menu's entry back on (#1394).
 #[test]
 fn settings_turn_the_audio_off_as_the_menu_does() {
+    let dir = crate::test_dir::TestDir::new("audio-off-1394");
     let mut app = app();
+    // (the take is written beside the Set)
+    app.path = Some(dir.join("set.ablecraft"));
     app.song.tracks[1].arm = true;
     app.changed();
     app.finish_edit();

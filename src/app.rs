@@ -678,6 +678,8 @@ pub struct App {
     /// Counts the Sets put in place (each `replace_song`): a Set still loading when another
     /// came is dropped (#799).
     pub set_gen: u64,
+    /// A Set another launch handed over, and what to say once it is open of those named with it
+    left_out: Option<(PathBuf, String)>,
     /// A Set being read and its samples decoded on a worker, the window drawing meanwhile; put
     /// in place when it arrives (#799).
     pub opening: Option<OpeningSet>,
@@ -851,12 +853,13 @@ impl App {
         }
         let mut status = String::new();
         let mut path = None;
-        if let Some(p) = &open {
+        let live = open.clone().filter(|p| is_live_set(p));
+        if let Some(p) = open.as_ref().filter(|_| live.is_none()) {
             match load_set(p) {
                 Ok(s) => {
                     song = s;
                     path = Some(p.clone());
-                    status = format!("Opened {}", p.display());
+                    status = format!("Opened {}{}", p.display(), crate::missing::opening_note(&song));
                 }
                 Err(e) => status = e,
             }
@@ -1095,6 +1098,7 @@ impl App {
             edit_gen: 0,
             outside_tempos: 0,
             set_gen: 0,
+            left_out: None,
             changes: 0,
             copies: 0,
             opening: None,
@@ -1750,6 +1754,10 @@ impl App {
         }
         // (favorites kept the older ways get their keys - #861)
         app.migrate_favorites();
+        // (a Live Set named at the start opens as File > Open opens it)
+        if let Some(p) = &live {
+            app.open_path_now(p);
+        }
         // (the script that was in the Script window, not saved, when AbleCraft closed)
         if app.screenshot.is_none() {
             app.script_load_draft(&crate::scripteditor::draft_path());
@@ -5011,6 +5019,14 @@ impl App {
     /// another computer, what this computer hasn't got, what a Live Set held that AbleCraft
     /// has no version of.
     fn finish_open(&mut self, p: &std::path::Path, r: Result<Opened, String>) {
+        self.put_opened(p, r);
+        // (the Sets named with this one, which don't open)
+        if let Some((_, more)) = self.left_out.take_if(|(of, _)| of == p) {
+            self.notify(&format!("{}. {more}", self.status));
+        }
+    }
+
+    fn put_opened(&mut self, p: &std::path::Path, r: Result<Opened, String>) {
         match r {
             Ok(Opened::Live(s, notes)) => {
                 {
@@ -5381,12 +5397,19 @@ impl App {
                 craft_platform::open::Intake::OpenFor { paths, .. } => paths,
                 _ => continue,
             };
-            let set = paths.into_iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ablecraft") || e.eq_ignore_ascii_case("als")));
-            if let Some(p) = set {
-                self.request(Pending2::OpenPath(p));
-            }
+            self.open_handed(paths);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    /// Opens the first Set of `paths`, which another launch handed over; the others are said once it
+    /// is open.
+    fn open_handed(&mut self, paths: Vec<PathBuf>) {
+        let sets: Vec<PathBuf> = paths.into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ablecraft")) || is_live_set(p)).collect();
+        self.left_out = sets_left_out(&sets).map(|more| (sets[0].clone(), more));
+        if let Some(p) = sets.into_iter().next() {
+            self.request(Pending2::OpenPath(p));
         }
     }
 
@@ -8694,9 +8717,21 @@ pub enum Opened {
     Live(Song, crate::als::AlsNotes),
 }
 
+/// Whether `p` is named as a Live Set.
+pub(crate) fn is_live_set(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als"))
+}
+
+/// What is said of all but the first of `sets`: one window holds one Set.
+pub(crate) fn sets_left_out(sets: &[PathBuf]) -> Option<String> {
+    let name = |p: &PathBuf| p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().to_string();
+    let more: Vec<String> = sets.iter().skip(1).map(name).collect();
+    (!more.is_empty()).then(|| format!("One window holds one Set: {} {} not opened", more.join(", "), if more.len() == 1 { "was" } else { "were" }))
+}
+
 /// Reads the Set at `p` and decodes its samples, for opening - on a worker (#799).
 pub(crate) fn load_opened(p: &std::path::Path) -> Result<Opened, String> {
-    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
+    if is_live_set(p) {
         return crate::als::load_als(p).map(|(s, notes)| Opened::Live(s, notes));
     }
     if let Ok(mut g) = crate::library::REFUSED.lock() {

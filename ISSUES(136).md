@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1277 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 116 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 122 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 19 | Nothing to verify yet |
+| Open, not fixed (here) | 13 | Nothing to verify yet |
 | Numbered findings | 1413 | 1277 fully verified (90 %) |
 
 Separately:
@@ -347,11 +347,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1367 | Instruments and effects | Medium | Turning or automating Decay, Predelay or the cuts on the Convolution Reverb clicks while it is ringing | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
 | 1368 | Instruments and effects | Medium | The Auto Filter's Comb type can lose its ringing after a short hit, and play it later under the next sound | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
 | 1363 | Instruments and effects | Low | The Dual Reverb leans to the left and smears when Predelay is long | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:14 |  |
-| 1396 | Tests and startup | Medium | `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0 | Open | 2026-12-31 00:46 |  |  |
+| 1396 | Tests and startup | Medium | `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0 | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 02:43 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1321 | Tests and startup | Low | The test note_copy_drag_tests::a_copy_drag_back_to_its_start_leaves_no_copies failed once in the whole suite with a Linux build running beside it, and could not be made to fail again (two more whole runs, 40 runs alone, 480 runs 40 at a time) | Open | 2026-12-31 00:14 |  |  |
-| 1397 | Tests and startup | Low | Several Sets named on the command line: all but the first are dropped without a word when the program starts beside another copy (`--arrangement`, `--control`) or with `ABLECRAFT_MULTI` set | Open | 2026-12-31 00:46 |  |  |
+| 1321 | Tests and startup | Low | The test note_copy_drag_tests::a_copy_drag_back_to_its_start_leaves_no_copies failed once in the whole suite with a Linux build running beside it, and could not be made to fail again (two more whole runs, 40 runs alone, 480 runs 40 at a time) | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 02:43 |  |
+| 1397 | Tests and startup | Low | Several Sets named on the command line: all but the first are dropped without a word when the program starts beside another copy (`--arrangement`, `--control`) or with `ABLECRAFT_MULTI` set | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 02:43 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -366,7 +366,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 689 | Build and release | Medium | A Linux update can delete the program it has just installed when two paths name the same folder | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:05 |  |
 | 1187 | Build and release | Medium | Changing the install folder during a Windows update leaves the old AbleCraft behind for good | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 16:56 |  |
-| 1400 | Build and release | Medium | The Linux packages can carry a version that the program inside doesn't have | Open | 2026-12-31 00:56 |  |  |
+| 1400 | Build and release | Medium | The Linux packages can carry a version that the program inside doesn't have | Fixed, not yet verified | 2026-12-31 00:56 | 2026-12-31 02:43 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
@@ -374,7 +374,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1322 | CI | High | The test a_kept_build_spares_vendor_and_never_ablecraft fails on every GitHub test job | Fixed, not yet verified | 2026-12-31 00:14 | 2026-12-31 00:14 |  |
 | 1306 | CI | Medium | The Rust cache holds nothing, so every CI job compiles all dependencies from scratch | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 23:43 |  |
-| 1399 | CI | Medium | A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name | Open | 2026-12-31 00:56 |  |  |
+| 1399 | CI | Medium | A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name | Fixed, not yet verified | 2026-12-31 00:56 | 2026-12-31 02:43 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
@@ -401,7 +401,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1391 | Song model and editing | Medium | Consolidate Time to New Scene leaves frozen tracks out of the new scene without saying so | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:56 |  |
 | 1385 | Song model and editing | Low | The 'larger quantization' command makes the launch quantization smaller when it is at 8 Bars, and it can never reach 8 Bars | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:25 |  |
 | 1392 | Song model and editing | Low | Pressing Ctrl+L again on a time or clip that is already looped adds an empty undo step and clears Redo | Fixed, not yet verified | 2026-12-31 00:46 | 2026-12-31 01:25 |  |
-| 1398 | Tools and check scripts | Medium | When a GitHub build fails on a compile error, the "Errors" annotation leaves out the error itself and its file and line | Open | 2026-12-31 00:56 |  |  |
+| 1398 | Tools and check scripts | Medium | When a GitHub build fails on a compile error, the "Errors" annotation leaves out the error itself and its file and line | Fixed, not yet verified | 2026-12-31 00:56 | 2026-12-31 02:43 |  |
 | 1401 | Code quality | Low | The doc comment on port() describes the struct Out below it | Open | 2026-12-31 00:54 |  |  |
 | 1402 | Code quality | Low | In tidy_track, the new loop over a zone's gain, tune, pan and track (3605-3611) writes out the body of held32 (3509-3515), which is in scope and is used a few lines below for pad_mix and the chains (3622-3632) | Fixed, not yet verified | 2026-12-31 00:54 | 2026-12-31 01:56 |  |
 | 1403 | Code quality | Low | The new volume_norm (825) and pan_norm (830) give names to formulas that are still written out elsewhere | Open | 2026-12-31 00:54 |  |  |

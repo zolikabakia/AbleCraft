@@ -162,6 +162,8 @@ struct Cli {
     control: Option<u16>,
     /// `--loop`: export only the loop (the whole arrangement otherwise)
     loop_only: bool,
+    /// `--skip-missing`: export although samples or plug-ins of the Set aren't here
+    skip_missing: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -182,7 +184,7 @@ enum Mode {
     Licences,
 }
 
-const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version] [--licences] [--help]";
+const USAGE: &str = "ablecraft [SET.ablecraft ...] [--arrangement] [--screenshot OUT.png] [--control PORT] [--demo3] [--export [OUT.wav|.aiff|.flac|.m4a|.ogg|.mp3] [--loop] [--skip-missing]] [--bench [REPORT.md]] [--profile [REPORT.md]] [--docs [DIR]] [--make-demo [DIR]] [--make-demo3 [DIR]] [--stress [REPORT.md]] [--mcp [FOLDER]] [--mcp-stdio] [--version] [--licences] [--help]";
 
 /// Reads every argument before anything is done (so a Set named after `--export` is the one
 /// exported). An option's value is the next argument unless that is another option; a value
@@ -222,6 +224,7 @@ fn parse_args<A: Into<std::ffi::OsString>>(args: impl IntoIterator<Item = A>) ->
             "--control" => cli.control = Some(value(&mut it)?.and_then(|p| p.trim().parse::<u16>().ok()).ok_or("--control needs a port number (0 picks a free one)")?),
             "--demo3" => cli.demo3 = true,
             "--loop" => cli.loop_only = true,
+            "--skip-missing" => cli.skip_missing = true,
             "--export" => mode(Mode::Export(value(&mut it)?.unwrap_or_else(|| "export.wav".into())), &mut cli)?,
             "--docs" => mode(Mode::Docs(value(&mut it)?.unwrap_or_else(|| "docs".into())), &mut cli)?,
             "--mcp-stdio" => mode(Mode::McpStdio, &mut cli)?,
@@ -245,7 +248,7 @@ fn parse_args<A: Into<std::ffi::OsString>>(args: impl IntoIterator<Item = A>) ->
 }
 
 /// Options the chosen mode wouldn't use are refused, not passed over without a word (#555):
-/// --loop and --demo3 go with --export, which exports one Set (or the demo); --screenshot,
+/// --loop, --skip-missing and --demo3 go with --export, which exports one Set (or the demo); --screenshot,
 /// --control and --arrangement go with the window; Sets with the window or --export.
 fn options_fit(cli: &Cli) -> Result<(), String> {
     let window = cli.mode == Mode::Window;
@@ -255,6 +258,9 @@ fn options_fit(cli: &Cli) -> Result<(), String> {
     }
     if !export && cli.loop_only {
         return Err("--loop goes with --export".into());
+    }
+    if !export && cli.skip_missing {
+        return Err("--skip-missing goes with --export".into());
     }
     if !export && cli.demo3 {
         return Err("--demo3 goes with --export".into());
@@ -308,6 +314,48 @@ fn write_report(out: &Option<String>, report: &str) -> bool {
             false
         }
     }
+}
+
+/// `--export OUT`: renders the Set named (wherever it stands on the line), else a demo, and says what
+/// was written. A Set that won't open is an error - never the demo exported in its place - and so is
+/// one whose samples or plug-ins aren't here, each named, unless `--skip-missing` goes on without
+/// them: the file came out with those tracks silent, and the exit code said all was well (#1396).
+fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
+    let failed = |e: String| format!("export failed: {e}");
+    let song = match cli.sets.first() {
+        Some(p) => app::load_set(p).map_err(failed)?,
+        None if cli.demo3 => demo_song3::song(),
+        None => model::demo_song(),
+    };
+    let format = export_format(out).map_err(failed)?;
+    let samples = missing::samples_missing(&song).into_iter().map(|s| format!("sample not found: {s}"));
+    let gone: Vec<String> = samples.chain(missing::plugins_not_installed(&song).into_iter().map(|p| format!("plug-in not installed: {p}"))).collect();
+    if !gone.is_empty() {
+        let list = gone.join("\n");
+        if !cli.skip_missing {
+            return Err(failed(format!("the Set uses what isn't here (--skip-missing exports without it)\n{list}")));
+        }
+        eprintln!("exporting without:\n{list}");
+    }
+    // (the whole arrangement unless --loop asks for the loop)
+    let range = if cli.loop_only { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
+    let (s, _) = engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }).map_err(failed)?;
+    Ok(format!("exported {s:.1} s ({}) to {out} ({})", if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()))
+}
+
+/// The window's App with the first of `sets` open. The others are said - in the window and on the
+/// terminal - whichever way this launch came to open a window: only a picture's said so (#1397).
+fn window_app(cc: &eframe::CreationContext, screenshot: Option<PathBuf>, sets: &[PathBuf], arrange: bool) -> app::App {
+    let shot = screenshot.is_some();
+    let mut a = app::App::new(cc, screenshot, sets.first().cloned(), arrange);
+    if let Some(more) = app::sets_left_out(sets) {
+        eprintln!("ablecraft: {more}");
+        log::warn!("{more}");
+        if !shot {
+            a.notify(&format!("{}. {more}", a.status));
+        }
+    }
+    a
 }
 
 /// The export's file format from its name: .m4a/.aac is AAC, .aif/.aiff AIFF, and the keys
@@ -429,19 +477,9 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
         Mode::Export(out) => {
-            // the Set named (wherever it stands on the line), else a demo; a Set that won't open
-            // is an error - never the demo exported in its place
-            let song = match cli.sets.first() {
-                Some(p) => app::load_set(p).unwrap_or_else(|e| fail(format!("export failed: {e}"))),
-                None if cli.demo3 => demo_song3::song(),
-                None => model::demo_song(),
-            };
-            let format = export_format(out).unwrap_or_else(|e| fail(format!("export failed: {e}")));
-            // (the whole arrangement unless --loop asks for the loop)
-            let range = if cli.loop_only { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
-            match engine::export_with(&song, out, &engine::ExportOpts { sr: 44_100, range, format, ..Default::default() }) {
-                Ok((s, _)) => println!("exported {s:.1} s ({}) to {out} ({})", if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()),
-                Err(e) => fail(format!("export failed: {e}")),
+            match export_set(&cli, out) {
+                Ok(said) => println!("{said}"),
+                Err(e) => fail(e),
             }
             plugins::finish(0);
             return Ok(());
@@ -515,11 +553,6 @@ fn main() -> eframe::Result<()> {
         }
     }
     let Cli { screenshot, sets, arrange: view_arrange, .. } = cli;
-    // (one Set opens in this window; the others are said, not silently dropped)
-    if sets.len() > 1 && screenshot.is_some() {
-        eprintln!("ablecraft: pictures open one Set: {}", sets[0].display());
-    }
-    let open = sets.first().cloned();
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AbleCraft")
@@ -557,9 +590,6 @@ fn main() -> eframe::Result<()> {
                 start_logging();
                 logging = true;
                 single::keep(intake);
-                if sets.len() > 1 {
-                    log::warn!("{} Sets named: {} opens (one window holds one Set)", sets.len(), sets[0].display());
-                }
             }
         }
     }
@@ -608,7 +638,7 @@ fn main() -> eframe::Result<()> {
     let result = eframe::run_native(
         "AbleCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, open, view_arrange)))),
+        Box::new(move |cc| Ok(Box::new(window_app(cc, screenshot, &sets, view_arrange)))),
     );
     // DirectX / Vulkan / Metal couldn't start (a virtual machine, Remote Desktop, an old card):
     // the Graphics setting goes back to OpenGL, so the next start opens - else every start would
@@ -894,7 +924,7 @@ mod packaging_tests {
         let run = |exe: &str, args: &[&str], ci: bool| {
             let mut c = std::process::Command::new(exe);
             // (GitHub's jobs ask Cargo for colours, whose codes would split the lines looked for here)
-            c.args(args).current_dir(d).env("ImageOS", "one").env("CARGO_TERM_COLOR", "never").env_remove("GITHUB_ACTIONS");
+            c.args(args).current_dir(d).env("ImageOS", "one").env("ImageVersion", "20261201.1").env("CARGO_TERM_COLOR", "never").env_remove("GITHUB_ACTIONS");
             for v in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "CARGO_INCREMENTAL", "RUSTFLAGS"] {
                 c.env_remove(v);
             }
@@ -971,7 +1001,10 @@ mod packaging_tests {
         commit();
         assert_eq!(key("linux"), first);
         assert_ne!(key("windows"), first);
-        assert_ne!(ok("sh", &["-c", "ImageOS=two sh tools/ci-cache.sh key linux"]).trim(), first);
+        // (the system's name, or a new version of it with other C and C++ tools - #1399)
+        for v in ["ImageOS", "ImageVersion"] {
+            assert_ne!(ok("sh", &["-c", &format!("{v}=two sh tools/ci-cache.sh key linux")]).trim(), first, "{v}");
+        }
         put("vendor/crates/far/src/lib.rs", "pub fn n() -> i32 { 2 }\n");
         commit();
         let second = key("linux");
@@ -979,6 +1012,70 @@ mod packaging_tests {
         put("Cargo.toml", &(std::fs::read_to_string(d.join("Cargo.toml")).unwrap() + "\n[profile.release]\nopt-level = 1\n"));
         commit();
         assert_ne!(key("linux"), second);
+    }
+
+    /// `sh ARGS` in `dir`, with `env`: whether it ended well and what it printed. None on a Windows
+    /// without Git's sh (GitHub's has it).
+    fn sh(dir: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> Option<(bool, String)> {
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("sh").args(args).current_dir(dir).envs(env.iter().copied()).output().ok()?;
+            Some((out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)))
+        };
+        if cfg!(windows) && run(&["-c", "command -v sed && command -v awk && command -v uname"]).is_none_or(|r| !r.0) {
+            return None;
+        }
+        Some(run(args).expect("sh runs"))
+    }
+
+    /// The annotation of a failed build holds the compiler's error, its file and line - also when
+    /// Cargo prints in colour, as it does in GitHub's jobs (#1398) - and never a colour code.
+    #[test]
+    fn a_failed_builds_errors_are_shown() {
+        let Some(script) = repo_text("tools/show-build-errors.sh") else { return };
+        let dir = crate::test_dir::TestDir::new("errors-1398");
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"broken\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() { let _: i32 = \"text\"; }\n").unwrap();
+        std::fs::write(dir.join("show.sh"), script).unwrap();
+        for colour in ["always", "never"] {
+            let out = std::process::Command::new("cargo").args(["check", "--offline"]).current_dir(dir.path()).env("CARGO_TERM_COLOR", colour).env_remove("CARGO_TARGET_DIR").output().expect("cargo runs");
+            assert!(!out.status.success());
+            // (as the jobs' `2>&1 | tee build.log` keeps it, and more after it than the end shows)
+            let more: String = (0..40).map(|k| format!("line {k}\n")).collect();
+            std::fs::write(dir.join("build.log"), [&out.stdout[..], &out.stderr[..], more.as_bytes()].concat()).unwrap();
+            for own in ["LNK", "ld: |clang: error"] {
+                let Some((ok, said)) = sh(dir.path(), &["show.sh", own], &[]) else { return };
+                assert!(ok && said.lines().count() == 2, "{said}");
+                let errors = said.lines().next().unwrap();
+                assert!(errors.starts_with("::error title=Errors::") && errors.contains("mismatched types"), "{colour}: {errors}");
+                assert!(errors.contains("main.rs:1:26") && !said.contains('\u{1b}'), "{colour}: {errors}");
+            }
+        }
+    }
+
+    /// The Linux packages are made only of a program that has their version: one built some commits
+    /// ago is refused, before anything is packed (#1400).
+    #[test]
+    fn an_older_build_isnt_packed_as_a_new_version() {
+        let (Some(pack), Some(version)) = (repo_text("tools/package-appimage.sh"), repo_text("tools/version.sh")) else { return };
+        let dir = crate::test_dir::TestDir::new("pack-1400");
+        for d in ["tools", "target/release"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("tools/package-appimage.sh"), pack).unwrap();
+        std::fs::write(dir.join("tools/version.sh"), version).unwrap();
+        // (a program that says a version as AbleCraft does)
+        let program = |says: &str| std::fs::write(dir.join("target/release/ablecraft"), format!("#!/bin/sh\necho \"{says}\"\n")).unwrap();
+        program("x");
+        let Some(_) = sh(dir.path(), &["-c", "chmod +x target/release/ablecraft"], &[]) else { return };
+        let run = |v: &str| sh(dir.path(), &["tools/package-appimage.sh"], &[("ABLECRAFT_VERSION", v), ("CARGO_TARGET_DIR", "target")]).unwrap();
+        for (built, packed, fits) in [("AbleCraft 1.0.1500", "1.0.1510", false), ("AbleCraft 1.0.1510", "1.0.1510", true), ("AbleCraft 0.3.7 (alpha)", "0.3.7", true), ("", "1.0.1510", false)] {
+            program(built);
+            let (ok, said) = run(packed);
+            // (one that fits goes on to the pictures, which aren't here)
+            assert!(!ok && said.contains("build first") != fits, "{built:?} as {packed}: {said}");
+        }
+        assert!(format!("AbleCraft {}", app::version_text()).starts_with(&format!("AbleCraft {VERSION}")), "as the program says it");
     }
 
     /// The review's last step, run as GitHub runs it with a `gh` of the test's own: the fix list of
@@ -1338,9 +1435,66 @@ mod packaging_tests {
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+    use crate::test_dir::repo_text;
 
     fn p(a: &[&str]) -> Result<Cli, String> {
         parse_args(a.iter().map(|s| s.to_string()))
+    }
+
+    /// `--export` of a Set whose samples aren't here writes nothing, names every one and fails; with
+    /// `--skip-missing` it goes on without them. It wrote those tracks silent and said all was well
+    /// (#1396).
+    #[test]
+    fn an_export_names_the_samples_it_hasnt_got() {
+        let dir = crate::test_dir::TestDir::new("export-1396");
+        let mut s = model::Song::empty();
+        let t = s.add_track(model::TrackKind::Audio, 0);
+        for (k, name) in ["drums1396.wav", "bass1396.wav"].into_iter().enumerate() {
+            let mut c = model::Clip::midi(name, [0, 0, 0], 1.0);
+            c.audio = Some(model::AudioRef { path: dir.join(name).to_string_lossy().into(), data: None });
+            s.tracks[t].arrangement.push(model::ArrClip::new(k as f64, 1.0, c));
+        }
+        let set = dir.join("song.ablecraft").to_string_lossy().to_string();
+        std::fs::write(&set, serde_json::to_string(&s).unwrap()).unwrap();
+        let out = dir.join("mix.wav").to_string_lossy().to_string();
+        let run = |more: &[&str]| {
+            let cli = p(&[&["--export", &out, &set], more].concat()).unwrap();
+            let Mode::Export(out) = &cli.mode else { panic!("{cli:?}") };
+            export_set(&cli, out)
+        };
+        let e = run(&[]).unwrap_err();
+        assert!(e.contains("drums1396.wav") && e.contains("bass1396.wav") && e.contains("--skip-missing"), "{e}");
+        assert!(!std::path::Path::new(&out).exists(), "nothing written");
+        let said = run(&["--skip-missing"]).unwrap();
+        assert!(said.starts_with("exported") && std::path::Path::new(&out).is_file(), "{said}");
+        assert!(p(&["--skip-missing"]).is_err(), "only with --export");
+        // (main runs this and nothing else for it, and an error ends it with code 1)
+        let main = repo_text("src/main.rs").expect("this file");
+        let arm = main.split(concat!("Mode::Export(out) =", "> {")).nth(1).and_then(|a| a.split("plugins::finish(0)").next()).expect("main's part for it");
+        assert!(arm.contains("export_set(&cli, out)") && arm.contains("Err(e) => fail(e)") && arm.lines().count() < 8, "{arm}");
+    }
+
+    /// Several Sets named: the first opens and the others are said in the window, however it came to
+    /// open (#1397); one alone says nothing more. A Live Set opens this way too.
+    #[test]
+    fn sets_that_dont_open_are_said() {
+        let dir = crate::test_dir::TestDir::new("sets-1397");
+        let sets: Vec<PathBuf> = ["a1397", "b1397", "c1397"].map(|n| dir.join(format!("{n}.ablecraft"))).into();
+        for s in &sets {
+            std::fs::write(s, serde_json::to_string(&model::Song::empty()).unwrap()).unwrap();
+        }
+        let live = dir.join("live1397.als");
+        std::fs::write(&live, r#"<Ableton><LiveSet><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="From Live"/></Name><DeviceChain/></MidiTrack></Tracks></LiveSet></Ableton>"#).unwrap();
+        let open = |sets: &[PathBuf]| window_app(&eframe::CreationContext::_new_kittest(egui::Context::default()), None, sets, false);
+        let a = open(&sets);
+        assert!(a.path.as_ref() == Some(&sets[0]) && a.status.contains("a1397"), "{}", a.status);
+        assert!(a.status.contains("b1397.ablecraft") && a.status.contains("c1397.ablecraft"), "{}", a.status);
+        assert!(!open(&sets[..1]).status.contains("1397.ablecraft."), "one alone");
+        let a = open(&[live, sets[1].clone()]);
+        assert!(a.song.tracks[0].name == "From Live" && a.path.is_none() && a.status.contains("b1397"), "{}", a.status);
+        // (every window is made by this)
+        let main = repo_text("src/main.rs").expect("this file");
+        assert_eq!(main.matches(concat!("app::App::", "new(")).count(), 1, "in window_app alone");
     }
 
     /// A Set whose name isn't valid text is opened as it is named; an option or an option's value

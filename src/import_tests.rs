@@ -304,6 +304,28 @@ fn an_old_tuning_with_an_accent_loads() {
     assert_eq!((name.as_str(), cents), ("Temp\u{e9}rament \u{e9}gal", vec![600.0, 1_200.0]));
 }
 
+/// Several Sets handed over by another launch: the first opens, and the others are said with it
+/// (#1397).
+#[test]
+fn a_hand_over_of_several_sets_says_what_stayed_out() {
+    let dir = TestDir::new("handed-1397");
+    let sets: Vec<std::path::PathBuf> = ["one.ablecraft", "two.ablecraft"].map(|n| dir.join(n)).into();
+    for s in &sets {
+        std::fs::write(s, serde_json::to_string(&Song::empty()).unwrap()).unwrap();
+    }
+    let ctx = egui::Context::default();
+    for (names, said) in [(&sets[..], true), (&sets[..1], false)] {
+        let mut app = App::for_tests();
+        app.open_handed([&[dir.join("notes.txt")], names].concat());
+        let t0 = std::time::Instant::now();
+        while app.path.as_ref() != Some(&sets[0]) && t0.elapsed().as_secs() < 30 {
+            app.poll_opening(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(app.status.contains("one.ablecraft") && app.status.contains("two.ablecraft was not opened") == said, "{}", app.status);
+    }
+}
+
 /// A file chosen after another Set was opened does nothing to it, though a device there has the same
 /// id; in the Set that asked it is loaded, and a dialog that isn't for the Set answers whatever is
 /// open (#1359).

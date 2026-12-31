@@ -6,7 +6,8 @@ description: Brings back what an earlier run built of vendor/, or keeps it for t
 # it can't make a wrong build pass, is in tools/ci-cache.sh.
 # Ten caches in all, one for each job that builds in its own way, and only main keeps any: other
 # branches read main's. About 520 MB each on Linux (2 GB unpacked); GitHub has 10 GB for them all and
-# drops the longest unused first, so those of an older vendor/ go by themselves.
+# drops the longest unused first, so those of an older vendor/ or system image (a new one every week
+# or so, #1399) go by themselves.
 
 inputs:
   name:

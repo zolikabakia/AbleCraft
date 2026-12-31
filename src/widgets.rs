@@ -35,7 +35,7 @@ pub fn mask_corners(p: &egui::Painter, r: Rect, rad: f32, col: Color32) {
 
 /// The middle button, kept apart from egui: its presses never reach the widgets (a middle drag
 /// pans the view under it and never moves the clip, knob or divider it starts on).
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Middle {
     down: bool,
     origin: Pos2,
@@ -46,28 +46,19 @@ struct Middle {
 
 /// One state per window (viewport): the Console and the Second Window are drawn in the same
 /// frame as the main window, and with one state for all, their pass zeroed the main window's
-/// pan and their pointer overwrote its own - the view barely moved or jumped (#685).
-static MIDDLE: std::sync::Mutex<Vec<(egui::ViewportId, Middle)>> = std::sync::Mutex::new(Vec::new());
-
-/// The middle-button state of `viewport`, with `f`.
-fn middle_of<R>(viewport: egui::ViewportId, f: impl FnOnce(&mut Middle) -> R) -> Option<R> {
-    let mut guard = MIDDLE.lock().ok()?;
-    let k = match guard.iter().position(|(v, _)| *v == viewport) {
-        Some(k) => k,
-        None => {
-            guard.push((viewport, Middle::default()));
-            guard.len() - 1
-        }
-    };
-    Some(f(&mut guard[k].1))
+/// pan and their pointer overwrote its own - the view barely moved or jumped (#685). Kept in the
+/// interface's own memory: in one for the whole program, a pan in one test's window moved the
+/// notes under the pointer in another's (#1321).
+fn middle_of<R>(ctx: &egui::Context, viewport: egui::ViewportId, f: impl FnOnce(&mut Middle) -> R) -> R {
+    ctx.data_mut(|d| f(d.get_temp_mut_or_default(egui::Id::new(("middle button", viewport)))))
 }
 
 /// Takes the middle button's presses and releases out of this frame's input (called from the
 /// input hook, before egui reads it), keeping where the drag began and how far it moved - for
 /// the window this input is for.
-pub fn take_middle_button(raw: &mut egui::RawInput) {
+fn take_middle_button(ctx: &egui::Context, raw: &mut egui::RawInput) {
     let viewport = raw.viewport_id;
-    middle_of(viewport, |m| take_middle_events(m, raw));
+    middle_of(ctx, viewport, |m| take_middle_events(m, raw));
 }
 
 fn take_middle_events(m: &mut Middle, raw: &mut egui::RawInput) {
@@ -102,7 +93,7 @@ fn take_middle_events(m: &mut Middle, raw: &mut egui::RawInput) {
 /// with it like a hand moving the page - the content follows the pointer, in every direction -
 /// and the pointer shows a closed hand while it lasts.
 pub fn middle_drag(ui: &Ui, r: Rect) -> Option<Vec2> {
-    let d = middle_of(ui.ctx().viewport_id(), |m| (m.down && r.contains(m.origin)).then_some(m.delta)).flatten()?;
+    let d = middle_of(ui.ctx(), ui.ctx().viewport_id(), |m| (m.down && r.contains(m.origin)).then_some(m.delta))?;
     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     if d != Vec2::ZERO {
         ui.ctx().request_repaint();
@@ -128,14 +119,14 @@ impl egui::Plugin for MiddlePan {
     fn debug_name(&self) -> &'static str {
         "ablecraft middle-button pan"
     }
-    fn input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
-        take_middle_button(input);
+    fn input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        take_middle_button(ctx, input);
     }
 }
 
 /// Where the middle-button drag under way in the window `ctx` is drawing began.
 pub fn middle_origin(ctx: &egui::Context) -> Option<Pos2> {
-    middle_of(ctx.viewport_id(), |m| m.down.then_some(m.origin)).flatten()
+    middle_of(ctx, ctx.viewport_id(), |m| m.down.then_some(m.origin))
 }
 
 #[allow(non_snake_case)]
@@ -922,7 +913,6 @@ mod middle_tests {
 
     /// A middle-button drag never reaches the widgets (no clip, knob or divider moves with it),
     /// and the pan sees how far the pointer went while it was down.
-    // (each test in a window of its own: the tests run side by side)
     fn ev(viewport: egui::ViewportId, e: egui::Event) -> egui::RawInput {
         egui::RawInput { viewport_id: viewport, events: vec![e], ..Default::default() }
     }
@@ -933,19 +923,19 @@ mod middle_tests {
 
     #[test]
     fn a_middle_drag_pans_and_stays_away_from_widgets() {
-        let w = egui::ViewportId::from_hash_of("middle test 1");
+        let (ctx, w) = (egui::Context::default(), egui::ViewportId::ROOT);
         let mut press = ev(w, button(true, 100.0));
-        take_middle_button(&mut press);
+        take_middle_button(&ctx, &mut press);
         assert!(press.events.is_empty(), "the press is taken out");
-        assert_eq!(middle_of(w, |m| m.down.then_some(m.origin)).flatten(), Some(pos2(100.0, 10.0)));
+        assert_eq!(middle_of(&ctx, w, |m| m.down.then_some(m.origin)), Some(pos2(100.0, 10.0)));
         let mut moved = ev(w, egui::Event::PointerMoved(pos2(60.0, 30.0)));
-        take_middle_button(&mut moved);
+        take_middle_button(&ctx, &mut moved);
         assert_eq!(moved.events.len(), 1, "moves still reach egui");
-        let d = middle_of(w, |m| m.delta).unwrap_or_default();
+        let d = middle_of(&ctx, w, |m| m.delta);
         assert!(d.x < 0.0 && d.y > 0.0, "{d:?}");
         let mut release = ev(w, button(false, 60.0));
-        take_middle_button(&mut release);
-        assert!(release.events.is_empty() && middle_of(w, |m| m.down).is_some_and(|d| !d));
+        take_middle_button(&ctx, &mut release);
+        assert!(release.events.is_empty() && !middle_of(&ctx, w, |m| m.down));
     }
 
     /// Another window's pass (the Console, the Second Window) between the main window's input
@@ -953,13 +943,13 @@ mod middle_tests {
     /// the other window's pointer moved its origin (#685).
     #[test]
     fn another_windows_pass_leaves_the_pan_alone() {
-        let main = egui::ViewportId::from_hash_of("middle test main");
+        let (ctx, main) = (egui::Context::default(), egui::ViewportId::ROOT);
         let console = egui::ViewportId::from_hash_of("middle test console");
-        take_middle_button(&mut ev(main, button(true, 100.0)));
-        take_middle_button(&mut ev(main, egui::Event::PointerMoved(pos2(60.0, 30.0))));
+        take_middle_button(&ctx, &mut ev(main, button(true, 100.0)));
+        take_middle_button(&ctx, &mut ev(main, egui::Event::PointerMoved(pos2(60.0, 30.0))));
         // the console's own pass, with its own pointer
-        take_middle_button(&mut ev(console, egui::Event::PointerMoved(pos2(5.0, 5.0))));
-        let (d, origin) = middle_of(main, |m| (m.delta, m.origin)).unwrap();
+        take_middle_button(&ctx, &mut ev(console, egui::Event::PointerMoved(pos2(5.0, 5.0))));
+        let (d, origin) = middle_of(&ctx, main, |m| (m.delta, m.origin));
         assert_eq!(d, egui::vec2(-40.0, 20.0), "the main window's pan this frame");
         assert_eq!(origin, pos2(100.0, 10.0), "where its drag began");
     }

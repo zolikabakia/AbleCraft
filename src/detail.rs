@@ -3610,6 +3610,26 @@ mod note_copy_drag_tests {
 
     #[test]
     fn a_copy_drag_back_to_its_start_leaves_no_copies() {
+        copy_drag_and_back(|_| ());
+    }
+
+    /// Nor while a middle drag pans another copy of the program's window, as a test beside it does:
+    /// the notes moved on under the pointer and the copies stayed, now and then (#1321).
+    #[test]
+    fn a_pan_in_another_window_moves_no_notes_here() {
+        let other = egui::Context::default();
+        other.add_plugin(crate::widgets::MiddlePan);
+        copy_drag_and_back(|k| {
+            let at = egui::pos2(300.0, 100.0 + k as f32 * 40.0);
+            let press = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Middle, pressed: true, modifiers: Default::default() };
+            let events = if k == 0 { vec![press] } else { vec![egui::Event::PointerMoved(at)] };
+            other.run_ui(egui::RawInput { events, ..Default::default() }, |_| ()).drop_without_applying_deltas();
+            assert!(crate::widgets::middle_origin(&other).is_some(), "it is under way there");
+        });
+    }
+
+    /// A Ctrl+drag from a note and back to it, `between` called before each frame.
+    fn copy_drag_and_back(between: impl Fn(usize)) {
         let mut app = App::for_tests();
         let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
         let mut clip = Clip::midi("c", [0, 0, 0], 16.0);
@@ -3629,6 +3649,7 @@ mod note_copy_drag_tests {
         frames.push(vec![]);
         let mut most = 0;
         for (k, events) in frames.into_iter().enumerate() {
+            between(k);
             let input = egui::RawInput { events, time: Some(k as f64 * 0.05), screen_rect: Some(area), ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
                 let _ = app.piano_roll(ui, area, &mut clip, ClipSel::Slot(t, 0));
@@ -3637,7 +3658,8 @@ mod note_copy_drag_tests {
             most = most.max(clip.notes.len());
         }
         assert!(most > 128, "the drag made its copies while it went on: {most}");
-        assert_eq!(clip.notes.len(), 128, "let go where it began: the copies are gone");
+        let last: Vec<(u8, f64)> = clip.notes.iter().skip(126).map(|n| (n.pitch, n.start)).collect();
+        assert_eq!(clip.notes.len(), 128, "let go where it began: the copies are gone - the last notes {last:?}, the view at row {} and beat {}", app.pr_top, app.pr_scroll);
     }
 }
 

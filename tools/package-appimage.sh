@@ -19,6 +19,10 @@ VERSION=$(sh tools/version.sh)
 [ -n "$VERSION" ] || { echo "no version (sh tools/version.sh)" >&2; exit 1; }
 BIN="${CARGO_TARGET_DIR:-target}/release/ablecraft"
 [ -x "$BIN" ] || { echo "build first: sh build-linux.sh ($BIN is missing)" >&2; exit 1; }
+# (the program packed is one built before: its version, the word after its name, is the packages' -
+# commits made since the build gave them a newer one than the program inside has - #1400)
+BUILT=$("$BIN" --version | sed -n 's/^AbleCraft \([^ ]*\).*/\1/p')
+[ "$BUILT" = "$VERSION" ] || { echo "build first: sh build-linux.sh ($BIN is version ${BUILT:-unknown}, this is $VERSION)" >&2; exit 1; }
 # (the machine's own architecture: x86_64 was assumed, and on aarch64 the tool wouldn't run or
 # the file was misnamed - #312)
 case "$(uname -m)" in

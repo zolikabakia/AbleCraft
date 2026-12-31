@@ -344,7 +344,14 @@ thread_local! {
     pub(crate) static PERF_APPLIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// AbleCraft's own folder: settings, autosaves, and what an unsaved Set records or renders.
+///
+/// Tests get one of their own under the temp folder: what they record or autosave would
+/// otherwise land among the person's.
 pub fn app_dir() -> PathBuf {
+    if cfg!(test) && env_dir(std::env::var_os("ABLECRAFT_HOME")).is_none() {
+        return std::env::temp_dir().join("ablecraft-tests-home");
+    }
     app_dir_by(|k| std::env::var_os(k))
 }
 
@@ -553,6 +560,7 @@ mod tests {
         let (none, home) = (Path::new(""), root.join("me"));
         let usual = home.join(".config").join("AbleCraft");
         assert_eq!(at(&[("HOME", &home)]), usual);
+        assert!(super::app_dir().starts_with(std::env::temp_dir()) || std::env::var_os("ABLECRAFT_HOME").is_some(), "tests keep out of the person's folder");
         for empty in ["XDG_CONFIG_HOME", "ABLECRAFT_HOME", "APPDATA"] {
             assert_eq!(at(&[(empty, none), ("HOME", &home)]), usual, "{empty} empty");
         }

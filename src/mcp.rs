@@ -402,10 +402,11 @@ impl Studio {
                 if !p.is_file() {
                     return Err(format!("there is no {} (Sets are opened from {})", p.display(), self.dir.display()));
                 }
-                let als = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als"));
-                let song = if als { crate::als::load_als(&p).map(|(s, _)| s)? } else { crate::app::load_set(&p)? };
+                let song = if crate::app::is_live_set(&p) { crate::als::load_als(&p).map(|(s, _)| s)? } else { crate::app::load_set(&p)? };
+                // (what it uses that isn't here: an export of it is silent there - #1396)
+                let note = crate::missing::opening_note(&song);
                 self.replace_song(song);
-                Ok(format!("Opened {}.", p.display()))
+                Ok(format!("Opened {}{note}.", p.display()))
             }
             "set_tempo_key" => self.edit(|s| {
                 if let Some(t) = f("tempo") {

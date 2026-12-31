@@ -76,10 +76,12 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Run Cargo in the test with CARGO_TERM_COLOR=never.
 
-### - [ ] 1399. A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name (Medium)
+### - [x] 1399. A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 00:56 UTC, commit `f6caacae` (Cycle 16 medium review)
+- **Fixed:** 2026-12-31 02:43 UTC. The runner image's version is part of the cache's key beside its name
+- **To verify:** `a_kept_build_spares_vendor_and_never_ablecraft`; on GitHub: `docs/TRY-OUTS.md`
 
 `tools/ci-cache.sh:18`: Only `$ImageOS` goes into the key, which names the system family (such as win25 or macos15) and not the image's version, while Luau and other C/C++ code in vendor/ is built with the image's own compiler. Example: GitHub updates the Visual Studio tools or Xcode in windows-latest or macos-15 without changing ImageOS. The job restores C++ objects built by the other compiler version. If they came from a newer one, as can happen while images roll out, linking can fail with unresolved C++ library symbols, or a recorded Xcode library path no longer exists. The cache counts as a hit, so it is never saved again, and every run fails until vendor/, Rust or the script changes.
 

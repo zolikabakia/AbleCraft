@@ -32,7 +32,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
-- #1400 (Medium): The Linux packages can carry a version that the program inside doesn't have
+- #1400 (Medium - fixed, not yet verified): The Linux packages can carry a version that the program inside doesn't have
 
 ## 46. Imported and collected files (1 High)
 
@@ -45,7 +45,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One argument parser with clear errors, used by every mode.
 
 - #688 (Low - fixed, not yet verified): Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log
-- #1397 (Low): Several Sets named on the command line: all but the first are dropped without a word when the program starts beside another copy (`--arrangement`, `--control`) or with `ABLECRAFT_MULTI` set
+- #1397 (Low - fixed, not yet verified): Several Sets named on the command line: all but the first are dropped without a word when the program starts beside another copy (`--arrangement`, `--control`) or with `ABLECRAFT_MULTI` set
 
 ## 33. Plug-in hosting (2 Medium, 1 Low)
 
@@ -70,8 +70,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #15 (Low - fixed, not yet verified): A failure before the build shows "No such file" instead of the real error
 - #430 (Low - fixed, not yet verified): A push to main can cancel main's own release halfway through its upload
-- #1398 (Medium): When a GitHub build fails on a compile error, the "Errors" annotation leaves out the error itself and its file and line
-- #1399 (Medium): A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name
+- #1398 (Medium - fixed, not yet verified): When a GitHub build fails on a compile error, the "Errors" annotation leaves out the error itself and its file and line
+- #1399 (Medium - fixed, not yet verified): A kept build can be reused on a runner image with a different compiler or SDK, although the header says the system image is in the cache's name
 
 ## 5. Audio thread: allocations, locks, thread starts and panics (1 Medium)
 
@@ -147,7 +147,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A test depends on nothing but what it sets itself.
 
-- #1321 (Low): The test note_copy_drag_tests::a_copy_drag_back_to_its_start_leaves_no_copies failed once in the whole suite with a Linux build running beside it, and could not be made to fail again (two more whole runs, 40 runs alone, 480 runs 40 at a time)
+- #1321 (Low - fixed, not yet verified): The test note_copy_drag_tests::a_copy_drag_back_to_its_start_leaves_no_copies failed once in the whole suite with a Linux build running beside it, and could not be made to fail again (two more whole runs, 40 runs alone, 480 runs 40 at a time)
 - #1322 (High - fixed, not yet verified): The test a_kept_build_spares_vendor_and_never_ablecraft fails on every GitHub test job
 
 ## 65. Renders for freeze, bounce, export and consolidate (1 High, 2 Medium)
@@ -242,7 +242,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1354 (Low - fixed, not yet verified): An older device preset whose sample is on a network path loses that path for good
 - #1359 (Low - fixed, not yet verified): A sample chosen in a Load dialog can land in another Set's device
 - #1390 (Medium - fixed, not yet verified): Importing a huge file named .mid reads all of it into memory on the window's thread before anything checks it
-- #1396 (Medium): `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0
+- #1396 (Medium - fixed, not yet verified): `--export` of a Set whose samples can't be found writes a file with those tracks silent, says "exported ..." and ends with exit code 0
 
 ## 80. Audio to notes, grooves and tempo lanes (2 Medium, 1 Low)
 
