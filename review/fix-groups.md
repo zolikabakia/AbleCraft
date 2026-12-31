@@ -132,11 +132,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1471 (Medium - fixed in part): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
-- #1495 (Low): A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track
-- #1496 (Low): looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads
+- #1471 (Medium - fixed, not yet verified): Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze
+- #1495 (Low - fixed, not yet verified): A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track
+- #1496 (Low - fixed, not yet verified): looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads
 - #1504 (High): Audio clips jump or crackle when the tempo changes while they play
-- #1544 (Medium): Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation
+- #1544 (Medium - fixed, not yet verified): Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation
 
 ## 88. Checks that measure or pass on nothing (1 Low)
 
@@ -154,8 +154,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
-- #1500 (High): The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing
-- #1554 (High): On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses
+- #1500 (High - fixed, not yet verified): The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing
+- #1554 (High - fixed, not yet verified): On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses
 
 ## 98. Musical time in devices and the window kept free (2 Low)
 
@@ -297,8 +297,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Act on exactly what is picked, in the view on screen.
 
-- #1545 (Medium): Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent
-- #1547 (Medium): Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste
+- #1545 (Medium - fixed, not yet verified): Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent
+- #1547 (Medium - fixed, not yet verified): Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste
 - #1549 (Medium): A Shift block of Session slots covers other slots after a scene is put in or taken out inside it
 
 ## 94. The time ruler and its tests (3 Medium)

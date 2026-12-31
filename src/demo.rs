@@ -454,13 +454,20 @@ pub fn arrangement_seconds(s: &Song) -> f64 {
     secs
 }
 
-/// `ablecraft --make-demo DIR`: writes the Showcase as a Set file (its loop in DIR/Samples).
+/// `ablecraft --make-demo DIR`: writes the Showcase as a Set file, its loop and its kit's hits in
+/// DIR/Samples. The Set names them by their place beside it: the folder plays the same on any
+/// computer, and no path of this one is in it (#1500).
 pub fn write_showcase(dir: &Path) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // (the whole path: a folder as typed is another one for AbleCraft started somewhere else, and
     // the Set opened without its loop - #1463)
     let dir = &std::path::absolute(dir).map_err(|e| e.to_string())?;
-    let song = showcase_song(&dir.join("Samples"));
+    let mut song = showcase_song(&dir.join("Samples"));
+    let got = crate::app::collect_samples(&mut song, dir, &dir.join("Samples"));
+    if let Some(name) = got.missing.iter().chain(&got.failed).next() {
+        return Err(format!("couldn't put its sample {name} beside it"));
+    }
+    song.name_beside(dir);
     let path = dir.join("AbleCraft Feature Showcase.ablecraft");
     let text = serde_json::to_string(&song).map_err(|e| e.to_string())?;
     crate::files::write_atomic(&path, text)?;

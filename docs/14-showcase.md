@@ -2,7 +2,7 @@
 
 **Help > Open Feature Showcase** opens a Set made to show off most of AbleCraft. (The same Set
 is in `demo/AbleCraft Feature Showcase.ablecraft`; `ablecraft --make-demo DIR` writes a fresh
-copy.) Everything in it is made from AbleCraft's own sounds. **Hover any track's name**: the
+copy, with its samples beside it.) Everything in it is made from AbleCraft's own sounds. **Hover any track's name**: the
 Info View says what that track demonstrates.
 
 ## Listening

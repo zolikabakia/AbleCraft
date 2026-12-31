@@ -51,5 +51,5 @@ same chapters, with a search box.
 | `ablecraft --bench [REPORT.md]` | Measures the audio engine (see `performance.md`). |
 | `ablecraft --docs DIR` | Writes the Device Reference as `DIR/devices.md`. |
 | `ablecraft --profile [REPORT.md]` | Measures every device alone, heaviest first (see `device-profile.md`). |
-| `ablecraft --make-demo DIR` | Writes the Feature Showcase Set (and its sample) into DIR. |
+| `ablecraft --make-demo DIR` | Writes the Feature Showcase Set (and its samples) into DIR. |
 | `ablecraft --screenshot OUT.png` | Opens, draws a few frames, saves a picture of the window and quits. |

@@ -956,6 +956,9 @@ pub fn tempo_lane(points: &[(f64, f64, f32)]) -> AutoLane {
 /// The tempo lane's range now; a Set saved before `Song::tempo_lane` says 0 (60 to 240 BPM).
 const TEMPO_LANE: u8 = 1;
 
+/// `Track::freeze_rules` of a track frozen now.
+pub const FREEZE_RULES: u8 = 2;
+
 /// Seconds from beat `a` to beat `b`, at the tempo the tempo lane sets along the way (or the
 /// Set's tempo without one): a render's length follows the lane as its playing does - sized by
 /// the Set's tempo alone, an export of a song slowing down was cut short (#208).
@@ -1214,6 +1217,12 @@ impl AutoTarget {
             AutoTarget::SampleOffset => "Sample Offset".into(),
             AutoTarget::Tempo => "Song Tempo".into(),
         }
+    }
+
+    /// Whether it goes when its track is frozen: it moves a device, which is in the render then, not
+    /// the mixer or one of the Surround Panners `panners` (`Track::panner_ids`).
+    pub fn leaves_with_freeze(&self, panners: &[u64]) -> bool {
+        matches!(self, AutoTarget::Device { dev, .. } if !panners.contains(dev))
     }
 
     /// The control's current static value, normalized to 0..1.
@@ -1854,6 +1863,11 @@ pub struct Track {
     /// track plays its rendered audio instead of its devices.
     #[serde(default)]
     pub frozen: Option<Box<Track>>,
+    /// How far a frozen track follows today's rules (0: frozen by an AbleCraft that didn't say):
+    /// 1 when its Monitor was looked at on opening (`Song::opened`), `FREEZE_RULES` when it was
+    /// frozen with its Surround Panners left at work, so one missing now was taken off (#1471).
+    #[serde(default)]
+    pub freeze_rules: u8,
     /// Group Tracks: this track is a group (its members' sound is summed through it).
     #[serde(default)]
     pub is_group: bool,
@@ -3003,6 +3017,7 @@ impl Track {
             group: None,
             group_folded: false,
             frozen: None,
+            freeze_rules: 0,
             info: String::new(),
             uid,
             name: name.into(),
@@ -3197,6 +3212,17 @@ impl Song {
             }
         }
         self.tempo_lane = TEMPO_LANE;
+        // (a MIDI track frozen before Freeze put its Monitor to Auto: In is for its keyboard, and
+        // the audio track it is while frozen played the sound card's input. Once: set to In by
+        // hand since, it stays so - #1495)
+        for t in &mut self.tracks {
+            if t.freeze_rules == 0 && t.frozen.as_deref().is_some_and(|f| f.kind != t.kind) {
+                t.freeze_rules = 1;
+                if t.monitor == 0 {
+                    t.monitor = 1;
+                }
+            }
+        }
         self
     }
 
@@ -3286,9 +3312,15 @@ impl Song {
     /// lanes that point at them (`remap_lanes`). For a copy of a track, chain or device: the
     /// copy is its own, not a second name for the original's devices.
     pub fn renew_device_ids(&mut self, ds: &mut [Device]) -> Vec<(u64, u64)> {
-        let mut map = vec![];
+        self.renew_device_ids_as(ds, &[])
+    }
+
+    /// `renew_device_ids`, a device that is in `known` - another view of the same devices, renewed
+    /// before - getting the new id it has there. The pairs returned hold those too.
+    fn renew_device_ids_as(&mut self, ds: &mut [Device], known: &[(u64, u64)]) -> Vec<(u64, u64)> {
+        let mut map = known.to_vec();
         each_device(ds, &mut |d| {
-            let new = self.uid();
+            let new = known.iter().find(|m| m.0 == d.uid).map_or_else(|| self.uid(), |m| m.1);
             map.push((d.uid, new));
             d.uid = new;
         });
@@ -3298,7 +3330,8 @@ impl Song {
 
     /// A copied track's devices get new ids, its lanes and clip envelopes following - and the
     /// same for a frozen track's kept original, so Unfreeze on the copy brings back devices of
-    /// its own, not the source track's. `from` is the id of the track it was copied from (`t`
+    /// its own, not the source track's; a Surround Panner, in both, gets one new id: Unfreeze
+    /// knows it by that (#1544). `from` is the id of the track it was copied from (`t`
     /// already has its new one): a modulator on the track's own volume or pan names its track,
     /// so it follows to the copy (#662).
     pub fn renew_copy_ids(&mut self, t: &mut Track, from: u64) {
@@ -3308,7 +3341,7 @@ impl Song {
         remap_track(t, &map);
         if let Some(fz) = t.frozen.as_deref_mut() {
             fz.uid = t.uid;
-            let map = self.renew_device_ids(&mut fz.devices);
+            let map = self.renew_device_ids_as(&mut fz.devices, &map);
             retarget_mods(&mut fz.devices, &own);
             remap_track(fz, &map);
         }
@@ -4315,6 +4348,27 @@ impl Song {
         (found, missing)
     }
 
+    /// A sample named by its place beside the Set ("Samples/Kick.wav"), as in one made to be moved
+    /// to any computer, gets its whole path when it is there in the Set's folder `home` (#1500).
+    pub fn find_beside(&mut self, home: &std::path::Path) {
+        self.audio_refs_mut(&mut |a: &mut AudioRef| {
+            let p = std::path::Path::new(&a.path);
+            if p.is_relative() && !p.has_root() && home.join(p).is_file() {
+                a.path = home.components().chain(p.components()).collect::<std::path::PathBuf>().to_string_lossy().to_string();
+            }
+        });
+    }
+
+    /// The other way round: every sample inside `home` by its place in it, with `/` between
+    /// folders on every computer.
+    pub fn name_beside(&mut self, home: &std::path::Path) {
+        self.audio_refs_mut(&mut |a: &mut AudioRef| {
+            if let Ok(p) = std::path::Path::new(&a.path).strip_prefix(home) {
+                a.path = p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            }
+        });
+    }
+
     /// Loads the audio of every sample the Set refers to (after opening a saved Set: the audio
     /// itself isn't in the file). A network path is only opened inside one of `roots` (the
     /// Set's own folder, the Places): a Set from anywhere can't make AbleCraft connect to
@@ -4372,6 +4426,16 @@ impl TimeChunk {
         self.from.iter().find(|f| f.0 == t.uid).is_none_or(|f| f.1 == t.original().kind)
     }
 
+    /// Whether `t`, copied frozen and not frozen now, was Unfrozen: Flatten keeps the render. A MIDI
+    /// track is one again then; an audio track has some device Flatten takes away, wherever it
+    /// was moved, whatever was added or deleted since (#1042, #1545). One that had none sounds the
+    /// same either way, and gets its own clips.
+    fn unfrozen_since(&self, t: &Track) -> bool {
+        self.from.iter().find(|f| f.0 == t.uid).is_some_and(|(_, kind, devs)| {
+            t.kind == *kind && (*kind != TrackKind::Audio || devs.is_empty() || devs.iter().any(|&u| t.device_deep(u).is_some()))
+        })
+    }
+
     /// Its Send lanes, the clips' too, by the numbers `returns` (their ids now) have; those of a
     /// return that is gone go with it (#1458).
     fn sends_to(&mut self, returns: &[u64]) {
@@ -4411,9 +4475,9 @@ pub struct TimeChunk {
     pub tracks: Vec<ChunkTrack>,
     /// The frozen tracks' kept originals' part, by their track's uid (#749)
     pub frozen: Vec<ChunkTrack>,
-    /// Every track's kind and device ids - a frozen one's original's -, by track uid: at paste time
-    /// one copied frozen that has them was Unfrozen, and without them (Flatten keeps the render)
-    /// still plays its render (#1042); one of another kind was flattened since (#1457)
+    /// Every track's kind and the ids of the devices Flatten takes away (all but its Surround
+    /// Panners) - a frozen one's original's -, by track uid: what `unfrozen_since` goes by; one of
+    /// another kind was flattened since (#1457)
     pub from: Vec<(u64, TrackKind, Vec<u64>)>,
     /// The returns' ids, in their order: a Send lane says its return by number (#1458)
     pub returns: Vec<u64>,
@@ -4507,30 +4571,49 @@ impl Track {
     /// freezing replaced come back; what was changed since - the name, colour, group, routing,
     /// mixer and its automation - stays. So does what was done to its Surround Panners, which went
     /// on working while it was frozen (#1337): their settings and automation, and one taken off
-    /// (#1471). False when it isn't frozen.
+    /// (#1471). One an older AbleCraft took away with the other devices comes back like them.
+    /// False when it isn't frozen.
     pub fn unfreeze(&mut self) -> bool {
         let Some(orig) = self.frozen.take() else { return false };
-        let orig = *orig;
+        let mut orig = *orig;
+        let rules = std::mem::take(&mut self.freeze_rules);
         if self.kind != orig.kind {
             // (its render, an audio clip, had Monitor put to Auto: `App::freeze_track` - #1467)
             self.monitor = orig.monitor;
         }
         self.kind = orig.kind;
-        let live = std::mem::replace(&mut self.devices, orig.devices);
-        let panner = |d: &Device| d.kind == "surround_panner";
-        self.devices.retain(|d| !panner(d) || live.iter().any(|l| l.uid == d.uid));
-        for d in self.devices.iter_mut().filter(|d| panner(d)) {
-            if let Some(l) = live.iter().find(|l| l.uid == d.uid) {
+        // each panner of the original with the live one it is: by its id, else - on a copy made
+        // before both got one new id (#1544) - in their order
+        let (live, old) = (self.panner_ids(), orig.panner_ids());
+        let strays = |a: &[u64], b: &[u64]| a.iter().copied().filter(|u| !b.contains(u)).collect::<Vec<_>>();
+        let (missing, unknown) = (strays(&old, &live), strays(&live, &old));
+        let copied: Vec<(u64, u64)> = missing.iter().copied().zip(unknown).collect();
+        each_device(&mut orig.devices, &mut |d| d.uid = copied.iter().find(|m| m.0 == d.uid).map_or(d.uid, |m| m.1));
+        retarget_mods(&mut orig.devices, &copied);
+        remap_track(&mut orig, &copied);
+        if rules >= FREEZE_RULES || missing.len() < old.len() {
+            let gone = missing[copied.len()..].to_vec();
+            orig.devices.retain(|d| !gone.contains(&d.uid));
+            forget_devices(&mut orig, &gone);
+        }
+        for d in &mut orig.devices {
+            if let Some(l) = self.devices.iter().find(|l| l.uid == d.uid) {
                 *d = l.clone();
             }
         }
+        self.devices = orig.devices;
         self.arrangement = orig.arrangement;
         self.slots = orig.slots;
-        let panners: Vec<u64> = self.devices.iter().filter(|d| panner(d)).map(|d| d.uid).collect();
-        let kept = |l: &AutoLane| matches!(l.target, AutoTarget::Device { dev, .. } if panners.contains(&dev));
-        self.auto.retain(|l| kept(l) || !matches!(l.target, AutoTarget::Device { .. }));
-        self.auto.extend(orig.auto.into_iter().filter(|l| matches!(l.target, AutoTarget::Device { .. }) && !kept(l)));
+        let kept = |l: &AutoLane| !l.target.leaves_with_freeze(&live);
+        self.auto.retain(kept);
+        self.auto.extend(orig.auto.into_iter().filter(|l| !kept(l)));
         true
+    }
+
+    /// The ids of the Surround Panners in the track's chain: Freeze leaves them at work, moved by
+    /// their own lanes (#1337).
+    pub fn panner_ids(&self) -> Vec<u64> {
+        self.devices.iter().filter(|d| d.kind == "surround_panner").map(|d| d.uid).collect()
     }
 
     /// The take lanes go: the track's clips are now a render of what was comped, for good, and a
@@ -4859,11 +4942,6 @@ fn frame_piece(l: &mut AutoLane, at: f64, end: f64, v_in: f32, v_out: f32) {
     l.points.sort_by(|x, y| x.beat.total_cmp(&y.beat));
 }
 
-/// A piece's lanes of a device (`device`) or of the mixer (not): Unfreeze takes the first from the
-/// kept original and keeps the second from the frozen track (#1031).
-fn lanes_of(lanes: &[(AutoTarget, Vec<AutoPoint>)], device: bool) -> Vec<(AutoTarget, Vec<AutoPoint>)> {
-    lanes.iter().filter(|(t, _)| matches!(t, AutoTarget::Device { .. }) == device).cloned().collect()
-}
 
 /// Whether `target` drives something on a track with `devices`: a lane of a device no longer there
 /// moves nothing, and would move whatever got its id later (#1459).
@@ -4913,8 +4991,18 @@ impl Song {
         let tracks = self.all_tracks().map(|t| piece_of(t, t.uid, a, len)).collect();
         // (and each frozen track's kept original, by its track's id: Copy and Paste Time left it
         // a silent gap, which Unfreeze brought back - #749)
-        let frozen = self.all_tracks().filter_map(|t| t.frozen.as_deref().map(|f| piece_of(f, t.uid, a, len))).collect();
-        let from = self.all_tracks().map(|t| (t.uid, t.original().kind, t.original().devices.iter().map(|d| d.uid).collect())).collect();
+        // (without the lanes of the panners still at work: those are the frozen track's - #1547)
+        let original = |t: &Track| {
+            let (mut piece, live) = (piece_of(t.frozen.as_deref()?, t.uid, a, len), t.panner_ids());
+            piece.2.retain(|l| !matches!(l.0, AutoTarget::Device { dev, .. } if live.contains(&dev)));
+            Some(piece)
+        };
+        let frozen = self.all_tracks().filter_map(original).collect();
+        let baked = |t: &Track| {
+            let panners = t.panner_ids();
+            t.devices.iter().map(|d| d.uid).filter(|u| !panners.contains(u)).collect()
+        };
+        let from = self.all_tracks().map(|t| (t.uid, t.original().kind, baked(t.original()))).collect();
         let returns = self.returns.iter().map(|r| r.uid).collect();
         // (with the signature in force at its start, so it is pasted in that one)
         let (num, den) = self.sig_at(a);
@@ -5028,33 +5116,34 @@ impl Song {
             // (the original's piece, when it was copied frozen)
             let mut kept = chunk.frozen.iter().find(|f| f.0 == uid);
             let Some(t) = self.all_tracks_mut().find(|t| t.uid == uid) else { continue };
-            // (unfrozen now only if it is the kept original again - its kind and devices; a
-            // Flattened track still plays the render, and takes the render's piece - #1042)
-            if t.frozen.is_none() && kept.is_some() {
-                let back = chunk.from.iter().find(|f| f.0 == uid).is_some_and(|(_, kind, devs)| t.kind == *kind && t.devices.iter().map(|d| d.uid).eq(devs.iter().copied()));
-                if !back {
-                    kept = None;
-                }
+            // (a Flattened track still plays the render, and takes the render's piece - #1042)
+            if t.frozen.is_none() && !chunk.unfrozen_since(t) {
+                kept = None;
             }
             // (lanes split as Unfreeze splits them: the devices' lanes go with the kept original,
-            // the mixer's - volume, pan, sends - stay with the track; clip envelopes travel inside
-            // their clips - #1031)
+            // the mixer's - volume, pan, sends - and the Surround Panners' stay with the track
+            // (#1547); clip envelopes travel inside their clips - #1031)
+            let panners = [t.panner_ids(), t.original().panner_ids()].concat();
+            let stay: Vec<_> = piece.2.iter().filter(|l| !l.0.leaves_with_freeze(&panners)).cloned().collect();
             if let Some(fz) = t.frozen.as_deref_mut() {
                 paste_piece(fz, at, end, kept.unwrap_or(piece));
                 // the render lane: its own piece when it was copied frozen; else the piece's mixer
-                // lanes only - its clips aren't in the render, nor are its devices
+                // and panner lanes only - its clips aren't in the render, nor are its other devices
                 match kept {
                     Some(_) => paste_piece(t, at, end, piece),
-                    None => paste_piece(t, at, end, &(uid, vec![], lanes_of(&piece.2, false))),
+                    None => paste_piece(t, at, end, &(uid, vec![], stay)),
                 }
             } else {
                 match kept {
-                    // copied frozen: the original's clips and device lanes, the render's mixer
-                    // lanes (drawn while frozen, kept by Unfreeze)
-                    Some(k) => paste_piece(t, at, end, &(uid, k.1.clone(), [lanes_of(&k.2, true), lanes_of(&piece.2, false)].concat())),
+                    // copied frozen: the original's clips and device lanes, the render's mixer and
+                    // panner lanes (drawn while frozen, kept by Unfreeze)
+                    Some(k) => {
+                        let devices = k.2.iter().filter(|l| matches!(l.0, AutoTarget::Device { .. })).cloned();
+                        paste_piece(t, at, end, &(uid, k.1.clone(), devices.chain(stay).collect()));
+                    }
                     // copied before it was frozen, and flattened since: its MIDI clips would lie
                     // silent on the audio track it is now (#1457)
-                    None if !chunk.of_its_kind(t) && !chunk.frozen.iter().any(|f| f.0 == uid) => paste_piece(t, at, end, &(uid, vec![], lanes_of(&piece.2, false))),
+                    None if !chunk.of_its_kind(t) && !chunk.frozen.iter().any(|f| f.0 == uid) => paste_piece(t, at, end, &(uid, vec![], stay)),
                     None => paste_piece(t, at, end, piece),
                 }
             }

@@ -6,7 +6,7 @@ use super::*;
 use crate::model::{AutoLane, AutoPoint, AutoTarget, MAX_BEATS, SigChange, TakeLane};
 use crate::testui::Harness;
 
-fn lane(target: AutoTarget, pts: &[(f64, f32)]) -> AutoLane {
+pub(super) fn lane(target: AutoTarget, pts: &[(f64, f32)]) -> AutoLane {
     AutoLane { target, points: pts.iter().map(|p| AutoPoint { beat: p.0, value: p.1, curve: 0.0 }).collect(), unlinked: 0.0 }
 }
 
@@ -75,7 +75,7 @@ fn slices_begin_where_the_clip_starts_and_loops() {
 }
 
 /// The Set `made` with beats 0-4 copied by Copy Time, changed by `then`, and Paste Time at beat 16.
-fn pasted(made: &dyn Fn(&mut App), then: &dyn Fn(&mut App)) -> App {
+pub(super) fn pasted(made: &dyn Fn(&mut App), then: &dyn Fn(&mut App)) -> App {
     let mut app = app();
     app.view = View::Arrange;
     made(&mut app);
@@ -328,8 +328,99 @@ fn numbered_names_follow_every_move() {
     }
 }
 
-/// The Set `--make-demo` writes in a folder named from where it was started opens with its loop
-/// from anywhere. (This test program run again in a folder of its own.)
+/// How many samples the Set at `set` uses and those not there, opened as File > Open opens it.
+fn samples_of(set: &std::path::Path) -> (usize, Vec<String>) {
+    let mut app = App::for_tests();
+    app.open_path_now(set);
+    let refs = app.song.audio_refs();
+    (refs.len(), refs.iter().filter(|a| a.1.data.is_none()).map(|a| a.1.path.clone()).collect())
+}
+
+/// The demo Sets that come with AbleCraft play every sample, the Feature Showcase's kit too, from
+/// whatever folder theirs is put in (#1500).
+#[test]
+fn the_demo_sets_bring_their_samples() {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
+    let dir = crate::test_dir::TestDir::new("demo-1500");
+    let to = dir.join("somewhere else");
+    let mut sets = vec![];
+    let mut left = vec![(from, to)];
+    while let Some((from, to)) = left.pop() {
+        std::fs::create_dir_all(&to).unwrap();
+        for e in std::fs::read_dir(&from).unwrap().flatten() {
+            let (p, there) = (e.path(), to.join(e.file_name()));
+            if p.is_dir() {
+                left.push((p, there));
+            } else {
+                std::fs::copy(&p, &there).unwrap();
+                if there.extension().is_some_and(|e| e == "ablecraft") {
+                    sets.push(there);
+                }
+            }
+        }
+    }
+    assert!(sets.len() >= 2, "{sets:?}");
+    for s in sets {
+        let (used, gone) = samples_of(&s);
+        assert!(gone.is_empty(), "{}: {gone:?}", s.display());
+        assert!(used >= 9 || !s.to_string_lossy().contains("Showcase"), "its loop and its kit's hits: {used}");
+    }
+}
+
+/// No file of the project names a folder of somebody's own (#1500): the Feature Showcase held the
+/// paths, and with them the user name, of the computer it was made on.
+#[test]
+fn no_file_names_a_persons_folder() {
+    // (names that stand for anybody, in tests and comments)
+    let anybody = ["me", "u", "someone", "you", "user", "name", "runner"];
+    let homes = [["Us", "ers"].concat(), ["ho", "me"].concat()];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // (the project's own: not the libraries, what was built, nor the files kept out of git)
+    let git = std::process::Command::new("git").args(["-c", "safe.directory=*", "ls-files", "-z", "--", ".", ":!vendor"]).current_dir(root).output();
+    let files: Vec<PathBuf> = match git {
+        Ok(o) if o.status.success() && !o.stdout.is_empty() => String::from_utf8_lossy(&o.stdout).split('\0').filter(|f| !f.is_empty()).map(|f| root.join(f)).collect(),
+        // (a copy without git: the folders that go with the source)
+        _ => {
+            let mut left: Vec<PathBuf> = ["src", "demo", "docs", "tools", "assets", "tests"].iter().map(|d| root.join(d)).collect();
+            let mut files = vec![];
+            while let Some(d) = left.pop() {
+                for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                    if e.path().is_dir() { left.push(e.path()) } else { files.push(e.path()) }
+                }
+            }
+            files
+        }
+    };
+    assert!(files.iter().any(|f| f.ends_with("demo/AbleCraft Feature Showcase.ablecraft")), "{} files", files.len());
+    let mut found = vec![];
+    for f in files {
+        let Ok(bytes) = std::fs::read(&f) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        for h in &homes {
+            for (at, _) in text.match_indices(h.as_str()) {
+                // (a separator before it and after it, written once or - in JSON - twice)
+                let sep = |c: char| c == '/' || c == '\\';
+                let rest = text[at + h.len()..].trim_start_matches(sep);
+                if !text[..at].ends_with(sep) || rest.len() == text[at + h.len()..].len() {
+                    continue;
+                }
+                // (Linux's homes are at the root: `$W/home/…` is a folder inside another one)
+                if *h == homes[1] && text[..at].trim_end_matches(sep).ends_with(|c: char| c.is_alphanumeric() || c == '}') {
+                    continue;
+                }
+                let who: String = rest.chars().take_while(|c| c.is_alphanumeric() || " ._-".contains(*c)).collect();
+                if rest[who.len()..].starts_with(sep) && !anybody.contains(&who.to_lowercase().as_str()) {
+                    found.push(format!("{}: {h}/{who}", f.display()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The Set `--make-demo` writes in a folder named from where it was started opens with its loop and
+/// its kit's hits (#1500) from anywhere, its folder moved too. (This test program run again in a
+/// folder of its own.)
 #[test]
 fn the_written_showcase_finds_its_loop() {
     const INSIDE: &str = "ABLECRAFT_TEST_MAKE_DEMO";
@@ -346,9 +437,8 @@ fn the_written_showcase_finds_its_loop() {
         .output()
         .expect("the tests run again");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
-    let set = std::fs::read_dir(dir.join("made-1463")).unwrap().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "ablecraft")).expect("the Set");
-    let mut app = App::for_tests();
-    app.open_path_now(&set);
-    let loops: Vec<bool> = app.song.tracks.iter().flat_map(|t| t.slots.iter().flatten().chain(t.arrangement.iter().map(|a| &a.clip))).filter_map(|c| c.audio.as_ref()).map(|a| a.data.is_some()).collect();
-    assert!(!loops.is_empty() && loops.iter().all(|l| *l), "{loops:?}: {}", app.status);
+    std::fs::rename(dir.join("made-1463"), dir.join("moved")).unwrap();
+    let set = std::fs::read_dir(dir.join("moved")).unwrap().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "ablecraft")).expect("the Set");
+    let (used, gone) = samples_of(&set);
+    assert!(used >= 9 && gone.is_empty(), "{used} used, not there: {gone:?}");
 }

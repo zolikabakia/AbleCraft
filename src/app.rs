@@ -5135,7 +5135,8 @@ impl App {
 
     /// Deletes the Freeze and Bounce renders made this run that nothing uses any more: not the
     /// Set, an undo or redo step, nor a Set file written this run (#475). Only this run's own
-    /// renders - another Set sharing the Samples folder may use older ones. Returns how many.
+    /// renders - another Set sharing the Samples folder may use older ones. None while one of those
+    /// Set files can't be read: it may use any of them (#1554). Returns how many.
     pub(crate) fn sweep_renders(&mut self) -> usize {
         if self.renders_made.is_empty() {
             return 0;
@@ -5145,7 +5146,7 @@ impl App {
             used.extend(s.audio_refs().into_iter().map(|(_, a)| a.path.clone()));
         }
         // (a render's name holds the time it was made, so a Set file naming it uses it)
-        let saved: Vec<String> = self.sets_written.borrow().iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+        let Ok(saved) = self.sets_written.borrow().iter().map(std::fs::read_to_string).collect::<Result<Vec<String>, _>>() else { return 0 };
         let mut gone = 0;
         self.renders_made.retain(|p| {
             let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -5695,56 +5696,7 @@ impl App {
         };
         let home = set.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
         let into = home.join("Samples").join("Collected");
-        let mut got = Collected::default();
-        let mut done: Vec<(String, String)> = vec![];
-        let note = |list: &mut Vec<String>, p: &std::path::Path| {
-            let n = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().to_string());
-            if !list.contains(&n) {
-                list.push(n);
-            }
-        };
-        self.song.audio_refs_mut(&mut |a: &mut crate::model::AudioRef| {
-            if a.path.is_empty() {
-                return;
-            }
-            // (one in the folder already: there, or missing like any other)
-            if std::path::Path::new(&a.path).starts_with(&home) {
-                if !std::path::Path::new(&a.path).is_file() {
-                    note(&mut got.missing, std::path::Path::new(&a.path));
-                }
-                return;
-            }
-            if let Some((_, to)) = done.iter().find(|(from, _)| *from == a.path) {
-                a.path = to.clone();
-                return;
-            }
-            let src = PathBuf::from(&a.path);
-            if !src.is_file() {
-                note(&mut got.missing, &src);
-                return;
-            }
-            let _ = std::fs::create_dir_all(&into);
-            let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "sample.wav".into());
-            // (a file of that name already there is used when it is the same file - the same
-            // bytes, not only the same size: two kicks from two packs, alike in name and length,
-            // were taken as one - #680; else a new name)
-            let mut dst = into.join(&name);
-            let mut k = 2;
-            while dst.exists() && !crate::files::same_contents(&src, &dst) {
-                let stem = std::path::Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                let ext = std::path::Path::new(&name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-                dst = into.join(format!("{stem} {k}{ext}"));
-                k += 1;
-            }
-            if dst.exists() || std::fs::copy(&src, &dst).is_ok() {
-                let to = dst.to_string_lossy().to_string();
-                done.push((a.path.clone(), to.clone()));
-                a.path = to;
-                got.copied += 1;
-            } else {
-                note(&mut got.failed, &src);
-            }
-        });
+        let mut got = collect_samples(&mut self.song, &home, &into);
         if got.copied > 0 {
             self.changed();
         }
@@ -6130,8 +6082,9 @@ impl App {
         // (a Surround Panner says where in the room the mixer puts the track, so it goes on doing
         // that for the rendered audio, moved by its own automation and envelopes: baked in, a
         // track behind the listener came from the front - #1337)
-        let panners: Vec<Device> = t.devices.iter().filter(|d| d.kind == "surround_panner").cloned().collect();
-        let kept = |target| matches!(target, AutoTarget::Device { dev, .. } if panners.iter().any(|d| d.uid == dev));
+        let panner_ids = t.panner_ids();
+        let panners: Vec<Device> = t.devices.iter().filter(|d| panner_ids.contains(&d.uid)).cloned().collect();
+        let kept = |target| matches!(target, AutoTarget::Device { dev, .. } if panner_ids.contains(&dev));
         // writes one render and reads it back as an audio clip shaped like `like`
         let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
             let path = dir.join(file).to_string_lossy().to_string();
@@ -6194,6 +6147,7 @@ impl App {
         if let Some(tt) = self.song.tracks.get_mut(ti) {
             if keep {
                 tt.frozen = Some(Box::new(t.clone()));
+                tt.freeze_rules = crate::model::FREEZE_RULES;
             } else {
                 tt.drop_takes();
             }
@@ -6209,7 +6163,7 @@ impl App {
             tt.devices = panners.clone();
             tt.arrangement = arr;
             tt.slots = slots;
-            tt.auto.retain(|l| kept(l.target) || !matches!(l.target, AutoTarget::Device { .. }));
+            tt.auto.retain(|l| !l.target.leaves_with_freeze(&panner_ids));
         }
         self.sel.set_clip(None);
         self.notify(&format!("{} {}", if keep { "Froze" } else { "Bounced" }, t.name));
@@ -6735,6 +6689,7 @@ impl App {
     pub fn flatten_track(&mut self, ti: usize) {
         if let Some(tt) = self.song.tracks.get_mut(ti)
             && tt.frozen.take().is_some() {
+                tt.freeze_rules = 0;
                 tt.drop_takes();
                 self.changed();
             }
@@ -8887,6 +8842,7 @@ pub(crate) fn load_set_from(p: &std::path::Path, limit: u64) -> Result<Song, Str
     // (network paths only inside the Set's own folder or a Places folder)
     let places = crate::prefs::saved_places();
     let roots: Vec<&std::path::Path> = p.parent().into_iter().chain(places.iter().map(|x| x.as_path())).collect();
+    s.find_beside(p.parent().unwrap_or(std::path::Path::new("")));
     let errs = s.reload_audio(&roots);
     if let Some(e) = errs.first() {
         log::warn!("missing audio: {e}");
@@ -8957,6 +8913,62 @@ pub struct Collected {
     pub missing: Vec<String>,
     pub failed: Vec<String>,
     pub saved: bool,
+}
+
+/// Copies the samples `song` uses from outside its folder `home` to `into`, inside it, and points
+/// the Set at the copies.
+pub fn collect_samples(song: &mut Song, home: &std::path::Path, into: &std::path::Path) -> Collected {
+    let mut got = Collected::default();
+    let mut done: Vec<(String, String)> = vec![];
+    let note = |list: &mut Vec<String>, p: &std::path::Path| {
+        let n = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().to_string());
+        if !list.contains(&n) {
+            list.push(n);
+        }
+    };
+    song.audio_refs_mut(&mut |a: &mut crate::model::AudioRef| {
+        if a.path.is_empty() {
+            return;
+        }
+        // (one in the folder already: there, or missing like any other)
+        if std::path::Path::new(&a.path).starts_with(home) {
+            if !std::path::Path::new(&a.path).is_file() {
+                note(&mut got.missing, std::path::Path::new(&a.path));
+            }
+            return;
+        }
+        if let Some((_, to)) = done.iter().find(|(from, _)| *from == a.path) {
+            a.path = to.clone();
+            return;
+        }
+        let src = PathBuf::from(&a.path);
+        if !src.is_file() {
+            note(&mut got.missing, &src);
+            return;
+        }
+        let _ = std::fs::create_dir_all(into);
+        let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "sample.wav".into());
+        // (a file of that name already there is used when it is the same file - the same
+        // bytes, not only the same size: two kicks from two packs, alike in name and length,
+        // were taken as one - #680; else a new name)
+        let mut dst = into.join(&name);
+        let mut k = 2;
+        while dst.exists() && !crate::files::same_contents(&src, &dst) {
+            let stem = std::path::Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let ext = std::path::Path::new(&name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+            dst = into.join(format!("{stem} {k}{ext}"));
+            k += 1;
+        }
+        if dst.exists() || std::fs::copy(&src, &dst).is_ok() {
+            let to = dst.to_string_lossy().to_string();
+            done.push((a.path.clone(), to.clone()));
+            a.path = to;
+            got.copied += 1;
+        } else {
+            note(&mut got.failed, &src);
+        }
+    });
+    got
 }
 
 impl Collected {
@@ -9632,6 +9644,10 @@ mod song_edit_tests;
 #[cfg(test)]
 #[path = "view_tests.rs"]
 mod view_tests;
+
+#[cfg(test)]
+#[path = "frozen_tests.rs"]
+mod frozen_tests;
 
 #[cfg(test)]
 mod app_tests {

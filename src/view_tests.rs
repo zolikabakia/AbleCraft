@@ -319,7 +319,7 @@ fn a_racks_notes_are_counted() {
 
 /// Looking around in a kit or a rack - another pad, chain or device picked, the pads scrolled, a
 /// panel shown, the device folded - is no edit: Redo stays, there is no undo step and the Set isn't
-/// changed (#1477).
+/// changed (#1477). Undo of an edit made after it goes back to that view, not the one before (#1496).
 #[test]
 fn looking_around_in_a_device_is_no_edit() {
     let mut app = app();
@@ -337,6 +337,7 @@ fn looking_around_in_a_device_is_no_edit() {
         ("the Chain List", 0, egui::Id::new(("kitbtn", ku, 0usize))),
         ("a pad's chain", 0, egui::Id::new(("kitchain", ku, 37usize))),
         ("the overview", 0, egui::Id::new(("kitov", ku))),
+        ("the wheel over the pads", 0, egui::Id::new(("kitpad", ku, 37usize))),
         ("another chain", 1, egui::Id::new(("rk_ch", ru, 1usize))),
         ("a chain's device", 1, egui::Id::new(("rk_dev", ru, 1usize, 1usize))),
         ("folded", 1, egui::Id::new(("dtitle", ru))),
@@ -361,7 +362,15 @@ fn looking_around_in_a_device_is_no_edit() {
         h.frame(vec![], &mut view);
         let r = h.rect_of(id).unwrap_or_else(|| panic!("{what}: on screen"));
         let at = if what == "the overview" { r.center_bottom() - egui::vec2(0.0, 6.0) } else { r.center() };
-        h.click(at, false, &mut view);
+        if what == "the wheel over the pads" {
+            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
+            h.frame(vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }], &mut view);
+            for _ in 0..8 {
+                h.frame(vec![], &mut view);
+            }
+        } else {
+            h.click(at, false, &mut view);
+        }
         if what == "folded" {
             // (a double-click)
             h.click(at, false, &mut view);
@@ -371,6 +380,13 @@ fn looking_around_in_a_device_is_no_edit() {
         assert_ne!(app.song.tracks[0].devices[0], was, "{what}: it shows something else");
         assert_eq!(steps, (app.undo.len(), app.redo.len()), "{what}: undo and redo steps");
         assert!(!app.modified, "{what}: nothing to save");
+        let shown = app.song.tracks[0].devices[0].clone();
+        app.song.tracks[0].volume_db = -9.0;
+        app.changed();
+        app.finish_edit();
+        app.undo();
+        assert_eq!(app.song.tracks[0].volume_db, 0.0, "{what}: undone");
+        assert!(app.song.tracks[0].devices[0] == shown, "{what}: Undo of a later edit leaves the view");
     }
 }
 

@@ -111,13 +111,14 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
+### - [x] 1471. Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2026-12-31 (separate reviewer), broken:** Works for a track frozen with this version (test fails with the fix out), but a Set whose track was frozen before #1337 (commit 3890a2a9) kept no panner on the frozen track, so Track::unfreeze (src/model.rs:4521) takes its Surround Panner as one the person took off and drops it for good; its automation lane stays behind, aimed at nothing. Shown by a test run: track with Gain and Surround Panner, frozen, live devices emptied as the old version did, saved, opened, unfrozen: only Gain comes back. Fix: note at Freeze that the panners were kept live (a field with a serde default of false), and drop or replace a panner at Unfreeze only when it is set; add this case to the test.
 - **Found:** 2026-12-31 04:26 UTC, commit `4585f069` (Cycle 17 medium review)
 - **Fixed:** 2026-12-31 04:49 UTC. Unfreeze (now `Track::unfreeze`) keeps the Surround Panner's settings and lanes as they are, and one taken off stays off
-- **To verify:** `picks_tests::a_panner_moved_while_frozen_stays_moved`
+- **Fixed:** 2026-12-31 09:25 UTC. A Set notes how its tracks were frozen (`Track::freeze_rules`, 0 in older files). Unfreeze pairs the live panners with the kept ones by id, else in order, and takes one off only when it was really taken off: with this version's Freeze, or when some of an older track's panners are still there. An older Set's track, frozen without its panner, gets it back with its automation
+- **To verify:** `frozen_tests::an_older_sets_frozen_track_unfreezes_whole` (older freeze with no panner kept, one kept and moved, one taken off), beside `picks_tests::a_panner_moved_while_frozen_stays_moved`
 
 `src/app.rs:6605`: The panner stays live and editable on a frozen track, but `unfreeze_track` puts back all the old devices and all the old device automation. Example: 5.1 Set, freeze a track with a Surround Panner, move the panner to the rear and hear it there, then unfreeze. The panner jumps back to where it was before the freeze.
 
@@ -132,19 +133,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Pass them through missing_ink or theme::ink with their ground.
 
-### - [ ] 1495. A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track (Low)
+### - [x] 1495. A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
+- **Fixed:** 2026-12-31 09:25 UTC. Opening a Set gives an older version's frozen MIDI track Monitor Auto, once (`freeze_rules` 1), so a Monitor chosen afterwards stays
+- **To verify:** `frozen_tests::an_older_sets_frozen_midi_track_is_not_monitored`
 
 `src/app.rs:6203`: Found by reading. Example: Open such a Set with a microphone connected: the live input is still heard through the frozen track until it is unfrozen or its Monitor is changed.
 
 **Fix:** In Song::fix, a frozen track whose original is MIDI gets Monitor Auto (Unfreeze restores the original's).
 
-### - [ ] 1496. looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads (Low)
+### - [x] 1496. looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
+- **Fixed:** 2026-12-31 09:25 UTC. Test only: after each look around an edit is made and undone, and the view must stay; the mouse wheel over the pads is tried too
+- **To verify:** `view_tests::looking_around_in_a_device_is_no_edit`, which fails when `show_in_device` leaves the kept step out
 
 `src/view_tests.rs:330`: Example: The kept step is no longer updated: Undo of a later edit also jumps back to the pad shown before, and no test tells.
 
@@ -195,10 +200,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** On failure try AbleCraft's own folder (`app_dir()/Recorded`), and keep the take in memory to be saved again if that fails too.
 
-### - [ ] 1554. On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses (High)
+### - [x] 1554. On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 09:25 UTC. When a Set written this run can't be read back, the renders all stay
+- **To verify:** `frozen_tests::a_set_that_cant_be_read_keeps_the_renders`
 
 `src/app.rs:5148`: `sweep_renders` finds out what is used by reading back each Set file written this run, but `filter_map(... .ok())` skips a file that can't be read, so its renders count as unused and are deleted. Example: In a new Set, freeze a track (the render goes to AbleCraft's own folder), save the Set to a USB stick, choose File > New, pull the stick out and quit. The Set file can't be read, so the render is deleted, and the frozen track is silent when the Set is opened again.
 

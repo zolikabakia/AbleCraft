@@ -25,19 +25,23 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Cut the result in `safe_file_name` to a length that leaves room for what is added, counted in bytes and cut at a character boundary (120 bytes, say).
 
-### - [ ] 1544. Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation (Medium)
+### - [x] 1544. Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 09:25 UTC. `renew_copy_ids` gives a device found both in the live chain and in the kept original the same new id. Copies made before are paired in order at Unfreeze. Looked in Duplicate Track, copy and paste of tracks and groups, and Paste Time's new tracks, which all go through it
+- **To verify:** `frozen_tests::a_copied_frozen_tracks_panner_stays` (Duplicate and paste, and a copy with the ids an older version gave)
 
 `src/model.rs:3311`: `renew_copy_ids` gives the live panner one new id and the same panner in the kept original another, but `Track::unfreeze` matches the two by id (`live.iter().any(|l| l.uid == d.uid)`) and takes the panner as removed. This is not the older-Sets case left open in #1471. Example: In a 5.1 Set, freeze a track that has a Surround Panner placed at the rear, use Duplicate Track (or copy and paste a group holding it), then unfreeze the copy. The copy's live panner and its original's panner have different ids, so `self.devices.retain(...)` drops the panner. Its lane is dropped too, because `panners` is then empty. The copy plays from the front with no message.
 
 **Fix:** Renew the ids once, use the same old-to-new map for the devices found in both the live chain and `frozen`, and add new ids only for those in the original alone.
 
-### - [ ] 1545. Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent (Medium)
+### - [x] 1545. Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 09:25 UTC. Copy Time notes the devices Flatten would remove; Paste Time takes the track as unfrozen when one of them is still there, whatever was added, moved or deleted since, and a MIDI original never gets the render's audio
+- **To verify:** `frozen_tests::paste_time_knows_an_unfrozen_track_whose_devices_changed`
 
 `src/model.rs:5034`: For a range copied while frozen, `paste_time` counts the track as unfrozen only if its top-level device ids are exactly those at copy time, so adding, deleting or moving one device after Unfreeze makes it look flattened. Example: Freeze a MIDI track, Copy Time over bars 1-4, unfreeze it, add an EQ, then Paste Time at bar 9. `back` is false, so `kept` becomes None. `of_its_kind` is true (MIDI is MIDI), so the last arm pastes the render's piece: an audio clip lands on the MIDI track instead of the notes, and the device automation is missing. On an audio track the render plays through the devices a second time.
 
@@ -52,10 +56,12 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Count a cut-off bar as a bar (round up, with a small tolerance: `((c.beat - seg_start) / seg_len - 1e-6).ceil()`) and add a case under half a bar to `bars_and_beats_turn_into_each_other`, which tests only exactly half.
 
-### - [ ] 1547. Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste (Medium)
+### - [x] 1547. Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:38 UTC, commit `486c0b95` (Cycle 18 medium review)
+- **Fixed:** 2026-12-31 09:25 UTC. Paste Time keeps a Surround Panner's lanes with the mixer's, both ways round (frozen since the copy, unfrozen since the copy)
+- **To verify:** `frozen_tests::paste_time_brings_the_panners_automation`
 
 `src/model.rs:5048`: The panner stays live on a frozen track, but `lanes_of` sorts its lanes with the ordinary device lanes. The frozen track then gets only mixer lanes, and the unfrozen one (the `Some(k)` arm just above) gets the panner's lane from before the freeze. Example: In a 5.1 Set, copy bars 1-4 of a track with an automated Surround Panner, freeze the track, then Paste Time at bar 9. The live panner lane gets only the held gap, so the sound stands still over the pasted bars. The piece goes into the kept original, but Unfreeze keeps the live panner lane and drops the original's, so the movement never comes back. The other way round (copied frozen, pasted after Unfreeze), panner moves drawn while frozen are replaced by the old ones.
 

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1447 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 82 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 75 | Nothing to verify yet |
 | Numbered findings | 1571 | 1447 fully verified (92 %) |
 
 Separately:
@@ -267,7 +267,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
 move the finding to `FIXED.md`. On 2026-12-31 the list holds 15 High, 65 Medium and 44 Low findings
-and 0 Info: 82 open, 2 fixed in part and 40 fixed and not yet verified
+and 0 Info: 75 open, 1 fixed in part and 48 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -314,11 +314,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 1523 | MIDI | Low | On a keyboard that isn't QWERTY, the computer MIDI keyboard plays other notes while a plug-in's window is in front than it does in AbleCraft's own window | Open | 2026-12-31 08:20 |  |  |
 | 1553 | Interface | High | An audio recording is lost for good when its file can't be written | Open | 2026-12-31 08:38 |  |  |
-| 1554 | Interface | High | On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses | Open | 2026-12-31 08:38 |  |  |
+| 1554 | Interface | High | On exit AbleCraft can delete Freeze and Bounce files that a saved Set still uses | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1471 | Interface | Medium | Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze | Fixed in part | 2026-12-31 04:26 | 2026-12-31 04:49 |  |
+| 1471 | Interface | Medium | Changes made to a Surround Panner while its track is frozen are lost without a word at Unfreeze | Fixed, not yet verified | 2026-12-31 04:26 | 2026-12-31 09:25 |  |
 | 1519 | Interface | Medium | An assistant's version stays beside the editor after the person opens another script, and Use It then puts it over that other script | Open | 2026-12-31 08:20 |  |  |
 | 1551 | Interface | Medium | A clip dragged sideways and then onto another track leaves the first track's automation shifted for good | Open | 2026-12-31 08:38 |  |  |
 | 1552 | Interface | Medium | Just pressing a clip's right edge in the Arrangement can change its length, without any movement | Open | 2026-12-31 08:38 |  |  |
@@ -333,8 +333,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 1494 | Interface | Low | Other warnings still use fixed colours in the light themes: 'Missing: file' on a clip (missing.rs:113, contrast 1.0 to 1.3 on a clip's body), the missing devices in a frozen track's list (missing.rs:506), and the red line number of a script's error (scripteditor.rs:423, 1.6 to 2.9) | Open | 2026-12-31 08:13 |  |  |
-| 1495 | Interface | Low | A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track | Open | 2026-12-31 08:13 |  |  |
-| 1496 | Interface | Low | looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads | Open | 2026-12-31 08:13 |  |  |
+| 1495 | Interface | Low | A Set saved with a MIDI track frozen before #1467 still has Monitor In on the frozen audio track | Fixed, not yet verified | 2026-12-31 08:13 | 2026-12-31 09:25 |  |
+| 1496 | Interface | Low | looking_around_in_a_device_is_no_edit passes when show_in_device changes only the open Set and not the kept step, and doesn't try the mouse wheel over the pads | Fixed, not yet verified | 2026-12-31 08:13 | 2026-12-31 09:25 |  |
 | 1525 | Interface | Low | A missing plug-in's placeholder cuts off the start of the plug-in's name | Open | 2026-12-31 08:29 |  |  |
 | 1555 | Interface | Low | A duplicated scene stops tracks that the original scene leaves playing | Open | 2026-12-31 08:38 |  |  |
 | 1558 | Interface | Low | A quick drag on a clip envelope point can add a new point instead of moving the one grabbed | Open | 2026-12-31 08:38 |  |  |
@@ -376,7 +376,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1500 | Files | High | The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing | Open | 2026-12-31 08:13 |  |  |
+| 1500 | Files | High | The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing | Fixed, not yet verified | 2026-12-31 08:13 | 2026-12-31 09:25 |  |
 | 1528 | Files | Medium | A Live Delay with one side synced and the other in milliseconds imports with both sides in one mode, and nothing is said | Open | 2026-12-31 08:29 |  |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1532 | Files | Medium | An SFZ region tuned by more than a semitone plays out of tune | Open | 2026-12-31 08:29 |  |  |
@@ -392,10 +392,10 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1543 | Song model and editing | High | A recording is thrown away when its track has a very long name | Open | 2026-12-31 08:38 |  |  |
 | 1540 | Song model and editing | Medium | Span's Legato squashes notes to almost nothing in a clip that doesn't loop and whose End marker lies past the loop's end | Open | 2026-12-31 08:29 |  |  |
-| 1544 | Song model and editing | Medium | Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation | Open | 2026-12-31 08:38 |  |  |
-| 1545 | Song model and editing | Medium | Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent | Open | 2026-12-31 08:38 |  |  |
+| 1544 | Song model and editing | Medium | Unfreezing a duplicated or pasted frozen track loses its Surround Panner and the panner's automation | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
+| 1545 | Song model and editing | Medium | Paste Time can put a frozen track's rendered audio onto the unfrozen MIDI track, where it is silent | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
 | 1546 | Song model and editing | Medium | Two bars in a row get the same number when a time signature change comes less than half a bar after a bar line | Open | 2026-12-31 08:38 |  |  |
-| 1547 | Song model and editing | Medium | Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste | Open | 2026-12-31 08:38 |  |  |
+| 1547 | Song model and editing | Medium | Paste Time loses a Surround Panner's automation when the track was frozen or unfrozen between the copy and the paste | Fixed, not yet verified | 2026-12-31 08:38 | 2026-12-31 09:25 |  |
 | 1548 | Song model and editing | Medium | Slicing a long looping clip can still leave the start of every loop pass silent (#1456 again, for clips with more slices than pads) | Open | 2026-12-31 08:38 |  |  |
 | 1549 | Song model and editing | Medium | A Shift block of Session slots covers other slots after a scene is put in or taken out inside it | Open | 2026-12-31 08:38 |  |  |
 | 1550 | Song model and editing | Medium | In a Set that begins with a short time signature, a beat-sized grid snaps only to whole bars after a change to a longer one | Open | 2026-12-31 08:38 |  |  |

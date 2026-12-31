@@ -33,12 +33,14 @@ progress and the Work list of every finding are in [`ISSUES(124).md`](../ISSUES(
 
 **Fix:** Look for the clip in the tracks' frozen originals too, and give the frozen message then.
 
-### - [ ] 1500. The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing (High)
+### - [x] 1500. The Feature Showcase demo's drum kit points at samples in the author's own user folder, so on every other computer its drums are missing (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 08:13 UTC, commit `fd6bda36` (Cycle 17 validation)
+- **Fixed:** 2026-12-31 09:25 UTC. `--make-demo` collects its samples into Samples beside the Set (the code Collect All and Save uses) and names them from there; a Set's samples are looked for beside the Set when it opens. The committed demo was made again with its 15 drum hits. Load Demo builds its Set in the running program from the installed library and saves no path
+- **To verify:** `song_edit_tests::the_demo_sets_bring_their_samples`, `song_edit_tests::no_file_names_a_persons_folder`, `song_edit_tests::the_written_showcase_finds_its_loop`
 
-`demo/AbleCraft Feature Showcase.ablecraft:1`: The paths start with C:\Users\BKSN\AppData\Roaming\AbleCraft\Core Library, which also shows a user name in a public file. Example: Someone downloads AbleCraft and opens the Feature Showcase: the 808 kit is silent and its samples are named as missing.
+`demo/AbleCraft Feature Showcase.ablecraft:1`: The paths start with the Core Library in the author's own AppData folder, which also shows a user name in a public file. Example: Someone downloads AbleCraft and opens the Feature Showcase: the 808 kit is silent and its samples are named as missing.
 
 **Fix:** Have the maker of the demo collect the kit's samples beside the Set (demo/Samples) or name Core Library sounds without the user's folder, make the committed demo again, and test that no file of the project holds a path in a user folder and that the demo opens with every sample from another folder. Look at the demo that --make-demo and Load Demo give too.
 
