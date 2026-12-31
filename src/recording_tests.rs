@@ -397,6 +397,114 @@ fn capture_midi_survives_a_tempo_change() {
     assert!((gap - 1.0).abs() < 0.05, "a second apart at 60 BPM: {gap}");
 }
 
+/// A note held under a short one belongs to the phrase that goes on after it: Capture MIDI took the
+/// time since the short one for a pause, and left the held one out (#1556).
+#[test]
+fn capture_midi_keeps_a_note_held_under_a_short_one() {
+    for (held_until, notes) in [(16.0, 3), (3.0, 1)] {
+        let mut app = App::for_tests();
+        app.song = Song::empty();
+        app.song.add_track(TrackKind::Midi, 0);
+        app.sel.set_track(TrackRef::Track(0));
+        app.song.tempo = 60.0;
+        let mut on = |s: f64, pitch: u8, down: bool| {
+            TEST_IDLE_SECS.with(|t| t.set(Some(3_600.0 + s)));
+            key(&mut app, pitch, down);
+        };
+        // (a beat a second, 4/4: a bass note, a tap over it in bar 1, the next note in bar 4)
+        let mut keys = vec![(0.0f64, 36, true), (1.0, 60, true), (1.2, 60, false), (12.5, 64, true), (13.0, 64, false), (held_until, 36, false)];
+        keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (s, p, down) in keys {
+            on(s, p, down);
+        }
+        app.capture_midi();
+        TEST_IDLE_SECS.with(|t| t.set(None));
+        let c = app.song.tracks[0].slots.iter().flatten().next().expect("a clip");
+        assert_eq!(c.notes.len(), notes, "the bass held until {held_until}");
+    }
+}
+
+/// The clip a take on track `t` became: into the Arrangement, or the Session slot 0.
+fn taken(app: &App, t: usize, session: bool) -> Clip {
+    let t = &app.song.tracks[t];
+    if session { t.slots[0].clone().expect("a clip in the slot") } else { t.arrangement[0].clip.clone() }
+}
+
+/// A take on a track with a very long name is written, its file name cut short (#1543), in letters
+/// of one byte or three.
+#[test]
+fn a_take_on_a_track_with_a_long_name_is_written() {
+    for name in ["a".repeat(240), "\u{97F3}".repeat(85), format!("a{}", "\u{97F3}".repeat(200))] {
+        for session in [false, true] {
+            let dir = crate::test_dir::TestDir::new("rec-1543");
+            let (mut app, _, a) = recording(&dir, 5.0);
+            app.song.tracks[a].name = name.clone();
+            take(&mut app, a, session.then_some(0));
+            app.finish_recording();
+            let path = taken(&app, a, session).audio.expect("audio").path;
+            let file = std::path::Path::new(&path).file_name().unwrap().to_string_lossy().to_string();
+            assert!(file.len() < 200 && path.starts_with(&*dir.join("Samples").to_string_lossy()), "{path}");
+            assert!((crate::model::load_audio(&path).expect("written").seconds() - 1.0).abs() < 0.1);
+            assert_eq!(app.song.tracks[a].name, name, "the track keeps its name");
+        }
+    }
+}
+
+/// A take is never lost because its file can't be written (#1553): AbleCraft's own folder gets it when
+/// the Set's can't; when that can't either, the clip plays what was recorded, saving and closing say
+/// so, and it is written as soon as a folder takes it - undo steps name the file too.
+#[test]
+fn a_take_whose_file_cannot_be_written_is_kept() {
+    let fail = |ends: &[&str]| crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = ends.iter().map(|s| s.to_string()).collect());
+    for session in [false, true] {
+        let dir = crate::test_dir::TestDir::new("rec-1553");
+        // (a file where the Samples folder would be: nothing can be written there)
+        std::fs::write(dir.join("Samples"), b"x").unwrap();
+        let loud = |c: &Clip| c.audio.as_ref().and_then(|a| a.data.as_ref()).is_some_and(|d| d.frames() > 40_000 && (d.ch()[0][20_000] - 0.2).abs() < 1e-6);
+        let (mut app, _, a) = recording(&dir, 5.0);
+        app.song.tracks[a].name = format!("Vocal {}", dir.file_name().unwrap().to_string_lossy());
+        take(&mut app, a, session.then_some(0));
+        app.finish_recording();
+        let c = taken(&app, a, session);
+        let path = PathBuf::from(&c.audio.as_ref().unwrap().path);
+        assert!(loud(&c) && path.starts_with(crate::prefs::app_dir()) && path.is_file(), "{}", path.display());
+        assert!(app.status.contains("couldn't be written beside the Set"), "{}", app.status);
+        assert!(app.unsaved_takes.is_empty());
+        let _ = std::fs::remove_file(&path);
+
+        // no folder at all
+        let (mut app, _, a) = recording(&dir, 5.0);
+        fail(&[".wav"]);
+        take(&mut app, a, session.then_some(0));
+        app.finish_recording();
+        app.finish_edit();
+        assert!(loud(&taken(&app, a, session)), "kept in its clip");
+        assert!(app.status.contains("no file yet"), "{}", app.status);
+        let set = dir.join("Set.ablecraft");
+        assert!(!app.save_to(set.clone()) && app.modified && set.is_file(), "the Set is saved, not the recording: {}", app.status);
+        // (closing asks, also when it is set not to)
+        app.prefs.ask_save_on_close = false;
+        app.request(Pending2::New);
+        assert!(app.pending.take().is_some() && loud(&taken(&app, a, session)));
+        app.song.tracks[0].name = "Other".into();
+        app.changed();
+        app.finish_edit();
+        // the disk is back
+        fail(&[]);
+        app.takes_tick(1e9);
+        assert!(app.unsaved_takes.is_empty(), "{}", app.status);
+        let back = PathBuf::from(&taken(&app, a, session).audio.unwrap().path);
+        assert!(back.is_file() && back.starts_with(crate::prefs::app_dir()));
+        app.undo();
+        assert_eq!(PathBuf::from(&taken(&app, a, session).audio.unwrap().path), back, "after Undo too");
+        assert!(app.save_to(set.clone()) && !app.modified, "{}", app.status);
+        let again = load_set(&set).unwrap();
+        let t = &again.tracks[a];
+        assert!(loud(if session { t.slots[0].as_ref().unwrap() } else { &t.arrangement[0].clip }), "and the Set opened again has it");
+        let _ = std::fs::remove_file(&back);
+    }
+}
+
 /// Notes recorded past a time signature change (at beat 4) go into clips on the bar lines drawn: a
 /// new one four bars long from the line before the note, one running on past its clip's end takes
 /// the clip to the next line, and record quantization puts them on the beats of their bar (#1282).

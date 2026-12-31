@@ -739,6 +739,12 @@ pub struct App {
     pub recover: Option<craft_platform::autosave::RecoveryEntry>,
     allow_close: bool,
     last_autosave: f64,
+    /// Recordings no folder would take yet, by the file each clip names: kept until they are
+    /// written (`write_unsaved_takes`), tried again from `next_take_try` on.
+    pub(crate) unsaved_takes: Vec<(PathBuf, Arc<crate::model::AudioData>)>,
+    next_take_try: f64,
+    /// What to say with "Recorded ..." of a take whose file isn't where it belongs.
+    take_note: Option<String>,
     /// How many recovery copies this run has written (the revision in their note).
     autosave_rev: u64,
     pub clipboard: Option<Clipboard>,
@@ -1142,6 +1148,9 @@ impl App {
             recover,
             allow_close: false,
             last_autosave: 0.0,
+            unsaved_takes: vec![],
+            next_take_try: 0.0,
+            take_note: None,
             autosave_rev: 0,
             clipboard: None,
             clip_src: None,
@@ -2682,10 +2691,14 @@ impl App {
         notes.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
         // keep the last phrase
         let mut cut = 0;
-        for i in 1..notes.len() {
-            if notes[i].0.start - (notes[i - 1].0.start + notes[i - 1].0.len) > bar * 2.0 {
+        // (the pause is from where the last of the notes before ends: from the end of the one begun
+        // just before, a short note over a held one cut the held one off - #1556)
+        let mut over = f64::NEG_INFINITY;
+        for (i, (n, _)) in notes.iter().enumerate() {
+            if i > 0 && n.start - over > bar * 2.0 {
                 cut = i;
             }
+            over = over.max(n.start + n.len);
         }
         let phrase = notes.split_off(cut);
         let Some(&(ref first, place)) = phrase.first() else {
@@ -4811,7 +4824,8 @@ impl App {
     pub fn request(&mut self, a: Pending2) {
         // (what is being recorded goes into the Set first, so the question counts it - #1265)
         self.finish_recording();
-        if self.modified && self.prefs.ask_save_on_close && self.screenshot.is_none() {
+        self.write_unsaved_takes();
+        if (self.modified && self.prefs.ask_save_on_close || !self.unsaved_takes.is_empty()) && self.screenshot.is_none() {
             self.pending = Some(a);
         } else {
             self.do_action(a);
@@ -4825,8 +4839,9 @@ impl App {
         if asked {
             // (as `request` does - #1265)
             self.finish_recording();
+            self.write_unsaved_takes();
         }
-        let unsaved = self.modified && self.prefs.ask_save_on_close && !goes;
+        let unsaved = (self.modified && self.prefs.ask_save_on_close || !self.unsaved_takes.is_empty()) && !goes;
         if craft_quit::intercept_close(ctx, unsaved) {
             self.pending = Some(Pending2::Quit);
         } else if asked {
@@ -5359,7 +5374,16 @@ impl App {
         // the state written
         self.settle_edits();
         self.commit_now();
+        self.write_unsaved_takes();
         match self.write_set(&p) {
+            // (the Set is written, the recordings it names aren't: it still counts as unsaved, so
+            // closing asks - #1553)
+            Ok(()) if !self.unsaved_takes.is_empty() => {
+                self.path = Some(p);
+                self.modified = true;
+                self.notify(&format!("The Set is saved, but {}", self.unsaved_said()));
+                false
+            }
             Ok(()) => {
                 self.notify(&format!("Saved {}", p.display()));
                 self.prefs.add_recent(&p);
@@ -5394,11 +5418,59 @@ impl App {
         }
         if now - self.last_autosave >= self.prefs.autosave_secs.max(10) as f64 {
             self.last_autosave = now;
+            self.write_unsaved_takes();
             match self.write_autosave() {
                 Ok(()) => self.notify("Autosaved"),
                 Err(e) => self.notify(&format!("Autosave failed: {e}")),
             }
         }
+    }
+
+    /// Every half minute the recordings no folder took are tried again: the disk may be back, or
+    /// have room.
+    fn takes_tick(&mut self, now: f64) {
+        if self.unsaved_takes.is_empty() || now < self.next_take_try {
+            return;
+        }
+        self.next_take_try = now + 30.0;
+        self.write_unsaved_takes();
+    }
+
+    /// Writes the recordings no folder took so far, where they belong or in AbleCraft's own folder;
+    /// those still not written stay (#1553).
+    pub(crate) fn write_unsaved_takes(&mut self) {
+        let had = self.unsaved_takes.len();
+        for (path, audio) in std::mem::take(&mut self.unsaved_takes) {
+            let ch = audio.ch();
+            let data: Vec<f32> = (0..audio.frames()).flat_map(|i| [ch[0][i], ch[ch.len() - 1][i]]).collect();
+            match write_take(&path, &data, audio.sr as u32) {
+                Ok(at) if at == path => {}
+                // (the clips that name it, in the undo steps too, name the file it is in now)
+                Ok(at) => {
+                    let (from, to) = (path.to_string_lossy(), at.to_string_lossy().to_string());
+                    for s in [&mut self.song, &mut self.committed].into_iter().chain(&mut self.undo).chain(&mut self.redo) {
+                        s.audio_refs_mut(&mut |a| {
+                            if a.path == from {
+                                a.path.clone_from(&to);
+                            }
+                        });
+                    }
+                }
+                Err(_) => self.unsaved_takes.push((path, audio)),
+            }
+        }
+        if self.unsaved_takes.is_empty() && had > 0 {
+            self.notify(if had == 1 { "The recording is written to a file now" } else { "The recordings are written to files now" });
+        }
+    }
+
+    /// What a notice says while recordings couldn't be written.
+    fn unsaved_said(&self) -> String {
+        let what = match self.unsaved_takes.len() {
+            1 => "a recording has no file yet and is".to_string(),
+            n => format!("{n} recordings have no files yet and are"),
+        };
+        format!("{what} kept only while AbleCraft is open: free some space or put the drive back, then save the Set")
     }
 
     /// Writes this run's recovery copy of the Set (with its note: the Set's name and file).
@@ -7824,7 +7896,7 @@ impl App {
             if self.rv.playing {
                 self.launch_clip(ti, slot);
             }
-            self.notify("Recorded an audio clip");
+            self.took("Recorded an audio clip");
         }
     }
 
@@ -7838,16 +7910,30 @@ impl App {
         let sr = (sr as u32).max(8000);
         let dir = self.render_dir("Recorded");
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-        let t = &self.song.tracks[ti];
-        let safe = crate::editops::safe_file_name(&t.name);
+        let (safe, uid) = (crate::editops::safe_file_name(&self.song.tracks[ti].name), self.song.tracks[ti].uid);
         // (the track's id too: two tracks whose names clean up alike, recorded in one
         // millisecond, wrote one file - #543)
-        let path = dir.join(format!("{} Take {} {stamp}.wav", safe.trim(), t.uid)).to_string_lossy().to_string();
-        if let Err(e) = crate::engine::write_render(data, &path, sr) {
-            self.notify(&format!("Couldn't save the recording: {e}"));
-            return None;
-        }
-        let audio = crate::model::load_audio(&path).ok()?;
+        let wanted = dir.join(format!("{} Take {uid} {stamp}.wav", safe.trim()));
+        let as_recorded = || Arc::new(crate::model::AudioData::new(sr as f32, (0..2).map(|c| data.iter().skip(c).step_by(2).copied().collect()).collect()));
+        // (a take is never dropped because its file can't be written: AbleCraft's own folder gets
+        // it, or the clip keeps the sound until some folder takes it - #1553)
+        let (path, audio) = match write_take(&wanted, data, sr) {
+            Ok(at) => {
+                if at != wanted {
+                    self.take_note = Some(format!("It is in {}: it couldn't be written beside the Set", at.display()));
+                }
+                let audio = crate::model::load_audio(&at.to_string_lossy()).unwrap_or_else(|_| as_recorded());
+                (at, audio)
+            }
+            Err(e) => {
+                let audio = as_recorded();
+                self.unsaved_takes.push((wanted.clone(), audio.clone()));
+                self.take_note = Some(format!("But {} ({e})", self.unsaved_said()));
+                (wanted, audio)
+            }
+        };
+        let path = path.to_string_lossy().to_string();
+        let t = &self.song.tracks[ti];
         let secs = (data.len() / 2) as f64 / sr as f64;
         let beats = crate::model::beat_after(&self.song, at, secs) - at;
         let mut clip = Clip::midi(&format!("{} Take", t.name), t.color, beats);
@@ -7891,8 +7977,16 @@ impl App {
             made += 1;
         }
         if made > 0 {
-            self.notify(&format!("Recorded {made} audio take{}", if made == 1 { "" } else { "s" }));
+            self.took(&format!("Recorded {made} audio take{}", if made == 1 { "" } else { "s" }));
             self.changed();
+        }
+    }
+
+    /// Says a recording was made, and where its file is when that isn't where it belongs.
+    fn took(&mut self, said: &str) {
+        match self.take_note.take() {
+            Some(note) => self.notify(&format!("{said}. {note}")),
+            None => self.notify(said),
         }
     }
 
@@ -8755,6 +8849,23 @@ fn old_bar_quant(s: &mut Song) {
     }
 }
 
+/// Writes a take (interleaved stereo frames) to `wanted`, or, when that can't be written, under the
+/// same name in AbleCraft's own Recorded folder. Says where it is.
+fn write_take(wanted: &std::path::Path, data: &[f32], sr: u32) -> Result<PathBuf, String> {
+    let put = |p: &std::path::Path| {
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        crate::engine::write_render(data, &p.to_string_lossy(), sr)
+    };
+    let Err(e) = put(wanted) else { return Ok(wanted.to_path_buf()) };
+    let own = crate::prefs::app_dir().join("Recorded").join(wanted.file_name().unwrap_or_default());
+    if own == wanted {
+        return Err(e);
+    }
+    put(&own).map(|()| own).map_err(|_| e)
+}
+
 /// Of the network paths refused while a Set opened, the ones this Set names (by path, or by
 /// file name for one it looked for elsewhere): a refusal made at the same moment for something
 /// else - an SFZ in the browser, a preview - isn't counted for it (#326).
@@ -9207,6 +9318,7 @@ impl eframe::App for App {
         self.audio_input_tick();
         self.finish_clip_hold(&ctx);
         self.autosave_tick(now);
+        self.takes_tick(now);
         self.drop_zones.clear();
         self.info_last = self.info.take();
         self.second_window_ui(&ctx);
