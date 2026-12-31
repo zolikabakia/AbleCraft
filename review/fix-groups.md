@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(120).md`](../ISSUES(120).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(124).md`](../ISSUES(124).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 08:43 UTC: every finding of `ISSUES(120).md` in its group.
+As of 2026-12-31 08:47 UTC: every finding of `ISSUES(124).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -324,3 +324,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1565 (Medium): On a computer where no plug-in scan has been saved yet, `--export` refuses a Set and says its plug-ins are not installed although they are
 - #1566 (Medium): `--export` can't export a Live Set, although the command line accepts one and the manual's table says an .als opens too
 - #1567 (Medium): `--export` refuses a Set for samples the export would never play
+
+## 90. Copies and stranded comments (4 Low)
+
+**Shared fix:** One helper for each copy; each comment above what it describes.
+
+- #1568 (Low): The theme tests' turn-taking lock is left over: since #1479 `in_use` (theme.rs:283-290) keeps the theme, brightness and saturation in a thread_local in tests, so no test can switch another's theme
+- #1569 (Low): quick_hits_dont_run_into_each_other (461-465 and 477-484) repeats the set-up of a_drum_loops_quiet_start_is_no_hit (435-448): an empty Set at a tempo, one audio track, a clip playing the samples x in slot 0, track and clip picked, convert_to_midi("drums"), then the same long search for the new MIDI track's clip
+- #1570 (Low): a_waveform_is_drawn_as_it_plays (373-395) repeats the set-up of an_arrangement_clip_is_drawn_as_it_plays (260-281): new_app in the Arrangement, the loop/start/end/looping values put on the clip, the clip placed with its offset in the lane or in a new take lane, finish_edit, zoom 40 and scroll 0, a 1400x700 Harness drawn twice, and the ruler's left edge
+- #1571 (Low): The two new test modules start_marker_tests and edge_tests each have their own `with` (1569-1578 and 1864-1875): the same empty Set, MIDI track, clip "c" with looping set, one ArrClip at 0 and song.fix()
