@@ -563,8 +563,8 @@ mod tests {
         }
     }
 
-    /// When notes begin and hits are heard over the first `beats` that `c` plays, placed at `offset` for
-    /// `len` beats or in a slot: each hit of `of` where the clip's own grooved timing has it.
+    /// When notes begin and hits are heard over the first `beats` that `c` plays from `offset` on (0 in a
+    /// slot): each hit of `of` where the clip's own grooved timing has it.
     fn heard_at(c: &Clip, offset: f64, beats: f64, of: &[f64]) -> Vec<f64> {
         let steps = 2_000;
         let (mut v, mut was) = (vec![], None);

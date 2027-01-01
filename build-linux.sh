@@ -2,6 +2,7 @@
 # Builds AbleCraft on Linux from this folder alone (see BUILDING.md): the libraries come from
 # vendor/crates, the versions from Cargo.lock, nothing from the internet.
 set -e
+unset CDPATH
 cd "$(dirname "$0")"
 if [ ! -d vendor/crates ]; then
     echo "vendor/crates is missing: see 'If vendor/crates seems to be missing' in BUILDING.md" >&2

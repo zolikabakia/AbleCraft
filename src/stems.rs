@@ -238,7 +238,7 @@ mod tests {
         assert!(share(440.0, &vocals, 1) > 0.6, "voice {}", share(440.0, &vocals, 1));
         assert!(share(1000.0, &other, 0) > 0.6, "left tone {}", share(1000.0, &other, 0));
         // and the stems add back up to the mix
-        let worst = (8820..n - 8820).map(|i| (vocals[0][i] + drums[0][i] + bass[0][i] + other[0][i] - l[i]).abs()).fold(0.0f32, f32::max);
+        let worst = crate::dsp_common::test_util::largest((8820..n - 8820).map(|i| vocals[0][i] + drums[0][i] + bass[0][i] + other[0][i] - l[i]));
         assert!(worst < 1e-3, "sum differs by {worst}");
     }
 
@@ -290,7 +290,7 @@ mod block_tests {
         assert!(half.is_none() && told.borrow().windows(2).all(|w| w[0] < w[1]) && told.borrow().last().is_some_and(|d| (0.5..1.0).contains(d)), "{told:?}");
         for (w, b) in whole.iter().zip(blocks.iter()) {
             for (wc, bc) in w.iter().zip(b.iter()) {
-                let worst = wc.iter().zip(bc).fold(0.0f32, |m, (x, y)| m.max((x - y).abs()));
+                let worst = crate::engine::worst_difference(wc, bc);
                 assert!(worst < 1e-4, "a stem differs by {worst}");
             }
         }

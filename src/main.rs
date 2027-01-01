@@ -302,19 +302,30 @@ fn report_name(option: &str, v: Option<String>) -> Result<Option<String>, String
     }
 }
 
-/// A report written where asked, saying so - or why not (an exit code of 1 then).
-fn write_report(out: &Option<String>, report: &str) -> bool {
-    let Some(out) = out else { return true };
-    match std::fs::write(out, report) {
-        Ok(()) => {
-            println!("written to {out}");
-            true
-        }
-        Err(e) => {
+/// The report of a long measuring run, shown on `screen` and written to the file `out` when one is
+/// named: the file first, as the screen may be a pipe closed early (`--bench r.md | head`), which lost
+/// it after minutes of measuring (#1653). False when it couldn't be written.
+fn give_report(out: &Option<String>, report: &str, screen: &mut dyn std::io::Write) -> bool {
+    let written = out.as_ref().map(|out| (out, std::fs::write(out, report)));
+    let _ = writeln!(screen, "{report}");
+    match written {
+        Some((out, Err(e))) => {
             eprintln!("couldn't write {out}: {e}");
             false
         }
+        Some((out, Ok(()))) => {
+            let _ = writeln!(screen, "written to {out}");
+            true
+        }
+        None => true,
     }
+}
+
+/// A line on the output; one that is closed (`--help | head -1`) is no error, where `println!` ends
+/// the program (#1653).
+fn say(line: impl std::fmt::Display) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{line}");
 }
 
 /// `--export OUT`: renders the Set named (wherever it stands on the line), else a demo, and says what
@@ -342,7 +353,7 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
     // (asked only for what plays in it)
     let mix = missing::in_mix(&song, cli.loop_only.then_some((song.loop_start, song.loop_start + song.loop_len)));
     // (no plug-in scan saved yet: it is made first, and waited for)
-    if hosts_any(&mix) && !plugins::wait_for_list(PLUGIN_SCAN_MOST) {
+    if model::has_hosted(&mix) && !plugins::wait_for_list(PLUGIN_SCAN_MOST) {
         return Err(failed("the first plug-in scan didn't end; start AbleCraft once to see which plug-in holds it up".into()));
     }
     let samples = missing::samples_missing(&mix).into_iter().map(|s| format!("sample not found: {s}"));
@@ -368,15 +379,6 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
 
 /// How long `--export` waits for the first plug-in scan.
 const PLUGIN_SCAN_MOST: std::time::Duration = std::time::Duration::from_secs(600);
-
-/// Whether a track of `song` has a hosted plug-in, however deep in racks.
-fn hosts_any(song: &model::Song) -> bool {
-    let mut any = false;
-    for d in song.all_tracks().flat_map(|t| &t.devices) {
-        d.each_inside(&mut |d| any |= plugins::is_hosted(&d.kind));
-    }
-    any
-}
 
 /// `said` of the export `made`; an error when a device crashed in it, gave broken sound or couldn't be
 /// made: the file is there, with its part missing, and exit code 0 passed it on as whole (#1487, #1564).
@@ -429,22 +431,29 @@ unsafe extern "system" {
     fn AttachConsole(process: u32) -> i32;
     fn CreateMutexW(security: *const std::ffi::c_void, owned: i32, name: *const u16) -> *mut std::ffi::c_void;
     fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+    fn SetStdHandle(which: u32, to: *mut std::ffi::c_void) -> i32;
 }
 
 /// On Windows, a window program started from a terminal writes to that terminal: it attaches
-/// to its parent's console - unless its output already goes somewhere (a pipe, as an
-/// assistant's `--mcp` has, or a file), which it keeps. Elsewhere output goes there already.
+/// to its parent's console - unless its output and its errors both go somewhere already (a pipe, as
+/// an assistant's `--mcp` has, or a file). What goes somewhere keeps going there: with only `> FILE`
+/// errors were shown nowhere, and `2> FILE` left the file empty (#1662). Elsewhere output goes
+/// there already.
 fn attach_parent_console() {
     #[cfg(windows)]
     {
         const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
-        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        // (standard input, output and errors)
+        const HANDLES: [u32; 3] = [-10i32 as u32, -11i32 as u32, -12i32 as u32];
         // SAFETY: plain calls with no preconditions; AttachConsole fails harmlessly when the
-        // parent has no console
+        // parent has no console, and the handles set are the ones this process was given
         unsafe {
-            let out = GetStdHandle(STD_OUTPUT_HANDLE);
-            if out.is_null() || out as isize == -1 {
+            let given = HANDLES.map(|k| (k, GetStdHandle(k))).map(|(k, h)| (k, h, !h.is_null() && h as isize != -1));
+            if !given[1].2 || !given[2].2 {
                 AttachConsole(ATTACH_PARENT_PROCESS);
+                for (k, h, _) in given.into_iter().filter(|g| g.2) {
+                    SetStdHandle(k, h);
+                }
             }
         }
     }
@@ -496,12 +505,12 @@ fn main() -> eframe::Result<()> {
         // (on Linux: the .ablecraft file type and the menu entry, when they aren't set up yet)
         Mode::Window => desktop::register_in_background(),
         Mode::Help => {
-            println!("AbleCraft {}", app::version_text());
-            println!("{USAGE}");
+            say(format_args!("AbleCraft {}", app::version_text()));
+            say(USAGE);
             return Ok(());
         }
         Mode::Version => {
-            println!("AbleCraft {}", app::version_text());
+            say(format_args!("AbleCraft {}", app::version_text()));
             return Ok(());
         }
         // (a pipe closed early - `--licences | head` - is no error)
@@ -532,7 +541,7 @@ fn main() -> eframe::Result<()> {
         }
         Mode::Export(out) => {
             match export_set(&cli, out) {
-                Ok(said) => println!("{said}"),
+                Ok(said) => say(said),
                 Err(e) => fail(e),
             }
             plugins::finish(0);
@@ -541,13 +550,13 @@ fn main() -> eframe::Result<()> {
         // the manual's Device Reference, written from the devices (see src/docs.rs)
         Mode::Docs(dir) => {
             match docs::write_reference(std::path::Path::new(dir)) {
-                Ok(p) => println!("wrote {}", p.display()),
+                Ok(p) => say(format_args!("wrote {}", p.display())),
                 Err(e) => fail(format!("couldn't write the reference: {e}")),
             }
             // (and the whole manual as a PDF beside it)
             let pdf = std::path::Path::new(dir).join("AbleCraft-Manual.pdf");
             match manual_pdf::write_manual(&pdf) {
-                Ok(()) => println!("wrote {}", pdf.display()),
+                Ok(()) => say(format_args!("wrote {}", pdf.display())),
                 Err(e) => fail(format!("couldn't write the manual PDF: {e}")),
             }
             return Ok(());
@@ -555,7 +564,7 @@ fn main() -> eframe::Result<()> {
         // the 3-minute demo song as a Set file and a rendered AAC (M4A) file in DIR
         Mode::MakeDemo3(dir) => {
             match write_demo3(dir, &demo_song3::song()) {
-                Ok(said) => println!("{said}"),
+                Ok(said) => say(said),
                 Err(e) => fail(e),
             }
             plugins::finish(0);
@@ -564,7 +573,7 @@ fn main() -> eframe::Result<()> {
         // the Feature Showcase as a Set file (see src/demo.rs)
         Mode::MakeDemo(dir) => {
             match demo::write_showcase(std::path::Path::new(dir)) {
-                Ok(p) => println!("wrote {}", p.display()),
+                Ok(p) => say(format_args!("wrote {}", p.display())),
                 Err(e) => fail(format!("couldn't write the showcase: {e}")),
             }
             plugins::finish(0);
@@ -574,8 +583,7 @@ fn main() -> eframe::Result<()> {
         // failure (exit code 1)
         Mode::Stress(out) => {
             let report = stress::run();
-            println!("{report}");
-            let written = write_report(out, &report);
+            let written = give_report(out, &report, &mut std::io::stdout());
             let code = if report.contains("**Problem:**") || !written { 1 } else { 0 };
             plugins::finish(code);
             std::process::exit(code);
@@ -583,8 +591,7 @@ fn main() -> eframe::Result<()> {
         // every device's own cost (see src/bench.rs)
         Mode::Profile(out) => {
             let report = bench::device_profile(std::env::var("ABLECRAFT_PROFILE_ONLY").ok().as_deref());
-            println!("{report}");
-            let code = if write_report(out, &report) { 0 } else { 1 };
+            let code = if give_report(out, &report, &mut std::io::stdout()) { 0 } else { 1 };
             plugins::finish(code);
             std::process::exit(code);
         }
@@ -592,8 +599,7 @@ fn main() -> eframe::Result<()> {
         Mode::Bench(out) => {
             // (ABLECRAFT_BENCH_UI: the interface part alone, for quick rounds of measuring)
             let report = if std::env::var_os("ABLECRAFT_BENCH_UI").is_some() { bench::ui_frames() } else { bench::run() + &bench::ui_frames() };
-            println!("{report}");
-            let code = if write_report(out, &report) { 0 } else { 1 };
+            let code = if give_report(out, &report, &mut std::io::stdout()) { 0 } else { 1 };
             plugins::finish(code);
             std::process::exit(code);
         }
@@ -669,6 +675,8 @@ fn main() -> eframe::Result<()> {
     }
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let shots = screenshot.is_some();
+    let shot_saved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let saved = shot_saved.clone();
     #[allow(unused_mut)]
     // (Ctrl+C, Ctrl+X and Ctrl+V come in as keys, so they reach AbleCraft's Copy, Cut and Paste;
     // the window's default turned them into text-clipboard events that never got there. Text
@@ -684,7 +692,11 @@ fn main() -> eframe::Result<()> {
     let result = eframe::run_native(
         "AbleCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(window_app(cc, screenshot, &sets, view_arrange)))),
+        Box::new(move |cc| {
+            let mut app = window_app(cc, screenshot, &sets, view_arrange);
+            app.shot_saved = saved;
+            Ok(Box::new(app))
+        }),
     );
     // DirectX / Vulkan / Metal couldn't start (a virtual machine, Remote Desktop, an old card):
     // the Graphics setting goes back to OpenGL, so the next start opens - else every start would
@@ -708,7 +720,17 @@ fn main() -> eframe::Result<()> {
     if let Err(e) = &result {
         log::error!("AbleCraft couldn't open its window: {e}");
     }
-    plugins::finish(if result.is_err() { 1 } else { 0 });
+    // (a picture asked for and not written is a failure too, as an export is: a script went on as if
+    // it were there - #1654)
+    let no_picture = shots && result.is_ok() && !shot_saved.load(std::sync::atomic::Ordering::SeqCst);
+    if no_picture {
+        eprintln!("ablecraft: no picture was saved");
+    }
+    let code = i32::from(result.is_err() || no_picture);
+    plugins::finish(code);
+    if no_picture {
+        std::process::exit(code);
+    }
     result
 }
 
@@ -1168,6 +1190,36 @@ mod packaging_tests {
         assert_eq!(parse_args(["--licences".to_string()]).unwrap().mode, Mode::Licences);
     }
 
+    /// Every licence text the program is built with runs the build script again when it changes, and a
+    /// font added beside another does; nothing that isn't there is watched, which would run it on every
+    /// build (#1657).
+    #[test]
+    fn a_changed_licence_is_built_in() {
+        let td = crate::test_dir::TestDir::new("licences-1657");
+        let put = |f: &str, text: &str| {
+            let p = td.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        put("assets/fonts/OFL-One.txt", "the font's");
+        put("assets/fonts/One.ttf", "");
+        put("vendor/SOUNDCRAFT-LICENSE-MIT", "the sounds'");
+        put("vendor/crates/a/LICENSE", "a's");
+        put("vendor/crates/a/src/lib.rs", "");
+        put("vendor/crates/b/Cargo.toml", "license = \"MIT\"");
+        let (text, files) = build_script::licences(&td.path().to_string_lossy());
+        assert!(["the font's", "the sounds'", "a's", "vendor/crates/b: MIT"].iter().all(|t| text.contains(t)), "{text}");
+        let mut names: Vec<String> = files.iter().map(|f| f.strip_prefix(td.path()).unwrap().to_string_lossy().replace('\\', "/")).collect();
+        names.sort();
+        assert_eq!(names, ["assets/fonts", "assets/fonts/OFL-One.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/a/LICENSE", "vendor/crates/b/Cargo.toml"]);
+        // the real ones, each said to Cargo by the script's `main`
+        let root = env!("CARGO_MANIFEST_DIR");
+        let (_, files) = build_script::licences(root);
+        assert!(files.iter().all(|f| f.exists()) && files.iter().any(|f| f.ends_with("OFL-Inter.txt")) && files.len() > 100, "{}", files.len());
+        let main = repo_text("build.rs").unwrap();
+        assert!(main.contains("for f in &read {\n        println!(\"cargo:rerun-if-changed={}\", f.display());"));
+    }
+
     /// A folder with a git history of its own counts its commits; one that only lies inside a
     /// repository - a source ZIP unpacked in a home folder kept in git - keeps Cargo.toml's
     /// version (#1191). And the list that says where a shallow clone stops is watched, so
@@ -1475,6 +1527,91 @@ mod packaging_tests {
         assert!(failed.contains("**clippy failed** (status 101)") && !failed.contains("lint findings"), "{failed}");
         let clean = report("0");
         assert!(clean.contains("**0 lint findings**"), "{clean}");
+        // (both links hold a branch's own name, whatever is in it - #1676)
+        let out = std::process::Command::new(py).arg("-I").arg(&script).arg(&json).env("GITHUB_REPOSITORY", "me/it").env("GITHUB_REF_NAME", "fix/#1400 100%").output().expect("python runs");
+        let said = String::from_utf8_lossy(&out.stdout).to_string();
+        let links: Vec<&str> = said.split("](").skip(1).filter_map(|l| l.split(')').next()).filter(|l| l.contains("/blob/")).collect();
+        assert!(links.len() >= 2 && links[..2].iter().all(|l| l.starts_with("https://github.com/me/it/blob/fix/%231400%20100%25/")), "{links:?}");
+    }
+
+    /// A script that goes to its own folder isn't led elsewhere by the person's CDPATH (#1664).
+    #[test]
+    fn every_script_goes_to_its_own_folder() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut checked = 0;
+        for dir in ["", "tools", "assets/linux"] {
+            let Ok(files) = std::fs::read_dir(root.join(dir)) else { continue };
+            for f in files.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".sh")) {
+                let name = if dir.is_empty() { f } else { format!("{dir}/{f}") };
+                let text = repo_text(&name).unwrap();
+                let Some(goes) = text.find("cd \"$(dirname \"$0\")") else { continue };
+                assert!(text[..goes].lines().any(|l| l == "unset CDPATH"), "{name}");
+                checked += 1;
+            }
+        }
+        // (a packed copy may leave the scripts out)
+        assert!(checked == 0 || checked >= 7, "{checked} scripts");
+    }
+
+    /// Every job of the workflows ends by itself when something in it hangs (#1675).
+    #[test]
+    fn every_job_has_a_time_limit() {
+        for file in [".github/workflows/build.yml", ".github/workflows/review.yml"] {
+            let Some(text) = repo_text(file) else { continue };
+            let jobs = text.split("\njobs:\n").nth(1).expect("jobs");
+            let mut all: Vec<(&str, Option<u32>)> = vec![];
+            for l in jobs.lines() {
+                if let Some(name) = l.strip_prefix("  ").and_then(|l| l.strip_suffix(':')).filter(|n| !n.starts_with([' ', '#'])) {
+                    all.push((name, None));
+                } else if let Some(m) = l.strip_prefix("    timeout-minutes:") {
+                    all.last_mut().unwrap().1 = m.trim().parse().ok();
+                }
+            }
+            assert!(all.len() >= 3 && all.iter().all(|j| j.1.is_some_and(|m| (1..=120).contains(&m))), "{file}: {all:?}");
+        }
+    }
+
+    /// The Linux check fails when the MCP server refuses a call, and passes when all is well (#1665):
+    /// run with a stand-in for AbleCraft that answers as told.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_check_sees_a_refused_call() {
+        use std::os::unix::fs::PermissionsExt;
+        let td = crate::test_dir::TestDir::new("feature-check");
+        let program = td.join("ablecraft");
+        let stand_in = r#"#!/bin/sh
+mkdir -p "$ABLECRAFT_HOME/logs"
+echo started > "$ABLECRAFT_HOME/logs/ablecraft.log"
+case "$1" in
+    --mcp)
+        mkdir -p "$2"
+        echo x > "$2/linux.ogg"
+        echo x > "$2/linux.ablecraft"
+        while read -r line; do
+            id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+            [ -n "$id" ] || continue
+            if [ "$id" = "$REFUSE" ]; then
+                echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32602,\"message\":\"no such tool\"}}"
+            else
+                echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
+            fi
+        done ;;
+    --make-demo3) mkdir -p "$2" ;;
+    --demo3) echo x > "$3" ;;
+    --stress) echo x > "$2" ;;
+    --screenshot) case "$2" in *.png) echo x > "$2" ;; *) exit "${SAVED:-1}" ;; esac ;;
+esac
+"#;
+        std::fs::write(&program, stand_in).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (refused, saved, want) in [("", "1", true), ("3", "1", false), ("4", "1", false), ("", "0", false)] {
+            let (program, tmp) = (program.to_string_lossy().into_owned(), td.path().to_string_lossy().into_owned());
+            let (ok, said) = sh(root, &["tools/linux-feature-check.sh", &program], &[("REFUSE", refused), ("SAVED", saved), ("TMPDIR", &tmp)]).unwrap();
+            assert_eq!(ok, want, "call {refused:?} refused, a lost picture's exit code {saved}: {said}");
+            assert_eq!(said.contains("FAIL: MCP: a call was refused"), !refused.is_empty(), "{said}");
+            assert_eq!(said.contains("FAIL: a picture that couldn't be saved"), saved == "0", "{said}");
+        }
     }
 }
 
@@ -1745,7 +1882,7 @@ mod cli_tests {
         let main = repo_text("src/main.rs").expect("this file");
         for call in [concat!("match export_", "set(&cli, out) {"), concat!("match write_", "demo3(dir, &demo_song3::song()) {")] {
             let arm: String = main.split(call).nth(1).unwrap_or_else(|| panic!("{call}")).split_whitespace().collect::<Vec<_>>().join(" ");
-            assert!(arm.starts_with(concat!("Ok(said) => println!(\"{sa", "id}\"), Err(e) => fail(e),")), "{call}");
+            assert!(arm.starts_with(concat!("Ok(said) => say", "(said), Err(e) => fail(e),")), "{call}");
         }
     }
 
@@ -1882,10 +2019,42 @@ mod report_tests {
     #[test]
     fn an_unwritable_report_fails() {
         let dir = crate::test_dir::TestDir::new("report");
-        let good = super::write_report(&Some(dir.join("r.md").to_string_lossy().to_string()), "ok");
-        let bad = super::write_report(&Some(dir.join("no folder").join("r.md").to_string_lossy().to_string()), "ok");
+        let mut screen = vec![];
+        let good = super::give_report(&Some(dir.join("r.md").to_string_lossy().to_string()), "ok", &mut screen);
+        let bad = super::give_report(&Some(dir.join("no folder").join("r.md").to_string_lossy().to_string()), "ok", &mut screen);
         assert!(good && !bad);
-        assert!(super::write_report(&None, "printed only"));
+        assert!(super::give_report(&None, "printed only", &mut screen));
+        let shown = String::from_utf8(screen).unwrap();
+        assert!(shown.starts_with("ok\nwritten to ") && shown.ends_with("\nok\nprinted only\n"), "{shown}");
+    }
+
+    /// A report shown on a pipe that closes early is in its file all the same, and nothing the command
+    /// line prints ends the program there (#1653).
+    #[test]
+    fn a_closed_pipe_loses_no_report() {
+        /// A pipe nobody reads; whether the file was there by the first thing written.
+        struct Closed(std::path::PathBuf, Option<bool>);
+        impl std::io::Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                self.1.get_or_insert(self.0.is_file());
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        let dir = crate::test_dir::TestDir::new("report-pipe");
+        let file = dir.join("r.md");
+        let mut pipe = Closed(file.clone(), None);
+        assert!(super::give_report(&Some(file.to_string_lossy().to_string()), "measured", &mut pipe));
+        assert_eq!(pipe.1, Some(true), "the file first");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "measured");
+        // (the whole of `main`, in this file's own text)
+        let text = crate::test_dir::repo_text("src/main.rs").expect("this file");
+        let main = text.split(concat!("\nfn ma", "in() -> ")).nth(1).and_then(|t| t.split("\n}\n").next()).unwrap();
+        assert!(main.contains("give_report(") && main.len() > 10_000);
+        let bare = main.matches(concat!("print", "ln!")).count() - main.matches(concat!("eprint", "ln!")).count();
+        assert_eq!(bare, 0, "printed past `say`");
     }
 
     /// ABLECRAFT_GRAPHICS is read in any case and knows the renderers' names; another value is

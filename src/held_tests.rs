@@ -276,8 +276,10 @@ fn a_flood_of_controllers_asks_for_no_memory() {
     let uid = s.tracks[0].uid;
     let mut rt = Rt::new_offline(&s, SR);
     let log = clerk(&mut rt.tracks.get_mut(&uid).unwrap().devs);
-    // (its first blocks make room for themselves)
+    // (its first blocks make room for themselves, and so does the log's lock: on a Mac a lock asks
+    // for its memory when it is first taken)
     rt.render(1_024);
+    assert!(log.lock().unwrap().is_empty());
     let flood: Vec<[u8; 3]> = (0..1_000).map(|k| [0xB0, 1 + (k / 128) as u8, (k % 128) as u8]).collect();
     // (each message with the count of the live notes before it)
     rt.live_midi.extend(flood.iter().map(|m| (uid, *m, false, 0)));

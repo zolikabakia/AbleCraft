@@ -1849,7 +1849,7 @@ mod kit_tests {
         k.note_on(0, KIT_BASE_NOTE + pad, 127);
         let mut io = vec![vec![0.0f32; 256]; 2];
         k.process(&mut io, 256);
-        io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+        crate::dsp_common::test_util::largest(&io[0])
     }
 
     #[test]
@@ -2042,7 +2042,7 @@ mod filter_and_kit_tests {
             let tone: Vec<f32> = (0..4096).map(|i| (i as f32 * freq / 48_000.0 * std::f32::consts::TAU).sin()).collect();
             let mut io = vec![tone.clone(), tone];
             f.process(&mut io, 4096);
-            io[0][2048..].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+            crate::dsp_common::test_util::largest(&io[0][2048..])
         };
         assert!(level(100.0, 0.0, 0.0) > 0.8 && level(8000.0, 0.0, 0.0) < 0.1);
         // at full high-pass the other way round
@@ -2061,7 +2061,7 @@ mod filter_and_kit_tests {
         let tone: Vec<f32> = (0..8192).map(|i| (i as f32 * tone_hz / 48_000.0 * std::f32::consts::TAU).sin()).collect();
         let mut io = vec![tone.clone(), tone];
         f.process(&mut io, 8192);
-        io[0][4096..].iter().fold(0.0f32, |m, v| m.max(v.abs()))
+        crate::dsp_common::test_util::largest(&io[0][4096..])
     }
 
     #[test]
@@ -2172,7 +2172,7 @@ mod circuit_tests {
                 let blk: Vec<f32> = (0..512).map(|i| if (b * 512 + i) % 300 < 150 { 1.0 } else { -1.0 }).collect();
                 let mut io = vec![blk.clone(), blk];
                 f.process(&mut io, 512);
-                peak = io[0].iter().fold(peak, |m, v| m.max(v.abs()));
+                peak = peak.max(crate::dsp_common::test_util::largest(&io[0]));
                 assert!(io[0].iter().all(|v| v.is_finite()));
             }
             assert!(peak < 6.0, "circuit {circuit}: peak {peak}");
@@ -2622,7 +2622,7 @@ mod measured_sound_tests {
             assert!(level > 0.1, "{what}: it sounds");
             let mut all = vec![level];
             all.extend(&second);
-            let step = all.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+            let step = crate::dsp_common::test_util::largest(all.windows(2).map(|w| w[1] - w[0]));
             assert!(step < level * 0.02, "{what}: a step of {step} from {level}");
             assert!(second[..from].iter().all(|v| (v - level).abs() < 1e-4), "{what}: until then it sounds on");
             assert!(second[from + 240] == 0.0, "{what}: gone 5 ms later");

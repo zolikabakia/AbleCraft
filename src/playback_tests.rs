@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::app::App;
+use crate::dsp_common::test_util::largest;
 use crate::model::{ArrClip, AutoLane, AutoPoint, AutoTarget, Chain, Device, LaunchMode};
 
 const SR: f32 = 48_000.0;
@@ -28,6 +29,24 @@ fn steady(n: usize) -> Song {
         }
     }
     s
+}
+
+/// A `steady` Set whose track has a plug-in, one of its controls driven to 0.9 by an envelope of the
+/// clip in its first slot; the engine, the track's id and which control.
+fn stand_in_driven() -> (Song, Rt, u64, usize) {
+    use crate::plugins::stand_in;
+    stand_in::register();
+    let mut s = steady(1);
+    s.quant = 0.0;
+    let mut d = s.device("stereo_utility").unwrap();
+    d.kind = stand_in::ID.into();
+    let (uid, dev) = (s.tracks[0].uid, d.uid);
+    let k = d.params.iter().position(|v| *v == 0.0).unwrap_or(0);
+    s.tracks[0].devices = vec![d];
+    s.tracks[0].slots[0].as_mut().unwrap().envelopes = vec![AutoLane { target: AutoTarget::Device { dev, param: k as u8 }, points: vec![AutoPoint { beat: 0.0, value: 0.9, curve: 0.0 }], unlinked: 0.0 }];
+    s.fix();
+    let rt = Rt::new(&s, SR);
+    (s, rt, uid, k)
 }
 
 /// The left output over `frames`, in blocks of 64.
@@ -683,19 +702,8 @@ fn a_control_let_go_by_its_envelope_goes_back() {
 /// patch isn't in the Set's values), or to the Set's when its knob was turned meanwhile (#1329).
 #[test]
 fn a_plug_ins_control_goes_back_to_its_own_value() {
-    use crate::plugins::stand_in;
-    stand_in::register();
     for turned in [false, true] {
-        let mut s = steady(1);
-        s.quant = 0.0;
-        let mut d = s.device("stereo_utility").unwrap();
-        d.kind = stand_in::ID.into();
-        let (uid, dev) = (s.tracks[0].uid, d.uid);
-        let k = d.params.iter().position(|v| *v == 0.0).unwrap_or(0);
-        s.tracks[0].devices = vec![d];
-        s.tracks[0].slots[0].as_mut().unwrap().envelopes = vec![AutoLane { target: AutoTarget::Device { dev, param: k as u8 }, points: vec![AutoPoint { beat: 0.0, value: 0.9, curve: 0.0 }], unlinked: 0.0 }];
-        s.fix();
-        let mut rt = Rt::new(&s, SR);
+        let (mut s, mut rt, uid, k) = stand_in_driven();
         let pi = &rt.tracks[&uid].devs[0].plugin.info().params[k];
         let (own, knob) = (pi.from_normalized(0.7), pi.from_normalized(0.2));
         // (as its loaded patch has it)
@@ -720,7 +728,6 @@ fn a_plug_ins_control_goes_back_to_its_own_value() {
 /// (#1513).
 #[test]
 fn a_new_patch_is_where_a_control_goes_back_to() {
-    use crate::plugins::stand_in;
     /// Takes a patch, and stands at 0.25 in its first control then.
     struct Patched(Box<dyn Plugin>, &'static str, f32);
     impl Plugin for Patched {
@@ -742,17 +749,7 @@ fn a_new_patch_is_where_a_control_goes_back_to() {
             self.0.set_param(self.1, self.2)
         }
     }
-    stand_in::register();
-    let mut s = steady(1);
-    s.quant = 0.0;
-    let mut d = s.device("stereo_utility").unwrap();
-    d.kind = stand_in::ID.into();
-    let (uid, dev) = (s.tracks[0].uid, d.uid);
-    let k = d.params.iter().position(|v| *v == 0.0).unwrap_or(0);
-    s.tracks[0].devices = vec![d];
-    s.tracks[0].slots[0].as_mut().unwrap().envelopes = vec![AutoLane { target: AutoTarget::Device { dev, param: k as u8 }, points: vec![AutoPoint { beat: 0.0, value: 0.9, curve: 0.0 }], unlinked: 0.0 }];
-    s.fix();
-    let mut rt = Rt::new(&s, SR);
+    let (mut s, mut rt, uid, k) = stand_in_driven();
     let run = &mut rt.tracks.get_mut(&uid).unwrap().devs[0];
     let pi = &run.plugin.info().params[k];
     let (old, new) = (pi.from_normalized(0.7), pi.from_normalized(0.25));
@@ -794,7 +791,7 @@ fn a_deleted_key_track_lets_go() {
             s.tracks[0].devices = vec![comp];
         }
         s.fix();
-        let level = |rt: &mut Rt| out(rt, 48_000 * 2).iter().rev().take(4_800).fold(0f32, |m, v| m.max(v.abs()));
+        let level = |rt: &mut Rt| largest(out(rt, 48_000 * 2).iter().rev().take(4_800));
         let mut rt = Rt::new(&s, SR);
         rt.launch_scene(0);
         level(&mut rt);
@@ -844,7 +841,7 @@ fn a_deactivated_clips_envelopes_and_expression_do_nothing() {
             rt.sync(&s);
             rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 9 });
             let v = out(&mut rt, 9_600);
-            (v.iter().fold(0f32, |m, v| m.max(v.abs())), rt.tracks[&uid].expr_on || !rt.tracks[&uid].note_expr.is_empty())
+            (largest(&v), rt.tracks[&uid].expr_on || !rt.tracks[&uid].note_expr.is_empty())
         };
         let (on, off) = (level(true), level(false));
         assert!(on.0 < 1e-3 && on.1, "switched on, the envelope fades it out and the note bends: {on:?}");
@@ -931,12 +928,8 @@ fn the_count_in_stops_before_the_take() {
 #[test]
 fn a_changing_tempo_leaves_no_jump_in_an_audio_clip() {
     let n = 48_000 * 40;
-    let pt = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
     // (from 120 up to 140 at beat 30, at once or over six beats)
-    let up = |s: &mut Song, over: f64| {
-        let norm = |bpm: f64| (0..=1_000_000).map(|i| i as f32 / 1_000_000.0).find(|v| crate::model::norm_to_tempo(*v) >= bpm).unwrap();
-        s.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![pt(0.0, norm(120.0)), pt(30.0, norm(120.0)), pt(30.0 + over, norm(140.0))], unlinked: 0.0 }];
-    };
+    let up = |s: &mut Song, over: f64| s.master.auto = vec![crate::model::tempo_lane(&[(0.0, 120.0, 0.0), (30.0, 120.0, 0.0), (30.0 + over, 140.0, 0.0)])];
     for warped in [false, true] {
         // a slow rise (a place in the file is a level) or a low tone
         let ch: Vec<f32> = (0..n).map(|i| if warped { (i as f32 / SR * 80.0 * std::f32::consts::TAU).sin() * 0.5 } else { i as f32 / n as f32 }).collect();
@@ -955,7 +948,7 @@ fn a_changing_tempo_leaves_no_jump_in_an_audio_clip() {
         let worst = |v: &[f32]| {
             let v = &v[14 * 48_000..19 * 48_000];
             assert!(v.iter().any(|x| x.abs() > 0.05), "it is heard");
-            v.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max)
+            largest(v.windows(2).map(|w| w[1] - w[0]))
         };
         let ways = ["steady", "a step", "a slope", "by hand", "by hand, in the Session", "an export"];
         let steps: Vec<f32> = ways.iter().map(|way| {
@@ -1030,7 +1023,7 @@ fn a_clip_cut_after_a_tempo_change_plays_on() {
     };
     let (whole, cut) = (play(false), play(true));
     // (a hundredth of a second of the file)
-    let off = whole.iter().zip(&cut).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    let off = worst_difference(&whole, &cut);
     assert!(off < 480.0 / n as f32 * whole[100] / (100.0 * 64.0 / n as f32), "{off}");
 }
 
@@ -1522,10 +1515,10 @@ fn modulators_and_midi_effects_keep_to_the_bar() {
         // the same in every bar, and not in every four beats
         let at = |beat: f64| y[(beat * 24_000.0) as usize + 1_000];
         let places: Vec<f64> = (0..12).map(|k| k as f64 * 0.25).collect();
-        let off = |bar: f64| places.iter().map(|p| (at(p + bar) - at(*p)).abs()).fold(0f32, f32::max);
+        let off = |bar: f64| largest(places.iter().map(|p| at(p + bar) - at(*p)));
         assert!(off(3.0) < 0.02 && off(6.0) < 0.02, "{kind}: bars differ by {} and {}", off(3.0), off(6.0));
         assert!(off(4.0) > 0.05, "{kind} moves the level: {}", off(4.0));
-        let moved = y.iter().zip(&unmoved).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        let moved = largest(y.iter().zip(&unmoved).map(|(a, b)| a - b));
         assert!(moved < 1e-6, "{kind} is at another place in the bar once the playhead was moved: {moved}");
     }
     // Note Repeat, a rack's too: a held key again on each bar
@@ -1675,7 +1668,7 @@ fn playing_on_after_a_tempo_change_starts_from_the_right_place() {
             }
             let (got, want) = (out(&mut rt, 24_000), out(&mut other, 24_000));
             assert!(want.iter().any(|v| v.abs() > 1e-3), "{way}: something is heard");
-            let off = got.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            let off = worst_difference(&got, &want);
             assert!(off < 1e-3, "warped {warped}, {way}: {off} off, {} not {}", got[0], want[0]);
         }
     }

@@ -125,7 +125,7 @@ mod tests {
                     planner.plan_fft_forward(n).process(&mut theirs);
                 }
                 let peak = theirs.iter().fold(0f32, |m, c| m.max(c.norm()));
-                let worst = ours.iter().zip(&theirs).fold(0f32, |m, (a, b)| m.max((a - b).norm()));
+                let worst = crate::dsp_common::test_util::largest(ours.iter().zip(&theirs).map(|(a, b)| (a - b).norm()));
                 assert!(worst <= peak * 1e-5 + 1e-4, "n {n} inverse {inv}: {worst} of {peak}");
                 assert_eq!(ours, via_scratch, "n {n}: the scratch path gives the same");
             }

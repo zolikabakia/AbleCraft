@@ -358,6 +358,20 @@ pub(crate) mod test_util {
         (2.0 * re.hypot(im) / x.len() as f64) as f32
     }
 
+    /// The largest of `v`, whichever way from 0; infinity when one isn't a number: `f32::max` passes
+    /// over NaN, and a device that put out nothing else went as silent, or as no different (#1652).
+    pub(crate) fn largest<T: std::borrow::Borrow<f32>>(v: impl IntoIterator<Item = T>) -> f32 {
+        v.into_iter().fold(0.0, |m, x| if x.borrow().is_nan() { f32::INFINITY } else { m.max(x.borrow().abs()) })
+    }
+
+    #[test]
+    fn what_isnt_a_number_is_the_largest() {
+        assert_eq!(largest([0.5f32, -2.0, 1.0]), 2.0);
+        assert_eq!(largest([0.5, f32::NAN, 1.0]), f32::INFINITY);
+        assert_eq!(largest([f32::NEG_INFINITY]), f32::INFINITY);
+        assert_eq!(largest(&[] as &[f32]), 0.0);
+    }
+
     /// How loud `x` is.
     pub(crate) fn rms(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()

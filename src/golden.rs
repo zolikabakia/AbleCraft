@@ -183,9 +183,10 @@ fn record() -> BTreeMap<String, Vec<f32>> {
 }
 
 /// Re-record the golden data instead of checking it: only with `ABLECRAFT_WRITE_GOLDEN=1`
-/// exactly (any value did, `0` or empty too, and a changed sound was recorded as right - #91).
+/// exactly (any value did, `0` or empty too, and a changed sound was recorded as right - #91), and
+/// not with ABLECRAFT_WRITE_GOLDEN_ONLY set as well (`records_all`).
 fn writing_golden() -> bool {
-    let on = write_flag(std::env::var("ABLECRAFT_WRITE_GOLDEN").ok().as_deref());
+    let on = records_all(std::env::var("ABLECRAFT_WRITE_GOLDEN").ok().as_deref(), std::env::var("ABLECRAFT_WRITE_GOLDEN_ONLY").ok());
     if on {
         eprintln!("ABLECRAFT_WRITE_GOLDEN=1: recording the golden data from this build, not checking it");
     }
@@ -195,6 +196,13 @@ fn writing_golden() -> bool {
 /// Whether a value of ABLECRAFT_WRITE_GOLDEN asks to re-record: only "1" does (#91).
 fn write_flag(v: Option<&str>) -> bool {
     v == Some("1")
+}
+
+/// Whether everything is recorded again, for these values of ABLECRAFT_WRITE_GOLDEN and
+/// ABLECRAFT_WRITE_GOLDEN_ONLY: with both set, only the devices named are - every other device's sound,
+/// changed by mistake, was recorded as right (#1658).
+fn records_all(all: Option<&str>, only: Option<String>) -> bool {
+    write_flag(all) && named(only).is_none()
 }
 
 /// The devices ABLECRAFT_WRITE_GOLDEN_ONLY names, if it names any: left set to nothing, or to a
@@ -482,4 +490,7 @@ fn only_one_rewrites_the_golden_data() {
     }
     assert_eq!(named(None), None);
     assert_eq!(named(Some("phaser,".into())).as_deref(), Some("phaser,"));
+    // both set: only the one named (#1658)
+    assert!(!records_all(Some("1"), Some("phaser".into())) && !records_all(None, Some("phaser".into())) && !records_all(None, None));
+    assert!(records_all(Some("1"), None) && records_all(Some("1"), Some(" , ".into())));
 }

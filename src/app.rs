@@ -853,6 +853,8 @@ pub struct App {
     pub(crate) frame_count: u64,
     shot_requested: bool,
     shot_done: Arc<AtomicBool>,
+    /// Whether `--screenshot`'s picture was written (`main` ends with 1 when it wasn't - #1654).
+    pub shot_saved: Arc<AtomicBool>,
     /// Open hosted plug-in editor windows (device uid, handle): polled every frame while open,
     /// dropped when the plug-in's own window closes or its device is deleted.
     pub(crate) plug_editors: Vec<(u64, Box<dyn soundcraft_dsp::PluginEditor>)>,
@@ -1217,6 +1219,7 @@ impl App {
             frame_count: 0,
             shot_requested: false,
             shot_done: Arc::new(AtomicBool::new(false)),
+            shot_saved: Arc::new(AtomicBool::new(false)),
             plug_editors: vec![],
             editors_rebuild: 0,
             second_window: false,
@@ -8908,20 +8911,15 @@ impl App {
         ctx.request_repaint();
         if self.frame_count >= 120 && !self.shot_requested {
             self.shot_requested = true;
-            let done = self.shot_done.clone();
+            let (done, saved) = (self.shot_done.clone(), self.shot_saved.clone());
             ctx.request_screenshot(move |img| {
-                let [w, h] = img.size;
-                let mut bytes = Vec::with_capacity(w * h * 4);
-                for p in &img.pixels {
-                    bytes.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
-                }
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes)
-                    && let Err(e) = buf.save(&path) {
+                match save_shot(img.size, &img.pixels, &path) {
+                    Ok(()) => saved.store(true, Ordering::SeqCst),
+                    Err(e) => {
                         log::warn!("screenshot save failed: {e}");
+                        eprintln!("ablecraft: couldn't save {}: {e}", path.display());
                     }
+                }
                 done.store(true, Ordering::SeqCst);
             });
         }
@@ -8930,6 +8928,19 @@ impl App {
         }
     }
 
+}
+
+/// Writes `--screenshot`'s picture, `pixels` of `size`, to `path` (its folder made when it isn't there):
+/// whole or not at all, so a kind of picture it can't make leaves a file of that name as it was.
+fn save_shot(size: [usize; 2], pixels: &[egui::Color32], path: &std::path::Path) -> Result<(), String> {
+    let bytes = pixels.iter().flat_map(|p| [p.r(), p.g(), p.b(), 255]).collect();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let picture = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, bytes).ok_or("an empty picture")?;
+    let mut file = std::io::Cursor::new(vec![]);
+    image::ImageFormat::from_path(path).and_then(|f| picture.write_to(&mut file, f)).map_err(|e| e.to_string())?;
+    crate::files::write_atomic(path, file.into_inner())
 }
 
 fn screenshot_free(app: &App) -> bool {

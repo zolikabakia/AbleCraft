@@ -50,91 +50,111 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Leave out muted tracks and chains, unless another track's sidechain or input takes its sound from them, and pass the export range so clips outside it are skipped.
 
-### - [ ] 1652. Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0 (Low)
+### - [x] 1652. Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. One helper, `dsp_common::test_util::largest`, which is infinite for anything that isn't a number, in all the places named and in the other tests that ask for silence, no jump or no difference (looked through every maximum over sound in `src/`: craftfx, drumsamp, engine, fft, fx, fx2, fx4, fx5, grain, inst, multisamp, oversample, stems). Checks that ask for a sound loud enough fail on NaN already and stay.
+- **To verify:** `dsp_common::test_util::what_isnt_a_number_is_the_largest`; with NaN put into what `through` and `lost` hear, `effect_tests::a_filter_thrown_over_octaves_never_bursts` and `no_effect_rests_before_its_sound_is_out` fail, and with NaN in the cut clip `playback_tests::a_clip_cut_after_a_tempo_change_plays_on` does
 
 `src/effect_tests.rs:719`: In `a_filter_thrown_over_octaves_never_bursts` the `!most.is_finite()` check can therefore never see a NaN. The same happens in `the_filter_types_sound_as_they_did` (line 778), `a_changed_response_makes_no_click` (276, and its `same` maximum), `lost` (356, where NaN counts as silence) and src/playback_tests.rs:1033. Example: A change makes the Auto Filter's Clean circuit give NaN after a jump in cutoff. `m.max(NaN)` keeps `m`, so `most` stays small and finite, and `worst` stays 0 in the other test. Both tests pass although the device puts out no usable sound.
 
 **Fix:** Compare through `worst_difference` or `codec_tests::worst`, which return infinity for a non-finite sample, or assert that every sample is finite before taking the maximum.
 
-### - [ ] 1653. A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring (Low)
+### - [x] 1653. A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. `give_report` writes the file first and shows the report after, whatever becomes of the output; everything else `main` prints goes through `say`, which a closed pipe doesn't end either (`--help`, `--version`, `--export`, `--docs`, the demos).
+- **To verify:** `report_tests::a_closed_pipe_loses_no_report`; tried with `--profile r.md | head -2`
 
 `src/main.rs:577`: Each arm (lines 577, 586, 595) calls `println!("{report}")` before `write_report`, and `println!` panics when standard output is a closed pipe. Example: `ablecraft --bench r.md | head -5`: `head` exits after five lines, `println!` panics on the broken pipe, and `r.md` is never written.
 
 **Fix:** Write the file first, then print with `write_all` and ignore the error, as `--licences` does.
 
-### - [ ] 1654. `ablecraft --screenshot` ends with exit code 0 when no picture was written (Low)
+### - [x] 1654. `ablecraft --screenshot` ends with exit code 0 when no picture was written (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. The program ends with 1 and a message when no picture was written. The picture is made whole before the file is touched, so a kind it can't write leaves a file of that name as it was.
+- **To verify:** `app::panel_tests::a_picture_that_isnt_written_is_said`, and a `.jpg` in `tools/linux-feature-check.sh`; tried on Windows: `--screenshot x.jpg` ends with 1, `x.png` with 0
 
 `src/main.rs:711`: `screenshot_tick` (src/app.rs:8819) only logs a failed save, and it also closes the window after 3,000 frames without a picture; `main` then sets the exit code from the window's result alone. Example: `ablecraft --screenshot shot.jpg`: the image library is built with PNG support only, so the save fails. The program logs a warning, closes and returns 0, and a script goes on as if the picture were there.
 
 **Fix:** Keep whether the picture was saved and exit with 1 and a message when it wasn't, as `--export` and the report modes do.
 
-### - [ ] 1655. Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good (Low)
+### - [x] 1655. Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. Both renders go through a guard (`Gone`) when the round ends or fails.
+- **To verify:** `app::frozen_tests::a_set_that_cant_be_read_keeps_the_renders`, and the number of files in `%TEMP%/ablecraft-tests-home/Frozen` before and after a run of all tests: the same
 
 `src/frozen_tests.rs:327`: `a_set_that_cant_be_read_keeps_the_renders` freezes in a Set with no path, so the renders go to the shared `%TEMP%/ablecraft-tests-home/Frozen` instead of the test's `TestDir`, and it ends while they are still there. Example: Run the tests repeatedly: the round with the stick pulled out leaves both renders and the other round leaves one. On this computer the folder already holds 57 "2 Audio Freeze 8" files, 126 MB.
 
 **Fix:** Delete `render` and `spare` at the end of each round, through a guard that also runs when the test fails.
 
-### - [ ] 1656. The random-edit fuzz tests a track deletion that the app never makes (Low)
+### - [x] 1656. The random-edit fuzz tests a track deletion that the app never makes (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. Tracks go through `moving_tracks`, as in `App::delete_track`.
+- **To verify:** `stress::tests::the_fuzz_deletes_as_the_app_does_and_counts_what_it_did`
 
 `src/stress.rs:190`: Arm 1 of `edit` (lines 187 and 190) calls `s.tracks.remove`, while `App::delete_track` removes tracks inside `song.moving_tracks(...)`, which keeps references to tracks right. Example: A regression in `moving_tracks` breaks what points at the remaining tracks after a deletion. The fuzz never calls it when deleting, so `--stress` and `random_edits_keep_the_set_whole` still report no problem.
 
 **Fix:** Remove them through `s.moving_tracks(|s| s.tracks.remove(..))`, as the fuzz already uses the app's own routines for devices.
 
-### - [ ] 1658. Setting both golden variables records every device again, not only the ones named (Low)
+### - [x] 1658. Setting both golden variables records every device again, not only the ones named (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. With both variables set only the devices named are recorded again, and the demo Set's recording stays.
+- **To verify:** `golden::only_one_rewrites_the_golden_data` (its last part)
 
 `src/golden.rs:281`: `every_device_sounds_as_recorded` checks `ABLECRAFT_WRITE_GOLDEN` first and returns after writing the whole file, so `ABLECRAFT_WRITE_GOLDEN_ONLY` (line 293) is never read; the demo Set's recording is rewritten too. Example: `ABLECRAFT_WRITE_GOLDEN=1 ABLECRAFT_WRITE_GOLDEN_ONLY=phaser cargo test golden`, meant for the Phaser alone, while another device's sound has changed by mistake. That device's wrong sound is recorded as right, and the tests pass from then on.
 
 **Fix:** Look at `ABLECRAFT_WRITE_GOLDEN_ONLY` first, or refuse the two together.
 
-### - [ ] 1660. The fuzz's `check` accepts a Set in which a track has the same id as Main (Low)
+### - [x] 1660. The fuzz's `check` accepts a Set in which a track has the same id as Main (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. Main's id is among those looked at; it is its own (1, from `Song::empty`) and new ids count up from there.
+- **To verify:** `stress::tests::the_check_catches_damage_the_fuzz_used_to_miss`
 
 `src/stress.rs:116`: Its loop for duplicate ids covers the tracks and returns but not `s.master`, although the later loops for device ids and faders do include Main. Example: An edit gives a new track the id Main has. Anything looked up by track id can then reach the wrong one, but `check` returns Ok and the stress report says the Set is consistent.
 
 **Fix:** Put `s.master.uid` into `uids` as well, after checking that Main's id is meant to be unique.
 
-### - [ ] 1661. The stress report's table of edits counts edits that did nothing (Low)
+### - [x] 1661. The stress report's table of edits counts edits that did nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. `tally` counts an edit only when the Set is another one after it, in both fuzzes (`edit_fuzz` and `torture`).
+- **To verify:** `stress::tests::the_fuzz_deletes_as_the_app_does_and_counts_what_it_did`
 
 `src/stress.rs:239`: `edit` returns names such as "turn a device's control" and "remove a device" even when the chosen track has no devices, and the caller counts the name. Example: The dice pick arm 5 or 6 on a track without devices: the Set is unchanged, yet the report's count for that edit goes up. `random_edits_keep_the_set_whole` (`f.kinds.len() >= 12`) can also count a kind that never took effect.
 
 **Fix:** Return a separate name (or None) when nothing changed and leave it out of the counts.
 
-### - [ ] 1662. On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected (Low)
+### - [x] 1662. On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:56 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. Tried first, and it was so: with `>` the error was nowhere. It was also worse than described: with `2> FILE` the file stayed empty. It attaches to the console when either the output or the errors have nowhere to go, and gives back the handles that did.
+- **To verify:** `python tools/check-windows-exe.py ablecraft.exe` (the Windows build runs it): a wrong option with `> FILE` shows in the console, with `2> FILE` in the file; the build before fails both
 
 `src/main.rs:445`: `attach_parent_console` looks at the output handle alone and skips `AttachConsole` when that one exists, so standard error may have nowhere to go. Example: From cmd, `ablecraft.exe --bench "no folder\r.md" > log.txt`: the report goes to log.txt, but the message that the file couldn't be written may appear neither in the console nor in the log. This was read from the code, not tried.
 
 **Fix:** Check by running a failing command with only `>` redirected; if the message is lost, also attach when `STD_ERROR_HANDLE` is missing, keeping the redirected output handle.
 
-### - [ ] 1709. The filter-burst test passes a filter that gives infinity or NaN even at rest (Low)
+### - [x] 1709. The filter-burst test passes a filter that gives infinity or NaN even at rest (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. A filter that gives infinity or NaN at rest fails.
+- **To verify:** `fx_sweep::no_filter_bursts_when_it_is_thrown`: with an infinity put into every run it fails
 
 `src/fx_sweep.rs:301`: The resting level `still` is then infinity, so `most > still * 4.0 + 1.0` is never true. Example: A change makes a filter blow up at a setting without being moved: `still` is infinity, no run is reported and the test stays green.
 

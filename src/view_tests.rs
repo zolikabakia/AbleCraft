@@ -484,14 +484,7 @@ fn a_press_on_the_note_rulers_handles_moves_nothing() {
                 let mut h = crate::testui::shown_clip(&mut app, 0, 0);
                 let r = h.rect_of(egui::Id::new(id)).unwrap_or_else(|| panic!("{id}"));
                 let at = r.left_center() + egui::vec2(1.0, 0.0);
-                let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-                h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
-                h.frame(vec![button(at, true)], &mut view);
-                h.frame(vec![egui::Event::PointerMoved(at + egui::vec2(shake, 0.0))], &mut view);
-                h.frame(vec![], &mut view);
-                h.frame(vec![button(at + egui::vec2(shake, 0.0), false)], &mut view);
-                h.frame(vec![], &mut view);
-                drop(view);
+                h.flick(at, at + egui::vec2(shake, 0.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
                 app.finish_edit();
                 assert_eq!((app.song.tracks[0].arrangement == was, app.undo_steps()), (true, steps), "{id}, Loop {looping}, moved by {shake}");
                 // (and it is the handle: dragged, it does move)
@@ -548,11 +541,7 @@ fn a_quick_flick_takes_the_envelope_point_pressed() {
         if alt {
             h.mods = egui::Modifiers::ALT;
         }
-        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
-        for ev in [vec![egui::Event::PointerMoved(at)], vec![button(at, true)], vec![egui::Event::PointerMoved(to)], vec![], vec![button(to, false)], vec![]] {
-            h.frame(ev, &mut view);
-        }
-        drop(view);
+        h.flick(at, to, &mut |ui: &mut egui::Ui| app.detail_view(ui));
         let ps = &app.song.tracks[0].arrangement[0].clip.envelopes[0].points;
         assert_eq!(ps.len(), 3, "Alt {alt}: no new point: {ps:?}");
         if alt {

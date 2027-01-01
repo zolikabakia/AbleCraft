@@ -25,6 +25,10 @@ jobs:
           - runner: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.runner }}
+    # (one that hangs held its runner for GitHub's own 6 hours, and the release waited for it -
+    # #1675; each job's limit is several times what it takes, as the first after an image update is
+    # a full build)
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +74,7 @@ jobs:
     # (built on Ubuntu 22.04: the AppImage doesn't carry glibc, so it runs on systems with
     # glibc 2.35 or newer - Ubuntu 22.04, Debian 12 - not only 2.38 and newer - #306)
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,6 +125,7 @@ jobs:
       group: build-${{ github.ref }}-windows${{ (github.event_name != 'push' || github.run_attempt != '1') && format('-run{0}', github.run_id) || '' }}
       cancel-in-progress: true
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,6 +181,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-22.04, windows-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,6 +232,7 @@ jobs:
       group: release-${{ github.sha }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:

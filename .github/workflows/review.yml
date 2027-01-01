@@ -28,6 +28,7 @@ jobs:
   review:
     if: github.event_name != 'delete'
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       issues: write
@@ -152,6 +153,7 @@ jobs:
     # a deleted branch's fix list is closed (not deleted), so its history stays readable
     if: github.event_name == 'delete' && github.event.ref_type == 'branch'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       issues: write
     steps:

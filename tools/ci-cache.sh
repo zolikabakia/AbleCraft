@@ -8,6 +8,7 @@
 # vendor/, Cargo.toml, Cargo.lock, .cargo/, this script, Rust and system image with its version (all
 # in its name), and AbleCraft and its tests are compiled in every run.
 set -e
+unset CDPATH
 cd "$(dirname "$0")/.."
 case "$1" in
 key)

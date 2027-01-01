@@ -4135,14 +4135,7 @@ mod menu_delete_tests {
                 let steps = (app.changes, app.undo_steps());
                 let r = h.rect_of(id).expect("the handle");
                 let at = egui::pos2(r.left() + inside, r.center().y);
-                let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
-                h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
-                h.frame(vec![crate::testui::button(at, true)], &mut view);
-                h.frame(vec![egui::Event::PointerMoved(at + egui::vec2(shake, 0.0))], &mut view);
-                h.frame(vec![], &mut view);
-                h.frame(vec![crate::testui::button(at + egui::vec2(shake, 0.0), false)], &mut view);
-                h.frame(vec![], &mut view);
-                drop(view);
+                h.flick(at, at + egui::vec2(shake, 0.0), &mut |ui: &mut egui::Ui| app.arrange_view(ui));
                 app.finish_edit();
                 assert_eq!((now(&app), app.changes, app.undo_steps()), (was.clone(), steps.0, steps.1), "{inside} px in, moved by {shake}");
             }
@@ -4259,24 +4252,15 @@ mod menu_delete_tests {
         for _ in 0..2 {
             h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
         }
-        let flick = |app: &mut App, h: &mut Harness, at: egui::Pos2, by: egui::Vec2| {
-            let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
-            h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
-            h.frame(vec![crate::testui::button(at, true)], &mut view);
-            h.frame(vec![egui::Event::PointerMoved(at + by)], &mut view);
-            h.frame(vec![], &mut view);
-            h.frame(vec![crate::testui::button(at + by, false)], &mut view);
-            h.frame(vec![], &mut view);
-        };
         let lane = lane_of(&app, t);
         let at = egui::pos2(x_of(&app, lane, 4.0), lane.center().y);
-        flick(&mut app, &mut h, at, egui::vec2(160.0, 0.0));
+        h.flick(at, at + egui::vec2(160.0, 0.0), &mut |ui: &mut egui::Ui| app.arrange_view(ui));
         assert_eq!(app.arr_sel.map(|s| (s.0, s.1)), Some((4.0, 8.0)));
         app.arr_sel = None;
         h.mods = egui::Modifiers::ALT;
         let auto = h.rect_of(Id::new(("autolane", uid))).expect("the automation lane");
         let at = egui::pos2(x_of(&app, lane, 3.5), auto.bottom() - 4.0);
-        flick(&mut app, &mut h, at, egui::vec2(60.0, -20.0));
+        h.flick(at, at + egui::vec2(60.0, -20.0), &mut |ui: &mut egui::Ui| app.arrange_view(ui));
         let curves: Vec<f32> = app.song.tracks[t].auto[0].points.iter().map(|p| p.curve).collect();
         assert!(curves[0] != 0.0 && curves[1] == 0.0, "the first line is bent: {curves:?}");
     }

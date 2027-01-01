@@ -289,7 +289,7 @@ fn no_filter_bursts_when_it_is_thrown() {
                 }
                 let mut io: Vec<Vec<f32>> = vec![(0..64).map(|i| if info.is_instrument { 0.0 } else { (std::f32::consts::TAU * 220.0 * (pos + i) as f32 / SR).sin() * 0.5 }).collect(); 2];
                 p.process(&mut io, 64);
-                most = io.iter().flatten().fold(most, |m, v| if v.is_finite() { m.max(v.abs()) } else { f32::INFINITY });
+                most = most.max(crate::dsp_common::test_util::largest(io.iter().flatten()));
             }
             most
         };
@@ -298,7 +298,8 @@ fn no_filter_bursts_when_it_is_thrown() {
             .into_iter()
             .filter_map(|every| {
                 let most = peak(Some(every), pi.min);
-                (most > still * 4.0 + 1.0).then(|| format!("{kind} {} ({} {mc}, resonance {res}), thrown every {every}: {most:.1}, resting {still:.2}", pi.id, info.params.get(mk).map_or("-", |p| p.id)))
+                // (a filter broken at rest has no level to go by, and passed whatever it gave - #1709)
+                (!still.is_finite() || most > still * 4.0 + 1.0).then(|| format!("{kind} {} ({} {mc}, resonance {res}), thrown every {every}: {most:.1}, resting {still:.2}", pi.id, info.params.get(mk).map_or("-", |p| p.id)))
             })
             .collect::<Vec<_>>()
     })

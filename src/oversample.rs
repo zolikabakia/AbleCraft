@@ -480,7 +480,7 @@ mod tests {
             out.extend_from_slice(&io[0]);
         }
         assert_eq!(o.key[0].capacity(), room);
-        let worst = (500..out.len()).map(|i| (out[i] - sig(i - CENTER)).abs()).fold(0.0f32, f32::max);
+        let worst = crate::dsp_common::test_util::largest((500..out.len()).map(|i| out[i] - sig(i - CENTER)));
         assert!(worst < 0.02, "the key comes through out of step: {worst}");
     }
 
@@ -498,7 +498,7 @@ mod tests {
             out.extend_from_slice(&io[0]);
         }
         // well past the start, each sample is the input CENTER samples earlier
-        let worst = (500..out.len()).map(|i| (out[i] - sig(i - CENTER)).abs()).fold(0.0f32, f32::max);
+        let worst = crate::dsp_common::test_util::largest((500..out.len()).map(|i| out[i] - sig(i - CENTER)));
         assert!(worst < 0.01, "{worst}");
     }
 

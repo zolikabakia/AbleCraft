@@ -2,13 +2,15 @@
 
 Every device in AbleCraft with its controls: their range and their default. Written from the devices themselves, so it always matches the program. Hosted VST3 and CLAP plug-ins bring their own controls and are not listed.
 
-22 instruments, 55 audio effects, 17 MIDI effects, 5 modulators.
+24 instruments, 55 audio effects, 17 MIDI effects, 5 modulators.
 
 ## Instruments
 
 ### Clap Synth
 
 Kind: `clap_synth`
+
+A synthesized hand clap: Spread sets how far apart the claps of the burst are, Tune and Decay its colour and length, Drive adds grit.
 
 | Control | Range | Default |
 |---|---|---|
@@ -21,6 +23,8 @@ Kind: `clap_synth`
 ### Cycle Blend
 
 Kind: `cycle_blend`
+
+Builds a sound from single-cycle waves taken from a sample: Cycles From picks the source, Blend moves between the cycles, and the pitch, amp and attack controls shape how each note plays.
 
 | Control | Range | Default |
 |---|---|---|
@@ -42,6 +46,8 @@ Kind: `cycle_blend`
 
 Kind: `cymbal_synth`
 
+A synthesized cymbal: Tune and Tone set how bright and metallic it is, Decay how long it washes on, Drive adds grit.
+
 | Control | Range | Default |
 |---|---|---|
 | Tune | 2000 to 12000 Hz | 5000 Hz |
@@ -53,6 +59,8 @@ Kind: `cymbal_synth`
 ### Drum Sampler Kit
 
 Kind: `drum_kit`
+
+A drum kit of sampled hits, one per pad. Volume, Transpose and Vel Sens set the whole kit; Hat Choke lets a closed hat cut an open one off; the eight Macros turn several settings at once.
 
 | Control | Range | Default |
 |---|---|---|
@@ -73,6 +81,8 @@ Kind: `drum_kit`
 
 Kind: `drum_synth`
 
+A whole drum kit made from synthesis, no samples: kick, snare, hats, toms and cymbal each have their own tune and decay. Play it from the drum pads (36 kick, 38 snare, 42 closed hat, 46 open hat).
+
 | Control | Range | Default |
 |---|---|---|
 | Level | -48 to 6 dB | -6 dB |
@@ -90,6 +100,8 @@ Kind: `drum_synth`
 ### Duo Synth
 
 Kind: `duo_synth`
+
+A two-engine synth: each engine (A and B) picks its own sound source and shape, then both share a filter, an amp envelope, a modulation envelope and an LFO. Three Mod slots route any source to any target for movement.
 
 | Control | Range | Default |
 |---|---|---|
@@ -128,6 +140,8 @@ Kind: `duo_synth`
 
 Kind: `epiano`
 
+An electric piano: Tine and Hardness set how bell-like and percussive the tone is, Decay and Release how long notes ring, and Tremolo moves the volume up and down at Tremolo Rate.
+
 | Control | Range | Default |
 |---|---|---|
 | Tine | 0 to 100 % | 40 % |
@@ -142,6 +156,8 @@ Kind: `epiano`
 
 Kind: `ext_inst`
 
+Plays a hardware or other external instrument: sends this track's MIDI out on MIDI To and Channel, and brings its sound back in from Audio From. Hardware Latency lines the returning audio up in time.
+
 | Control | Range | Default |
 |---|---|---|
 | MIDI To | Port 1, Port 2, Port 3, Port 4, Port 5, Port 6, Port 7, Port 8 | Port 1 |
@@ -153,6 +169,8 @@ Kind: `ext_inst`
 ### FM Synth
 
 Kind: `fm_synth`
+
+Frequency modulation: one oscillator changes the pitch of another very fast, which makes bells, electric pianos, metallic and glassy tones. Mod Ratio sets the colour, Mod Amount and Mod Decay how bright and how long; Vel > Mod brightens harder notes.
 
 | Control | Range | Default |
 |---|---|---|
@@ -170,6 +188,8 @@ Kind: `fm_synth`
 ### Grain Cloud
 
 Kind: `grain_cloud`
+
+Granular synthesis from a sample: it plays many tiny overlapping grains. Position picks where in the sample, Spray scatters it, Grain Size and Density shape the cloud, Scan moves through the sample over time. Freeze holds one spot; good for pads and textures.
 
 | Control | Range | Default |
 |---|---|---|
@@ -193,10 +213,14 @@ Kind: `grain_cloud`
 | Freeze | Off / On | Off |
 | Reverse | 0 to 100 % | 20 % |
 | Octave Jumps | 0 to 100 % | 15 % |
+| Sample Start | 0 to 100 % | 0 % |
+| Sample End | 0 to 100 % | 100 % |
 
 ### Grain Player
 
 Kind: `grain_player`
+
+Plays a sample as a stream of small grains, so pitch and time come apart: Position and Scan move through the sample, Grain Size, Density and Spray change the texture, and the filter and envelope shape each note.
 
 | Control | Range | Default |
 |---|---|---|
@@ -217,10 +241,192 @@ Kind: `grain_player`
 | Resonance | 0 to 100 % | 10 % |
 | Root Key | 0 to 127 | 60 |
 | Level | -36 to 6 dB | -3 dB |
+| Sample Start | 0 to 100 % | 0 % |
+| Sample End | 0 to 100 % | 100 % |
+
+### Grain Stream
+
+Kind: `grain_stream`
+
+Grains at a steady rate (Grain, in Hz) that can follow the key, so higher notes make faster grains. File Pos picks where in the sample, moved by the key and the LFO; Scan travels on from there (Time, Curve, Distance, with key and velocity); Spray scatters grains ahead, behind or both ways. The window can be tilted, flattened and sharpened, and AM roughens each grain (Flux makes it random). Hold keeps a chord sounding.
+
+| Control | Range | Default |
+|---|---|---|
+| Grain | 1 to 200 Hz | 20 Hz |
+| Grain Key | 0 to 100 % | 100 % |
+| Grain Random | 0 to 100 % | 0 % |
+| Grain LFO | 0 to 100 % | 0 % |
+| Spread | 0 to 100 % | 0 % |
+| File Pos | 0 to 100 % | 0 % |
+| Pos Key | -100 to 100 % | 0 % |
+| Pos LFO | 0 to 100 % | 0 % |
+| Spray | 0 to 2000 ms | 0 ms |
+| Spray Way | Both Ways, Ahead, Behind | Both Ways |
+| Slope | 0.25 to 4 | 1 |
+| LFO Cycle | 0.05 to 60 s | 10 s |
+| LFO Shape | Sine, Triangle, Saw Up, Saw Down, Square, Random | Sine |
+| LFO Restart | Off / On | Off |
+| LFO Key | 0 to 100 % | 0 % |
+| Scan | -200 to 200 % | 0 % |
+| Scan Curve | 0.25 to 4 | 1 |
+| Scan Key | 0 to 100 % | 0 % |
+| Scan Vel | -100 to 100 % | 0 % |
+| Scan Distance | 1 to 100 % | 100 % |
+| Window | Standard, Smooth, Pulse, Triangle | Standard |
+| Window Shape | 0 to 100 % | 0 % |
+| Tilt | -100 to 100 % | 0 % |
+| Spike | 0 to 100 % | 0 % |
+| AM Amount | 0 to 100 % | 0 % |
+| Flux | Off / On | Off |
+| Residual | 0 to 100 % | 0 % |
+| Transpose | -48 to 48 st | 0 st |
+| Root Key | 0 to 127 | 60 |
+| Attack | 1 to 5000 ms | 10 ms |
+| Release | 1 to 10000 ms | 400 ms |
+| Vel > Vol | 0 to 100 % | 0 % |
+| Voices | 1, 2, 4, 8, 16 | 8 |
+| Hold | Off / On | Off |
+| Volume | -36 to 6 dB | -6 dB |
+| Sample Start | 0 to 100 % | 0 % |
+| Sample End | 0 to 100 % | 100 % |
+| Grain Length | 25 to 400 % | 200 % |
+
+### Grain Studio
+
+Kind: `grain_studio`
+
+A granular instrument with three ways to play: Classic (steady overlapping grains), Loop (grains read on through a loop Grain Size long) and Cloud (grains of varying size, scattered). Position, Scan, Grain Size, Shape and Variation shape the grains; Transpose and Spread their pitch; two envelopes, an LFO and a filter shape the sound. Click a control's name to pick it, then set how much the key, velocity, the note's own bend, slide and pressure, Envelope 2, the LFO or a random value move it, in the row above the knobs.
+
+| Control | Range | Default |
+|---|---|---|
+| Mode | Classic, Loop, Cloud | Classic |
+| Position | 0 to 100 % | 50 % |
+| Scan | -4 to 4 | 0 |
+| Grain Size | 5 to 1000 ms | 250 ms |
+| Shape | 0 to 100 | 50 |
+| Variation | 0 to 100 % | 0 % |
+| Transpose | -48 to 48 st | 0 st |
+| Spread | 0 to 24 st | 0 st |
+| LFO Freq | 0.01 to 40 Hz | 0.5 Hz |
+| LFO Amt | 0 to 100 % | 100 % |
+| Flt Freq | 20 to 20000 Hz | 20000 Hz |
+| Volume | -36 to 6 dB | -12 dB |
+| Voices | 1, 2, 4, 8, 16 | 8 |
+| Mono | Off / On | Off |
+| Glide | 0.1 to 2000 ms | 1 ms |
+| Hold | Off / On | Off |
+| Attack | 1 to 10000 ms | 10 ms |
+| Decay | 1 to 20000 ms | 1000 ms |
+| Sustain | 0 to 100 % | 100 % |
+| Release | 1 to 20000 ms | 600 ms |
+| Env2 Attack | 1 to 10000 ms | 2500 ms |
+| Env2 Decay | 1 to 20000 ms | 1000 ms |
+| Env2 Sustain | 0 to 100 % | 100 % |
+| Env2 Release | 1 to 20000 ms | 4500 ms |
+| LFO Shape | Sine, Triangle, Saw Up, Saw Down, Square, Random | Sine |
+| LFO Sync | Off / On | Off |
+| LFO Rate | 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1 Bar, 2 Bars | 1/4 |
+| LFO Restart | Off / On | Off |
+| Filter | Off / On | On |
+| Filter Type | LP 12, LP 24, HP 12, BP 12 | LP 12 |
+| Res | 0 to 100 % | 10 % |
+| Root Key | 0 to 127 | 60 |
+| Sample Start | 0 to 100 % | 0 % |
+| Sample End | 0 to 100 % | 100 % |
+| Position < Key | -100 to 100 % | 0 % |
+| Position < Vel | -100 to 100 % | 0 % |
+| Position < Note PB | -100 to 100 % | 0 % |
+| Position < Slide | -100 to 100 % | 0 % |
+| Position < Press | -100 to 100 % | 0 % |
+| Position < Env2 | -100 to 100 % | 0 % |
+| Position < LFO | -100 to 100 % | 0 % |
+| Position < Rand | -100 to 100 % | 0 % |
+| Scan < Key | -100 to 100 % | 0 % |
+| Scan < Vel | -100 to 100 % | 0 % |
+| Scan < Note PB | -100 to 100 % | 0 % |
+| Scan < Slide | -100 to 100 % | 0 % |
+| Scan < Press | -100 to 100 % | 0 % |
+| Scan < Env2 | -100 to 100 % | 0 % |
+| Scan < LFO | -100 to 100 % | 0 % |
+| Scan < Rand | -100 to 100 % | 0 % |
+| Grain Size < Key | -100 to 100 % | 0 % |
+| Grain Size < Vel | -100 to 100 % | 0 % |
+| Grain Size < Note PB | -100 to 100 % | 0 % |
+| Grain Size < Slide | -100 to 100 % | 0 % |
+| Grain Size < Press | -100 to 100 % | 0 % |
+| Grain Size < Env2 | -100 to 100 % | 0 % |
+| Grain Size < LFO | -100 to 100 % | 0 % |
+| Grain Size < Rand | -100 to 100 % | 0 % |
+| Shape < Key | -100 to 100 % | 0 % |
+| Shape < Vel | -100 to 100 % | 0 % |
+| Shape < Note PB | -100 to 100 % | 0 % |
+| Shape < Slide | -100 to 100 % | 0 % |
+| Shape < Press | -100 to 100 % | 0 % |
+| Shape < Env2 | -100 to 100 % | 0 % |
+| Shape < LFO | -100 to 100 % | 0 % |
+| Shape < Rand | -100 to 100 % | 0 % |
+| Variation < Key | -100 to 100 % | 0 % |
+| Variation < Vel | -100 to 100 % | 0 % |
+| Variation < Note PB | -100 to 100 % | 0 % |
+| Variation < Slide | -100 to 100 % | 0 % |
+| Variation < Press | -100 to 100 % | 0 % |
+| Variation < Env2 | -100 to 100 % | 0 % |
+| Variation < LFO | -100 to 100 % | 0 % |
+| Variation < Rand | -100 to 100 % | 0 % |
+| Transpose < Key | -100 to 100 % | 0 % |
+| Transpose < Vel | -100 to 100 % | 0 % |
+| Transpose < Note PB | -100 to 100 % | 0 % |
+| Transpose < Slide | -100 to 100 % | 0 % |
+| Transpose < Press | -100 to 100 % | 0 % |
+| Transpose < Env2 | -100 to 100 % | 0 % |
+| Transpose < LFO | -100 to 100 % | 0 % |
+| Transpose < Rand | -100 to 100 % | 0 % |
+| Spread < Key | -100 to 100 % | 0 % |
+| Spread < Vel | -100 to 100 % | 0 % |
+| Spread < Note PB | -100 to 100 % | 0 % |
+| Spread < Slide | -100 to 100 % | 0 % |
+| Spread < Press | -100 to 100 % | 0 % |
+| Spread < Env2 | -100 to 100 % | 0 % |
+| Spread < LFO | -100 to 100 % | 0 % |
+| Spread < Rand | -100 to 100 % | 0 % |
+| LFO Freq < Key | -100 to 100 % | 0 % |
+| LFO Freq < Vel | -100 to 100 % | 0 % |
+| LFO Freq < Note PB | -100 to 100 % | 0 % |
+| LFO Freq < Slide | -100 to 100 % | 0 % |
+| LFO Freq < Press | -100 to 100 % | 0 % |
+| LFO Freq < Env2 | -100 to 100 % | 0 % |
+| LFO Freq < LFO | -100 to 100 % | 0 % |
+| LFO Freq < Rand | -100 to 100 % | 0 % |
+| LFO Amt < Key | -100 to 100 % | 0 % |
+| LFO Amt < Vel | -100 to 100 % | 0 % |
+| LFO Amt < Note PB | -100 to 100 % | 0 % |
+| LFO Amt < Slide | -100 to 100 % | 0 % |
+| LFO Amt < Press | -100 to 100 % | 0 % |
+| LFO Amt < Env2 | -100 to 100 % | 0 % |
+| LFO Amt < LFO | -100 to 100 % | 0 % |
+| LFO Amt < Rand | -100 to 100 % | 0 % |
+| Flt Freq < Key | -100 to 100 % | 0 % |
+| Flt Freq < Vel | -100 to 100 % | 0 % |
+| Flt Freq < Note PB | -100 to 100 % | 0 % |
+| Flt Freq < Slide | -100 to 100 % | 0 % |
+| Flt Freq < Press | -100 to 100 % | 0 % |
+| Flt Freq < Env2 | -100 to 100 % | 0 % |
+| Flt Freq < LFO | -100 to 100 % | 0 % |
+| Flt Freq < Rand | -100 to 100 % | 0 % |
+| Volume < Key | -100 to 100 % | 0 % |
+| Volume < Vel | -100 to 100 % | 0 % |
+| Volume < Note PB | -100 to 100 % | 0 % |
+| Volume < Slide | -100 to 100 % | 0 % |
+| Volume < Press | -100 to 100 % | 0 % |
+| Volume < Env2 | -100 to 100 % | 0 % |
+| Volume < LFO | -100 to 100 % | 0 % |
+| Volume < Rand | -100 to 100 % | 0 % |
 
 ### Hi-Hat Synth
 
 Kind: `hat_synth`
+
+A synthesized hi-hat: Tune and Tone set how bright and metallic it is, Decay makes it closed (short) or open (long), Drive adds grit.
 
 | Control | Range | Default |
 |---|---|---|
@@ -234,6 +440,8 @@ Kind: `hat_synth`
 
 Kind: `kick_synth`
 
+A synthesized kick drum: Tune sets the pitch, Pitch Env the drop at the start that gives the punch, Decay its length, and Drive adds grit.
+
 | Control | Range | Default |
 |---|---|---|
 | Tune | 30 to 150 Hz | 52 Hz |
@@ -245,6 +453,8 @@ Kind: `kick_synth`
 ### Mallet Physics
 
 Kind: `mallet_synth`
+
+A physical model of struck bars: Material moves between wood, glass and metal, Mallet Hardness sets how sharp the hit is, Brightness and Decay how it rings. For marimbas, vibes, bells and plucks.
 
 | Control | Range | Default |
 |---|---|---|
@@ -259,6 +469,8 @@ Kind: `mallet_synth`
 
 Kind: `multi_sampler`
 
+Plays a set of samples mapped across the keys and velocities (such as an SFZ or SF2 instrument), so each note uses the recording closest to it. Transpose and the envelope shape the whole instrument.
+
 | Control | Range | Default |
 |---|---|---|
 | Transpose | -48 to 48 st | 0 st |
@@ -272,6 +484,8 @@ Kind: `multi_sampler`
 ### One-Shot Sampler
 
 Kind: `drum_sampler`
+
+Plays one drum hit: trim it with Start and Length, tune it with Transpose and Pitch Env, give it an Effect (such as a filter sweep or noise), shape it with Attack and Decay, and set how much velocity changes the volume.
 
 | Control | Range | Default |
 |---|---|---|
@@ -294,6 +508,8 @@ Kind: `drum_sampler`
 ### Sampler
 
 Kind: `sampler`
+
+Plays one sample across the keyboard, re-pitched from its Root Note. Set the key and velocity range it answers to, the start, end and loop points, and an envelope (Attack, Decay, Sustain, Release). Play Mode chooses one-shot or held notes.
 
 | Control | Range | Default |
 |---|---|---|
@@ -322,6 +538,8 @@ Kind: `sampler`
 
 Kind: `snare_synth`
 
+A synthesized snare: Tune sets the drum's body, Snap the rattle of the wires, Decay its length, and Drive adds grit.
+
 | Control | Range | Default |
 |---|---|---|
 | Tune | 100 to 500 Hz | 190 Hz |
@@ -333,6 +551,8 @@ Kind: `snare_synth`
 ### String Physics
 
 Kind: `string_synth`
+
+A physical model of a plucked string: Pluck Position and Brightness shape the attack, Body adds the resonance of an instrument body, Damping and Decay set how quickly it dies away. For guitars, harps and plucks.
 
 | Control | Range | Default |
 |---|---|---|
@@ -346,6 +566,8 @@ Kind: `string_synth`
 ### Subtractive Synth
 
 Kind: `subtractive_synth`
+
+A classic analog-style synth: two oscillators (with Osc Mix, pitch and detune for the second) run through a resonant low-pass filter. The filter and the volume each have their own envelope; Glide slides between notes. Good for basses, leads and pads.
 
 | Control | Range | Default |
 |---|---|---|
@@ -373,6 +595,8 @@ Kind: `subtractive_synth`
 
 Kind: `tom_synth`
 
+A synthesized tom: Tune sets the pitch, Pitch Env the drop at the start, Decay its length, and Drive adds grit.
+
 | Control | Range | Default |
 |---|---|---|
 | Tune | 60 to 400 Hz | 130 Hz |
@@ -384,6 +608,8 @@ Kind: `tom_synth`
 ### Wavetable Synth
 
 Kind: `wavetable_synth`
+
+Plays through a table of waveforms: Position picks where in the table it reads, and Env > Position sweeps it with each note for evolving tones. Unison Detune thickens it; the filter and envelope shape the result.
 
 | Control | Range | Default |
 |---|---|---|
@@ -404,6 +630,8 @@ Kind: `wavetable_synth`
 
 Kind: `midi_arp`
 
+Turns held chords into patterns of single notes: Style sets the order (up, down, up and down, random...), Rate the speed, Gate the note length, Steps and Distance repeat the pattern higher up, and Swing makes it lilt.
+
 | Control | Range | Default |
 |---|---|---|
 | Style | Up, Down, Up & Down, Random, As Played, Down & Up, Converge, Diverge, Chord, Pinky Up, Thumb Up | Up |
@@ -420,6 +648,8 @@ Kind: `midi_arp`
 
 Kind: `midi_bounce`
 
+Repeats each note like a bouncing ball: the gaps get shorter (Shrink) and the notes quieter (Velocity Decay); Bounces sets how many, Pitch Step moves each bounce up or down.
+
 | Control | Range | Default |
 |---|---|---|
 | First Gap | 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1 Bar, 2 Bars | 1/4 |
@@ -431,6 +661,8 @@ Kind: `midi_bounce`
 ### CC Control
 
 Kind: `midi_cc`
+
+Sends fixed controller values to the instrument: Mod Wheel, Pitch Bend, Pressure and two controllers of your choice (CC A and B). Map them or automate them to move the instrument's sound.
 
 | Control | Range | Default |
 |---|---|---|
@@ -445,6 +677,8 @@ Kind: `midi_cc`
 ### Chord
 
 Kind: `midi_chord`
+
+Adds up to six notes to each played note, at set intervals (Shift 1 to 6), so one key plays a whole chord. Chord Type picks a ready-made chord; Velocity sets how loud the added notes are.
 
 | Control | Range | Default |
 |---|---|---|
@@ -461,6 +695,8 @@ Kind: `midi_chord`
 
 Kind: `midi_humanize`
 
+Makes programmed notes feel played: moves each note slightly in time (Timing) and loudness (Velocity), at random.
+
 | Control | Range | Default |
 |---|---|---|
 | Timing | 0 to 60 ms | 12 ms |
@@ -470,6 +706,8 @@ Kind: `midi_humanize`
 
 Kind: `midi_latch`
 
+Keeps notes playing after you let go of the keys, until you play new ones (or the same key again, depending on Mode).
+
 | Control | Range | Default |
 |---|---|---|
 | Mode | Until Next Chord, Toggle | Until Next Chord |
@@ -477,6 +715,8 @@ Kind: `midi_latch`
 ### MIDI Echo
 
 Kind: `midi_echo`
+
+Repeats each note after a delay, getting quieter each time: Time (synced or in ms), Feedback and Repeats set the echoes, Pitch Step moves each echo up or down.
 
 | Control | Range | Default |
 |---|---|---|
@@ -491,6 +731,8 @@ Kind: `midi_echo`
 
 Kind: `midi_monitor`
 
+Shows the MIDI notes and controllers passing through, to check what reaches the instrument. Hold keeps the last ones on screen. It changes nothing.
+
 | Control | Range | Default |
 |---|---|---|
 | Hold | Off / On | Off |
@@ -498,6 +740,8 @@ Kind: `midi_monitor`
 ### MPE Control
 
 Kind: `midi_mpe`
+
+Shapes per-note expression (MPE): how much each note's pitch bend, slide and pressure reach the instrument, with curves for slide and pressure.
 
 | Control | Range | Default |
 |---|---|---|
@@ -511,6 +755,8 @@ Kind: `midi_mpe`
 
 Kind: `midi_chance`
 
+Lets each note play only some of the time (Chance), for patterns that change on every pass. Notes louder than Always Above always play.
+
 | Control | Range | Default |
 |---|---|---|
 | Chance | 0 to 100 % | 75 % |
@@ -519,6 +765,8 @@ Kind: `midi_chance`
 ### Note Duration
 
 Kind: `midi_length`
+
+Changes how long notes are: a fixed Length, or synced to the beat (Sync Length). Trigger can start the note when the key is let go instead.
 
 | Control | Range | Default |
 |---|---|---|
@@ -531,6 +779,8 @@ Kind: `midi_length`
 
 Kind: `midi_repeat`
 
+Repeats held notes at a steady Rate (like a drum machine's roll), with Gate setting the note length and Velocity Decay making the repeats fade.
+
 | Control | Range | Default |
 |---|---|---|
 | Rate | 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1 Bar, 2 Bars | 1/16 |
@@ -540,6 +790,8 @@ Kind: `midi_repeat`
 ### Pitch
 
 Kind: `midi_pitch`
+
+Moves every note up or down by Pitch semitones. Lowest and Highest set a range; Out of Range chooses what happens to notes outside it.
 
 | Control | Range | Default |
 |---|---|---|
@@ -551,6 +803,8 @@ Kind: `midi_pitch`
 ### Pitch Randomizer
 
 Kind: `midi_random`
+
+Moves some notes to random pitches: Chance sets how often, Choices and Step how far, Mode and Direction which way.
 
 | Control | Range | Default |
 |---|---|---|
@@ -564,6 +818,8 @@ Kind: `midi_random`
 
 Kind: `midi_scale`
 
+Pulls every note onto a scale, so nothing is out of key: the Set's key or its own (Root and Scale), with Transpose and a choice of snapping up or down.
+
 | Control | Range | Default |
 |---|---|---|
 | Transpose | -24 to 24 st | 0 st |
@@ -576,6 +832,8 @@ Kind: `midi_scale`
 
 Kind: `midi_strum`
 
+Plays the notes of a chord one after another instead of all at once, like strumming a guitar: Spread sets the time between them, Direction up or down, Velocity Tilt makes one end louder.
+
 | Control | Range | Default |
 |---|---|---|
 | Spread | 0 to 250 ms | 40 ms |
@@ -585,6 +843,8 @@ Kind: `midi_strum`
 ### Velocity
 
 Kind: `midi_velocity`
+
+Changes how loud notes are: squeezes the incoming range (In Low/High) into a new one (Out Low/High) with a Curve, adds Random variation, or sets one Fixed loudness.
 
 | Control | Range | Default |
 |---|---|---|
@@ -603,6 +863,8 @@ Kind: `midi_velocity`
 
 Kind: `mod_env`
 
+Follows the loudness of the track's sound and turns it into movement for another control (map it with Map): Rise and Fall set how quickly it reacts, Gain and Depth how much it moves.
+
 | Control | Range | Default |
 |---|---|---|
 | Gain | 0 to 24 dB | 6 dB |
@@ -613,6 +875,8 @@ Kind: `mod_env`
 ### Envelope MIDI
 
 Kind: `mod_envmidi`
+
+An envelope started by each played note (Attack, Decay, Sustain, Release) that moves another control you map it to; Velocity makes harder notes move it more.
 
 | Control | Range | Default |
 |---|---|---|
@@ -627,6 +891,8 @@ Kind: `mod_envmidi`
 
 Kind: `mod_expr`
 
+Moves another control from an expression source (mod wheel, pressure, velocity, slide...): Input picks the source, Min and Max the range, Smooth softens jumps.
+
 | Control | Range | Default |
 |---|---|---|
 | Input | Velocity, Mod Wheel, Pitch Bend, Pressure, Key, Random | Velocity |
@@ -639,18 +905,28 @@ Kind: `mod_expr`
 
 Kind: `mod_lfo`
 
+A slow wave that moves another control up and down over and over (map it with Map): Rate or Sync Rate sets the speed, Shape the wave (sine, triangle, saws, square, random, smooth random, noise), Depth how far, Phase where it starts; Width bends where in the cycle the wave turns (drag the wave sideways, or up and down for Depth), Jitter adds wandering noise, Smooth glides it, Offset moves it up or down and Steps cuts it into levels. It holds still while the song is stopped, unless Run When Stopped is on. The control it moves shows the movement on its knob.
+
 | Control | Range | Default |
 |---|---|---|
 | Rate | 0.02 to 20 Hz | 1 Hz |
 | Sync | Off / On | On |
 | Sync Rate | 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1 Bar, 2 Bars | 1/4 |
-| Shape | Sine, Triangle, Saw Up, Saw Down, Square, Random | Sine |
+| Shape | Sine, Triangle, Saw Up, Saw Down, Square, Random, Smooth Random, Noise | Sine |
 | Depth | 0 to 100 % | 50 % |
 | Phase | 0 to 360 | 0 |
+| Run When Stopped | Off / On | Off |
+| Width | 1 to 99 % | 50 % |
+| Jitter | 0 to 100 % | 0 % |
+| Smooth | 0 to 100 % | 0 % |
+| Offset | -100 to 100 % | 0 % |
+| Steps | 0 to 16 | 0 |
 
 ### Shaper MIDI
 
 Kind: `mod_shaper`
+
+Draws its own movement shape and plays it on each note or in a loop, moving another control you map it to: Shape, Rate, Trigger and Depth.
 
 | Control | Range | Default |
 |---|---|---|
@@ -666,6 +942,8 @@ Kind: `mod_shaper`
 ### Granular Delay
 
 Kind: `grain_delay`
+
+Chops the delayed sound into small grains and can re-pitch and scatter them: Delay Time, Spray, Pitch and Random Pitch, with Feedback for shimmering, glitchy or ghostly echoes.
 
 | Control | Range | Default |
 |---|---|---|
@@ -683,6 +961,8 @@ Kind: `grain_delay`
 
 Kind: `looper`
 
+Records what plays through it and loops it, then lets you add layers on top (overdub): State records, plays, overdubs or stops; Speed and Reverse change playback; Feedback lets old layers fade.
+
 | Control | Range | Default |
 |---|---|---|
 | State | Stop, Record, Play, Overdub | Stop |
@@ -695,6 +975,8 @@ Kind: `looper`
 ### Mod Delay
 
 Kind: `mod_delay`
+
+A short delay with a moving delay time, for chorus, flanging, vibrato and slap-back: Time and Feedback set the delay, Mod Rate and Mod Depth the movement, LPF darkens it.
 
 | Control | Range | Default |
 |---|---|---|
@@ -709,6 +991,8 @@ Kind: `mod_delay`
 
 Kind: `spectral_time`
 
+Delays different frequencies by different amounts and can freeze the sound: Delay Time, Feedback, Tilt (highs or lows later) and Spray for smeared, otherworldly echoes.
+
 | Control | Range | Default |
 |---|---|---|
 | Freeze | Off / On | Off |
@@ -721,6 +1005,8 @@ Kind: `spectral_time`
 ### Stutter Repeat
 
 Kind: `beat_repeat`
+
+Grabs a slice of the sound and repeats it in rhythm, for stutters and fills: Interval and Offset set when it grabs, Grid the slice length, Chance how often, Pitch and Decay how the repeats change.
 
 | Control | Range | Default |
 |---|---|---|
@@ -740,6 +1026,8 @@ Kind: `beat_repeat`
 ### Tempo Echo
 
 Kind: `tempo_echo`
+
+A stereo echo in time with the song: Time L and R set the repeats (in beats, or in ms with Sync off), Feedback how many, Ping Pong bounces them left and right, the filters darken or thin them, Wobble adds tape movement, Freeze holds the echoes.
 
 | Control | Range | Default |
 |---|---|---|
@@ -763,6 +1051,8 @@ Kind: `tempo_echo`
 
 Kind: `time_align`
 
+Delays the left and right side by a few milliseconds, to line up tracks recorded with several microphones or to widen a sound.
+
 | Control | Range | Default |
 |---|---|---|
 | Left Delay | 0 to 100 ms | 0 ms |
@@ -772,6 +1062,8 @@ Kind: `time_align`
 ### Triple Filter Delay
 
 Kind: `filter_delay`
+
+Three delays side by side - left, both, right - each with its own band-pass filter, time (synced or free), feedback, pan and volume. For rhythmic, filtered echoes that move across the stereo field.
 
 | Control | Range | Default |
 |---|---|---|
@@ -810,6 +1102,8 @@ Kind: `filter_delay`
 
 Kind: `amp_sim`
 
+A guitar amplifier: Amp Type picks the amp's character, Gain how hard it is driven, then Bass, Middle, Treble and Presence shape the tone. Follow it with Speaker Cabinet.
+
 | Control | Range | Default |
 |---|---|---|
 | Amp Type | Clean, Boost, Blues, Rock, Lead, Heavy, Bass | Blues |
@@ -825,6 +1119,8 @@ Kind: `amp_sim`
 
 Kind: `lofi`
 
+Lo-fi grit: lowers the Bit Depth and Sample Rate for crunchy, aliased digital sounds, with optional Noise.
+
 | Control | Range | Default |
 |---|---|---|
 | Bit Depth | 1 to 24 | 8 |
@@ -836,6 +1132,8 @@ Kind: `lofi`
 
 Kind: `erode`
 
+Roughens the sound with noise or a sine wave at a chosen Frequency (Width sets how narrow): from subtle air to harsh digital decay.
+
 | Control | Range | Default |
 |---|---|---|
 | Mode | Noise, Wide Noise, Sine | Sine |
@@ -846,6 +1144,8 @@ Kind: `erode`
 ### Multi Drive
 
 Kind: `multi_drive`
+
+Two distortion stages, each with its own shape, drive and filter, in series or parallel (Routing), with an optional feedback loop for aggressive, evolving drive.
 
 | Control | Range | Default |
 |---|---|---|
@@ -866,6 +1166,8 @@ Kind: `multi_drive`
 
 Kind: `overdrive`
 
+A guitar-pedal style overdrive: a band-pass filter (Filter Freq, Bandwidth) picks what gets driven, Drive sets how much, Tone and Dynamics shape the result.
+
 | Control | Range | Default |
 |---|---|---|
 | Filter Freq | 50 to 20000 Hz | 1250 Hz |
@@ -878,6 +1180,8 @@ Kind: `overdrive`
 ### Pedal
 
 Kind: `pedal`
+
+A guitar pedal: Type picks overdrive, distortion or fuzz, Gain how much; a three-band tone section (Bass, Mid, Treble) and Sub for extra low end.
 
 | Control | Range | Default |
 |---|---|---|
@@ -894,6 +1198,8 @@ Kind: `pedal`
 
 Kind: `saturator`
 
+Warms up or distorts the sound by rounding off its peaks: Drive sets how hard, Curve the character (soft to hard), Asymmetry adds even harmonics, Tone brightens or darkens.
+
 | Control | Range | Default |
 |---|---|---|
 | Drive | 0 to 36 dB | 6 dB |
@@ -907,6 +1213,8 @@ Kind: `saturator`
 
 Kind: `speaker_cab`
 
+The sound of a guitar speaker cabinet and microphone: pick the Speaker, where the Microphone sits and its type. Put it after Amp Sim or a distortion.
+
 | Control | Range | Default |
 |---|---|---|
 | Speaker | 1x12, 2x12, 4x12, 4x10, 4x10 Bass | 1x12 |
@@ -918,6 +1226,8 @@ Kind: `speaker_cab`
 ### Tube Drive
 
 Kind: `tube_drive`
+
+Valve-style warmth and distortion: Drive and Bias set the character, Envelope lets the distortion follow the playing (Attack, Release), Tone shapes the top end.
 
 | Control | Range | Default |
 |---|---|---|
@@ -934,6 +1244,8 @@ Kind: `tube_drive`
 
 Kind: `vinyl`
 
+The sound of a record: tracing and pinch distortion like a worn groove, plus crackle (Density and Volume).
+
 | Control | Range | Default |
 |---|---|---|
 | Tracing Drive | 0 to 100 % | 20 % |
@@ -948,6 +1260,8 @@ Kind: `vinyl`
 ### Band Shaper
 
 Kind: `band_shaper`
+
+Shapes the attack and sustain of the lows, mids and highs separately: make the kick punchier without the cymbals, or the room tail shorter only in the highs.
 
 | Control | Range | Default |
 |---|---|---|
@@ -966,6 +1280,8 @@ Kind: `band_shaper`
 
 Kind: `bus_comp`
 
+A mix-bus compressor that glues a group of tracks or the whole mix together: Threshold, Ratio, Attack and Release, Makeup, and Soft Clip to round off peaks.
+
 | Control | Range | Default |
 |---|---|---|
 | Threshold | -40 to 0 dB | 0 dB |
@@ -979,6 +1295,8 @@ Kind: `bus_comp`
 ### Compressor/Limiter
 
 Kind: `compressor`
+
+Evens out loudness: when the sound goes over Threshold it is turned down by Ratio, quickly (Attack) and back up (Release). Makeup brings the level back. Limit stops peaks; the sidechain filter (SC HPF) keeps the bass from pumping it.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1000,6 +1318,8 @@ Kind: `compressor`
 
 Kind: `drum_bus`
 
+Everything drums often need in one place: compression (Comp), drive and Crunch, Damp for harsh highs, Transients for punch, and Boom - a tuned low resonance under the kick.
+
 | Control | Range | Default |
 |---|---|---|
 | Trim | -24 to 0 dB | 0 dB |
@@ -1013,10 +1333,13 @@ Kind: `drum_bus`
 | Boom Decay | 0 to 100 % | 50 % |
 | Output | -24 to 12 dB | 0 dB |
 | Dry/Wet | 0 to 100 % | 100 % |
+| Drive Type | Soft, Medium, Hard | Soft |
 
 ### Expander/Gate
 
 Kind: `expander_gate`
+
+Turns quiet sound down further, or off: below Threshold it lowers the sound by Ratio (as far as Range), to remove hiss, bleed or ringing between hits. Hold keeps it open briefly.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1025,11 +1348,13 @@ Kind: `expander_gate`
 | Range | 0 to 80 dB | 80 dB |
 | Attack | 0.01 to 100 ms | 0.5 ms |
 | Hold | 0 to 2000 ms | 50 ms |
-| Release | 1 to 4000 ms | 100 ms |
+| Release | 1 to 3000 ms | 100 ms |
 
 ### Maximizer
 
 Kind: `maximizer`
+
+Makes the track or mix louder without going over Ceiling: Threshold pushes the level up, Release sets how quickly it recovers.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1041,6 +1366,8 @@ Kind: `maximizer`
 
 Kind: `pump`
 
+Makes the sound duck and swell in time with the song, like sidechain compression from a kick: Rate sets how often, Depth how deep, Curve and Release the shape.
+
 | Control | Range | Default |
 |---|---|---|
 | Rate | 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 1/4D, 1/2, 1 Bar, 2 Bars | 1/4 |
@@ -1051,6 +1378,8 @@ Kind: `pump`
 ### Saturating Limiter
 
 Kind: `color_limiter`
+
+A limiter that saturates instead of just turning down, for loud, warm masters: Gain into it, Ceiling for the top, Saturation and Color for the character.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1064,6 +1393,8 @@ Kind: `color_limiter`
 ### Three-Band Dynamics
 
 Kind: `multiband_dyn`
+
+Compresses or expands the lows, mids and highs separately (split at the two Crossovers), each with its own threshold, ratio and gain - to tame one part of the sound without the rest.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1085,6 +1416,8 @@ Kind: `multiband_dyn`
 
 Kind: `transient`
 
+Shapes how sounds start and ring: Attack makes the start of each hit stronger or softer, Sustain the ringing after it. No threshold to set.
+
 | Control | Range | Default |
 |---|---|---|
 | Attack | -100 to 100 % | 0 % |
@@ -1097,6 +1430,8 @@ Kind: `transient`
 ### Auto Filter
 
 Kind: `auto_filter`
+
+A filter that can move by itself: pick the Filter Type and set Frequency and Resonance, then let an envelope (following the loudness) or an LFO (Rate, Shape, synced or free) sweep it. Drive and Circuit add colour.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1120,6 +1455,8 @@ Kind: `auto_filter`
 ### EQ 7-Band
 
 Kind: `eq_7band`
+
+A seven-band studio EQ: high-pass and low-pass filters (with their slopes) at the ends, and five bands (LF, LMF, MF, HMF, HF) between, each with its frequency, gain and Q (how narrow). Input and Output set the level.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1151,6 +1488,8 @@ Kind: `eq_7band`
 
 Kind: `eq_three`
 
+A DJ-style three-band EQ: Gain Low, Mid and High turn each band up or down (all the way down removes it), with the split points at Freq Low and Freq High.
+
 | Control | Range | Default |
 |---|---|---|
 | Gain Low | -70 to 6 dB | 0 dB |
@@ -1166,6 +1505,8 @@ Kind: `eq_three`
 
 Kind: `channel_eq`
 
+A simple tone control: Low Cut removes rumble, Low, Mid (at Mid Freq) and High lift or cut those parts of the sound.
+
 | Control | Range | Default |
 |---|---|---|
 | Low Cut | Off / On | Off |
@@ -1180,6 +1521,8 @@ Kind: `channel_eq`
 ### Auto Pan
 
 Kind: `auto_pan`
+
+Moves the sound between left and right speakers over and over (or turns it up and down, for tremolo): Rate sets the speed (in BPM, or linked to the tempo), Width how far, Waveform the shape. It moves only while sound plays through it.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1202,6 +1545,8 @@ Kind: `auto_pan`
 
 Kind: `auto_wah`
 
+A wah filter that opens as you play louder: Frequency and Range set where it sweeps, Sensitivity how much the playing moves it, Resonance how vocal it sounds.
+
 | Control | Range | Default |
 |---|---|---|
 | Frequency | 80 to 4000 Hz | 350 Hz |
@@ -1216,6 +1561,8 @@ Kind: `auto_wah`
 ### Chorus
 
 Kind: `chorus`
+
+Thickens and widens the sound with slightly delayed, moving copies of it: Rate and Amount set the movement, Delay and Feedback the character, Mode picks chorus, ensemble or vibrato, Width the stereo spread.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1238,6 +1585,8 @@ Kind: `chorus`
 
 Kind: `flanger`
 
+A sweeping, jet-plane whoosh from a very short moving delay mixed with the dry sound: Rate and Depth set the sweep, Feedback makes it more metallic.
+
 | Control | Range | Default |
 |---|---|---|
 | Rate | 0.02 to 5 Hz | 0.25 Hz |
@@ -1250,6 +1599,8 @@ Kind: `flanger`
 
 Kind: `freq_shifter`
 
+Shifts every frequency by the same number of Hz (not a musical interval), for metallic, bell-like or detuned sounds; small amounts give a slow phasing.
+
 | Control | Range | Default |
 |---|---|---|
 | Shift | -1000 to 1000 Hz | 100 Hz |
@@ -1260,6 +1611,8 @@ Kind: `freq_shifter`
 ### Phaser
 
 Kind: `phaser`
+
+A swirling sweep through moving notches in the sound: Rate and Depth set the movement, Stages how many notches, Feedback and Center the character.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1273,6 +1626,8 @@ Kind: `phaser`
 ### Resonant Body
 
 Kind: `resonant_body`
+
+Plays the sound through the body of an instrument (Type: a guitar, a violin, a box...), tuned with Tune, ringing for Decay, for woody or hollow colour.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1289,6 +1644,8 @@ Kind: `resonant_body`
 
 Kind: `spectral_resonator`
 
+Makes the sound ring at a Pitch and its Harmonics, turning drums and noise into tuned, singing tones. Stretch and Brightness shape the overtones.
+
 | Control | Range | Default |
 |---|---|---|
 | Pitch | 24 to 96 st | 48 st |
@@ -1301,6 +1658,8 @@ Kind: `spectral_resonator`
 ### Vocoder
 
 Kind: `vocoder`
+
+Makes one sound talk with the shape of another: the track's sound (usually a voice) shapes the Carrier (a synth noise or tone). Low and High Band set the range, Formant shifts the voice.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1320,6 +1679,8 @@ Kind: `vocoder`
 
 Kind: `pitch_correct`
 
+Pulls sung or played notes onto a key and scale: Retune Speed sets how fast (slow is natural, instant is the robotic effect), Amount how strongly, Shift moves everything.
+
 | Control | Range | Default |
 |---|---|---|
 | Key | C, C#, D, D#, E, F, F#, G, G#, A, A#, B | C |
@@ -1333,6 +1694,8 @@ Kind: `pitch_correct`
 
 Kind: `pitch_shifter`
 
+Moves the sound up or down by Semitones (and Fine cents) without changing its speed. Mix blends it with the original for harmonies.
+
 | Control | Range | Default |
 |---|---|---|
 | Semitones | -24 to 24 st | 0 st |
@@ -1345,6 +1708,8 @@ Kind: `pitch_shifter`
 
 Kind: `convolution`
 
+Reverb from a recording of a real space (an impulse response): drop or load one, or use the room it makes from Decay. Predelay sets the gap, Low Cut and High Cut shape the tail.
+
 | Control | Range | Default |
 |---|---|---|
 | Decay | 0.2 to 8 s | 2 s |
@@ -1356,6 +1721,8 @@ Kind: `convolution`
 ### Dual Reverb
 
 Kind: `dual_reverb`
+
+A lush reverb with several algorithms: Size and Decay, Damping for a darker tail, Shimmer adds a rising octave, Modulation a gentle movement, Freeze holds the tail forever.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1375,6 +1742,8 @@ Kind: `dual_reverb`
 
 Kind: `room_reverb`
 
+Puts the sound in a room: Size and Decay set how big and how long, Pre-Delay the gap before the reverb, HF Damping darkens the tail, Width spreads it, Low Cut keeps the lows clear.
+
 | Control | Range | Default |
 |---|---|---|
 | Mix | 0 to 100 % | 25 % |
@@ -1389,6 +1758,8 @@ Kind: `room_reverb`
 ### Spectral Blur
 
 Kind: `spectral_blur`
+
+Smears the sound across time in a chosen frequency range (Low Freq to High Freq), for washes and halos; Residual keeps the rest of the sound.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1405,6 +1776,8 @@ Kind: `spectral_blur`
 
 Kind: `ext_fx`
 
+Sends the track's sound out to a hardware effect (Audio To) and brings it back in (Audio From), with Gain, Dry/Wet and Hardware Latency to line it up in time.
+
 | Control | Range | Default |
 |---|---|---|
 | Audio To | 1/2, 3/4, 5/6, 7/8 | 3/4 |
@@ -1416,6 +1789,8 @@ Kind: `ext_fx`
 ### Rack
 
 Kind: `rack`
+
+Holds several chains of devices side by side and mixes them; eight Macros each turn several controls at once, and Chain Selector switches between chains.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1432,6 +1807,8 @@ Kind: `rack`
 ### Resonators
 
 Kind: `resonators`
+
+Five tuned resonators that ring at a note and the pitches above it, turning any sound into a chord-like drone: Note I sets the root, Pitch II to V the others, Decay how long.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1456,6 +1833,8 @@ Kind: `resonators`
 
 Kind: `spectrum`
 
+Shows the frequencies in the sound as it plays, from low on the left to high on the right. It changes nothing.
+
 | Control | Range | Default |
 |---|---|---|
 | Range | -120 to -30 dB | -84 dB |
@@ -1464,6 +1843,8 @@ Kind: `spectrum`
 ### Stereo Utility
 
 Kind: `stereo_utility`
+
+The basic tools for a track: Gain, stereo Width, Balance, Mono, Bass Mono (below Bass Freq) and flipping either side's polarity.
 
 | Control | Range | Default |
 |---|---|---|
@@ -1480,6 +1861,8 @@ Kind: `stereo_utility`
 
 Kind: `stereo_widener`
 
+Widens the stereo image (Width, with a short Delay for more), while Bass Mono keeps the low end in the middle so it stays solid.
+
 | Control | Range | Default |
 |---|---|---|
 | Width | 0 to 200 % | 140 % |
@@ -1491,6 +1874,8 @@ Kind: `stereo_widener`
 
 Kind: `surround_panner`
 
+Places the sound around a surround speaker setup: Left / Right, Back / Front, how much it spreads, and how much goes to the subwoofer (LFE).
+
 | Control | Range | Default |
 |---|---|---|
 | Left / Right | -100 to 100 % | 0 % |
@@ -1501,6 +1886,8 @@ Kind: `surround_panner`
 ### Tuner
 
 Kind: `tuner`
+
+Shows the pitch of what plays through it, to tune an instrument. Reference sets A4 (440 Hz); Mute Output silences the track while tuning.
 
 | Control | Range | Default |
 |---|---|---|

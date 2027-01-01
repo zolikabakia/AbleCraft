@@ -302,7 +302,7 @@ mod tests {
             d.process(&mut io, 512);
             out.extend_from_slice(&io[0]);
         }
-        let jump = out.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        let jump = crate::dsp_common::test_util::largest(out.windows(2).map(|w| w[1] - w[0]));
         assert!(jump < 0.05, "no sudden step: {jump}");
         assert!(out[1_500..].iter().all(|x| x.abs() < 1e-3), "silent within about 30 ms");
     }
@@ -325,7 +325,7 @@ mod tests {
         for _ in 0..8 {
             let mut io = vec![vec![0.0f32; 512]; 2];
             d.process(&mut io, 512);
-            last = io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            last = crate::dsp_common::test_util::largest(&io[0]);
         }
         assert!(last < 1e-4, "silent soon after Stop: {last}");
     }

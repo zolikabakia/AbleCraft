@@ -7,6 +7,7 @@
 # that the window opens and draws (a --screenshot picture). Results go to a new temporary folder.
 # (run from the repository's root wherever it is started, as build-linux.sh is: a path given
 # is taken from the folder it was started in, the default one from the root)
+unset CDPATH
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -n "$1" ]; then
     case "$1" in /*) B="$1" ;; *) B="$(pwd)/$1" ;; esac
@@ -36,6 +37,8 @@ lines=$(wc -l < "$W/mcp.out"); rpc=$(grep -c '"jsonrpc":"2.0"' "$W/mcp.out")
 echo "replies: $lines lines, every one JSON-RPC: $rpc"
 [ "$lines" -ge 6 ] && [ "$rpc" -eq "$lines" ] || fail "MCP: expected 6 JSON-RPC replies, got $rpc of $lines lines"
 grep -q '"isError":true' "$W/mcp.out" && fail "MCP: a tool answered with an error"
+# (a call refused before any tool ran it is a JSON-RPC reply too, and counted as a good one - #1665)
+grep -q '"error":{' "$W/mcp.out" && fail "MCP: a call was refused"
 grep -o '"text":"[^"]*"' "$W/mcp.out" | cut -c1-150
 ls -la "$W/mcp"
 [ -s "$W/mcp/linux.ogg" ] || fail "MCP: no linux.ogg exported"
@@ -59,6 +62,8 @@ timeout 120 "$B" --screenshot "$W/shot.png" 2>"$W/shot.err"
 ls -la "$W/shot.png" 2>&1
 [ -s "$W/shot.png" ] || fail "no picture of the window"
 tail -2 "$W/shot.err"
+# (a picture it can't write is a failure, not a 0 without a picture - #1654)
+timeout 120 "$B" --screenshot "$W/shot.jpg" 2>/dev/null && fail "a picture that couldn't be saved ended with 0"
 echo "results in $W"
 if [ "$FAILS" -gt 0 ]; then echo "$FAILS checks failed"; exit 1; fi
 echo "all checks passed"

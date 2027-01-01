@@ -647,7 +647,7 @@ mod tests {
         fx.process(&mut io, 512);
         assert!((io[0][500] - 0.25).abs() < 1e-3, "not flipped: {}", io[0][500]);
         // (and the switch fades, no step: from -0.25 to 0.25 over 10 ms)
-        let step = io[0].windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        let step = crate::dsp_common::test_util::largest(io[0].windows(2).map(|w| w[1] - w[0]));
         assert!(step < 0.01, "no click when Phase Invert is switched: {step}");
     }
 
@@ -727,7 +727,7 @@ mod tests {
             fx.process(&mut io, b.len());
             out.extend_from_slice(&io[0]);
         }
-        let steps = |r: std::ops::Range<usize>| r.map(|i| (out[i] - out[i - 1]).abs()).fold(0.0f32, f32::max);
+        let steps = |r: std::ops::Range<usize>| crate::dsp_common::test_util::largest(r.map(|i| out[i] - out[i - 1]));
         // the sound's own steps: dry alone, and shifted alone once the glide is long over
         let own = steps(10 * 512..20 * 512).max(steps(70 * 512..90 * 512));
         let gliding = steps(20 * 512..62 * 512);
@@ -752,7 +752,7 @@ mod tests {
                 fx.process(&mut io, 512);
                 last = io[0].clone();
             }
-            last.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+            crate::dsp_common::test_util::largest(last)
         };
         let flat = level(&[], 1500.0);
         let boosted = level(&[("mid", 12.0), ("mid_freq", 1500.0)], 1500.0);
@@ -792,7 +792,7 @@ mod tests {
         fx.prepare(48_000.0, 512, 2);
         let mut io = vec![vec![0.5f32; 512]; 2];
         fx.process(&mut io, 512);
-        let loudest = io.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+        let loudest = crate::dsp_common::test_util::largest(io.iter().flatten());
         assert!(loudest < 1e-6, "silent from the first sample: {loudest}");
     }
 
@@ -816,7 +816,7 @@ mod tests {
             for k in 0..blocks {
                 let mut io = steady(level);
                 eq.process(&mut io, 480);
-                let loud = io.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+                let loud = crate::dsp_common::test_util::largest(io.iter().flatten());
                 assert!(level > 0.0 || blocks == 100 || loud < 1e-6, "block {k} of the silence: {loud} of the sound before");
             }
         }

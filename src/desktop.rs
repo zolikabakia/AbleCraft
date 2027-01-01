@@ -374,10 +374,12 @@ mod install_script_tests {
             .arg(script)
             .args(args)
             .env("HOME", home)
-            .envs(env.iter().copied())
             .env_remove("XDG_DATA_HOME")
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("ABLECRAFT_VERSION")
+            .env_remove("CDPATH")
+            .envs(env.iter().copied())
+            .current_dir(script.parent().unwrap())
             .stdin(std::process::Stdio::null())
             .output()
             .expect("sh runs")
@@ -409,6 +411,120 @@ mod install_script_tests {
         run_script(&script, &home, &[OsStr::new("--remove")], &[]);
         assert!(!clone.join("ablecraft.new").exists() && clone.join("README.md").exists());
         assert!(!home.join(".config/AbleCraft/install.conf").exists());
+    }
+
+    /// Started with CDPATH set, by a short path and for a folder given by a short path, the install
+    /// goes where it was told and remembers it whole: each folder came out twice over, or was another
+    /// one (#1664).
+    #[test]
+    fn a_cdpath_of_the_persons_own_leads_nowhere_else() {
+        let td = crate::test_dir::TestDir::new("install-sh-cdpath");
+        let root = std::fs::canonicalize(td.path()).unwrap();
+        let dl = download(&root, b"#!/bin/sh\n");
+        std::fs::write(dl.join("VERSION"), "1.0.0\n").unwrap();
+        // (folders of the same names where CDPATH leads)
+        let (home, other) = (root.join("home"), root.join("other"));
+        for d in ["Apps", "download"] {
+            std::fs::create_dir_all(other.join(d)).unwrap();
+        }
+        for there in [false, true] {
+            let apps = root.join("Apps");
+            if there {
+                std::fs::create_dir_all(&apps).unwrap();
+            }
+            let out = std::process::Command::new("sh")
+                .args(["download/install.sh", "--dir", "Apps"])
+                .current_dir(&root)
+                .env("HOME", &home)
+                .env("CDPATH", format!("{}:.", other.display()))
+                .env_remove("XDG_DATA_HOME")
+                .env_remove("XDG_CONFIG_HOME")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .expect("sh runs");
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            assert!(apps.join("ablecraft").is_file(), "where it was told");
+            assert_eq!(std::fs::read_dir(other.join("Apps")).unwrap().count(), 0, "and nowhere else");
+            let state = std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).unwrap();
+            assert_eq!(state, format!("dir={}\nversion=1.0.0\n", apps.display()));
+            let menu = std::fs::read_to_string(home.join(".local/share/applications/ablecraft.desktop")).unwrap();
+            assert!(menu.contains(&format!("\nExec=\"{}/ablecraft\" %f\n", apps.display())), "{menu}");
+            std::fs::remove_dir_all(&apps).unwrap();
+        }
+    }
+
+    /// An install that doesn't happen - a path the menu entry can't hold, no program to copy, a No to
+    /// its question - makes no folder (#1671).
+    #[test]
+    fn an_install_that_stops_leaves_no_folder() {
+        let td = crate::test_dir::TestDir::new("install-sh-stops");
+        let root = td.path().to_path_buf();
+        let dl = download(&root, b"#!/bin/sh\n");
+        std::fs::write(dl.join("VERSION"), "1.0.0\n").unwrap();
+        let (home, script) = (root.join("home"), dl.join("install.sh"));
+        std::fs::create_dir_all(&home).unwrap();
+        let dollar = root.join("My $Apps");
+        let out = output_of(&script, &home, &[OsStr::new("--dir"), dollar.as_os_str()], &[]);
+        assert!(!out.status.success() && !dollar.exists(), "a $ in it");
+        install(&dl, &home, &[], "1.0.0");
+        let new = root.join("New/Place");
+        // (a terminal to answer No in, where there is the program that makes one)
+        if std::process::Command::new("script").arg("--version").output().is_ok_and(|o| o.status.success()) {
+            use std::io::Write;
+            let mut run = std::process::Command::new("script")
+                .args(["-qec", &format!("sh '{}' --dir '{}'", script.display(), new.display()), "/dev/null"])
+                .env("HOME", &home)
+                .env_remove("XDG_DATA_HOME")
+                .env_remove("XDG_CONFIG_HOME")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            run.stdin.take().unwrap().write_all(b"n\n").unwrap();
+            let said = String::from_utf8_lossy(&run.wait_with_output().unwrap().stdout).into_owned();
+            assert!(said.contains("Install it again?") && !said.contains("in the app menu"), "{said}");
+            assert!(!root.join("New").exists(), "after a No");
+        }
+        std::fs::remove_file(dl.join("ablecraft")).unwrap();
+        let out = output_of(&script, &home, &[OsStr::new("--dir"), new.as_os_str()], &[("CARGO_TARGET_DIR", &root)]);
+        assert!(!out.status.success() && !root.join("New").exists(), "no program to copy");
+    }
+
+    /// Anything after the options it knows is refused, and nothing installed or removed (#1672).
+    #[test]
+    fn what_follows_an_option_is_not_passed_over() {
+        let td = crate::test_dir::TestDir::new("install-sh-more");
+        let root = td.path().to_path_buf();
+        let dl = download(&root, b"#!/bin/sh\n");
+        let (home, apps) = (root.join("home"), root.join("Apps"));
+        install(&dl, &home, &[OsStr::new("--dir"), apps.as_os_str()], "1.0.0");
+        std::fs::write(dl.join("VERSION"), "2.0.0\n").unwrap();
+        let (dir, remove) = (OsStr::new("--dir"), OsStr::new("--remove"));
+        for args in [&[dir, apps.as_os_str(), remove][..], &[remove, dir, apps.as_os_str()], &[remove, remove]] {
+            let out = output_of(&dl.join("install.sh"), &home, args, &[]);
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert!(!out.status.success() && said.contains("Usage:"), "{args:?}: {said}");
+            assert!(apps.join("ablecraft").is_file(), "{args:?}: still there");
+            let state = std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).unwrap();
+            assert!(state.contains("version=1.0.0"), "{args:?}: {state}");
+        }
+    }
+
+    /// An XDG folder that isn't a whole path is passed over, as the program does; one that is, is
+    /// used (#1673).
+    #[test]
+    fn only_a_whole_xdg_path_is_used() {
+        let td = crate::test_dir::TestDir::new("install-sh-xdg");
+        let root = td.path().to_path_buf();
+        let dl = download(&root, b"#!/bin/sh\n");
+        std::fs::write(dl.join("VERSION"), "1.0.0\n").unwrap();
+        let (home, script) = (root.join("home"), dl.join("install.sh"));
+        run_script(&script, &home, &[], &[("XDG_DATA_HOME", Path::new(".local/share")), ("XDG_CONFIG_HOME", Path::new(".config"))]);
+        assert!(!dl.join(".local").exists() && !dl.join(".config").exists(), "nothing beside the script");
+        assert!(home.join(".local/share/applications/ablecraft.desktop").is_file() && home.join(".config/AbleCraft/install.conf").is_file());
+        let (data, config) = (root.join("data"), root.join("config"));
+        run_script(&script, &home, &[], &[("XDG_DATA_HOME", &data), ("XDG_CONFIG_HOME", &config)]);
+        assert!(data.join("applications/ablecraft.desktop").is_file() && config.join("AbleCraft/install.conf").is_file());
     }
 
     /// The download `dl`, as `version`, installed in the home folder `home` with `args`.

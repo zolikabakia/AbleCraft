@@ -760,3 +760,21 @@ fn an_edge_drag_picks_the_clips_track() {
         assert_eq!(app.sel.track(), TrackRef::Track(1), "{what}");
     }
 }
+
+/// `--screenshot` says when its picture wasn't written, which ends the program with 1, and then leaves
+/// what was there (#1654).
+#[test]
+fn a_picture_that_isnt_written_is_said() {
+    let dir = crate::test_dir::TestDir::new("shot-1654");
+    let dots = [egui::Color32::RED, egui::Color32::BLUE];
+    let shot = |f: &str| save_shot([2, 1], &dots, &dir.join(f));
+    shot("new folder/a.png").unwrap();
+    let back = image::load_from_memory(&std::fs::read(dir.join("new folder/a.png")).unwrap()).unwrap().to_rgba8();
+    assert_eq!((back.dimensions(), back.get_pixel(1, 0).0), ((2, 1), egui::Color32::BLUE.to_array()));
+    std::fs::write(dir.join("a.jpg"), "mine").unwrap();
+    std::fs::create_dir(dir.join("b.png")).unwrap();
+    assert!(shot("a.jpg").is_err() && shot("no kind").is_err() && shot("b.png").is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("a.jpg")).unwrap(), "mine");
+    assert!(!dir.join("no kind").exists());
+    assert!(save_shot([2, 2], &dots, &dir.join("c.png")).is_err(), "a picture cut short");
+}

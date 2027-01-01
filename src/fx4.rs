@@ -2022,7 +2022,7 @@ mod tests {
                 for b in from..from + blocks {
                     let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..512).map(|i| if b < 10 { ((b * 512 + i) as f32 * 110.0 / 48_000.0 * std::f32::consts::TAU).sin() * 0.5 } else { 0.0 }).collect()).collect();
                     c.process(&mut io, 512);
-                    most = io.iter().flatten().fold(most, |m, v| m.max(v.abs()));
+                    most = most.max(crate::dsp_common::test_util::largest(io.iter().flatten()));
                 }
                 most
             };
@@ -2088,7 +2088,7 @@ mod tests {
             let name = p.info().name;
             let out = run_at(p.as_mut(), 48000.0, &noise);
             assert!(out.iter().all(|v| v.is_finite()), "{name} made NaN");
-            let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let peak = crate::dsp_common::test_util::largest(&out);
             assert!(peak < 8.0, "{name} peaked at {peak}");
             assert!(peak > 0.001, "{name} is silent");
         }
@@ -2109,7 +2109,7 @@ mod tests {
         l.set_param("state", 2.0);
         let mut io = vec![vec![0.0; 4800], vec![0.0; 4800]];
         l.process(&mut io, 4800);
-        let err: f32 = io[0].iter().zip(&tone).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        let err: f32 = crate::engine::worst_difference(&io[0], &tone);
         assert!(err < 1e-4, "the loop comes back as recorded ({err})");
         l.set_param("state", 0.0);
         let mut io = vec![vec![0.0; 480], vec![0.0; 480]];
@@ -2126,7 +2126,7 @@ mod tests {
             out.push(s.tick(*v, &mut |_| {}));
         }
         // after the latency the signal comes back unchanged
-        let err = (3072..8192).map(|i| (out[i] - x[i - FFT_N]).abs()).fold(0.0f32, f32::max);
+        let err = crate::dsp_common::test_util::largest((3072..8192).map(|i| out[i] - x[i - FFT_N]));
         assert!(err < 1e-3, "resynthesis error {err}");
     }
 
@@ -2338,7 +2338,7 @@ mod timing_tests {
         let out = run_at(&mut p, 48_000.0, &x);
         let at = 100 + p.latency();
         assert!((out[at] - 1.0).abs() < 1e-3, "one click at the latency: {}", out[at]);
-        let rest = out.iter().enumerate().filter(|&(i, _)| i != at).fold(0.0f32, |m, (_, v)| m.max(v.abs()));
+        let rest = crate::dsp_common::test_util::largest(out.iter().enumerate().filter(|&(i, _)| i != at).map(|(_, v)| v));
         assert!(rest < 1e-3, "nothing else: {rest}");
     }
 

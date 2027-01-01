@@ -13,6 +13,7 @@
 # To move on: change both versions and all four hashes (of the real files).
 # It runs with --appimage-extract-and-run, so no FUSE is needed.
 set -e
+unset CDPATH
 cd "$(dirname "$0")/.."
 # (the version alone, whatever follows its closing quote, and none at all is an error - #107)
 VERSION=$(sh tools/version.sh)

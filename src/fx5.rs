@@ -673,7 +673,7 @@ mod bench_shift_tests {
             all
         };
         let (fast, slow) = (out(false), out(true));
-        let diff = fast.iter().zip(&slow).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        let diff = crate::dsp_common::test_util::largest(fast.iter().zip(&slow).map(|(a, b)| a - b));
         assert!(diff < 1e-3, "the two ways differ by {diff}");
     }
 }

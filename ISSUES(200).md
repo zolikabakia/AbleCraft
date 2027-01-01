@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 160 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 194 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 39 | Nothing to verify yet |
+| Open, not fixed (here) | 5 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 39 open, 1 fixed in part and 160 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 5 open, 1 fixed in part and 194 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -394,16 +394,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 1579 | Tests and startup | Low | No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass | Fixed, not yet verified | 2026-12-31 13:24 | 2026-12-31 23:38 |  |
-| 1652 | Tests and startup | Low | Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0 | Open | 2026-12-31 20:56 |  |  |
-| 1653 | Tests and startup | Low | A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring | Open | 2026-12-31 20:56 |  |  |
-| 1654 | Tests and startup | Low | `ablecraft --screenshot` ends with exit code 0 when no picture was written | Open | 2026-12-31 20:56 |  |  |
-| 1655 | Tests and startup | Low | Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good | Open | 2026-12-31 20:56 |  |  |
-| 1656 | Tests and startup | Low | The random-edit fuzz tests a track deletion that the app never makes | Open | 2026-12-31 20:56 |  |  |
-| 1658 | Tests and startup | Low | Setting both golden variables records every device again, not only the ones named | Open | 2026-12-31 20:56 |  |  |
-| 1660 | Tests and startup | Low | The fuzz's `check` accepts a Set in which a track has the same id as Main | Open | 2026-12-31 20:56 |  |  |
-| 1661 | Tests and startup | Low | The stress report's table of edits counts edits that did nothing | Open | 2026-12-31 20:56 |  |  |
-| 1662 | Tests and startup | Low | On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected | Open | 2026-12-31 20:56 |  |  |
-| 1709 | Tests and startup | Low | The filter-burst test passes a filter that gives infinity or NaN even at rest | Open | 2026-12-31 20:42 |  |  |
+| 1652 | Tests and startup | Low | Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0 | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1653 | Tests and startup | Low | A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1654 | Tests and startup | Low | `ablecraft --screenshot` ends with exit code 0 when no picture was written | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1655 | Tests and startup | Low | Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1656 | Tests and startup | Low | The random-edit fuzz tests a track deletion that the app never makes | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1658 | Tests and startup | Low | Setting both golden variables records every device again, not only the ones named | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1660 | Tests and startup | Low | The fuzz's `check` accepts a Set in which a track has the same id as Main | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1661 | Tests and startup | Low | The stress report's table of edits counts edits that did nothing | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1662 | Tests and startup | Low | On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1709 | Tests and startup | Low | The filter-burst test passes a filter that gives infinity or NaN even at rest | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 04:13 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -418,22 +418,22 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 689 | Build and release | Medium | A Linux update can delete the program it has just installed when two paths name the same folder | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:05 |  |
 | 1187 | Build and release | Medium | Changing the install folder during a Windows update leaves the old AbleCraft behind for good | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 16:56 |  |
-| 1664 | Build and release | Medium | `sh install.sh --dir Apps` can install into the wrong place when the person's shell exports CDPATH. `cd "$2" && pwd` then searches CDPATH first and also prints the folder it found, so `bin_dir` holds two lines and may name another folder than the one `mkdir -p` just made | Open | 2026-12-31 21:03 |  |  |
+| 1664 | Build and release | Medium | `sh install.sh --dir Apps` can install into the wrong place when the person's shell exports CDPATH. `cd "$2" && pwd` then searches CDPATH first and also prints the folder it found, so `bin_dir` holds two lines and may name another folder than the one `mkdir -p` just made | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1657 | Build and release | Low | An incremental build can ship outdated licence texts in `--licences` and the About window | Open | 2026-12-31 20:56 |  |  |
-| 1671 | Build and release | Low | Saying No to the installer can still leave a new empty folder behind | Open | 2026-12-31 21:03 |  |  |
-| 1672 | Build and release | Low | `sh install.sh --dir FOLDER --remove` installs AbleCraft instead of removing it | Open | 2026-12-31 21:03 |  |  |
-| 1673 | Build and release | Low | With an XDG folder variable that isn't a whole path, the installer writes into the folder it was started from | Open | 2026-12-31 21:03 |  |  |
+| 1657 | Build and release | Low | An incremental build can ship outdated licence texts in `--licences` and the About window | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1671 | Build and release | Low | Saying No to the installer can still leave a new empty folder behind | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1672 | Build and release | Low | `sh install.sh --dir FOLDER --remove` installs AbleCraft instead of removing it | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1673 | Build and release | Low | With an XDG folder variable that isn't a whole path, the installer writes into the folder it was started from | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1675 | CI | Low | A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours | Open | 2026-12-31 21:03 |  |  |
-| 1676 | CI | Low | The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name | Open | 2026-12-31 21:03 |  |  |
+| 1675 | CI | Low | A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1676 | CI | Low | The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1590 | Files | Medium | A Live Sampler whose zones are split by its sample selector plays every one of those layers at once on each note | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
 | 1592 | Files | Medium | Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
@@ -461,23 +461,23 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1708 | Song model and editing | Low | Glue throws away the expression of the notes it joins on | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
 | 1710 | Song model and editing | Low | Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
 | 1711 | Song model and editing | Low | After a take lane is deleted, the next one can get a name that another lane on the track already has | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
-| 1651 | Code quality | Low | The Device Reference on GitHub is out of date, though its first lines say it always matches the program | Open | 2026-12-31 21:03 |  |  |
-| 1663 | Code quality | Low | A test's description stands over the wrong test | Open | 2026-12-31 20:56 |  |  |
-| 1677 | Code quality | Low | A leftover comment describes the wrong function and says the opposite of what the code does | Open | 2026-12-31 21:03 |  |  |
-| 1678 | Code quality | Low | The comment "GitHub issue bodies hold 65536 characters" sits behind the end of the `FIRST` lint list, where it makes no sense | Open | 2026-12-31 21:03 |  |  |
-| 1712 | Code quality | Low | A comment in the Feature Showcase describes a device that isn't there | Open | 2026-12-31 20:49 |  |  |
-| 1726 | Code quality | Low | The new hosts_any(song) (src/main.rs:372-379, one caller at :345) does what model::has_hosted(song) already does (src/model.rs:4765, through missing::uses_plugins, src/missing.rs:389): both ask whether any track, return or Main holds a hosted plug-in, inside racks and kit returns too | Open | 2026-12-31 21:12 |  |  |
-| 1727 | Code quality | Low | The same six-frame pointer gesture (move to a point, press, one move, an empty frame, release, an empty frame) is written out four times in new tests: src/arrange.rs:4127-4132, the local closure `flick` at src/arrange.rs:4205-4213, src/view_tests.rs:488-493, and as an event list at src/view_tests.rs:552-554. testui::Harness has drag() (src/testui.rs:136), but that moves in eight steps, so it can't stand in | Open | 2026-12-31 21:12 |  |  |
-| 1728 | Code quality | Low | a_new_patch_is_where_a_control_goes_back_to (src/playback_tests.rs:746-755) repeats the ten set-up lines of a_plug_ins_control_goes_back_to_its_own_value (src/playback_tests.rs:689-698) line for line: a steady(1) Set with quant 0, a stereo_utility turned into the stand-in plug-in, its first control at 0 picked, an envelope at 0.9 on it in slot 0, fix, Rt::new | Open | 2026-12-31 21:12 |  |  |
-| 1729 | Code quality | Low | The new a_changing_tempo_leaves_no_jump_in_an_audio_clip builds its tempo lane by hand (src/playback_tests.rs:934-939): a point maker `pt`, and `norm`, which finds a tempo's lane value by trying up to a million values. model::tempo_lane (src/model.rs:952, for tests) takes (beat, BPM, curve) and uses tempo_to_norm | Open | 2026-12-31 21:12 |  |  |
-| 1730 | Code quality | Low | The doc comment of the new test helper heard_at (src/convert.rs:521-523) says 'placed at `offset` for `len` beats or in a slot', but the function has no `len`: its parameters are c, offset, beats and of | Open | 2026-12-31 21:12 |  |  |
-| 1665 | Tools and check scripts | Medium | The Linux feature check can say "all checks passed" although an MCP call was refused | Open | 2026-12-31 21:03 |  |  |
-| 1666 | Tools and check scripts | Medium | The check's own `[level 0-3] [confirm 0/1]` arguments give a false FAIL for anything but level 3 with confirm 0 | Open | 2026-12-31 21:03 |  |  |
-| 1667 | Tools and check scripts | Low | The MCP check can end in a Python traceback instead of its verdict, losing the failures it already collected | Open | 2026-12-31 21:03 |  |  |
-| 1668 | Tools and check scripts | Low | A failed `initialize` is not counted as a failure | Open | 2026-12-31 21:03 |  |  |
-| 1669 | Tools and check scripts | Low | The script says it checks that the undo's answer is "Undone.", but it never does | Open | 2026-12-31 21:03 |  |  |
-| 1670 | Tools and check scripts | Low | A mistyped or failed step doesn't stop the run, although the header says "A step it doesn't know stops the run" | Open | 2026-12-31 21:03 |  |  |
-| 1674 | Tools and check scripts | Low | The Windows program check fails a good build when its folder's path has an apostrophe | Open | 2026-12-31 21:03 |  |  |
+| 1651 | Code quality | Low | The Device Reference on GitHub is out of date, though its first lines say it always matches the program | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1663 | Code quality | Low | A test's description stands over the wrong test | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
+| 1677 | Code quality | Low | A leftover comment describes the wrong function and says the opposite of what the code does | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1678 | Code quality | Low | The comment "GitHub issue bodies hold 65536 characters" sits behind the end of the `FIRST` lint list, where it makes no sense | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1712 | Code quality | Low | A comment in the Feature Showcase describes a device that isn't there | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 04:13 |  |
+| 1726 | Code quality | Low | The new hosts_any(song) (src/main.rs:372-379, one caller at :345) does what model::has_hosted(song) already does (src/model.rs:4765, through missing::uses_plugins, src/missing.rs:389): both ask whether any track, return or Main holds a hosted plug-in, inside racks and kit returns too | Fixed, not yet verified | 2026-12-31 21:12 | 2027-01-01 04:13 |  |
+| 1727 | Code quality | Low | The same six-frame pointer gesture (move to a point, press, one move, an empty frame, release, an empty frame) is written out four times in new tests: src/arrange.rs:4127-4132, the local closure `flick` at src/arrange.rs:4205-4213, src/view_tests.rs:488-493, and as an event list at src/view_tests.rs:552-554. testui::Harness has drag() (src/testui.rs:136), but that moves in eight steps, so it can't stand in | Fixed, not yet verified | 2026-12-31 21:12 | 2027-01-01 04:13 |  |
+| 1728 | Code quality | Low | a_new_patch_is_where_a_control_goes_back_to (src/playback_tests.rs:746-755) repeats the ten set-up lines of a_plug_ins_control_goes_back_to_its_own_value (src/playback_tests.rs:689-698) line for line: a steady(1) Set with quant 0, a stereo_utility turned into the stand-in plug-in, its first control at 0 picked, an envelope at 0.9 on it in slot 0, fix, Rt::new | Fixed, not yet verified | 2026-12-31 21:12 | 2027-01-01 04:13 |  |
+| 1729 | Code quality | Low | The new a_changing_tempo_leaves_no_jump_in_an_audio_clip builds its tempo lane by hand (src/playback_tests.rs:934-939): a point maker `pt`, and `norm`, which finds a tempo's lane value by trying up to a million values. model::tempo_lane (src/model.rs:952, for tests) takes (beat, BPM, curve) and uses tempo_to_norm | Fixed, not yet verified | 2026-12-31 21:12 | 2027-01-01 04:13 |  |
+| 1730 | Code quality | Low | The doc comment of the new test helper heard_at (src/convert.rs:521-523) says 'placed at `offset` for `len` beats or in a slot', but the function has no `len`: its parameters are c, offset, beats and of | Fixed, not yet verified | 2026-12-31 21:12 | 2027-01-01 04:13 |  |
+| 1665 | Tools and check scripts | Medium | The Linux feature check can say "all checks passed" although an MCP call was refused | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1666 | Tools and check scripts | Medium | The check's own `[level 0-3] [confirm 0/1]` arguments give a false FAIL for anything but level 3 with confirm 0 | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1667 | Tools and check scripts | Low | The MCP check can end in a Python traceback instead of its verdict, losing the failures it already collected | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1668 | Tools and check scripts | Low | A failed `initialize` is not counted as a failure | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1669 | Tools and check scripts | Low | The script says it checks that the undo's answer is "Undone.", but it never does | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1670 | Tools and check scripts | Low | A mistyped or failed step doesn't stop the run, although the header says "A step it doesn't know stops the run" | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
+| 1674 | Tools and check scripts | Low | The Windows program check fails a good build when its folder's path has an apostrophe | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 04:13 |  |
 
 ## Findings in full, by category
 

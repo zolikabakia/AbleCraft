@@ -7,7 +7,7 @@ A step is one of:
   "drag:x1,y1,x2,y2[,middle|right][,alt|ctrl|shift]", "wheel:x,y,dx,dy[,ctrl][,shift][,alt]",
   "hold:KEY" / "release" (a key held down, let go), "cmd:<command id>".
 With no steps only the window is pictured. A step it doesn't know stops the run.
-Pictures are saved as OUTDIR/<n>.png."""
+Pictures are saved as OUTDIR/<n>.png. Exit status 1 when a step or a picture failed."""
 import base64, os, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,12 +20,30 @@ home = tempfile.mkdtemp(prefix="ablecraft-popups-")
 token = os.urandom(32).hex()
 port = 47000 + os.getpid() % 900
 env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_CONTROL_TOKEN=token, ABLECRAFT_THEME=theme, ABLECRAFT_MULTI="1")
+# (what went wrong on the way: it was only printed, and the run ended well - #1670)
+failures = []
 if os.environ.get("CAPTURE_DEMO"):
     env["ABLECRAFT_DEMO"] = os.environ["CAPTURE_DEMO"]
 
 
 def call(method, params=None):
     return control_channel.call(port, token, method, params, timeout=20)
+
+
+def did(step, method, params):
+    """One step's call: said, and a failure when it wasn't carried out."""
+    r = call(method, params)
+    print(step, r.get("ok"), str(r.get("error") or "")[:200])
+    if not r.get("ok"):
+        failures.append(step)
+
+
+def held(step, extras, known):
+    """The words after a step's numbers, each one of `known`: an unknown one (a typo) stops the run."""
+    for extra in extras:
+        if extra not in known:
+            sys.exit(f"FAIL: {step}: a {step.split(':')[0]} step takes {', '.join(known)}, not {extra!r}")
+    return extras
 
 
 def shot(name):
@@ -38,10 +56,12 @@ def shot(name):
         print("saved", name)
     else:
         print("no picture:", str(r)[:300])
+        failures.append(f"no picture {name}")
 
 
 # CAPTURE_SET=path opens that Set first
-args = [exe] + ([os.environ["CAPTURE_SET"]] if os.environ.get("CAPTURE_SET") else []) + ["--control", str(port)]
+# (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
+args = ([sys.executable, exe] if exe.endswith(".py") else [exe]) + ([os.environ["CAPTURE_SET"]] if os.environ.get("CAPTURE_SET") else []) + ["--control", str(port)]
 app = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     if not (control_channel.wait_started(port, token, timeout=20) or {}).get("ok"):
@@ -55,19 +75,18 @@ try:
             parts = step[5:].split(",")
             x1, y1, x2, y2 = (float(v) for v in parts[:4])
             req = {"from": {"x": x1, "y": y1}, "to": {"x": x2, "y": y2}, "steps": 12}
-            for extra in parts[4:]:
+            for extra in held(step, parts[4:], ("middle", "right", "alt", "ctrl", "shift")):
                 if extra in ("middle", "right"):
                     req["button"] = extra
-                elif extra in ("alt", "ctrl", "shift"):
+                else:
                     req[extra] = True
-            print(step, call("ui.drag", req))
+            did(step, "ui.drag", req)
             time.sleep(1.0)
             shot(f"{n}.png")
             continue
         if step.startswith("hold:") or step == "release":
             # hold:KEY - a key held down (the computer keyboard plays notes); release lets go
-            r = call("ui.key", {"key": step[5:], "hold": True}) if step != "release" else call("ui.release", {})
-            print(step, r.get("ok"), str(r.get("error") or "")[:200])
+            did(step, *(("ui.key", {"key": step[5:], "hold": True}) if step != "release" else ("ui.release", {})))
             time.sleep(0.8)
             shot(f"{n}.png")
             continue
@@ -75,31 +94,29 @@ try:
             # wheel:x,y,dx,dy[,ctrl][,shift][,alt] - wheel notches over a point, with keys held
             parts = step[6:].split(",")
             req = {"x": float(parts[0]), "y": float(parts[1]), "dx": float(parts[2]), "dy": float(parts[3]), "unit": "lines"}
-            for extra in parts[4:]:
-                if extra not in ("ctrl", "shift", "alt"):
-                    sys.exit(f"FAIL: {step}: a wheel step takes ctrl, shift or alt, not {extra!r}")
+            for extra in held(step, parts[4:], ("ctrl", "shift", "alt")):
                 req[extra] = True
-            print(step, call("ui.wheel", req).get("ok"))
+            did(step, "ui.wheel", req)
             time.sleep(0.8)
             shot(f"{n}.png")
             continue
         if step.startswith("move:"):
             # move:x,y - the pointer rests there (the Info View and status line describe it)
             x, y = (float(v) for v in step[5:].split(","))
-            print(step, call("ui.move", {"x": x, "y": y}).get("ok"))
+            did(step, "ui.move", {"x": x, "y": y})
             time.sleep(0.8)
             shot(f"{n}.png")
             continue
         if step.startswith("cmd:"):
             # a catalogued command (a tool window, a dialog), pictured as it opens
-            print(step, call("app.command", {"id": step[4:]}).get("ok"))
+            did(step, "app.command", {"id": step[4:]})
             time.sleep(0.8)
             shot(f"{n}.png")
             continue
         if step.startswith("dbl:"):
             # dbl:x,y - a double-click that leaves things as they are
             x, y = (float(v) for v in step[4:].split(","))
-            print(step, call("ui.click", {"x": x, "y": y, "count": 2}).get("ok"))
+            did(step, "ui.click", {"x": x, "y": y, "count": 2})
             time.sleep(0.8)
             shot(f"{n}.png")
             continue
@@ -110,7 +127,7 @@ try:
         params = {"x": float(parts[0]), "y": float(parts[1])}
         if len(parts) > 2:
             params["button"] = parts[2]
-        print(step, call("ui.click", params).get("ok"))
+        did(step, "ui.click", params)
         time.sleep(0.6)
         shot(f"{n}.png")
         if keep:
@@ -129,3 +146,5 @@ finally:
     except Exception:
         pass
     shutil.rmtree(home, ignore_errors=True)
+if failures:
+    sys.exit("FAIL: " + "; ".join(failures))

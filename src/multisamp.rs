@@ -951,7 +951,7 @@ mod tests {
 
     #[test]
     fn keys_and_velocities_outside_every_zone_are_silent() {
-        let loud = |x: &[f32]| x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let loud = |x: &[f32]| crate::dsp_common::test_util::largest(x);
         assert!(loud(&play(&mut two_zones(), 40, 100)) < 1e-6, "below every zone");
         assert!(loud(&play(&mut two_zones(), 64, 120)) < 1e-6, "too hard for the soft-only zone");
         assert!(loud(&play(&mut two_zones(), 64, 80)) > 0.1, "soft enough");

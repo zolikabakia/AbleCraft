@@ -317,6 +317,17 @@ fn inline(s: &str) -> egui::RichText {
 mod tests {
     use super::*;
 
+    /// The Device Reference in the repository (docs/devices.md, which its README leads to) is the one the
+    /// program writes: it had fallen behind (#1651). Written again with `ablecraft --docs docs`.
+    #[test]
+    fn the_written_reference_matches_the_devices() {
+        // (a packed copy may leave it out)
+        let Some(written) = crate::test_dir::repo_text("docs/devices.md") else { return };
+        let now = device_reference();
+        let line = written.lines().zip(now.lines()).position(|(a, b)| a != b);
+        assert!(written == now, "docs/devices.md is out of date (from line {line:?}): run `ablecraft --docs docs`");
+    }
+
     #[test]
     fn the_manual_and_the_reference_are_complete() {
         assert!(CHAPTERS.iter().all(|c| c.text.len() > 200), "a chapter is nearly empty");

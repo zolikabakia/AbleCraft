@@ -2,7 +2,7 @@
 //! (`fx::create`): what Freeze holds, what a waveform's mix keeps, what comes after a silence, what
 //! a controller lets go.
 
-use crate::dsp_common::test_util::{part_at, rms};
+use crate::dsp_common::test_util::{largest, part_at, rms};
 use crate::model::Song;
 use soundcraft_dsp::{Plugin, SampleBuffer, SampleSource, Transport};
 use std::f32::consts::TAU;
@@ -135,7 +135,7 @@ fn a_frozen_echo_plays_the_same_every_time() {
         // let go: Wobble is back, and nothing jumped on the way
         p.set_param("freeze", 0.0);
         let y = &through(p.as_mut(), &[0.0; 4_800])[0];
-        let most = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        let most = largest(y.windows(2).map(|w| w[1] - w[0]));
         assert!(most < 0.8, "transition {transition}: a step of {most}");
         assert!(rms(&through(p.as_mut(), &vec![0.0; 48_000])[0][47_000..]) < 0.01, "transition {transition}: it dies away again");
     }
@@ -272,8 +272,6 @@ fn a_changed_response_makes_no_click() {
     use crate::convo::BLOCK;
     // (480 samples a wave)
     let hum = |at: usize| (0..BLOCK).map(|i| (TAU * 100.0 * ((at + i) % 480) as f32 / SR).sin() * 0.5).collect::<Vec<f32>>();
-    // (the bend of the sound from sample to sample: tiny for a hum, large at a jump)
-    let bend = |x: &[f32]| x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max);
     // (every case that jumps is named, not only the first)
     let mut wrong = vec![];
     for offline in [false, true] {
@@ -318,7 +316,7 @@ fn a_changed_response_makes_no_click() {
                     0..30 => {}
                     30..35 => steady = steady.max(b),
                     _ if came.is_none_or(|c| k < c + 50) => after = after.max(b),
-                    _ => same = y.iter().zip(&z).map(|(a, b)| (a - b).abs()).fold(same, f32::max),
+                    _ => same = same.max(largest(y.iter().zip(&z).map(|(a, b)| a - b))),
                 }
             }
             let what = format!("{id} {from} to {to}, in a render: {offline}");
@@ -337,6 +335,11 @@ fn a_changed_response_makes_no_click() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// How sharply `x` bends at most, from sample to sample: tiny for a hum, large at a jump.
+fn bend(x: &[f32]) -> f32 {
+    largest(x.windows(3).map(|w| w[2] - 2.0 * w[1] + w[0]))
+}
+
 /// The loudest sound `p` makes of a click of `level` at `sr` after the engine would have put it to rest
 /// (it was silent for as long as the engine waits; 0: all of its sound came out).
 fn lost(p: &mut dyn Plugin, sr: f32, level: f32) -> f32 {
@@ -353,8 +356,9 @@ fn lost(p: &mut dyn Plugin, sr: f32, level: f32) -> f32 {
         if k == 0 {
             continue;
         }
-        let peak = io.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
-        if quiet >= waits {
+        let peak = largest(io.iter().flatten());
+        // (broken sound is not a silence)
+        if quiet >= waits || !peak.is_finite() {
             most = most.max(peak);
         } else if peak < 1e-6 {
             quiet += 64;
@@ -716,7 +720,7 @@ fn a_filter_thrown_over_octaves_never_bursts() {
             if thrown {
                 p.set_param("freq", if k % 2 == 0 { 26.0 } else { 19_900.0 });
             }
-            most = through(p.as_mut(), part).iter().flatten().fold(most, |m, v| m.max(v.abs()));
+            most = most.max(largest(through(p.as_mut(), part).iter().flatten()));
         }
         // (a filter resting on the tone gives half of its Q, twice through half of Q times Q)
         let q = crate::fx::res_to_q(res).max(1.0);
@@ -775,7 +779,7 @@ fn the_filter_types_sound_as_they_did() {
                             }
                             _ => f[0].process_sample(*x) + 0.7 * f[1].process_sample(*x),
                         };
-                        (worst, loud) = (worst.max((want - y).abs()), loud.max(want.abs()));
+                        (worst, loud) = (worst.max(largest([want - y])), loud.max(want.abs()));
                     }
                 }
                 assert!(loud > 0.01, "something passes");
@@ -802,7 +806,7 @@ fn a_look_ahead_limiter_comes_down_without_a_click() {
         assert!(late > 100);
         let ceiling = 10f32.powf(-0.3 / 20.0);
         // (sin's own largest step here is 0.007)
-        let step = (20_000..24_000 + late - 1).map(|i| (y[i + 1] - y[i]).abs()).fold(0.0, f32::max);
+        let step = largest((20_000..24_000 + late - 1).map(|i| y[i + 1] - y[i]));
         assert!(step < 0.02, "before the hit at {sr}: a step of {step}");
         // the whole hit by its gain, not cut off at the ceiling
         let gain = |i: usize| y[i + late] / x[i];
@@ -810,7 +814,7 @@ fn a_look_ahead_limiter_comes_down_without_a_click() {
         for i in 24_000..24_300 {
             assert!(y[i + late] <= ceiling + 1e-5 && gain(i) <= ceiling / x[i] + 1e-4, "sample {i} at {sr}");
         }
-        let jump = (24_000..24_299).map(|i| (gain(i + 1) - gain(i)).abs()).fold(0.0, f32::max);
+        let jump = largest((24_000..24_299).map(|i| gain(i + 1) - gain(i)));
         assert!(jump < 0.01 && gain(24_000) < ceiling / x[24_000] + 1e-4 && peak > 1.6, "the gain is steady through the hit: {jump}");
     }
     // Lookahead off: as before, at once
@@ -868,7 +872,7 @@ fn a_delay_turned_while_it_sounds_doesnt_crackle() {
     ];
     let x = tone(200.0, 96_000);
     // how sharply a sound bends, for how loud it is: a click is a jump, a tone's bends are small
-    let sharp = |y: &[f32]| y.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max) / y.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let sharp = |y: &[f32]| bend(y) / largest(y);
     for (kind, set, id, from, to) in ways {
         let play = |moves: bool| {
             let mut p = device(kind, SR, set);
@@ -1056,7 +1060,11 @@ fn a_ringing_hit_is_not_cut_by_a_turned_decay() {
 #[test]
 fn a_moving_comb_does_not_crackle() {
     let x = tone(200.0, 96_000);
-    let peak = |y: &[f32]| y[24_000..].iter().fold(0f32, |m, v| m.max(v.abs()));
+    let peak = |y: &[f32]| {
+        let peak = largest(&y[24_000..]);
+        assert!(peak.is_finite(), "broken sound");
+        peak
+    };
     let set = [("type", 6.0), ("res", 80.0), ("freq", 400.0), ("env", 0.0), ("lfo_rate", 2.0)];
     // turned an octave or two, either way: how sharply it bends just then
     for (from, to) in [(100.0, 400.0), (400.0, 150.0)] {
@@ -1066,7 +1074,7 @@ fn a_moving_comb_does_not_crackle() {
         let mut y = through(p.as_mut(), &x[..48_030])[0].clone();
         p.set_param("freq", to);
         y.extend(&through(p.as_mut(), &x[48_030..])[0]);
-        let sharp = y[48_000..48_200].windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max) / peak(&y);
+        let sharp = bend(&y[48_000..48_200]) / peak(&y);
         assert!(sharp < 0.08, "{from} to {to} Hz: a bend of {sharp}");
     }
     // swept: what is above 2.5 kHz, where the tone and the slow sweep have next to nothing
@@ -1177,7 +1185,7 @@ fn pump_comes_down_without_a_tick() {
     }
     let (low, high) = y.iter().fold((9f32, 0f32), |(l, h), v| (l.min(*v), h.max(*v)));
     assert!(low < 0.25 && high > 0.99, "from {high} to {low}");
-    let most = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    let most = largest(y.windows(2).map(|w| w[1] - w[0]));
     assert!(most < 0.02, "a step of {most}");
     // (down within 2.5 ms of where it turns)
     let top = y.windows(2).position(|w| w[1] < w[0] - 1e-3).unwrap();

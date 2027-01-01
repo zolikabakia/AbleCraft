@@ -932,7 +932,7 @@ mod offset_tests {
             out.extend_from_slice(&io[0]);
         }
         let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        let step = out.windows(2).skip(1).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        let step = crate::dsp_common::test_util::largest(out.windows(2).skip(1).map(|w| w[1] - w[0]));
         assert!(peak > 0.01 && step < 0.2 * peak, "largest step {step} of a peak {peak}");
     }
 }

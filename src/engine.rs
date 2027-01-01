@@ -13212,7 +13212,7 @@ mod render_track_tests {
             let mut s = song.clone();
             change(&mut s);
             let (got, _) = super::render_track(&s, ti, sr).unwrap();
-            let diff = plain.iter().zip(&got).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+            let diff = crate::engine::worst_difference(&plain, &got);
             assert!(got.len() == plain.len() && diff < 1e-5, "{what}: {diff}");
         };
         same("crossfader", &|s| s.tracks[ti].xfade = 1);

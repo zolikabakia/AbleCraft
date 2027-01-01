@@ -1,5 +1,6 @@
-"""Tests tools/mcp-check.py itself, without AbleCraft: runs it against a stand-in for AbleCraft (this
-file, with MCP_FAKE_MODE set) that behaves as asked, and checks the verdict.
+"""Tests tools/mcp-check.py itself, and its neighbours mcp-batch-undo-check.py and
+capture-popups.py, without AbleCraft: runs each against a stand-in for AbleCraft (this file, with
+MCP_FAKE_MODE set) that behaves as asked, and checks the verdict.
     python tools/mcp-check-test.py
 - "right": everything as AbleCraft does it - the check must PASS;
 - "carries_out": the save outside the MCP folder and file.quit are carried out instead of
@@ -11,9 +12,15 @@ file, with MCP_FAKE_MODE set) that behaves as asked, and checks the verdict.
 - "woken_by_assistant": another assistant's playback ends the wait (what #826 ruled out) - the
   check must FAIL (#993);
 - "never_wakes": the person's playback, through the control channel, doesn't end the wait - the
-  check must FAIL (#993).
+  check must FAIL (#993);
+- "stays_open": the bridge goes on after its input ends, "dies": it ends between two calls - the
+  check must name that and what had failed before (#1667);
+- "no_init": `initialize` is refused - the check must FAIL (#1668);
+- a level after the program is refused (#1666);
+- "undo_...": the batch's undo answers as it must, with other words, or not at all (#1669);
+- "popups...": every step carried out, a click refused, no picture, and a misspelt word (#1670).
 Exit status 0 when every case gives the verdict it must."""
-import concurrent.futures, json, os, subprocess, sys, time
+import concurrent.futures, json, os, subprocess, sys, tempfile, time
 
 MODE = os.environ.get("MCP_FAKE_MODE")
 
@@ -35,7 +42,12 @@ def fake_control(port, home):
             req = json.loads(f.readline())
             if req.get("method") == "app.command":
                 open(os.path.join(home, "person_played"), "w").close()
-            f.write(b'{"id": 1, "ok": true, "result": null}\n')
+            reply = {"id": 1, "ok": True, "result": None}
+            if req.get("method") == "ui.screenshot" and MODE != "popups_no_picture":
+                reply["result"] = {"base64": "cG5n"}
+            if req.get("method") == "ui.click" and MODE == "popups_refused":
+                reply = {"id": 1, "ok": False, "error": "nothing there"}
+            f.write(json.dumps(reply).encode() + b"\n")
             f.flush()
 
     def serve():
@@ -62,6 +74,28 @@ def fake_wait(i, args, home):
     answer(i, text("Nothing changed while waiting.", structured={"what": "Nothing changed while waiting.", "changed": False}))
 
 
+def fake_http(port):
+    """AbleCraft's MCP over HTTP, as far as mcp-batch-undo-check.py goes."""
+    import http.server
+
+    class One(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            words = {3: "Tempo 140", 4: "Undid something" if MODE == "undo_other_words" else "Undone.", 5: '{"tempo": 100}'}
+            one = lambda m: {"jsonrpc": "2.0", "id": m["id"], "result": text(words.get(m["id"], "ok"))}
+            out = [one(m) for m in body if not (m["id"] == 4 and MODE == "undo_left_out")] if isinstance(body, list) else one(body)
+            data = json.dumps(out).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    http.server.ThreadingHTTPServer(("127.0.0.1", port), One).serve_forever()
+
+
 def fake_app():
     """AbleCraft itself: its MCP server's port open (from config.toml in its home) and its control
     channel, until killed."""
@@ -69,11 +103,16 @@ def fake_app():
     home = os.environ["ABLECRAFT_HOME"]
     if "--control" in sys.argv:
         fake_control(int(sys.argv[sys.argv.index("--control") + 1]), home)
+    # (pictures ask for no MCP; the one waiting is ended by the check)
+    while MODE.startswith("popups"):
+        time.sleep(60)
     port = None
     with open(os.path.join(home, "config.toml")) as f:
         for line in f:
             if line.startswith("mcp_port"):
                 port = int(line.split("=")[1])
+    if MODE.startswith("undo"):
+        fake_http(port)
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(("127.0.0.1", port))
@@ -108,7 +147,10 @@ def fake_bridge(waiter):
         i, m, p = msg.get("id"), msg.get("method"), msg.get("params") or {}
         if i is None:
             continue
-        if m == "initialize":
+        if m == "initialize" and MODE == "no_init":
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": i, "error": {"code": -32602, "message": "another protocol"}}) + "\n")
+            sys.stdout.flush()
+        elif m == "initialize":
             answer(i, {"protocolVersion": "2025-06-18", "serverInfo": {"name": "fake", "version": "0"}, "capabilities": {}})
         elif m == "tools/list":
             answer(i, {"tools": [{"name": "set_info"}]})
@@ -116,6 +158,12 @@ def fake_bridge(waiter):
             name, args = p.get("name"), p.get("arguments") or {}
             if name == "load_demo" and MODE == "stops_answering":
                 time.sleep(3600)
+            # (something wrong before the bridge dies, or stays: it must be named too)
+            if name == "add_track" and MODE in ("dies", "stays_open"):
+                answer(i, text("no such sound", error=True))
+                continue
+            if name == "load_demo" and MODE == "dies":
+                return
             if name == "wait_for_change":
                 fake_wait(i, args, home)
             elif name == "transport" and args.get("action") == "play":
@@ -145,6 +193,8 @@ def fake_bridge(waiter):
         else:
             sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "no such method"}}) + "\n")
             sys.stdout.flush()
+    if MODE == "stays_open":
+        time.sleep(3600)
 
 
 if MODE:
@@ -156,33 +206,43 @@ if MODE:
         fake_app()
     sys.exit(0)
 
-check = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp-check.py")
+tools = os.path.dirname(os.path.abspath(__file__))
 me = os.path.abspath(__file__)
+# (mode, exit status, words of the verdict, and for the neighbours the script and what it is given)
 cases = [("right", 0, ["PASS"]), ("carries_out", 1, ["FAIL", "file.quit", "save_set ../escape"]), ("never_answers", 1, ["FAIL", "wait_for_change"]),
          ("stops_answering", 1, ["FAIL", "no answer to tools/call load_demo"]),
-         ("woken_by_assistant", 1, ["FAIL", "another assistant"]), ("never_wakes", 1, ["FAIL", "the person's playback"])]
+         ("woken_by_assistant", 1, ["FAIL", "another assistant"]), ("never_wakes", 1, ["FAIL", "the person's playback"]),
+         ("stays_open", 1, ["FAIL", "add_track", "the bridge didn't end"]), ("dies", 1, ["FAIL", "the bridge closed", "load_demo", "add_track"]),
+         ("no_init", 1, ["FAIL", "initialize"]), ("right", 1, ["usage"], "mcp-check.py", ["0"]),
+         ("undo_right", 0, ["PASS"], "mcp-batch-undo-check.py", []), ("undo_other_words", 1, ["FAIL", "Undid something"], "mcp-batch-undo-check.py", []),
+         ("undo_left_out", 1, ["FAIL", "not to 3 and 4"], "mcp-batch-undo-check.py", []),
+         ("popups", 0, [], "capture-popups.py", ["Dark", "OUT", "10,10", "drag:1,1,2,2,ctrl", "wheel:1,1,0,1,shift", "move:1,1", "cmd:help.about", "dbl:1,1", "hold:A", "release"]),
+         ("popups_refused", 1, ["FAIL", "10,10"], "capture-popups.py", ["Dark", "OUT", "10,10", "move:1,1"]),
+         ("popups_no_picture", 1, ["FAIL", "no picture 0.png"], "capture-popups.py", ["Dark", "OUT"]),
+         ("popups", 1, ["FAIL", "crtl"], "capture-popups.py", ["Dark", "OUT", "drag:1,1,2,2,crtl"])]
 
 
 def verdict(case):
     """Runs the check for one case: what is wrong with its verdict, or nothing."""
-    mode, status, words = case
+    mode, status, words, script, args = case if len(case) == 5 else (*case, "mcp-check.py", [])
     t0 = time.time()
     # (the stand-in answers at once: 8 s is plenty; only "stops_answering" waits it out)
     env = dict(os.environ, MCP_FAKE_MODE=mode, MCP_CHECK_WAIT="8")
     try:
-        r = subprocess.run([sys.executable, check, me], env=env, capture_output=True, text=True, timeout=150)
+        with tempfile.TemporaryDirectory(prefix="ablecraft-check-test-") as out:
+            r = subprocess.run([sys.executable, os.path.join(tools, script), me] + [out if a == "OUT" else a for a in args], env=env, capture_output=True, text=True, timeout=150)
     except subprocess.TimeoutExpired:
         return f"{mode}: the check never ended (150 s)"
     # (the verdict: the check's last line, or the one it left with - sys.exit - on the error output)
     said = [x.strip().splitlines()[-1] for x in (r.stdout, r.stderr) if x.strip()]
-    last = next((x for x in said if x.startswith(("PASS", "FAIL"))), "no verdict")
+    last = next((x for x in said if x.startswith(("PASS", "FAIL", "usage"))), "no verdict")
     print(f"{mode}: exit {r.returncode} after {time.time() - t0:.0f} s: {last}")
     if r.returncode != status or not all(w in last for w in words):
         return f"{mode}: exit {r.returncode}, '{last}' (expected exit {status} naming {words})"
 
 
 # (side by side: each has a home and ports of its own, by its process id)
-with concurrent.futures.ThreadPoolExecutor(3) as pool:
+with concurrent.futures.ThreadPoolExecutor(8) as pool:
     bad = [b for b in pool.map(verdict, cases) if b]
 print("FAIL: " + "; ".join(bad) if bad else "PASS")
 sys.exit(1 if bad else 0)

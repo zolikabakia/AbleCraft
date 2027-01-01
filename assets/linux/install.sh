@@ -9,15 +9,22 @@
 # update asks before replacing it (or reinstalling or going back to an older one), and the program
 # goes where it went last time unless --dir says otherwise (#342).
 set -e
+# (set by the person for their own shell, it makes `cd` look elsewhere first and print where it
+# went: folders were found twice over, or in another place - #1664)
+unset CDPATH
 
 here="$(cd "$(dirname "$0")" && pwd)"
 # (the source folder keeps this script in assets/linux; the download keeps it at its top)
 [ -f "$here/assets/linux/ablecraft.desktop" ] || here="$(cd "$here/../.." && pwd)"
-apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-icons_dir="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
-mime_dir="${XDG_DATA_HOME:-$HOME/.local/share}/mime"
+# (an XDG folder has to be a whole path: one that isn't is passed over, as the standard says and the
+# program does - it put the menu entry inside the download's folder - #1673)
+case "$XDG_DATA_HOME" in /*) data_dir="$XDG_DATA_HOME" ;; *) data_dir="$HOME/.local/share" ;; esac
+case "$XDG_CONFIG_HOME" in /*) config_dir="$XDG_CONFIG_HOME" ;; *) config_dir="$HOME/.config" ;; esac
+apps_dir="$data_dir/applications"
+icons_dir="$data_dir/icons/hicolor"
+mime_dir="$data_dir/mime"
 # where the last install went and which version it was
-state="${XDG_CONFIG_HOME:-$HOME/.config}/AbleCraft/install.conf"
+state="$config_dir/AbleCraft/install.conf"
 
 refresh() {
     # (the icon cache only brought up to date when there is one: written fresh, GTK would trust
@@ -74,14 +81,19 @@ ask() {
 }
 
 # (an option it doesn't know - a typo, --uninstall, -h, --dir=FOLDER - is refused, not taken
-# for a plain install - #633)
+# for a plain install - #633 - and so is anything after what it knows: `--dir FOLDER --remove`
+# installed - #1672)
+unknown=""
 case "$1" in
-    "" | --remove | --dir) ;;
-    *)
-        echo "Unknown option: $1" >&2
-        echo "Usage: sh install.sh [--dir FOLDER | --remove]" >&2
-        exit 1 ;;
+    "" | --remove) [ $# -le 1 ] || unknown="$2" ;;
+    --dir) [ $# -le 2 ] || unknown="$3" ;;
+    *) unknown="$1" ;;
 esac
+if [ -n "$unknown" ]; then
+    echo "Unknown option: $unknown" >&2
+    echo "Usage: sh install.sh [--dir FOLDER | --remove]" >&2
+    exit 1
+fi
 
 if [ "$1" = "--remove" ]; then
     program="${old_dir:-$HOME/.local/bin}/ablecraft"
@@ -100,8 +112,13 @@ fi
 bin_dir="${old_dir:-$HOME/.local/bin}"
 if [ "$1" = "--dir" ]; then
     [ -n "$2" ] || { echo "--dir needs a folder" >&2; exit 1; }
-    mkdir -p "$2"
-    bin_dir="$(cd "$2" && pwd)"
+    # (its whole path; the folder itself is made once everything is checked and the person has said
+    # yes: a No left it behind, empty - #1671)
+    case "$2" in
+        /*) bin_dir="$2" ;;
+        *) bin_dir="$(pwd)/$2" ;;
+    esac
+    [ ! -d "$bin_dir" ] || bin_dir="$(cd "$bin_dir" && pwd)"
 fi
 # (the menu entry names the program in quotes, as the desktop-entry rules ask - a space in the
 # folder's path broke it; the four characters those quotes can't hold plainly are refused
@@ -154,6 +171,7 @@ if [ -n "$old_version" ] && [ -n "$version" ]; then
 fi
 
 mkdir -p "$bin_dir"
+bin_dir="$(cd "$bin_dir" && pwd)"
 # (a running copy keeps the old file open: it is replaced, not written over)
 cp "$binary" "$bin_dir/ablecraft.new"
 mv -f "$bin_dir/ablecraft.new" "$bin_dir/ablecraft"

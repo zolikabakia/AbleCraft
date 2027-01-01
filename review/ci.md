@@ -52,19 +52,23 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
 
-### - [ ] 1675. A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours (Low)
+### - [x] 1675. A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. Every job of both workflows has `timeout-minutes`: 90 for the builds, 120 for the tests, 60 for the review, 30 for the release, 10 for closing a list.
+- **To verify:** `packaging_tests::every_job_has_a_time_limit`
 
 `.github/workflows/build.yml:164`: None of build.yml's jobs sets `timeout-minutes`, while the same tests in review.yml stop after 60 minutes; review.yml's `review` job has none either. Example: A test deadlocks only on macos-15-intel. The `tests` job runs for 6 hours before GitHub ends it. The `release` job needs it, so that commit's failure is only known, and its runner only freed, hours later.
 
 **Fix:** Give each job a `timeout-minutes` somewhat above its normal time.
 
-### - [ ] 1676. The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name (Low)
+### - [x] 1676. The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 04:13 UTC. The branch goes through `quote()` in both links.
+- **To verify:** `packaging_tests::a_clippy_that_failed_outside_the_code_is_not_called_clean` (its last part: branch `fix/#1400 100%`)
 
 `.github/review-report.py:105`: The file name goes through `quote()`, but the branch is put into the address as it is. review.yml does escape `%` and `#` for the same names. Example: A push to the branch `fix/#1400` writes links such as `https://github.com/<repo>/blob/fix/#1400/FIXED.md`. The browser takes everything after `#` as an anchor, so both links in that branch's issue lead to a page that isn't there.
 

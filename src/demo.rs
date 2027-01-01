@@ -111,7 +111,7 @@ pub fn showcase_song(samples: &Path) -> Song {
             t.arrangement.push(place(&c, 32.0, 24.0));
         }
 
-    // 6 Rhodes: Electric Piano chords, strummed, with a Chord effect adding a fifth on top
+    // 6 Rhodes: Electric Piano chords, strummed (Strum), through a Chorus
     let ri = s.add_track(TrackKind::Midi, s.tracks.len());
     let strum = s.device("midi_strum").map(|mut d| {
         d.set("spread", 35.0);

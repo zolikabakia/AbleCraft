@@ -297,6 +297,16 @@ fn an_older_sets_frozen_midi_track_is_not_monitored() {
     assert_eq!((app.song.tracks[0].kind, app.song.tracks[0].monitor), (TrackKind::Midi, 0), "{}", app.status);
 }
 
+/// A file that goes when the test is done with it, or fails: a render of a Set that was never saved goes
+/// into the folder every run of the tests shares, and three stayed there each time (#1655).
+struct Gone(String);
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Quitting leaves every render of this run while a Set file written in it can't be read (on a stick
 /// pulled out): it may use them (#1554). With all of them there, only what none uses goes.
 #[test]
@@ -311,19 +321,19 @@ fn a_set_that_cant_be_read_keeps_the_renders() {
         app.write_set(&dir.join("Here.ablecraft")).unwrap();
         run(&mut app, "edit.freeze_track");
         app.finish_edit();
-        let render = app.song.tracks[1].arrangement[0].clip.audio.as_ref().unwrap().path.clone();
+        let render = Gone(app.song.tracks[1].arrangement[0].clip.audio.as_ref().unwrap().path.clone());
         app.write_set(&stick.join("Set.ablecraft")).unwrap();
         // (and a render nothing uses)
         run(&mut app, "edit.freeze_track");
         run(&mut app, "edit.freeze_track");
-        let spare = app.song.tracks[1].arrangement[0].clip.audio.as_ref().unwrap().path.clone();
-        assert_ne!(render, spare);
+        let spare = Gone(app.song.tracks[1].arrangement[0].clip.audio.as_ref().unwrap().path.clone());
+        assert_ne!(render.0, spare.0);
         app.new_set();
         if pulled {
             std::fs::rename(&stick, dir.join("away")).unwrap();
         }
         assert_eq!(app.sweep_renders(), usize::from(!pulled));
         let there = |p: &str| std::path::Path::new(p).is_file();
-        assert_eq!((there(&render), there(&spare)), (true, pulled), "pulled out {pulled}");
+        assert_eq!((there(&render.0), there(&spare.0)), (true, pulled), "pulled out {pulled}");
     }
 }

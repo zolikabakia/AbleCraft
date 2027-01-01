@@ -32,11 +32,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
-- #1657 (Low): An incremental build can ship outdated licence texts in `--licences` and the About window
-- #1664 (Medium): `sh install.sh --dir Apps` can install into the wrong place when the person's shell exports CDPATH. `cd "$2" && pwd` then searches CDPATH first and also prints the folder it found, so `bin_dir` holds two lines and may name another folder than the one `mkdir -p` just made
-- #1671 (Low): Saying No to the installer can still leave a new empty folder behind
-- #1672 (Low): `sh install.sh --dir FOLDER --remove` installs AbleCraft instead of removing it
-- #1673 (Low): With an XDG folder variable that isn't a whole path, the installer writes into the folder it was started from
+- #1657 (Low - fixed, not yet verified): An incremental build can ship outdated licence texts in `--licences` and the About window
+- #1664 (Medium - fixed, not yet verified): `sh install.sh --dir Apps` can install into the wrong place when the person's shell exports CDPATH. `cd "$2" && pwd` then searches CDPATH first and also prints the folder it found, so `bin_dir` holds two lines and may name another folder than the one `mkdir -p` just made
+- #1671 (Low - fixed, not yet verified): Saying No to the installer can still leave a new empty folder behind
+- #1672 (Low - fixed, not yet verified): `sh install.sh --dir FOLDER --remove` installs AbleCraft instead of removing it
+- #1673 (Low - fixed, not yet verified): With an XDG folder variable that isn't a whole path, the installer writes into the folder it was started from
 
 ## 46. Imported and collected files (1 High)
 
@@ -131,29 +131,29 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
-- #1675 (Low): A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours
-- #1676 (Low): The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name
+- #1675 (Low - fixed, not yet verified): A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours
+- #1676 (Low - fixed, not yet verified): The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name
 
 ## 88. Checks that measure or pass on nothing (2 Medium, 14 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
 - #1579 (Low - fixed, not yet verified): No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass
-- #1652 (Low): Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0
-- #1653 (Low): A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring
-- #1655 (Low): Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good
-- #1656 (Low): The random-edit fuzz tests a track deletion that the app never makes
-- #1658 (Low): Setting both golden variables records every device again, not only the ones named
-- #1660 (Low): The fuzz's `check` accepts a Set in which a track has the same id as Main
-- #1661 (Low): The stress report's table of edits counts edits that did nothing
-- #1665 (Medium): The Linux feature check can say "all checks passed" although an MCP call was refused
-- #1666 (Medium): The check's own `[level 0-3] [confirm 0/1]` arguments give a false FAIL for anything but level 3 with confirm 0
-- #1667 (Low): The MCP check can end in a Python traceback instead of its verdict, losing the failures it already collected
-- #1668 (Low): A failed `initialize` is not counted as a failure
-- #1669 (Low): The script says it checks that the undo's answer is "Undone.", but it never does
-- #1670 (Low): A mistyped or failed step doesn't stop the run, although the header says "A step it doesn't know stops the run"
-- #1674 (Low): The Windows program check fails a good build when its folder's path has an apostrophe
-- #1709 (Low): The filter-burst test passes a filter that gives infinity or NaN even at rest
+- #1652 (Low - fixed, not yet verified): Several sound tests pass when a device puts out NaN, because `f32::max` drops NaN and the largest value or difference stays 0
+- #1653 (Low - fixed, not yet verified): A `--stress`, `--profile` or `--bench` run can lose its whole report after many minutes of measuring
+- #1655 (Low - fixed, not yet verified): Every run of the test suite leaves three Freeze recordings of about 2 MB each on the disk for good
+- #1656 (Low - fixed, not yet verified): The random-edit fuzz tests a track deletion that the app never makes
+- #1658 (Low - fixed, not yet verified): Setting both golden variables records every device again, not only the ones named
+- #1660 (Low - fixed, not yet verified): The fuzz's `check` accepts a Set in which a track has the same id as Main
+- #1661 (Low - fixed, not yet verified): The stress report's table of edits counts edits that did nothing
+- #1665 (Medium - fixed, not yet verified): The Linux feature check can say "all checks passed" although an MCP call was refused
+- #1666 (Medium - fixed, not yet verified): The check's own `[level 0-3] [confirm 0/1]` arguments give a false FAIL for anything but level 3 with confirm 0
+- #1667 (Low - fixed, not yet verified): The MCP check can end in a Python traceback instead of its verdict, losing the failures it already collected
+- #1668 (Low - fixed, not yet verified): A failed `initialize` is not counted as a failure
+- #1669 (Low - fixed, not yet verified): The script says it checks that the undo's answer is "Undone.", but it never does
+- #1670 (Low - fixed, not yet verified): A mistyped or failed step doesn't stop the run, although the header says "A step it doesn't know stops the run"
+- #1674 (Low - fixed, not yet verified): The Windows program check fails a good build when its folder's path has an apostrophe
+- #1709 (Low - fixed, not yet verified): The filter-burst test passes a filter that gives infinity or NaN even at rest
 
 ## 101. Track Delay (1 Medium)
 
@@ -239,8 +239,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
 - #1591 (Medium - fixed, not yet verified): `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain
-- #1654 (Low): `ablecraft --screenshot` ends with exit code 0 when no picture was written
-- #1662 (Low): On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected
+- #1654 (Low - fixed, not yet verified): `ablecraft --screenshot` ends with exit code 0 when no picture was written
+- #1662 (Low - fixed, not yet verified): On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected
 
 ## 79. Files keep everything and say what is missing (3 Medium, 9 Low)
 
@@ -399,16 +399,16 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
-- #1651 (Low): The Device Reference on GitHub is out of date, though its first lines say it always matches the program
-- #1663 (Low): A test's description stands over the wrong test
-- #1677 (Low): A leftover comment describes the wrong function and says the opposite of what the code does
-- #1678 (Low): The comment "GitHub issue bodies hold 65536 characters" sits behind the end of the `FIRST` lint list, where it makes no sense
-- #1712 (Low): A comment in the Feature Showcase describes a device that isn't there
-- #1726 (Low): The new hosts_any(song) (src/main.rs:372-379, one caller at :345) does what model::has_hosted(song) already does (src/model.rs:4765, through missing::uses_plugins, src/missing.rs:389): both ask whether any track, return or Main holds a hosted plug-in, inside racks and kit returns too
-- #1727 (Low): The same six-frame pointer gesture (move to a point, press, one move, an empty frame, release, an empty frame) is written out four times in new tests: src/arrange.rs:4127-4132, the local closure `flick` at src/arrange.rs:4205-4213, src/view_tests.rs:488-493, and as an event list at src/view_tests.rs:552-554. testui::Harness has drag() (src/testui.rs:136), but that moves in eight steps, so it can't stand in
-- #1728 (Low): a_new_patch_is_where_a_control_goes_back_to (src/playback_tests.rs:746-755) repeats the ten set-up lines of a_plug_ins_control_goes_back_to_its_own_value (src/playback_tests.rs:689-698) line for line: a steady(1) Set with quant 0, a stereo_utility turned into the stand-in plug-in, its first control at 0 picked, an envelope at 0.9 on it in slot 0, fix, Rt::new
-- #1729 (Low): The new a_changing_tempo_leaves_no_jump_in_an_audio_clip builds its tempo lane by hand (src/playback_tests.rs:934-939): a point maker `pt`, and `norm`, which finds a tempo's lane value by trying up to a million values. model::tempo_lane (src/model.rs:952, for tests) takes (beat, BPM, curve) and uses tempo_to_norm
-- #1730 (Low): The doc comment of the new test helper heard_at (src/convert.rs:521-523) says 'placed at `offset` for `len` beats or in a slot', but the function has no `len`: its parameters are c, offset, beats and of
+- #1651 (Low - fixed, not yet verified): The Device Reference on GitHub is out of date, though its first lines say it always matches the program
+- #1663 (Low - fixed, not yet verified): A test's description stands over the wrong test
+- #1677 (Low - fixed, not yet verified): A leftover comment describes the wrong function and says the opposite of what the code does
+- #1678 (Low - fixed, not yet verified): The comment "GitHub issue bodies hold 65536 characters" sits behind the end of the `FIRST` lint list, where it makes no sense
+- #1712 (Low - fixed, not yet verified): A comment in the Feature Showcase describes a device that isn't there
+- #1726 (Low - fixed, not yet verified): The new hosts_any(song) (src/main.rs:372-379, one caller at :345) does what model::has_hosted(song) already does (src/model.rs:4765, through missing::uses_plugins, src/missing.rs:389): both ask whether any track, return or Main holds a hosted plug-in, inside racks and kit returns too
+- #1727 (Low - fixed, not yet verified): The same six-frame pointer gesture (move to a point, press, one move, an empty frame, release, an empty frame) is written out four times in new tests: src/arrange.rs:4127-4132, the local closure `flick` at src/arrange.rs:4205-4213, src/view_tests.rs:488-493, and as an event list at src/view_tests.rs:552-554. testui::Harness has drag() (src/testui.rs:136), but that moves in eight steps, so it can't stand in
+- #1728 (Low - fixed, not yet verified): a_new_patch_is_where_a_control_goes_back_to (src/playback_tests.rs:746-755) repeats the ten set-up lines of a_plug_ins_control_goes_back_to_its_own_value (src/playback_tests.rs:689-698) line for line: a steady(1) Set with quant 0, a stereo_utility turned into the stand-in plug-in, its first control at 0 picked, an envelope at 0.9 on it in slot 0, fix, Rt::new
+- #1729 (Low - fixed, not yet verified): The new a_changing_tempo_leaves_no_jump_in_an_audio_clip builds its tempo lane by hand (src/playback_tests.rs:934-939): a point maker `pt`, and `norm`, which finds a tempo's lane value by trying up to a million values. model::tempo_lane (src/model.rs:952, for tests) takes (beat, BPM, curve) and uses tempo_to_norm
+- #1730 (Low - fixed, not yet verified): The doc comment of the new test helper heard_at (src/convert.rs:521-523) says 'placed at `offset` for `len` beats or in a slot', but the function has no `len`: its parameters are c, offset, beats and of
 
 ## 73. Tool arguments (4 Low)
 

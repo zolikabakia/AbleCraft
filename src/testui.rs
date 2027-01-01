@@ -147,6 +147,13 @@ impl Harness {
         self.frame(vec![], view);
     }
 
+    /// The primary button pressed at `from`, moved to `to` in one frame, and let go there.
+    pub fn flick(&mut self, from: egui::Pos2, to: egui::Pos2, view: &mut impl FnMut(&mut egui::Ui)) {
+        for events in [vec![Event::PointerMoved(from)], vec![button(from, true)], vec![Event::PointerMoved(to)], vec![], vec![button(to, false)], vec![]] {
+            self.frame(events, view);
+        }
+    }
+
     /// Where the widget labelled `label` was drawn on the last frame (a menu entry's label ends
     /// with its shortcut, after a space).
     pub fn find(&self, label: &str) -> Option<Rect> {

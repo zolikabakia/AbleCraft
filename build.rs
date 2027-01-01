@@ -105,12 +105,17 @@ fn licence_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// licence, ATTRIBUTION.md, then every licence and notice in `vendor/` and the fonts', each once
 /// with the names of what it covers. Built into the program (`crate::LICENCES`), so the single
 /// .exe, the AppImage and every package carry it (#1189).
-fn licences(dir: &str) -> String {
+///
+/// With it, what a build has to look at again: every file read, and each folder in `assets/` that holds
+/// one (a font added brings its licence there) - Cargo.lock alone said nothing of them (#1657).
+pub fn licences(dir: &str) -> (String, Vec<PathBuf>) {
     let root = Path::new(dir);
     let read = |p: &Path| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).replace("\r\n", "\n").trim().to_string();
     let rel = |p: &Path| p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/");
     let mut files = vec![];
     licence_files(&root.join("assets"), &mut files);
+    let mut watch: Vec<PathBuf> = files.iter().filter_map(|f| f.parent()).map(Path::to_path_buf).collect();
+    watch.dedup();
     let mut parts: Vec<PathBuf> = ["vendor", "vendor/crates"].iter().flat_map(|d| std::fs::read_dir(root.join(d)).into_iter().flatten().flatten().map(|e| e.path())).collect();
     parts.sort();
     let mut bare = vec![];
@@ -121,12 +126,15 @@ fn licences(dir: &str) -> String {
             let had = files.len();
             licence_files(&p, &mut files);
             if files.len() == had {
-                let toml = read(&p.join("Cargo.toml"));
+                let toml = p.join("Cargo.toml");
+                watch.extend(toml.is_file().then(|| toml.clone()));
+                let toml = read(&toml);
                 let field = |k: &str| toml.lines().find_map(|l| Some(l.strip_prefix(k)?.trim_start().strip_prefix('=')?.trim().trim_matches('"').to_string())).unwrap_or_default();
                 bare.push(format!("{}: {} {}", rel(&p), field("license"), field("repository")));
             }
         }
     }
+    watch.extend(files.iter().cloned());
     let mut texts: Vec<(String, Vec<String>)> = vec![];
     let mut at = std::collections::HashMap::new();
     for f in files {
@@ -146,7 +154,7 @@ fn licences(dir: &str) -> String {
     for (text, whose) in texts {
         out.push_str(&format!("\n{rule}\n{}\n\n{text}\n", whose.join("\n")));
     }
-    out
+    (out, watch)
 }
 
 fn main() {
@@ -158,7 +166,11 @@ fn main() {
         println!("cargo:rerun-if-changed={f}");
     }
     let out = std::env::var("OUT_DIR").unwrap_or_default();
-    std::fs::write(Path::new(&out).join("licences.txt"), licences(&dir)).expect("the licence texts are written");
+    let (texts, read) = licences(&dir);
+    std::fs::write(Path::new(&out).join("licences.txt"), texts).expect("the licence texts are written");
+    for f in &read {
+        println!("cargo:rerun-if-changed={}", f.display());
+    }
     let res = Path::new(&dir).join("assets").join("icon").join("ablecraft.res");
     // (the file watched when it is there; when it is missing, its folder - the file coming back
     // runs this script again (#591), where watching the missing file itself would run it on

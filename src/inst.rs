@@ -1728,7 +1728,7 @@ mod tests {
         for p in all.iter_mut() {
             let y = play(p.as_mut());
             assert!(y.iter().all(|v| v.is_finite()), "{} blew up", p.info().name);
-            let peak = y[..12000].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let peak = crate::dsp_common::test_util::largest(&y[..12000]);
             assert!(peak > 0.02, "{} made no sound (peak {peak})", p.info().name);
             assert!(peak < 4.0, "{} is far too loud (peak {peak})", p.info().name);
         }
@@ -1831,7 +1831,7 @@ mod all_off_tests {
     fn loud(p: &mut Box<dyn soundcraft_dsp::Plugin>) -> f32 {
         let mut io = vec![vec![0.0f32; 512]; 2];
         p.process(&mut io, 512);
-        io[0].iter().chain(&io[1]).fold(0.0f32, |m, v| m.max(v.abs()))
+        crate::dsp_common::test_util::largest(io[0].iter().chain(&io[1]))
     }
 
     #[test]

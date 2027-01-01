@@ -17,6 +17,7 @@ import os
 import sys
 from urllib.parse import quote
 
+# GitHub issue bodies hold 65536 characters
 LIMIT = 60000
 # lints that point at likely bugs or dead code rather than style: listed first
 FIRST = {"error", "dead_code", "unused_variables", "unused_imports", "unused_mut", "unreachable_code",
@@ -25,7 +26,7 @@ FIRST = {"error", "dead_code", "unused_variables", "unused_imports", "unused_mut
          "clippy::suspicious_arithmetic_impl", "clippy::float_cmp", "clippy::unwrap_used",
          "clippy::indexing_slicing", "clippy::cast_possible_truncation", "clippy::let_underscore_future",
          "clippy::await_holding_lock", "clippy::mut_from_ref", "clippy::not_unsafe_ptr_arg_deref",
-         "clippy::uninit_vec", "clippy::while_immutable_condition", "clippy::never_loop"}  # GitHub issue bodies hold 65536 characters
+         "clippy::uninit_vec", "clippy::while_immutable_condition", "clippy::never_loop"}
 
 
 def clippy(path):
@@ -100,9 +101,11 @@ def main():
     errors = sum(1 for i in items if i["level"] == "error")
     branch = os.environ.get("GITHUB_REF_NAME", "")
     issues = open_list()
+    # (a # or % in a branch's name ends or changes an address - #1676)
+    at = quote(branch or "main")
     out = ["<!-- automated review -->", f"# Automated review: fix list{f' ({branch})' if branch else ''}", ""]
     out.append(f"Updated by the Review workflow{f' for commit `{sha}`' if sha else ''}{f' on branch `{branch}`' if branch else ''}. "
-               f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/{branch or 'main'}/{quote(issues)}); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{branch or 'main'}/FIXED.md)." if repo else f"Manual review findings are in {issues}; fixed and verified ones in FIXED.md.")
+               f"Manual review findings are in [{issues}](https://github.com/{repo}/blob/{at}/{quote(issues)}); fixed and verified ones in [FIXED.md](https://github.com/{repo}/blob/{at}/FIXED.md)." if repo else f"Manual review findings are in {issues}; fixed and verified ones in FIXED.md.")
     out.append("")
     lints = (f"**{len(items)} lint findings** ({errors} errors) in this project's own code (checked on Linux: code for Windows or macOS only can show as unused); "
              if ran else f"**clippy failed** (status {status}) before linting this project's own code, or on errors outside it (a dependency, the toolchain: see the run's log), so there is no lint list this time; ")

@@ -5,6 +5,7 @@
 # dist/AbleCraft-<version>-windows-x64-setup.exe (tools/ablecraft-setup.iss - #342).
 #   sh tools/package-windows.sh
 set -e
+unset CDPATH
 cd "$(dirname "$0")/.."
 # (the version alone, whatever follows its closing quote, and none at all is an error - #107)
 VERSION=$(sh tools/version.sh)

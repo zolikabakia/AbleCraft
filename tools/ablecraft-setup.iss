@@ -214,8 +214,6 @@ begin
       + Left, mbInformation, MB_OK);
 end;
 
-// -1, 0 or 1 as version a is older than, the same as or newer than b (x.y.z, numbers only;
-// a pre-release part after '-' is left out).
 // The first dot-separated part of s, taken off s.
 function TakePart(var s: String): String;
 var

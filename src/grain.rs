@@ -1527,7 +1527,7 @@ mod tests {
                 g.note_off(0, *n);
             }
             y.extend(play(&mut g, 300));
-            let step = y.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+            let step = crate::dsp_common::test_util::largest(y.windows(2).map(|w| w[1] - w[0]));
             assert!(before > 0.1 && step < 0.02 * before, "a step of {step} at a level of {before}");
         }
     }
@@ -1569,7 +1569,7 @@ mod tests {
         for _ in 0..4 {
             let mut io = vec![vec![0.0f32; 512]; 2];
             g.process(&mut io, 512);
-            peak = io.iter().flatten().fold(peak, |m, v| m.max(v.abs()));
+            peak = peak.max(crate::dsp_common::test_util::largest(io.iter().flatten()));
         }
         assert!(peak < 1e-4, "silent at once after All Sound Off: {peak}");
         assert!(g.voices.iter().all(|v| !v.on), "no voice left to spawn grains");
@@ -1730,7 +1730,7 @@ mod tests {
             for _ in 0..2400 {
                 let mut io = vec![vec![0.0f32; 512]; 2];
                 g.process(&mut io, 512);
-                last = io[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                last = crate::dsp_common::test_util::largest(&io[0]);
             }
             assert!(last < 1e-3, "{} stops after release ({last})", g.info().name);
         }

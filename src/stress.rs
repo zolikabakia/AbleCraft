@@ -112,7 +112,8 @@ pub fn engine_capacity(max_copies: usize, secs: f64) -> Vec<(usize, usize, usize
 pub fn check(s: &Song) -> Result<(), String> {
     let n = s.scenes.len();
     let mut uids = std::collections::HashSet::new();
-    for t in s.tracks.iter().chain(&s.returns) {
+    // (Main's too: a track found by its id could be Main - #1660)
+    for t in s.tracks.iter().chain(&s.returns).chain(std::iter::once(&s.master)) {
         if !uids.insert(t.uid) {
             return Err(format!("track uid {} twice", t.uid));
         }
@@ -165,6 +166,14 @@ pub fn check(s: &Song) -> Result<(), String> {
     Ok(())
 }
 
+/// Counts the edit named `what` when it changed something: on a track without devices "remove a device"
+/// did nothing, and was counted (#1661).
+fn tally(kinds: &mut std::collections::BTreeMap<&'static str, usize>, what: &'static str, was: &Song, now: &Song) {
+    if was != now {
+        *kinds.entry(what).or_default() += 1;
+    }
+}
+
 /// One random edit; returns its name. (Devices are put and moved only by the app's own rules -
 /// `Track::put_device`, `Track::move_device` - so the fuzz never builds a chain the app can't
 /// make: its own copy of the rules missed cases - #867, #938.)
@@ -183,11 +192,14 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
                 gone.push(i);
                 gone.sort_unstable();
                 gone.dedup();
-                for k in gone.into_iter().rev() {
-                    s.tracks.remove(k);
-                }
+                // (as the app does: the tracks after it are numbered anew - #1656)
+                s.moving_tracks(|s| {
+                    for k in gone.into_iter().rev() {
+                        s.tracks.remove(k);
+                    }
+                });
             } else {
-                s.tracks.remove(i);
+                s.moving_tracks(|s| s.tracks.remove(i));
             }
             "delete a track"
         }
@@ -359,8 +371,10 @@ pub fn edit_fuzz(steps: usize, seed: u64) -> Result<FuzzResult, String> {
                 }
                 redo.clear();
                 let what = edit(&mut s, &mut d, &kinds);
-                *out.kinds.entry(what).or_default() += 1;
                 settle(&mut s);
+                if let Some(was) = undo.last() {
+                    tally(&mut out.kinds, what, was, &s);
+                }
             }
         }
         out.max_tracks = out.max_tracks.max(s.tracks.len());
@@ -810,8 +824,9 @@ pub fn torture(cfg: TortureCfg) -> Result<TortureResult, String> {
                     redo.clear();
                     // a burst of edits at once, as a drag over many frames makes
                     for _ in 0..1 + d.below(4) {
+                        let was = s.clone();
                         let what = torture_edit(&mut s, &mut d, &effects);
-                        *out.kinds.entry(what).or_default() += 1;
+                        tally(&mut out.kinds, what, &was, &s);
                     }
                     s.sanitize();
                 }
@@ -1325,8 +1340,45 @@ mod tests {
         assert!(f.notes > 40, "the Sets it made were played: {} notes", f.notes);
     }
 
-    /// The fuzz's check catches a note of no length or before the clip, and an arrangement
-    /// clip with a NaN offset or fade.
+    /// The fuzz deletes a track as the app does - the numbered names after it follow - and its report
+    /// counts only edits that changed something (#1656, #1661).
+    #[test]
+    fn the_fuzz_deletes_as_the_app_does_and_counts_what_it_did() {
+        let mut d = Dice(0x1656);
+        let (mut deleted, mut idle) = (0, 0);
+        for _ in 0..4_000 {
+            let mut s = Song::empty();
+            for k in 0..4 {
+                s.add_track(TrackKind::Audio, k);
+            }
+            s.fix();
+            let was = s.clone();
+            let what = edit(&mut s, &mut d, &[]);
+            settle(&mut s);
+            let mut kinds = Default::default();
+            tally(&mut kinds, what, &was, &s);
+            match what {
+                "delete a track" => {
+                    deleted += 1;
+                    let names: Vec<&str> = s.tracks.iter().map(|t| t.name.as_str()).collect();
+                    assert_eq!(names, ["1 Audio", "2 Audio", "3 Audio"]);
+                    assert_eq!(kinds.len(), 1);
+                }
+                "turn a device's control" | "remove a device" | "ungroup" => {
+                    idle += 1;
+                    assert!(kinds.is_empty(), "{what} did nothing");
+                }
+                _ => {}
+            }
+            if deleted > 3 && idle > 9 {
+                return;
+            }
+        }
+        panic!("{deleted} deleted, {idle} did nothing");
+    }
+
+    /// The fuzz's check catches a Send lane for a return that is gone, a device id or a track id twice
+    /// (Main's too), NaN in the mixer, and a frozen track's kept copy out of step with the scenes.
     #[test]
     fn the_check_catches_damage_the_fuzz_used_to_miss() {
         // (#184: a Send lane for a return that is gone, a device id twice, NaN in the mixer)
@@ -1340,6 +1392,19 @@ mod tests {
         let d = b.tracks.iter().flat_map(|t| t.devices.iter()).next().cloned().expect("a device");
         b.tracks.last_mut().unwrap().devices.push(d);
         assert!(check(&b).is_err(), "a device id twice");
+        for on_return in [false, true] {
+            let mut b = s.clone();
+            let main = b.master.uid;
+            if on_return {
+                if b.returns.is_empty() {
+                    b.add_return();
+                }
+                b.returns[0].uid = main;
+            } else {
+                b.tracks[0].uid = main;
+            }
+            assert!(check(&b).is_err_and(|e| e.contains("uid")), "Main's id on a track (a return: {on_return}) (#1660)");
+        }
         let mut b = s.clone();
         b.tracks[0].volume_db = f32::NAN;
         assert!(check(&b).is_err(), "a NaN fader");
@@ -1368,6 +1433,8 @@ mod tests {
         check(&b).unwrap();
     }
 
+    /// The fuzz's check catches a note of no length or before the clip, and an arrangement
+    /// clip with a NaN offset or fade.
     #[test]
     fn the_check_catches_bad_notes_and_offsets() {
         let s = stacked_song(1);

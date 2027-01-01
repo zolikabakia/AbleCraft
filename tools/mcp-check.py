@@ -2,21 +2,24 @@
 on, then talks to it the way an assistant does, through `ablecraft --mcp-stdio`, and prints each
 answer. Nothing of the person's own settings is touched. The person's own doings (playback
 started as if by hand) go through AbleCraft's control channel.
-    python tools/mcp-check.py path/to/ablecraft[.exe] [level 0-3] [confirm 0/1]"""
+    python tools/mcp-check.py path/to/ablecraft[.exe]
+It checks full access without asking; what the lower levels refuse, and asking first, have tests in
+src/."""
 import json, os, queue, subprocess, sys, threading, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ablecraft_home import started  # noqa: E402
 import control_channel  # noqa: E402
 
+# (a level and a confirm could be given once: every call they rightly refused was a FAIL - #1666)
+if len(sys.argv) != 2:
+    sys.exit("usage: python tools/mcp-check.py path/to/ablecraft[.exe]")
 exe = os.path.abspath(sys.argv[1])
 # (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
 run = [sys.executable, exe] if exe.endswith(".py") else [exe]
-level = int(sys.argv[2]) if len(sys.argv) > 2 else 3
-confirm = (sys.argv[3] == "1") if len(sys.argv) > 3 else False
 control_port = 47000 + os.getpid() % 900
 control_token = os.urandom(32).hex()
-with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 60, args=["--control", str(control_port)], env_extra={"ABLECRAFT_CONTROL_TOKEN": control_token}) as (home, token, env):
+with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, 3, False, 60, args=["--control", str(control_port)], env_extra={"ABLECRAFT_CONTROL_TOKEN": control_token}) as (home, token, env):
     failures = []
     bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     n = 0
@@ -33,6 +36,11 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
 
     threading.Thread(target=read_answers, daemon=True).start()
 
+    def give_up(why):
+        """Ends the check here, with what had failed before."""
+        bridge.kill()
+        sys.exit("FAIL: " + ", ".join([why] + failures))
+
     def send(method, params=None, note=False):
         global n
         msg = {"jsonrpc": "2.0", "method": method}
@@ -41,21 +49,24 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
         if not note:
             n += 1
             msg["id"] = n
-        bridge.stdin.write(json.dumps(msg) + "\n")
-        bridge.stdin.flush()
+        # (a bridge that died ended the check in a traceback, without what had failed before - #1667)
+        try:
+            bridge.stdin.write(json.dumps(msg) + "\n")
+            bridge.stdin.flush()
+        except OSError:
+            give_up(f"the bridge closed before {method} {(params or {}).get('name', '')}")
         if note:
             return None
         try:
             line = lines.get(timeout=answer_wait)
         except queue.Empty:
-            bridge.kill()
-            sys.exit(f"FAIL: no answer to {method} {(params or {}).get('name', '')} in {answer_wait:.0f} s")
+            give_up(f"no answer to {method} {(params or {}).get('name', '')} in {answer_wait:.0f} s")
         if not line:
-            sys.exit(f"FAIL: the bridge closed before answering {method}")
+            give_up(f"the bridge closed before answering {method} {(params or {}).get('name', '')}")
         try:
             return json.loads(line)
         except ValueError:
-            sys.exit(f"FAIL: {method} was answered with {line[:200]!r}")
+            give_up(f"{method} was answered with {line[:200]!r}")
 
     # (calls that must be refused: saving outside the MCP folder, quitting, the settings - one
     # carried out is a failure: the path and permission guards have no other end-to-end check,
@@ -80,11 +91,14 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
         return res
 
     init = send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}})
-    print("initialize:", init.get("result", {}).get("serverInfo"), init.get("result", {}).get("protocolVersion"))
+    # (no assistant can connect without it, whatever else answers - #1668)
+    if "result" not in init:
+        give_up(f"initialize answered {json.dumps(init)[:300]}")
+    print("initialize:", init["result"].get("serverInfo"), init["result"].get("protocolVersion"))
     send("notifications/initialized", note=True)
     tools = send("tools/list", {})
     if "result" not in tools:
-        sys.exit(f"FAIL: tools/list answered {json.dumps(tools)[:300]}")
+        give_up(f"tools/list answered {json.dumps(tools)[:300]}")
     print("tools:", [t["name"] for t in tools["result"]["tools"]])
     tool("set_info")
     tool("set_tempo_key", {"tempo": 128, "key": "A", "scale": "minor"})
@@ -177,8 +191,14 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, level, confirm, 6
     tool("run_command", {"id": "file.quit"})
     tool("run_command", {"id": "options.settings"})
     tool("save_project")
-    bridge.stdin.close()
-    bridge.wait(timeout=10)
+    try:
+        bridge.stdin.close()
+        bridge.wait(timeout=10)
+    except OSError:
+        pass
+    except subprocess.TimeoutExpired:
+        bridge.kill()
+        failures.append("the bridge didn't end when its input did")
     saved = os.path.isfile(os.path.join(home, "MCP", "check.ablecraft"))
     print("saved file there:", saved)
     if not saved:
