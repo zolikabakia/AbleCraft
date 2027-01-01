@@ -98,7 +98,7 @@ impl App {
                         ui.label("");
                         ui.label("");
                     }
-                    if ui.small_button("\u{2715}").on_hover_text("Unmap this key").clicked() {
+                    if ui.small_button("\u{2715}").on_hover_text(if midi { "Unmap this control" } else { "Unmap this key" }).clicked() {
                         drop_row = Some(*i);
                     }
                     ui.end_row();
@@ -517,7 +517,7 @@ impl App {
                             ui.heading("Link, Tempo & MIDI");
                             ui.add_space(6.0);
                             ui.label(egui::RichText::new("MIDI inputs").strong());
-                            ui.label(egui::RichText::new("Notes from a ticked input play the monitored or armed MIDI tracks; its knobs and pads work what MIDI Map mode (Ctrl+M) tied them to.").small().color(crate::theme::g(160)));
+                            ui.label(egui::RichText::new(crate::commands::in_text("Notes from a ticked input play the monitored or armed MIDI tracks; its knobs and pads work what MIDI Map mode (Ctrl+M) tied them to.")).small().color(crate::theme::g(160)));
                             ui.add_space(4.0);
                             let ports: Vec<String> = self.midi_in.as_ref().map(|m| m.ports.clone()).unwrap_or_default();
                             if ports.is_empty() {
@@ -716,8 +716,11 @@ impl App {
                             }
                             // (the folder picked is opened at the next start: this run's copies stay together in
                             // the one it began with - #1639)
-                            if let Some(store) = self.recovery.as_ref().filter(|s| s.dir() != crate::prefs::autosave_dir()) {
-                                ui.label(egui::RichText::new(format!("The new Autosaves folder is used from the next start of AbleCraft; until then autosaves go to {}.", store.dir().display())).color(crate::missing::missing_ink(ui.visuals().panel_fill)).size(10.5));
+                            // (or the chosen one couldn't be opened as it started: nothing new about it - #1852)
+                            let chosen = crate::prefs::autosave_dir();
+                            if let Some(store) = self.recovery.as_ref().filter(|s| s.dir() != chosen) {
+                                let why = if self.autosaves_lost.as_ref() == Some(&chosen) { "The Autosaves folder couldn't be opened when AbleCraft started. Until it is started with that folder there again," } else { "The new Autosaves folder is used from the next start of AbleCraft; until then" };
+                                ui.label(egui::RichText::new(format!("{why} autosaves go to {}.", store.dir().display())).color(crate::missing::missing_ink(ui.visuals().panel_fill)).size(10.5));
                             }
                             ui.label(egui::RichText::new("A new Core Library folder gets AbleCraft's sounds made in it the next time AbleCraft starts; the files already in the old one stay there.").color(DIM()).size(10.5));
                             // Undo
@@ -1007,7 +1010,8 @@ impl App {
         let mut close = false;
         // (each range's bars and seconds, by the signature changes and the tempo lane: by the first
         // bar and the Set's own tempo, a slower part was promised too short - #1414)
-        let length = |s: f64, e: f64| ((self.song.bar_of(e) - self.song.bar_of(s)).round(), crate::model::secs_between(&self.song, s, e));
+        // (a part of a bar as one: a loop of a beat was "0 bars" - #1855)
+        let length = |s: f64, e: f64| (((self.song.bar_of(e) - self.song.bar_of(s)) * 100.0).round().max(1.0) / 100.0, crate::model::secs_between(&self.song, s, e));
         let whole = length(0.0, self.song.arrangement_end().max(self.song.bar_info(0.0).2));
         let looped = length(self.song.loop_start, self.song.loop_start + self.song.loop_len);
         // a craft form (src/craftdlg.rs) in AbleCraft's colours; Escape cancels

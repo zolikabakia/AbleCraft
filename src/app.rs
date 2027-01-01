@@ -621,6 +621,8 @@ pub struct App {
     pub kit_fx_edit: Option<(u64, u64)>,
     /// The samples found for it (worked out once, when asked).
     pub browser_similar_found: Vec<PathBuf>,
+    /// The browser's lists, kept from frame to frame.
+    pub browser_kept: crate::browser::KeptLists,
     /// Show Similar Files still comparing: its answer comes here.
     pub browser_similar_job: Option<crate::browser::SimilarJob>,
     pub sample_dir: Option<PathBuf>,
@@ -840,6 +842,8 @@ pub struct App {
     next_take_try: f64,
     /// What to say with "Recorded ..." of a take whose file isn't where it belongs.
     take_note: Option<String>,
+    /// The Autosaves folder chosen, where it couldn't be opened as AbleCraft started.
+    pub autosaves_lost: Option<PathBuf>,
     /// How many recovery copies this run has written (the revision in their note).
     autosave_rev: u64,
     pub clipboard: Option<Clipboard>,
@@ -1139,6 +1143,7 @@ impl App {
             macro_map: None,
             kit_fx_edit: None,
             browser_similar_found: vec![],
+            browser_kept: Default::default(),
             browser_similar_job: None,
             sample_dir: None,
             sample_files: vec![],
@@ -1210,6 +1215,7 @@ impl App {
             grid_ports: vec![],
             pr_marquee: None,
             recovery,
+            autosaves_lost: no_folder.is_some().then(crate::prefs::autosave_dir),
             mcp: Default::default(),
             edit_gen: 0,
             outside_tempos: 0,
@@ -8892,7 +8898,7 @@ impl App {
     /// Records help text for the Info View when `resp` is hovered.
     pub fn hint(&mut self, resp: &egui::Response, title: &str, text: &str) {
         if resp.hovered() {
-            self.info = Some((title.to_string(), text.to_string()));
+            self.info = Some((title.to_string(), crate::commands::in_text(text)));
         }
     }
 

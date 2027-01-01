@@ -6,23 +6,29 @@ use crate::model::*;
 use crate::widgets::*;
 use egui::{Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
 
-/// Global launch quantization choices: name, length in beats, shortcut.
+/// Global launch quantization choices: name, length in beats, the command that sets it (its keys show in
+/// the list).
 pub const LAUNCH_QUANTS: [(&str, f64, &str); 14] = [
-    ("None", 0.0, "Ctrl+0"),
+    ("None", 0.0, "options.quantization_none"),
     ("8 Bars", 32.0, ""),
     ("4 Bars", 16.0, ""),
     ("2 Bars", 8.0, ""),
-    ("1 Bar", 4.0, "Ctrl+9"),
+    ("1 Bar", 4.0, "options.quantization_bar"),
     ("1/2", 2.0, ""),
     ("1/2T", 4.0 / 3.0, ""),
-    ("1/4", 1.0, "Ctrl+8"),
+    ("1/4", 1.0, "options.quantization_quarter"),
     ("1/4T", 2.0 / 3.0, ""),
-    ("1/8", 0.5, "Ctrl+7"),
+    ("1/8", 0.5, "options.quantization_8th"),
     ("1/8T", 1.0 / 3.0, ""),
-    ("1/16", 0.25, "Ctrl+6"),
+    ("1/16", 0.25, "options.quantization_16th"),
     ("1/16T", 1.0 / 6.0, ""),
     ("1/32", 0.125, ""),
 ];
+
+/// A tick box's words with its command's keys behind them.
+fn with_keys(label: &str, id: &str) -> String {
+    format!("{label}{}", crate::commands::keys(id))
+}
 
 /// Launch quantization `q` (beats) as the menus call it; one that isn't among them by its beats.
 pub fn quant_name(q: f64) -> String {
@@ -334,11 +340,11 @@ impl App {
     fn map_menu(&mut self, resp: &egui::Response) {
         egui::Popup::context_menu(resp).style(crate::menus::dark_menu).show(|ui| {
             // (the modes switched where the commands switch them: one place - #677)
-            if ui.add(egui::Button::new("Edit MIDI Map").shortcut_text("Ctrl+M")).clicked() {
+            if ui.add(egui::Button::new("Edit MIDI Map").shortcut_text(crate::commands::keys("options.midi_map"))).clicked() {
                 self.toggle_map_mode(false);
                 ui.close();
             }
-            if ui.add(egui::Button::new("Edit Key Map").shortcut_text("Ctrl+K")).clicked() {
+            if ui.add(egui::Button::new("Edit Key Map").shortcut_text(crate::commands::keys("options.key_map"))).clicked() {
                 self.toggle_map_mode(true);
                 ui.close();
             }
@@ -403,7 +409,7 @@ impl App {
                 self.show_browser = true;
                 ui.close();
             }
-            if ui.button("Groove Pool          Ctrl+Alt+6").clicked() {
+            if ui.add(egui::Button::new("Groove Pool").shortcut_text(crate::commands::keys("view.groove_pool"))).clicked() {
                 self.browser_go("Grooves");
                 self.show_groove_pool = true;
                 self.show_browser = true;
@@ -630,8 +636,8 @@ impl App {
         p.text(pos2(qf.left() + 6.0, cy), Align2::LEFT_CENTER, cur_q, font.clone(), FIELD_TXT());
         crate::widgets::chevron(&p, pos2(qf.right() - 8.0, cy), GLYPH(), 1.4);
         egui::Popup::menu(&qresp).style(crate::menus::themed_popup).show(|ui| {
-            for (n, v, keys) in quants {
-                let b = egui::Button::selectable((v - self.song.quant).abs() < 1e-6, n).shortcut_text(keys).min_size(vec2(130.0, 0.0));
+            for (n, v, id) in quants {
+                let b = egui::Button::selectable((v - self.song.quant).abs() < 1e-6, n).shortcut_text(crate::commands::keys(id)).min_size(vec2(130.0, 0.0));
                 if ui.add(b).clicked() {
                     self.song.quant = v;
                     self.changed();
@@ -1267,11 +1273,11 @@ impl App {
         egui::Popup::menu(&maresp).style(crate::menus::themed_popup).show(|ui| {
             ui.checkbox(&mut self.show_mixer, "Mixer");
             ui.separator();
-            ui.checkbox(&mut self.show_io, "In/Out                 Ctrl+Alt+I");
-            ui.checkbox(&mut self.show_sends, "Sends                  Ctrl+Alt+S");
+            ui.checkbox(&mut self.show_io, with_keys("In/Out                 ", "view.show_io"));
+            ui.checkbox(&mut self.show_sends, with_keys("Sends                  ", "view.show_sends"));
             ui.checkbox(&mut self.show_xfader, "Crossfader");
             ui.separator();
-            ui.checkbox(&mut self.show_returns, "Return Tracks      Ctrl+Alt+R");
+            ui.checkbox(&mut self.show_returns, with_keys("Return Tracks      ", "view.show_returns"));
         });
         self.hint(&maresp, "Mixer Options", "Choose which parts of the mixer show: In/Out, Sends, Crossfader.");
     }

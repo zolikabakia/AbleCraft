@@ -54,6 +54,18 @@ pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> (Vec<Zone>, usize) {
     (parts, left)
 }
 
+/// Why `slice_zone` made one piece of `z` at the most.
+fn unsliced(z: &Zone, beats: f64) -> String {
+    let name = crate::missing::file_name(&z.sample.path);
+    if z.sample.data.is_none() {
+        return format!("Nothing was sliced: {name} isn't there, or couldn't be read");
+    }
+    match SLICE_BY.iter().find(|s| s.1 == beats && beats > 0.0) {
+        Some((by, _)) => format!("Nothing was sliced: this part of {name} is no longer than one {by} slice"),
+        None => "Nothing to slice there: no hits found (try 1/16 or 1/8)".into(),
+    }
+}
+
 /// The key a sample's file name names ("Piano C4 soft.wav" -> 60), if any.
 pub fn key_from_name(name: &str) -> Option<u8> {
     let stem = std::path::Path::new(name).file_stem()?.to_string_lossy().to_string();
@@ -233,11 +245,15 @@ impl App {
             if parts.len() > 1 {
                 let n = parts.len();
                 nd.zones.splice(sel..=sel, parts);
-                let rest = if left > 0 { format!("; the last {left} slices had no key left and are not there (try longer slices)") } else { String::new() };
+                let rest = match left {
+                    0 => String::new(),
+                    1 => "; the last slice had no key left and is not there (try longer slices)".into(),
+                    _ => format!("; the last {left} slices had no key left and are not there (try longer slices)"),
+                };
                 self.status = format!("Sliced into {n} zones, on {} to {}{rest}", note_name(SLICE_KEY), note_name(SLICE_KEY + n as u8 - 1));
                 *changed = true;
             } else {
-                self.status = "Nothing to slice there: no hits found (try 1/16 or 1/8)".into();
+                self.status = unsliced(z, beats);
             }
         }
         // (the count as it is now, after a slice or a removal this frame - #533)

@@ -145,6 +145,19 @@ pub(crate) fn echo_taps(l: f32, r: f32, feedback: f32, ping_pong: bool, span: f3
     out
 }
 
+/// Where device `uid`'s LFO stands in its picture (0..1 of a cycle): `rate` cycles a second further since the
+/// last frame while it is `moving`, and where it stopped otherwise.
+fn lfo_phase(ui: &egui::Ui, uid: u64, rate: f32, moving: bool) -> f32 {
+    let now = ui.input(|i| i.time);
+    let key = egui::Id::new(("lfo_cursor", uid));
+    let (mut phase, last) = ui.data(|m| m.get_temp::<(f32, f64)>(key)).unwrap_or((0.0, now));
+    if moving {
+        phase = (phase + ((now - last).clamp(0.0, 0.25) as f32) * rate).fract();
+    }
+    ui.data_mut(|m| m.insert_temp(key, (phase, now)));
+    phase
+}
+
 fn pidx(d: &Device, id: &str) -> Option<usize> {
     d.info()?.params.iter().position(|p| p.id == id)
 }
@@ -568,7 +581,9 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let rate = pval(d, "rate").max(0.01);
             // the sweeps move only while sound passes through (still otherwise)
             let live = probe.map(|pr| pr.peak > 1e-4).unwrap_or(false);
-            let t = if live { ui.input(|i| i.time) as f32 * rate } else { 0.0 };
+            // (added up as it goes: by the time AbleCraft had run, a small turn of Rate moved it by many cycles,
+            // and it snapped back as the sound stopped - #1848)
+            let t = lfo_phase(ui, d.uid, rate, live);
             let wave_r = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - 36.0));
             let cols = [Color32::from_rgb(255, 180, 80), Color32::from_rgb(70, 200, 215), Color32::from_rgb(240, 110, 150)];
             let voices: Vec<(f32, usize)> = match mode {
@@ -657,13 +672,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             // the cursor moves only while sound passes through, and stays where it stopped
             // (it ran on the clock before, so the pan kept sweeping after playback stopped)
             let moving = probe.is_some_and(|pr| pr.peak > 1e-4);
-            let now = ui.input(|i| i.time);
-            let key = egui::Id::new(("lfo_cursor", d.uid));
-            let (mut phase, last) = ui.data(|m| m.get_temp::<(f32, f64)>(key)).unwrap_or((0.0, now));
-            if moving {
-                phase = (phase + ((now - last).clamp(0.0, 0.25) as f32) * rate / cycles).fract();
-            }
-            ui.data_mut(|m| m.insert_temp(key, (phase, now)));
+            let phase = lfo_phase(ui, d.uid, rate / cycles, moving);
             let pts: Vec<Pos2> = (0..inner.width() as usize)
                 .map(|k| {
                     let ph = k as f32 / inner.width() * cycles;

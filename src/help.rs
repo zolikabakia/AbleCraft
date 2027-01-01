@@ -92,7 +92,7 @@ impl App {
                         ui.heading(l.title);
                         ui.label(egui::RichText::new(format!("Page {} of {}", pi + 1, l.pages.len())).small().color(crate::theme::g(150)));
                         ui.add_space(6.0);
-                        ui.label(l.pages[pi.min(l.pages.len() - 1)]);
+                        ui.label(crate::commands::in_text(l.pages[pi.min(l.pages.len() - 1)]));
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
                             if ui.add_enabled(pi > 0, egui::Button::new("Back")).clicked() {

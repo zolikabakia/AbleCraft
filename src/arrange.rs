@@ -401,47 +401,42 @@ impl App {
                     // Alt+wheel (the track's height, below), one step per
                     // notch, from the raw events so the smoothed delta can't also
                     // scroll the lanes with the same notch
+                    // (by the keys the scroll began with, which its events carry: pressed while a
+                    // trackpad's scroll coasts, Alt stopped it dead and Shift turned it sideways - #1731)
                     let mut tick = 0.0f32;
-                    if ui.input(|i| i.modifiers.alt) {
-                        ui.input_mut(|i| {
-                            let mut consumed = false;
-                            i.raw.events.retain(|e| {
-                                if let egui::Event::MouseWheel { delta, modifiers, .. } = e
-                                    && modifiers.alt {
-                                        tick += delta.y + delta.x;
-                                        consumed = true;
-                                        return false;
-                                    }
-                                true
-                            });
-                            if consumed {
-                                i.smooth_scroll_delta = egui::Vec2::ZERO;
-                            }
+                    ui.input_mut(|i| {
+                        let mut consumed = false;
+                        i.raw.events.retain(|e| {
+                            if let egui::Event::MouseWheel { delta, modifiers, .. } = e
+                                && modifiers.alt {
+                                    tick += delta.y + delta.x;
+                                    consumed = true;
+                                    return false;
+                                }
+                            true
                         });
-                    }
-                    // (the smoothed wheel hands a notch out over the next frames too: while Alt is
-                    // held, and a moment after an Alt notch, the lanes don't scroll - Alt+wheel
-                    // only zooms, it doesn't also move the tracks up or down)
+                        if consumed {
+                            i.smooth_scroll_delta = egui::Vec2::ZERO;
+                        }
+                    });
+                    // (the smoothed wheel hands a notch out over the next frames too: a moment after
+                    // an Alt notch the lanes don't scroll - Alt+wheel only zooms, it doesn't also move
+                    // the tracks up or down)
                     let now = ui.input(|i| i.time);
                     let alt_id = Id::new("arr_alt_wheel_at");
                     if tick.abs() > 1e-3 {
                         ui.ctx().data_mut(|d| d.insert_temp(alt_id, now));
                     }
-                    let alt_recent = ui.input(|i| i.modifiers.alt) || ui.ctx().data(|d| d.get_temp::<f64>(alt_id)).is_some_and(|t| now - t < 0.5);
+                    let alt_recent = ui.ctx().data(|d| d.get_temp::<f64>(alt_id)).is_some_and(|t| now - t < 0.5);
                     if tick.abs() > 1e-3 {
                         // Alt+wheel makes the track under the pointer taller or shorter (applied once
                         // the lanes are laid out, below); Ctrl+wheel zooms the timeline
                         alt_height = (tick, p.y);
                     } else if !alt_recent {
                         let d = ui.input(|i| i.smooth_scroll_delta);
-                        let shift = ui.input(|i| i.modifiers.shift);
-                        if shift {
-                            self.arr_scroll -= (d.y + d.x) / self.arr_zoom;
-                        } else {
-                            self.arr_scroll -= d.x / self.arr_zoom;
-                            self.arr_scroll_y -= d.y;
-                        }
-                        self.arr_scroll = self.arr_scroll.max(0.0);
+                        // (a wheel turned with Shift comes sideways)
+                        self.arr_scroll = (self.arr_scroll - d.x / self.arr_zoom).max(0.0);
+                        self.arr_scroll_y -= d.y;
                     }
                 }
             }
@@ -2371,7 +2366,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         // ---- header column: the chooser for what this lane draws on
         let chooser = Rect::from_min_max(pos2(hd.left() + 4.0, hd.top() + 3.0), pos2(hd.right() - 4.0, hd.top() + 19.0)).intersect(hclip);
         if chooser.height() > 0.0 {
-            let cres = crate::craftpress::press_sense(ui, Id::new(("autochoice", uid)), chooser, "Automation Chooser", Sense::CLICK);
+            let cres = crate::craftpress::press_sense(ui, Id::new(("autochoice", uid)), chooser, &format!("Automation Chooser: {}", self.song.track(tr).map_or("", |t| &t.name)), Sense::CLICK);
             hp.rect_filled(chooser, crate::theme::rr(2.0), if cres.hovered() { PANEL3() } else { PANEL2() });
             hp.rect_stroke(chooser, crate::theme::rr(2.0), Stroke::new(1.0, LINE()), StrokeKind::Inside);
             hp.with_clip_rect(chooser).text(pos2(chooser.left() + 5.0, chooser.center().y), Align2::LEFT_CENTER, &name, tiny(), TEXT());
@@ -2700,7 +2695,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let uid = t.uid;
         let folded = if t.is_group { t.group_folded } else { r.height() <= crate::als::FOLDED_LANE_H + 0.5 };
         let pr = Rect::from_center_size(pc, vec2(rad * 2.0 + 4.0, row_h));
-        let presp = crate::craftpress::press_sense(ui, Id::new(("arrfold", uid)), pr.intersect(clip), "Fold Group", Sense::CLICK);
+        let presp = crate::craftpress::press_sense(ui, Id::new(("arrfold", uid)), pr.intersect(clip), &format!("{}: {}", if t.is_group { "Fold Group" } else { "Fold Track" }, t.name), Sense::CLICK);
         p.circle_stroke(pc, rad, Stroke::new(1.3, ink));
         let s = rad * 0.52;
         let tri = if folded {
@@ -2811,7 +2806,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     fp.text(fr.center(), Align2::CENTER_CENTER, "Back to Arr.", tiny(), crate::theme::on_fill(shade(ACCENT(), 0.55)));
                 }
                 fp.rect_stroke(fr, crate::theme::rr(1.0), Stroke::new(1.0, ACCENT()), egui::StrokeKind::Inside);
-                let bresp = crate::craftpress::press_sense(ui, Id::new(("arrback", uid)), fr.intersect(clip), "Back to Arrangement", Sense::CLICK);
+                let bresp = crate::craftpress::press_sense(ui, Id::new(("arrback", uid)), fr.intersect(clip), &format!("Back to Arrangement: {}", t.name), Sense::CLICK);
                 if bresp.clicked() {
                     self.engine.lock().back_to_arrangement_track(uid);
                 }
@@ -3029,7 +3024,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 && (!t.takes.is_empty() || t.show_takes) {
                     let tk = Rect::from_min_size(pos2(corner_x, corner_y), vec2(16.0, 16.0));
                     if tk.intersects(clip) {
-                        let tresp = crate::craftpress::press_sense(ui, Id::new(("atakes", uid)), tk, "Show/Hide Take Lanes", Sense::CLICK);
+                        let tresp = crate::craftpress::press_sense(ui, Id::new(("atakes", uid)), tk, &format!("Show/Hide Take Lanes: {}", t.name), Sense::CLICK);
                         let c = tk.center();
                         let ink = crate::theme::on_fill(fill);
                         if tresp.hovered() || t.show_takes {
@@ -3899,7 +3894,7 @@ mod menu_delete_tests {
     #[test]
     fn the_mixer_row_scrolls_to_the_last_track() {
         use crate::app::DropTarget;
-        let wheel = |delta| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+        let wheel = |delta, modifiers| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
         let at = egui::pos2(300.0, 650.0);
         let middle = |pressed, pos| egui::Event::PointerButton { pos, button: egui::PointerButton::Middle, pressed, modifiers: Default::default() };
         for (way, second) in [("wheel", false), ("Shift and wheel", false), ("middle drag", false), ("wheel", true)] {
@@ -3918,7 +3913,7 @@ mod menu_delete_tests {
             h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
             for k in 0..60 {
                 match way {
-                    "wheel" => h.frame(vec![wheel(egui::vec2(-120.0, 0.0))], &mut view),
+                    "wheel" => h.frame(vec![wheel(egui::vec2(-120.0, 0.0), Default::default())], &mut view),
                     "middle drag" => {
                         h.frame(vec![egui::Event::PointerMoved(at)], &mut view);
                         h.frame(vec![middle(true, at)], &mut view);
@@ -3927,7 +3922,7 @@ mod menu_delete_tests {
                     }
                     _ => {
                         h.mods = egui::Modifiers::SHIFT;
-                        h.frame(vec![wheel(egui::vec2(0.0, -120.0))], &mut view);
+                        h.frame(vec![wheel(egui::vec2(0.0, -120.0), h.mods)], &mut view);
                         h.mods = if k == 59 { Default::default() } else { h.mods };
                     }
                 }

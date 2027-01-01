@@ -102,13 +102,12 @@ pub fn middle_drag(ui: &Ui, r: Rect) -> Option<Vec2> {
 }
 
 /// How far a row of columns in `area` is to move left on this frame: the wheel sideways, or up and
-/// down with Shift, over it, and a middle-button drag begun in it.
+/// down with Shift, over it, and a middle-button drag begun in it. (A wheel turned with Shift comes as a
+/// sideways one, by the keys its scroll began with. The Shift held now, asked beside that, turned a
+/// trackpad's scroll sideways while it coasted - #1731.)
 pub fn sideways(ui: &Ui, area: Rect) -> f32 {
     let over = ui.rect_contains_pointer(area);
-    let wheel = ui.input(|i| {
-        let d = i.smooth_scroll_delta;
-        if !over { 0.0 } else if i.modifiers.shift { d.x + d.y } else { d.x }
-    });
+    let wheel = if over { ui.input(|i| i.smooth_scroll_delta.x) } else { 0.0 };
     wheel + middle_drag(ui, area).map_or(0.0, |d| d.x)
 }
 

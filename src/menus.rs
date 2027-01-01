@@ -317,7 +317,7 @@ impl App {
     }
 
     /// The entries of the menu bar's menu `menu`.
-    fn menu_entries(&mut self, ui: &mut egui::Ui, menu: &str) {
+    pub(crate) fn menu_entries(&mut self, ui: &mut egui::Ui, menu: &str) {
         let has_clip = self.shown_clip().and_then(|c| self.clip_ref(c)).is_some();
         let midi_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| !c.is_audio()).unwrap_or(false);
         let arr_clip = matches!(self.shown_clip(), Some(ClipSel::Arr(..)));
@@ -506,7 +506,7 @@ impl App {
             self.rename_selected();
         }
         ui.separator();
-        if item(ui, "Solo Track", &crate::commands::keys("edit.solo_track"), track_sel) {
+        if item(ui, "Solo Track", &crate::commands::keys("edit.solo_track"), track_sel || on_return) {
             self.solo_selected();
         }
         if item(ui, "Arm Track", &crate::commands::keys("edit.arm_track"), track_sel) {

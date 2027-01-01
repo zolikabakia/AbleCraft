@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1740 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 74 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 92 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 70 | Nothing to verify yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 1885 | 1740 fully verified (92 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 6 High, 48 Medium and 91 Low findings and 0 Info: 70 open, 1 fixed in part and 74 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 6 High, 48 Medium and 91 Low findings and 0 Info: 52 open, 1 fixed in part and 92 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -289,7 +289,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1877 | Audio engine | Low | `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751 | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
 | 1878 | Audio engine | Low | Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
-| 1732 | Security and network | Low | The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested | Open | 2026-12-31 22:59 |  |  |
+| 1732 | Security and network | Low | The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested | Fixed, not yet verified | 2026-12-31 22:59 | 2027-01-01 12:28 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 1750 | MIDI | Medium | A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 10:26 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
@@ -311,25 +311,25 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1731 | Interface | Low | Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) | Open | 2026-12-31 22:59 |  |  |
-| 1746 | Interface | Low | Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697) | Open | 2027-01-01 06:11 |  |  |
+| 1731 | Interface | Low | Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) | Fixed, not yet verified | 2026-12-31 22:59 | 2027-01-01 12:28 |  |
+| 1746 | Interface | Low | Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697) | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 12:28 |  |
 | 1810 | Interface | Low | Automation Mode can stay switched on with no automation lane showing | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 11:58 |  |
 | 1818 | Interface | Low | Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 11:58 |  |
-| 1840 | Interface | Low | A script just opened can be shown as failed, or as done, because of the script that was running before it | Open | 2027-01-01 06:51 |  |  |
-| 1841 | Interface | Low | After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text | Open | 2027-01-01 06:51 |  |  |
-| 1843 | Interface | Low | Invert can leave two notes stacked on the same pitch and start | Open | 2027-01-01 06:51 |  |  |
-| 1844 | Interface | Low | Dragging Length down on a very short loop makes the loop longer | Open | 2027-01-01 06:51 |  |  |
-| 1847 | Interface | Low | A new macro variation can get a name that is already in use | Open | 2027-01-01 06:51 |  |  |
-| 1848 | Interface | Low | The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops | Open | 2027-01-01 06:51 |  |  |
-| 1849 | Interface | Low | Slice can give the wrong reason when it does nothing | Open | 2027-01-01 06:51 |  |  |
-| 1850 | Interface | Low | Edit > Solo Track is greyed while a return track is selected, although the command works there | Open | 2027-01-01 06:51 |  |  |
-| 1851 | Interface | Low | Samples may make the window slow with big sample folders | Open | 2027-01-01 06:51 |  |  |
-| 1852 | Interface | Low | Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened | Open | 2027-01-01 06:51 |  |  |
-| 1853 | Interface | Low | Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads | Open | 2027-01-01 06:51 |  |  |
-| 1854 | Interface | Low | On a Mac the control bar shows the wrong shortcut keys | Open | 2027-01-01 06:51 |  |  |
-| 1855 | Interface | Low | Export can say a short loop is "0 bars" long | Open | 2027-01-01 06:51 |  |  |
-| 1856 | Interface | Low | When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" | Open | 2027-01-01 06:51 |  |  |
-| 1857 | Interface | Low | In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control | Open | 2027-01-01 06:51 |  |  |
+| 1840 | Interface | Low | A script just opened can be shown as failed, or as done, because of the script that was running before it | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1841 | Interface | Low | After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1843 | Interface | Low | Invert can leave two notes stacked on the same pitch and start | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1844 | Interface | Low | Dragging Length down on a very short loop makes the loop longer | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1847 | Interface | Low | A new macro variation can get a name that is already in use | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1848 | Interface | Low | The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1849 | Interface | Low | Slice can give the wrong reason when it does nothing | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1850 | Interface | Low | Edit > Solo Track is greyed while a return track is selected, although the command works there | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1851 | Interface | Low | Samples may make the window slow with big sample folders | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1852 | Interface | Low | Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1853 | Interface | Low | Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1854 | Interface | Low | On a Mac the control bar shows the wrong shortcut keys | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1855 | Interface | Low | Export can say a short loop is "0 bars" long | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1856 | Interface | Low | When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
+| 1857 | Interface | Low | In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
 | 1880 | Interface | Low | With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 10:26 |  |

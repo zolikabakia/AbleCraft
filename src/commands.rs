@@ -210,9 +210,61 @@ pub fn keys(id: &str) -> String {
     first.to_string()
 }
 
+/// `text` with the keys it names as this computer's menus show them: a Ctrl+M is the Mac's ⌘M there
+/// (#1854).
+pub fn in_text(text: &str) -> String {
+    in_text_on(text, Platform::current())
+}
+
+fn in_text_on(text: &str, platform: Platform) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = ["Ctrl+", "Shift+", "Alt+"].iter().filter_map(|m| rest.find(m)).min().filter(|_| platform.is_mac()) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        // (the modifiers, and a key of one sign or a word: "Ctrl+click" names none and stays)
+        let mut end = 0;
+        while let Some(m) = ["Ctrl+", "Shift+", "Alt+"].iter().find(|m| rest[end..].starts_with(**m)) {
+            end += m.len();
+        }
+        let word = rest[end..].find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len() - end);
+        end += word.max(rest[end..].chars().next().map_or(0, char::len_utf8));
+        match binding(&rest[..end]) {
+            Some(b) => out.push_str(&b.trigger.display(platform)),
+            None => out.push_str(&rest[..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The keys in a help text read as a Mac's on a Mac, every one the control bar's texts name; words that
+    /// are no keys stay, and elsewhere the whole text (#1854).
+    #[test]
+    fn keys_in_a_text_are_the_computers_own() {
+        for (text, mac) in [
+            ("Switches it on or off (Ctrl+M): click", "Switches it on or off (\u{2318}M): click"),
+            ("Ctrl+0 None, Ctrl+9 1 Bar.", "\u{2318}0 None, \u{2318}9 1 Bar."),
+            ("(Ctrl+Shift+F9).", "(\u{21e7}\u{2318}F9)."),
+            ("(Ctrl+Alt+5).", "(\u{2325}\u{2318}5)."),
+            ("Ctrl+click picks, Alt+drag copies", "Ctrl+click picks, Alt+drag copies"),
+            ("nothing \u{2318} here", "nothing \u{2318} here"),
+            ("ends in Ctrl+", "ends in Ctrl+"),
+        ] {
+            assert_eq!(in_text_on(text, Platform::Mac), mac);
+            assert_eq!(in_text_on(text, Platform::Windows), text);
+        }
+        for c in COMMANDS.iter().filter(|c| c.keys.contains("Ctrl+")) {
+            let k = c.keys.split('|').next().unwrap();
+            let shown = in_text_on(&format!("({k})"), Platform::Mac);
+            assert!(!shown.contains("Ctrl") && shown.contains('\u{2318}'), "{k}: {shown}");
+        }
+    }
 
     /// Every command's keys read as a binding, and the ids are unique.
     #[test]

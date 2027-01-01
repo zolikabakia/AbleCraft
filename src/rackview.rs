@@ -186,7 +186,7 @@ impl App {
             if mode == 0 {
                 // On (the chain's switch), Solo, volume and pan
                 let mb = Rect::from_min_size(pos2(nr.right() + 2.0, row.top() + 2.0), vec2(18.0, 16.0));
-                let mr = crate::craftpress::press_sense(ui, Id::new(("rk_mute", d.uid, ci)), mb, "Chain Activator", Sense::click());
+                let mr = crate::craftpress::press_sense(ui, Id::new(("rk_mute", d.uid, ci)), mb, &format!("Chain Activator: {}", ch.name), Sense::click());
                 // (off, in the volume and pan fields' grey: in the rows' own grey the box vanished
                 // on every row but the selected one)
                 p.rect_filled(mb, crate::theme::rr(2.0), if !ch.mute { ACCENT() } else { crate::theme::g(28) });
@@ -198,7 +198,7 @@ impl App {
                     *changed = true;
                 }
                 let sb = Rect::from_min_size(pos2(mb.right() + 3.0, mb.top()), vec2(18.0, 16.0));
-                let sr = crate::craftpress::press_sense(ui, Id::new(("rk_solo", d.uid, ci)), sb, "Chain Solo", Sense::click());
+                let sr = crate::craftpress::press_sense(ui, Id::new(("rk_solo", d.uid, ci)), sb, &format!("Chain Solo: {}", ch.name), Sense::click());
                 p.rect_filled(sb, crate::theme::rr(2.0), if ch.solo { SOLO() } else { crate::theme::g(28) });
                 p.text(sb.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.5), if ch.solo { crate::theme::btn_text(SOLO()) } else { DIM() });
                 if sr.clicked() {
@@ -385,8 +385,9 @@ impl App {
         }
         let macros_now = |dv: &Device| -> [f32; 8] { std::array::from_fn(|k| dv.get(&format!("macro{}", k + 1)).unwrap_or(0.0)) };
         if nr.clicked() {
-            let k = nd.macro_vars.len() + 1;
-            nd.macro_vars.push((format!("Variation {k}"), macros_now(d)));
+            // (the first number free: by how many there are, one deleted made the next a second "Variation 2" - #1847)
+            let name = (1..).map(|k| format!("Variation {k}")).find(|n| nd.macro_vars.iter().all(|v| v.0 != *n)).unwrap_or_default();
+            nd.macro_vars.push((name, macros_now(d)));
             *changed = true;
         }
         self.hint(&nr, "New Variation", "Stores the eight macros as they are now; click a stored variation to bring them back.");

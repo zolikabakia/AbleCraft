@@ -146,6 +146,11 @@ pub struct ScriptState {
 }
 
 impl ScriptState {
+    /// Another text stands in the editor: what the one before came to isn't said of it (#1636).
+    pub(crate) fn new_text(&mut self) {
+        (self.error, self.result, self.note) = (None, None, None);
+    }
+
     /// The last run's error, while the script is still the one that ran: after a change its line
     /// number names another line (#1173).
     pub fn marked_error(&self) -> Option<&ScriptError> {
@@ -239,8 +244,9 @@ pub struct ScriptRun {
     chose: Chose,
     /// How many captured MIDI events there were at the start (a script's Capture MIDI uses them).
     captured: usize,
-    /// The script's text version, for its error's mark.
+    /// The script's text version, for its error's mark, and its name.
     version: u64,
+    name: String,
     /// It ended, and waits for the person to let go of a drag before its result is applied.
     ended: bool,
     /// The Set's edit count when it started: a change of the person's since means its result
@@ -359,6 +365,7 @@ impl App {
             chose: Chose::default(),
             captured: self.capture_buf.len(),
             version: self.script.doc.version,
+            name: self.script.name.trim().to_string(),
             ended: false,
             start_gen: self.own_edits(),
             start_tempo: self.song.tempo,
@@ -604,7 +611,18 @@ impl App {
 
     /// The run ended (`end`): applied as one undo step, listed (a trial), or thrown away (an
     /// error or Stop).
-    fn script_finish(&mut self, mut run: Box<ScriptRun>, end: Result<(), ScriptError>) {
+    fn script_finish(&mut self, run: Box<ScriptRun>, end: Result<(), ScriptError>) {
+        let (version, name) = (run.version, run.name.clone());
+        self.script_outcome(run, end);
+        // (another text stands in the editor by now: whose outcome it is - it was said of an example that
+        // had never run - #1840)
+        if version != self.script.doc.version
+            && let Some(r) = &mut self.script.result {
+                *r = format!("{}, as it was when it was started: {r}", if name.is_empty() { "The script" } else { &name });
+            }
+    }
+
+    fn script_outcome(&mut self, mut run: Box<ScriptRun>, end: Result<(), ScriptError>) {
         self.script_prints(&run);
         let secs = run.started.elapsed().as_secs_f64();
         let plural = |n: usize| if n == 1 { "" } else { "s" };
@@ -663,7 +681,7 @@ impl App {
             self.changed();
             self.settle_edits();
             self.commit_now();
-            let title = if self.script.name.trim().is_empty() { "Script".to_string() } else { format!("Script: {}", self.script.name.trim()) };
+            let title = if run.name.is_empty() { "Script".to_string() } else { format!("Script: {}", run.name) };
             // (a run that left the Set as it was made no step to name)
             if steps != self.history_pos() {
                 self.name_last_step(title);
@@ -750,6 +768,9 @@ impl App {
                 let read = args.get("version").and_then(Value::as_u64);
                 let beside = args.get("mode").and_then(Value::as_str).is_some_and(|m| m.trim().eq_ignore_ascii_case("beside"));
                 let w = self.script.doc.assistant_write(code, read, beside)?;
+                if matches!(w, Write::Done { .. }) {
+                    self.script.new_text();
+                }
                 // (the person sees it: the window comes up)
                 if !self.prefs.show_script {
                     self.prefs.show_script = true;

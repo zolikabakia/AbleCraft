@@ -2687,10 +2687,13 @@ mod tests {
         assert!(!local_name("evil.example:4000", 4000, false));
         assert!(!local_name("localhost:4000", 4000, true), "an origin needs its scheme");
         // (the check is CraftLibs': what AbleCraft relies on, held here for the next version)
-        for name in ["LOCALHOST", " 127.0.0.1 ", "[::1]:4000", "[::1]"] {
+        // (every address of this computer itself, which answers nobody else's: all of 127.x.x.x and ::1
+        // in any spelling, with the port and without - #1732)
+        for name in ["LOCALHOST", " 127.0.0.1 ", "[::1]:4000", "[::1]", "127.0.0.2", "127.0.0.2:4000", "127.255.255.254:4000", "[0:0:0:0:0:0:0:1]:4000", "[0:0:0:0:0:0:0:1]"] {
             assert!(local_name(name, 4000, false), "{name}");
+            assert!(local_name(&format!("http://{}", name.trim()), 4000, true), "http://{name}");
         }
-        for name in ["", ":4000", "localhost:4001", "127.0.0.1.evil.example", "localhost.evil.example:4000", "evil.example@localhost:4000", "192.168.0.2:4000", "0.0.0.0:4000", "null", "::1"] {
+        for name in ["", ":4000", "localhost:4001", "127.0.0.1.evil.example", "localhost.evil.example:4000", "evil.example@localhost:4000", "192.168.0.2:4000", "0.0.0.0:4000", "null", "::1", "126.255.255.255:4000", "128.0.0.1:4000", "127.0.0.2:4001", "127.1:4000", "[::2]:4000", "[::ffff:192.168.0.2]:4000", "[0:0:0:0:0:0:0:1]:4001"] {
             assert!(!local_name(name, 4000, false), "{name}");
             assert!(!local_name(&format!("http://{name}"), 4000, true), "http://{name}");
         }

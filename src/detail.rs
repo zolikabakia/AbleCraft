@@ -1874,10 +1874,8 @@ impl App {
                             _ => format!("Clip zoom: {:.0} px per beat", ppb_now),
                         };
                     }
-                } else if ui.input(|i| i.modifiers.shift) {
-                    let d = ui.input(|i| i.smooth_scroll_delta);
-                    self.pr_scroll = (self.pr_scroll - (d.y + d.x) / ppb as f32).max(0.0);
                 } else {
+                    // (a wheel turned with Shift comes sideways, by the keys its scroll began with - #1731)
                     let d = ui.input(|i| i.smooth_scroll_delta);
                     self.pr_scroll = (self.pr_scroll - d.x / ppb as f32).max(0.0);
                     self.pr_top = (self.pr_top + d.y / row_h).clamp(rows_lo, max_top);

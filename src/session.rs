@@ -98,7 +98,8 @@ fn stop_square_ui(
     uid: u64,
     blink: bool,
 ) {
-    let resp = crate::craftpress::press_sense(ui, Id::new(("tstop", uid, r.min.y.round() as i32)), r, "Track Stop", Sense::CLICK);
+    let says = format!("Track Stop: {}", app.song.tracks.iter().find(|t| t.uid == uid).map_or("", |t| &t.name));
+    let resp = crate::craftpress::press_sense(ui, Id::new(("tstop", uid, r.min.y.round() as i32)), r, &says, Sense::CLICK);
     let sq = Rect::from_center_size(r.center(), vec2(9.0, 9.0));
     // the empty slots' squares stay plain while the track plays, like the original's (they
     // were outlined in the accent colour - purple in some themes - which the person flagged)
@@ -182,7 +183,7 @@ impl App {
         let io_h = if self.show_mixer && mixer_fits && io_fits { IO_H } else { 0.0 };
         let show_mixer = self.show_mixer && mixer_fits;
         self.session_scroll_x -= sideways(ui, area);
-        if ui.rect_contains_pointer(slots_rect) && !ui.input(|i| i.modifiers.shift) {
+        if ui.rect_contains_pointer(slots_rect) {
             self.session_scroll_y -= ui.input(|i| i.smooth_scroll_delta.y);
         }
         // a middle-button drag pans the grid: sideways through the tracks anywhere (`sideways`),
@@ -308,7 +309,7 @@ impl App {
                             // an armed track's empty slot shows a record button where the stop
                             // square would be (like the original); only it starts a recording
                             let br = sq.expand(3.0);
-                            let resp = crate::craftpress::press_sense(ui, Id::new(("slotrec", uid, s)), br, "Clip Record", Sense::CLICK);
+                            let resp = crate::craftpress::press_sense(ui, Id::new(("slotrec", uid, s)), br, &format!("Clip Record: {}, scene {}", self.song.tracks[ti].name, s + 1), Sense::CLICK);
                             // dark grey like the stop squares (measured on the original): an armed
                             // track is ready to record, it is not recording
                             sp.circle_filled(sq.center(), 4.5, if recording_here { RED } else { BTN() });
@@ -337,7 +338,7 @@ impl App {
             }
             // stop button row under the grid
             let sq = Rect::from_min_size(pos2(x + 1.0, stop_top + (STOP_H - 9.0) * 0.5), vec2(9.0, 9.0));
-            let resp = crate::craftpress::press_sense(ui, Id::new(("stopbtn", uid)), sq.intersect(tracks_area), "Clip Stop", Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("stopbtn", uid)), sq.intersect(tracks_area), &format!("Clip Stop: {}", self.song.tracks[ti].name), Sense::CLICK);
             self.map_spot(sq.expand(3.0).intersect(tracks_area), MapTarget::TrackStop(uid));
             if resp.hovered() {
                 tp.rect_stroke(sq, 1.5, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 70)), StrokeKind::Inside);
@@ -864,7 +865,7 @@ impl App {
             };
             p.add(egui::Shape::convex_polygon(tri, crate::theme::on_fill(fill), Stroke::NONE));
             let fr = Rect::from_center_size(c, vec2(16.0, r.height()));
-            let fresp = crate::craftpress::press_sense(ui, Id::new(("groupfold", t.uid)), fr, "Fold Group", Sense::CLICK);
+            let fresp = crate::craftpress::press_sense(ui, Id::new(("groupfold", t.uid)), fr, &format!("Fold Group: {}", t.name), Sense::CLICK);
             // (a sweep across group fold buttons folds - or opens - every group it passes)
             if let Some(fold) = crate::widgets::paint_toggle(ui, &fresp, "session_group_fold", group_folded) {
                 if let Some(tt) = self.song.track_mut(tr) {
@@ -889,7 +890,7 @@ impl App {
                 vec![pos2(c.x - s, c.y - s * 0.6), pos2(c.x + s, c.y - s * 0.6), pos2(c.x, c.y + s)]
             };
             p.add(egui::Shape::convex_polygon(tri, ink, Stroke::NONE));
-            let fresp = crate::craftpress::press_sense(ui, Id::new(("chainfold", t.uid)), Rect::from_center_size(c, vec2(15.0, 15.0)).intersect(clip), "Chain Mixer Fold Button", Sense::CLICK);
+            let fresp = crate::craftpress::press_sense(ui, Id::new(("chainfold", t.uid)), Rect::from_center_size(c, vec2(15.0, 15.0)).intersect(clip), &format!("Chain Mixer Fold Button: {}", t.name), Sense::CLICK);
             if fresp.clicked() {
                 if let Some(tt) = self.song.track_mut(tr) {
                     tt.chains_open = !tt.chains_open;
@@ -1017,7 +1018,7 @@ impl App {
                 } else if !crate::theme::is_dark() {
                     p.rect_stroke(tile, rad, Stroke::new(1.0, shade(fill, 0.68)), StrokeKind::Inside);
                 }
-                let tresp = crate::craftpress::press_sense(ui, Id::new(("slotplay", uid, s)), tri.intersect(vis), "Clip Launch Button", Sense::CLICK);
+                let tresp = crate::craftpress::press_sense(ui, Id::new(("slotplay", uid, s)), tri.intersect(vis), &format!("Clip Launch Button: {}", c.name), Sense::CLICK);
                 let resp = ui.interact(Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), Id::new(("slot", uid, s)), Sense::CLICK | Sense::DRAG);
                 // dragging the clip's name moves it to another slot (Ctrl/Alt copies); one of a
                 // picked block carries the whole block, which stays picked (#794)
@@ -1187,7 +1188,7 @@ impl App {
                 p.with_clip_rect(vis).rect_filled(br, 1.0, rgb(*c));
             }
         }
-        let resp = crate::craftpress::press_sense(ui, Id::new(("groupslot", uid, s)), vis, "Group Slot Launch Button", Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("groupslot", uid, s)), vis, &format!("Group Slot Launch Button: {}, scene {}", self.song.tracks[gi].name, s + 1), Sense::CLICK);
         if resp.hovered() {
             p.rect_stroke(tile, rad, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 110)), StrokeKind::Inside);
         }
@@ -1606,7 +1607,7 @@ impl App {
         // ---- left column: peak pill, volume field, pan knob, number / S / arm
         let pill = Rect::from_min_size(pos2(x0 + 3.0, ly + 6.0), vec2(40.0, 16.0));
         if pill.intersects(clip) {
-            let resp = crate::craftpress::press_sense(ui, Id::new(("pkpill", t.uid)), pill.intersect(clip), "Peak Level", Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("pkpill", t.uid)), pill.intersect(clip), &format!("Peak Level: {}", t.name), Sense::CLICK);
             p.rect_filled(pill, crate::theme::rr(6.5), crate::theme::g(36));
             p.rect_stroke(pill, crate::theme::rr(6.5), Stroke::new(1.0, crate::theme::g(110)), StrokeKind::Inside);
             let txt = if hold_db <= -69.9 { "-\u{221E}".to_string() } else { format!("{:.1}", hold_db) };
@@ -1669,7 +1670,7 @@ impl App {
             self.map_spot(kr.intersect(clip), MapTarget::Pan(t.uid));
             // a small triangle over the knob marks the centre, like the original
             let tc = pos2(kr.center().x, kr.top() - 2.0);
-            let tresp = crate::craftpress::press_sense(ui, Id::new(("pancentre", t.uid)), Rect::from_center_size(tc, vec2(10.0, 7.0)).intersect(clip), "Pan Centre", Sense::CLICK);
+            let tresp = crate::craftpress::press_sense(ui, Id::new(("pancentre", t.uid)), Rect::from_center_size(tc, vec2(10.0, 7.0)).intersect(clip), &format!("Pan Centre: {}", t.name), Sense::CLICK);
             p.add(egui::Shape::convex_polygon(vec![pos2(tc.x - 4.0, tc.y - 3.0), pos2(tc.x + 4.0, tc.y - 3.0), pos2(tc.x, tc.y + 2.0)], if nt.pan == 0.0 { crate::theme::g(20) } else { MIX_ARC() }, Stroke::NONE));
             if tresp.clicked() && nt.pan != 0.0 {
                 nt.pan = 0.0;
@@ -2348,7 +2349,7 @@ impl App {
             if ar.intersects(clip) {
                 // lit orange when on; switched off it turns grey with a light outline; while
                 // another track is soloed (and this one isn't) it dims, as in the original
-                let resp = crate::craftpress::press_sense(ui, Id::new(("act", t.uid)), ar, "Track Activator", Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("act", t.uid)), ar, &format!("Track Activator: {}", t.name), Sense::CLICK);
                 if matches!(tr, TrackRef::Track(_)) {
                     self.map_spot(ar.intersect(clip), MapTarget::Activator(t.uid));
                 }

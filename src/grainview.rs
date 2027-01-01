@@ -274,8 +274,9 @@ impl App {
                     zoom = (zoom * zd).clamp(1.0, 64.0);
                     mid_f = at + (0.5 - (pp.x - wave.left()) / wave.width()) / zoom;
                 }
-            } else if shift && (wheel.y + wheel.x).abs() > 0.1 {
-                mid_f -= (wheel.y + wheel.x) * 0.002 / zoom;
+            } else if shift && wheel.x.abs() > 0.1 {
+                // (turned with Shift it comes sideways; one that only coasts as Shift goes down doesn't - #1731)
+                mid_f -= wheel.x * 0.002 / zoom;
             }
         }
         ui.ctx().data_mut(|m| m.insert_temp(zid, (zoom, mid_f)));
@@ -566,6 +567,37 @@ mod wheel_zoom_tests {
                 assert!(z > zoom, "it zooms");
                 zoom = z;
             }
+        }
+    }
+
+    /// Shift with the wheel moves the view along; Shift pressed while a trackpad's scroll coasts doesn't (#1731).
+    #[test]
+    fn a_coasting_scroll_doesnt_move_the_view() {
+        use egui::{Modifiers, MouseWheelSource as By, TouchPhase as Phase};
+        for (first, then, moves) in [(Modifiers::NONE, Modifiers::SHIFT, false), (Modifiers::SHIFT, Modifiers::NONE, true), (Modifiers::SHIFT, Modifiers::SHIFT, true)] {
+            let mut app = App::for_tests();
+            let mut d = app.song.device("grain_stream").expect("a Grain Stream");
+            d.sample = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.1; 48_000]]))) });
+            let mut h = crate::testui::Harness::new(800.0, 400.0);
+            let id = Id::new(("grain_zoom", d.uid));
+            h.ctx.data_mut(|m| m.insert_temp(id, (4.0f32, 0.5f32)));
+            let wr = Rect::from_min_size(pos2(20.0, 20.0), vec2(600.0, 200.0));
+            let mut view = |ui: &mut egui::Ui| {
+                let p = ui.painter().clone();
+                app.sample_view(ui, &p, wr, &d, &mut d.clone(), &mut false);
+            };
+            h.frame(vec![], &mut view);
+            h.frame(vec![], &mut view);
+            let at = h.rect_of(Id::new(("grain_wave", d.uid))).expect("the waveform").center();
+            h.frame(vec![Event::PointerMoved(at)], &mut view);
+            for (source, mods) in [(By::Trackpad, first), (By::Momentum, then)] {
+                h.mods = mods;
+                for (phase, by) in [(Phase::Start, 0.0), (Phase::Move, -20.0), (Phase::Move, -20.0), (Phase::End, 0.0)] {
+                    h.frame(vec![Event::MouseWheel { unit: MouseWheelUnit::Point, delta: vec2(0.0, by), modifiers: mods, phase, source }], &mut view);
+                }
+            }
+            let (z, mid) = h.ctx.data(|m| m.get_temp::<(f32, f32)>(id)).unwrap();
+            assert!(z == 4.0 && (mid != 0.5) == moves, "begun with {first:?}, coasting with {then:?}: {z} {mid}");
         }
     }
 }

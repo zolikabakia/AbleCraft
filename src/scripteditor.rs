@@ -214,10 +214,7 @@ impl App {
         self.script.saved_text = self.script.doc.text.clone();
         self.script.saved_name = saved.then(|| name.to_string());
         self.script.name = name.to_string();
-        self.script.error = None;
-        // (nor what the script before came to: a new one stood there as failed - #1636)
-        self.script.result = None;
-        self.script.note = None;
+        self.script.new_text();
     }
 
     /// The unsaved script kept on disk now and then and as AbleCraft closes, so closing (or a
@@ -537,7 +534,10 @@ impl App {
                     Err(e) => e,
                 });
             }
-            Ask::Beside => self.script.doc.use_proposal(),
+            Ask::Beside => {
+                self.script.doc.use_proposal();
+                self.script.new_text();
+            }
         }
     }
 }
@@ -657,6 +657,58 @@ mod tests {
         app.script_act(Act { answer: Some(true), ..Default::default() });
         assert_eq!(app.script.doc.text, EXAMPLES[0].1);
         assert!(app.script.result.is_none() && app.script.error.is_none());
+    }
+
+    /// What a script came to isn't said of another put in the editor while it ran: it names the one that ran,
+    /// and so does its undo step (#1840). After Use It nothing stands over the new text (#1841).
+    #[test]
+    fn a_result_names_the_script_it_is_of() {
+        for (code, want) in [("for i = 1, 3e6 do end error('no')", "Failed"), ("for i = 1, 3e6 do end app.add_track{name = 'X'}", "Done")] {
+            for other in [true, false] {
+                let mut app = app_with_set();
+                app.script.doc.replace(code);
+                app.script.name = "First".into();
+                app.script_start(false, Author::Person).unwrap();
+                if other {
+                    app.script_act(Act { example: Some(0), ..Default::default() });
+                    app.script_act(Act { answer: Some(true), ..Default::default() });
+                    assert!(app.script.run.is_some() && app.script.doc.text == EXAMPLES[0].1, "still running");
+                }
+                for _ in 0..20_000 {
+                    app.script_slice();
+                    if app.script.run.is_none() {
+                        break;
+                    }
+                }
+                let said = app.script.result.clone().expect("how it went");
+                assert!(said.contains(want) && said.starts_with("First, as it was") == other, "{said}");
+                assert_eq!(app.script.marked_error().is_some(), !other && want == "Failed");
+                if want == "Done" {
+                    assert_eq!(app.undo_history().0.last().map(String::as_str), Some("Script: First"));
+                }
+            }
+        }
+        for own in [true, false] {
+            let mut app = app_with_set();
+            app.script.doc.person_edit("error('no')".into());
+            app.script_start(false, Author::Person).unwrap();
+            for _ in 0..2_000 {
+                app.script_slice();
+            }
+            app.script.note = Some("Saved".into());
+            assert!(app.script.result.is_some() && app.script.error.is_some());
+            if own {
+                app.script.doc.assistant_write("print('yes')", None, true).unwrap();
+                app.script_act(Act { use_beside: true, ..Default::default() });
+                app.script_act(Act { answer: Some(true), ..Default::default() });
+            } else {
+                // (or the assistant's version goes right in)
+                let version = app.script.doc.version;
+                app.script_mcp("script_write", &serde_json::json!({"code": "print('yes')", "version": version})).unwrap();
+            }
+            assert_eq!(app.script.doc.text, "print('yes')");
+            assert!(app.script.result.is_none() && app.script.error.is_none() && app.script.note.is_none());
+        }
     }
 
     /// The question before a script is saved over names the file it replaces, however the name was

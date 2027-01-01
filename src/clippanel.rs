@@ -273,8 +273,8 @@ impl App {
         let r = Rect::from_min_size(pos2(x, *y), vec2(w, 20.0));
         let id = Id::new(("clipsec", key));
         let ar = Rect::from_min_max(pos2(r.right() - 22.0, r.top()), r.max);
-        let resp = crate::craftpress::press_sense(ui, id.with("title"), Rect::from_min_max(r.min, pos2(ar.left(), r.bottom())), "Section Title", Sense::CLICK);
-        let aresp = crate::craftpress::press_sense(ui, id.with("arrow"), ar, "Section Fold", Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, id.with("title"), Rect::from_min_max(r.min, pos2(ar.left(), r.bottom())), title, Sense::CLICK);
+        let aresp = crate::craftpress::press_sense(ui, id.with("arrow"), ar, &format!("Fold {title}"), Sense::CLICK);
         let open: bool = ui.ctx().data(|d| d.get_temp(id).unwrap_or(key != "generate"));
         let focus_id = Id::new("clipsec_focus");
         let focused = ui.ctx().data(|d| d.get_temp::<String>(focus_id)).as_deref() == Some(key);
@@ -508,7 +508,7 @@ impl App {
                 if let (true, Some(b)) = (set_p.clicked(), ph) {
                     let span = nc.length - nc.loop_start.clamp(0.0, nc.length);
                     nc.loop_start = b;
-                    nc.length = b + span.max(0.25);
+                    nc.length = b + if span > 0.0 { span } else { 0.25 };
                     *changed = true;
                 }
                 if let (true, Some(b)) = (set_l.clicked(), ph)
@@ -539,7 +539,8 @@ impl App {
             let (lresp, ls) = drag_field(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_len"), &loop_len_text(span, bar), 6.0);
             if ls != 0 {
                 let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
-                nc.length = ls0 + (span + ls as f64 * step).max(0.25);
+                // (not below a quarter beat; one shorter already isn't made longer by it - #1844)
+                nc.length = ls0 + (span + ls as f64 * step).max(0.25_f64.min(span));
                 *changed = true;
             }
             self.hint(&lresp, "Loop Length", "Bars . beats . sixteenths. Drag up or down (Shift for single beats).");
@@ -905,21 +906,14 @@ impl App {
                 self.hint(&bresp, "Pitch", "The pitch of the selected notes. Drag up or down to transpose them a semitone at a time.");
             }
             let fit = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_fit"), "Fit to Scale", false, true);
-            if fit.clicked() {
-                let (moved, gone) = fit_to_scale(&mut nc.notes, &tgt, &self.song.key_scale());
+            let fitted = fit.clicked().then(|| fit_to_scale(&mut nc.notes, &tgt, &self.song.key_scale()));
+            self.hint(&fit, "Fit to Scale", "Moves the selected notes (or all) onto the Set's scale.");
+            let inv = flat_btn(ui, Rect::from_min_size(pos2(rx, y + 20.0), vec2(half, 16.0)), Id::new("cp_inv"), "Invert", false, true);
+            if let Some((moved, gone)) = fitted.or_else(|| inv.clicked().then(|| invert(&mut nc.notes, &tgt))) {
+                // (the picked ones stay picked)
                 self.sel.notes_mut().retain(|i| !gone.contains(i));
                 self.sel.notes_mut().iter_mut().for_each(|i| *i -= gone.iter().filter(|g| **g < *i).count());
                 *changed |= moved > 0;
-            }
-            self.hint(&fit, "Fit to Scale", "Moves the selected notes (or all) onto the Set's scale.");
-            let inv = flat_btn(ui, Rect::from_min_size(pos2(rx, y + 20.0), vec2(half, 16.0)), Id::new("cp_inv"), "Invert", false, true);
-            if inv.clicked() && !tgt.is_empty() {
-                let lo = tgt.iter().map(|&k| nc.notes[k].pitch).min().unwrap_or(60) as i32;
-                let hi = tgt.iter().map(|&k| nc.notes[k].pitch).max().unwrap_or(60) as i32;
-                for &k in &tgt {
-                    nc.notes[k].pitch = (lo + hi - nc.notes[k].pitch as i32).clamp(0, 127) as u8;
-                }
-                *changed = true;
             }
             self.hint(&inv, "Invert", "Flips the selected notes upside down (highest becomes lowest).");
             y += 44.0;
@@ -1482,10 +1476,23 @@ fn note_place(n: &Note) -> (u8, i64) {
 /// switched-off note and one that sounds, the switched-off one. Returns how many moved, and which went
 /// (their indexes before).
 pub(crate) fn fit_to_scale(notes: &mut Vec<Note>, tgt: &[usize], scale: &crate::model::KeyScale) -> (usize, std::collections::BTreeSet<usize>) {
+    repitch(notes, tgt, |p| scale.snap(p as i32))
+}
+
+/// Turns the notes `tgt` upside down: the highest becomes the lowest. One that lands on another goes, as
+/// for `fit_to_scale` (#1843).
+fn invert(notes: &mut Vec<Note>, tgt: &[usize]) -> (usize, std::collections::BTreeSet<usize>) {
+    let all = || tgt.iter().filter_map(|&k| notes.get(k)).map(|n| n.pitch as i32);
+    let (Some(lo), Some(hi)) = (all().min(), all().max()) else { return Default::default() };
+    repitch(notes, tgt, |p| (lo + hi - p as i32).clamp(0, 127) as u8)
+}
+
+/// Moves each of the notes `tgt` to the pitch `to` gives for its own, as `fit_to_scale` says.
+fn repitch(notes: &mut Vec<Note>, tgt: &[usize], to: impl Fn(u8) -> u8) -> (usize, std::collections::BTreeSet<usize>) {
     let mut moved: std::collections::BTreeSet<usize> = Default::default();
     for &k in tgt {
         if let Some(n) = notes.get_mut(k) {
-            let p = scale.snap(n.pitch as i32);
+            let p = to(n.pitch);
             if p != n.pitch {
                 n.pitch = p;
                 moved.insert(k);

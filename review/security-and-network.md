@@ -19,10 +19,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 1732. The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested (Low)
+### - [x] 1732. The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+- **Fixed:** 2027-01-01 12:28 UTC. No fault in the program: every spelling of this computer's own address was already let in and every other refused. The test now says so, with 127.x.x.x, ::1 written out and near misses.
+- **To verify:** `mcp_live::tests::only_this_computer_names_pass`
 
 `src/mcp_live.rs:329`: The assistant server now accepts Host and Origin names it refused before: any 127.x.x.x and the long spelling of ::1. The commit names the 127.x.x.x part, not the IPv6 one, and no test holds either. Every such request still needs the token, and the server still listens on 127.0.0.1 only, so I found no way in through it. Example: Raw requests with the right token, old program against one built from 24f7a6c8f: Host 127.0.0.2, 127.0.0.2:PORT, 127.255.255.254:PORT, [0:0:0:0:0:0:0:1]:PORT and Origin http://127.0.0.2:PORT, http://127.9.9.9, http://[0:0:0:0:0:0:0:1] gave 403 before and 200 now. The other 89 cases answered the same.
 

@@ -505,6 +505,10 @@ fn controls_are_called_what_they_show() {
         for l in all {
             assert!(h.labels().iter().any(|x| x.trim() == *l), "{what}: no {l}: {:?}", h.labels());
         }
+        // (nor by what each row, track or clip has one of - #1746)
+        for l in ["Chain Activator", "Chain Solo", "Section Title", "Section Fold", "Choke", "Fold Group", "Automation Chooser", "Track Stop", "Clip Stop", "Clip Record", "Clip Launch Button", "Track Activator", "Peak Level", "Pan Centre", "Show/Hide Take Lanes", "Chain Mixer Fold Button", "Group Slot Launch Button"] {
+            assert!(h.find_all(l).is_empty(), "{what}: {} called only {l}", h.find_all(l).len());
+        }
         for l in ["Pad", "Pad Button", "Pad Mute or Solo", "Kit", "Device", "Effect", "Effect On", "Tab", "Fold", "Clip Section", "Scene", "Track Header", "Variation"] {
             let n = h.find_all(l).len();
             assert!(n == 0 || (n == 1 && l == "Fold"), "{what}: {n} called only {l}");
@@ -517,31 +521,37 @@ fn controls_are_called_what_they_show() {
     kit.pads[36] = Some(AudioRef { path: "Deep Kick.wav".into(), data: None });
     (kit.show_chains, kit.sel_pad) = (true, 36);
     let h = shown_devices(&mut app, 0, vec![kit], 420.0);
-    says(&h, &["Deep Kick (C1)", "Mute Deep Kick (C1)", "Solo Deep Kick (C1)", "Empty Pad (C#1)"], "the kit");
+    says(&h, &["Deep Kick (C1)", "Choke Deep Kick (C1)", "Mute Deep Kick (C1)", "Solo Deep Kick (C1)", "Empty Pad (C#1)"], "the kit");
     let drums = app.song.device("drum_synth").unwrap();
     let h = shown_devices(&mut app, 0, vec![drums], 420.0);
     says(&h, &["Kick", "Snare"], "the drum synth");
     let mut rack = app.song.device("rack").unwrap();
     let mut inner = app.song.device("room_reverb").unwrap();
     inner.preset = "Long Hall".into();
-    rack.chains = vec![crate::model::Chain { name: "Wide Pad".into(), devices: vec![inner], ..Default::default() }];
+    rack.chains = vec![crate::model::Chain { name: "Wide Pad".into(), devices: vec![inner], ..Default::default() }, crate::model::Chain { name: "Low".into(), ..Default::default() }];
     let h = shown_devices(&mut app, 1, vec![rack], 420.0);
-    says(&h, &["Wide Pad", "Long Hall", "Long Hall On"], "the rack");
+    says(&h, &["Wide Pad", "Long Hall", "Long Hall On", "Chain Activator: Wide Pad", "Chain Solo: Wide Pad", "Chain Activator: Low", "Chain Solo: Low"], "the rack");
     let mut c = Clip::midi("c", [200, 90, 40], 4.0);
     c.notes = vec![note(60, 1.0, 0.5)];
     let (mut app, h) = editor(c);
     says(&h, &["Launch", "Pitch", "Transform", "Generate", "Vel", "Chance", "Fold to Scale"], "the clip view");
     app.song.scenes[1].name = "Chorus".into();
     app.song.tracks[0].name = "Lead".into();
+    let g = app.song.group_tracks(&[1]).expect("a group");
+    app.song.tracks[g].name = "Band".into();
+    app.finish_edit();
+    app.show_mixer = true;
     let mut h = Harness::new(1400.0, 800.0);
     for _ in 0..2 {
         h.frame(vec![], &mut |ui: &mut egui::Ui| app.session_view(ui));
     }
-    says(&h, &["Scene Chorus", "Launch scene Chorus"], "the Session View");
+    says(&h, &["Scene Chorus", "Launch scene Chorus", "Clip Launch Button: c", "Track Stop: Lead", "Clip Stop: Lead", "Track Activator: Lead", "Fold Group: Band"], "the Session View");
+    app.auto_show.insert(app.song.tracks[0].uid);
     for _ in 0..2 {
+        app.show_mixer = false;
         h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
     }
-    says(&h, &["Track Header: Lead", "Track Header: Main"], "the Arrangement");
+    says(&h, &["Automation Chooser: Lead", "Track Header: Lead", "Fold Track: Lead", "Fold Group: Band", "Track Header: Main"], "the Arrangement");
 }
 
 /// The Crossfade buttons of a strip are called by the side each gives the track to (#1723).
@@ -1094,5 +1104,313 @@ fn session_record_starts_in_step() {
         assert_eq!((rt.playing, rt.beat, rt.clock), (true, want, want), "{}", app.status);
         drop(rt);
         assert!(app.record);
+    }
+}
+
+/// A trackpad's scroll goes on as it began while it coasts, whichever key goes down then: Alt stopped it
+/// dead and Shift turned it sideways, in the Arrangement, the Session View and the note editor (#1731). One
+/// begun with Shift goes sideways, and one begun with Alt over the Arrangement makes the track taller.
+#[test]
+fn a_coasting_scroll_heeds_no_key() {
+    use egui::{Modifiers, MouseWheelSource as By, TouchPhase as Phase};
+    // (the keys held while the fingers move, and while it coasts)
+    let scrolled = |view: &str, first: Modifiers, then: Modifiers| {
+        let (mut app, mut h) = if view == "the note editor" {
+            let mut c = Clip::midi("c", [200, 90, 40], 64.0);
+            c.notes = vec![note(60, 1.0, 0.5)];
+            let (mut app, mut h) = editor(c);
+            (app.pr_zoom, app.pr_scroll, app.pr_row_h) = (4.0, 20.0, 40.0);
+            edit(&mut app, &mut h, vec![]);
+            (app, h)
+        } else {
+            let mut app = app();
+            app.song = Song::empty();
+            for k in 0..30 {
+                app.song.add_track(TrackKind::Audio, k);
+            }
+            while app.song.scenes.len() < 60 {
+                app.insert_scene();
+            }
+            app.finish_edit();
+            app.view = if view == "the Session View" { View::Session } else { View::Arrange };
+            app.show_mixer = false;
+            (app, Harness::new(1000.0, 600.0))
+        };
+        let draw = |app: &mut App, h: &mut Harness, e: Vec<Event>| {
+            h.frame(e, &mut |ui: &mut egui::Ui| match view {
+                "the Session View" => app.session_view(ui),
+                "the Arrangement" => app.arrange_view(ui),
+                _ => app.detail_view(ui),
+            })
+        };
+        let at = if view == "the note editor" { h.rect_of(Id::new(("note", 0usize))).map_or(pos2(900.0, 700.0), |r| r.center() + vec2(60.0, 0.0)) } else { pos2(400.0, 300.0) };
+        for _ in 0..3 {
+            draw(&mut app, &mut h, vec![Event::PointerMoved(at)]);
+        }
+        let place = |app: &App| match view {
+            "the Session View" => vec![app.session_scroll_x, app.session_scroll_y],
+            "the Arrangement" => vec![app.arr_scroll, app.arr_scroll_y, app.arr_zoom, app.lane_h.values().sum()],
+            _ => vec![app.pr_scroll, app.pr_top, app.pr_zoom, app.pr_row_h],
+        };
+        let was = place(&app);
+        let turn = |app: &mut App, h: &mut Harness, by: By, phase: Phase, points: f32, mods: Modifiers| {
+            h.mods = mods;
+            draw(app, h, vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, points), modifiers: mods, phase, source: by }]);
+        };
+        turn(&mut app, &mut h, By::Trackpad, Phase::Start, 0.0, first);
+        for _ in 0..4 {
+            turn(&mut app, &mut h, By::Trackpad, Phase::Move, -6.0, first);
+        }
+        turn(&mut app, &mut h, By::Trackpad, Phase::End, 0.0, first);
+        turn(&mut app, &mut h, By::Momentum, Phase::Start, 0.0, then);
+        for _ in 0..8 {
+            turn(&mut app, &mut h, By::Momentum, Phase::Move, -6.0, then);
+        }
+        turn(&mut app, &mut h, By::Momentum, Phase::End, 0.0, then);
+        let moved: Vec<f32> = place(&app).iter().zip(&was).map(|(a, b)| a - b).collect();
+        moved
+    };
+    let none = Modifiers::NONE;
+    for view in ["the Arrangement", "the Session View", "the note editor"] {
+        let plain = scrolled(view, none, none);
+        assert!(plain[0] == 0.0 && plain[1].abs() > 0.5, "{view} scrolls up and down: {plain:?}");
+        for key in [Modifiers::ALT, Modifiers::SHIFT, Modifiers::COMMAND | Modifiers::CTRL] {
+            assert_eq!(scrolled(view, none, key), plain, "{view}: {key:?} while it coasts");
+        }
+        let side = scrolled(view, Modifiers::SHIFT, none);
+        assert!(side[0].abs() > 0.1 && side[1] == 0.0, "{view}, begun with Shift: {side:?}");
+        assert_eq!(scrolled(view, Modifiers::SHIFT, Modifiers::SHIFT), side, "{view}: Shift held on");
+    }
+    let tall = scrolled("the Arrangement", Modifiers::ALT, none);
+    assert!(tall[..3] == [0.0; 3] && tall[3].abs() > 1.0, "begun with Alt: {tall:?}");
+}
+
+/// Invert leaves no note on top of another: one that lands on an unpicked one goes, and the others stay
+/// picked (#1843).
+#[test]
+fn inverting_doubles_no_note() {
+    let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+    // (C, E and G at once and another C; the first C and the E picked, then a C and E with no other there)
+    c.notes = vec![note(60, 0.0, 1.0), note(60, 0.5, 1.0), note(64, 0.5, 1.0), note(67, 0.5, 1.0), note(64, 2.0, 1.0)];
+    let (mut app, mut h) = editor(c);
+    app.sel.set_notes(vec![0, 2, 4]);
+    h.click_id(Id::new("cp_inv"), false, &mut |ui: &mut egui::Ui| {
+        app.detail_view(ui);
+        app.run_later();
+    });
+    let got: Vec<(u8, f64)> = slot(&app).notes.iter().map(|n| (n.pitch, n.start)).collect();
+    assert_eq!(got, [(64, 0.0), (60, 0.5), (67, 0.5), (60, 2.0)]);
+    assert_eq!(app.sel.notes(), &[0, 3]);
+}
+
+/// Length dragged down on a loop shorter than a quarter beat leaves it as short, and Position's Set keeps
+/// its length (#1844).
+#[test]
+fn a_very_short_loop_stays_short() {
+    for (len, down, want) in [(0.125, 30.0, 0.125), (2.0, 200.0, 0.25), (0.125, -10.0, 4.125)] {
+        let mut c = Clip::midi("c", [200, 90, 40], 1.0 + len);
+        (c.loop_start, c.looping) = (1.0, true);
+        let (mut app, mut h) = editor(c);
+        let at = h.rect_of(Id::new("cp_len")).expect("Length").center();
+        let mut view = |ui: &mut egui::Ui| {
+            app.detail_view(ui);
+            app.run_later();
+        };
+        h.drag(at, at + vec2(0.0, down), &mut view);
+        drop(view);
+        let c = slot(&app);
+        assert!((c.length - c.loop_start - want).abs() < 1e-9, "{len} dragged by {down}: {} to {}", c.loop_start, c.length);
+    }
+    // Position's Set moves it to where the clip is, as long as it was (a clip kept ready for Play stands at 0)
+    let mut c = Clip::midi("c", [200, 90, 40], 1.125);
+    (c.loop_start, c.looping) = (1.0, true);
+    let (mut app, mut h) = editor(c);
+    let uid = app.song.tracks[0].uid;
+    app.rv.tracks.insert(uid, TrackView { resume: Some(0), ..Default::default() });
+    h.click_id(Id::new("cp_set_pos"), false, &mut |ui: &mut egui::Ui| {
+        app.detail_view(ui);
+        app.run_later();
+    });
+    let c = slot(&app);
+    assert_eq!((c.loop_start, c.length), (0.0, 0.125));
+}
+
+/// New gives a variation the first number free (#1847).
+#[test]
+fn a_new_variation_has_a_name_of_its_own() {
+    let mut app = app();
+    let mut rack = app.song.device("rack").unwrap();
+    let uid = rack.uid;
+    rack.macro_vars = vec![("Variation 2".into(), [0.0; 8]), ("Bright".into(), [0.0; 8])];
+    let mut h = shown_devices(&mut app, 1, vec![rack], 420.0);
+    for _ in 0..2 {
+        h.click_id(Id::new(("rk_var_new", uid)), false, &mut |ui: &mut egui::Ui| {
+            app.detail_view(ui);
+            app.run_later();
+        });
+    }
+    let names: Vec<&str> = app.song.tracks[1].devices[0].macro_vars.iter().map(|v| v.0.as_str()).collect();
+    assert_eq!(names, ["Variation 2", "Bright", "Variation 1", "Variation 3"]);
+}
+
+/// The Chorus' sweep goes on from where it is when Rate is turned, and stays there as the sound stops,
+/// however long AbleCraft has been open (#1848).
+#[test]
+fn the_chorus_sweep_moves_smoothly() {
+    let mut song = crate::model::demo_song();
+    let mut d = song.device("chorus").unwrap_or_else(|| panic!("a Chorus"));
+    let mut h = Harness::new(600.0, 300.0);
+    // (ten minutes in)
+    for _ in 0..12_000 {
+        h.frame(vec![], &mut |_| {});
+    }
+    let mut shown = |d: &crate::model::Device, loud: bool| {
+        let probe = crate::engine::Probe { peak: if loud { 0.5 } else { 0.0 }, ..Default::default() };
+        h.frame(vec![], &mut |ui: &mut egui::Ui| {
+            crate::devview::device_display(ui, egui::Rect::from_min_size(pos2(10.0, 10.0), vec2(300.0, 120.0)), d, Some(&probe), 48_000.0, (120.0, 4.0), &mut vec![]);
+        });
+        h.paths.iter().max_by_key(|p| p.len()).expect("the sweep").clone()
+    };
+    let apart = |a: &[egui::Pos2], b: &[egui::Pos2]| a.iter().zip(b).map(|(a, b)| (a.y - b.y).abs()).fold(0.0, f32::max);
+    d.set("rate", 0.3);
+    shown(&d, true);
+    let (a, b) = (shown(&d, true), shown(&d, true));
+    let step = apart(&a, &b);
+    assert!(step > 0.1, "it moves: {step}");
+    d.set("rate", 0.33);
+    let c = shown(&d, true);
+    assert!(apart(&b, &c) < step * 1.5, "turned: {} against {step}", apart(&b, &c));
+    let e = shown(&d, false);
+    assert!(apart(&c, &e) < 1e-3, "stopped: {}", apart(&c, &e));
+}
+
+/// Slice says why it did nothing - the sample isn't there, the part is no longer than a slice, no hits - and
+/// one slice left over is one (#1849, #1856).
+#[test]
+fn slice_says_what_stopped_it() {
+    let tone = |secs: f64| Some(Arc::new(AudioData::new(8_000.0, vec![vec![0.2; (8_000.0 * secs) as usize]])));
+    for (button, data, want) in [
+        ("1/16", None, "Kick.wav isn't there"),
+        ("Slice at Hits", None, "Kick.wav isn't there"),
+        ("1/4", tone(0.25), "no longer than one 1/4 slice"),
+        ("Slice at Hits", tone(2.0), "no hits found"),
+        ("1/16", tone(0.125 * 93.0), "the last slice had no key left and is not there"),
+        ("1/16", tone(0.125 * 94.0), "the last 2 slices had no key left and are not there"),
+    ] {
+        let mut app = app();
+        let mut d = app.song.device("multi_sampler").unwrap();
+        d.zones = vec![crate::model::Zone::whole(AudioRef { path: "drums/Kick.wav".into(), data }, 60)];
+        let mut h = shown_devices(&mut app, 0, vec![d], 420.0);
+        let at = h.find_all(button)[0].center();
+        h.click(at, false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        assert!(app.status.contains(want), "{button}: {}", app.status);
+    }
+}
+
+/// Edit > Solo Track solos a picked return, as its key does (#1850).
+#[test]
+fn the_menu_solos_a_return() {
+    let mut app = app();
+    app.song.add_return();
+    app.finish_edit();
+    for (pick, can) in [(TrackRef::Return(0), true), (TrackRef::Track(0), true), (TrackRef::Master, false)] {
+        app.sel.set_track(pick);
+        let mut h = Harness::new(600.0, 1400.0);
+        let mut view = |ui: &mut egui::Ui| app.menu_entries(ui, "Edit");
+        h.frame(vec![], &mut view);
+        h.click_label("Solo Track", &mut view);
+        drop(view);
+        assert_eq!(app.song.track(pick).unwrap().solo, can, "{pick:?}");
+    }
+}
+
+/// Settings don't call the Autosaves folder new when it is the one that couldn't be opened at the start
+/// (#1852).
+#[test]
+fn a_lost_autosaves_folder_isnt_new() {
+    let own = crate::test_dir::TestDir::new("autosaves-1852");
+    for (lost, want) in [(Some(crate::prefs::autosave_dir()), "couldn't be opened when AbleCraft started"), (Some("elsewhere".into()), "The new Autosaves folder"), (None, "The new Autosaves folder")] {
+        let mut app = app();
+        app.recovery = craft_platform::autosave::RecoveryStore::open(own.to_path_buf()).ok().map(Arc::new);
+        app.autosaves_lost = lost.clone();
+        (app.show_prefs, app.prefs_tab) = (true, 2);
+        let mut h = Harness::new(1400.0, 1200.0);
+        for _ in 0..3 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.prefs_window(ui.ctx()));
+        }
+        let said: Vec<&String> = h.painted.iter().filter(|t| t.contains(&*own.to_string_lossy()) && t.contains("AbleCraft")).collect();
+        assert!(said.len() == 1 && said[0].contains(want), "{lost:?}: {said:?}");
+    }
+}
+
+/// A list with nothing in it asks for audio files, not only WAV (#1853).
+#[test]
+fn the_browser_asks_for_audio_files() {
+    let empty = crate::test_dir::TestDir::new("empty-1853");
+    let mut app = app();
+    (app.sample_files, app.prefs.places) = (vec![], vec![empty.to_string_lossy().into_owned()]);
+    let note = app.listed(&format!("folder:{}", empty.display())).1.expect("a note");
+    assert!(note.contains("audio files"), "{note}");
+    for f in ["src/browser.rs", "src/dialogs.rs"] {
+        let Some(text) = crate::test_dir::repo_text(f) else { return };
+        for l in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            assert!(!l.contains(concat!("WAV", " files")), "{f}: {l}");
+        }
+    }
+}
+
+/// Export says a loop shorter than a bar as a part of one (#1855).
+#[test]
+fn a_short_loop_isnt_no_bars() {
+    for (beats, want) in [(1.0, "0.25 bars,"), (0.0625, "0.02 bars,"), (4.0, "1 bar,"), (12.0, "3 bars,"), (6.0, "1.5 bars,")] {
+        let mut app = app();
+        (app.song.loop_start, app.song.loop_len) = (8.0, beats);
+        app.export_opts.range = crate::engine::ExportRange::Loop;
+        app.show_export = true;
+        let mut h = Harness::new(1000.0, 800.0);
+        for _ in 0..3 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.windows(ui.ctx()));
+        }
+        assert!(h.painted.iter().any(|t| t.starts_with(want)), "{beats} beats: {:?}", h.painted);
+    }
+}
+
+/// The X beside a mapped control says it unmaps a control, and beside a key, a key (#1857).
+#[test]
+fn unmap_says_what_it_unmaps() {
+    for midi in [true, false] {
+        let mut app = app();
+        let target = crate::app::MapTarget::Pan(app.song.tracks[0].uid);
+        if midi {
+            app.midi_map_mode = true;
+            app.song.midi_maps.push(crate::model::MidiMapping { src: crate::model::MidiSource::Cc { ch: 0, num: 21 }, target, lo: None, hi: None });
+        } else {
+            app.key_map_mode = true;
+            app.song.key_maps.push(crate::model::KeyMapping::new("1", target));
+        }
+        let mut h = Harness::new(1400.0, 900.0);
+        let mut view = |ui: &mut egui::Ui| app.windows(ui.ctx());
+        for _ in 0..3 {
+            h.frame(vec![], &mut view);
+        }
+        let x = h.find_all("\u{2715}")[0].center();
+        h.frame(vec![Event::PointerMoved(x)], &mut view);
+        for _ in 0..30 {
+            h.frame(vec![], &mut view);
+        }
+        assert!(h.shows(if midi { "Unmap this control" } else { "Unmap this key" }), "{midi}: {:?}", h.painted);
+    }
+}
+
+/// The control bar's menus show each command's keys as the main menus do, and have none written in, which
+/// on a Mac are others (#1854).
+#[test]
+fn the_control_bar_shows_the_commands_keys() {
+    for (_, _, id) in crate::controlbar::LAUNCH_QUANTS {
+        assert!(id.is_empty() || !crate::commands::keys(id).is_empty(), "{id}");
+    }
+    let Some(text) = crate::test_dir::repo_text("src/controlbar.rs") else { return };
+    for l in text.lines().filter(|l| l.contains("Ctrl+")) {
+        assert!(l.contains("self.hint("), "only in the help texts, which are turned into the computer's own: {l}");
     }
 }

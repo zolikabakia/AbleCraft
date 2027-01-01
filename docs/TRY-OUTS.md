@@ -141,6 +141,7 @@ shows which it is.
 | # | Do this | It passes when |
 |---|---|---|
 | 1644 | On a Mac: open File, Edit, View and Options in the system's menu bar with an empty Set, then again after an edit, with the Browser closed and in the Arrangement View. Then press Cmd+Z and Cmd+X with no menu open. | What can't be done is grey (Close Window, Undo before the first edit), what is open or on has a tick, Undo reads as in the in-window menu, and the shortcuts work whatever was grey when a menu was last open. |
+| 1854 | On a Mac: turn the Info View on (?) and rest on Loop, MIDI Map and the launch quantization in the control bar; open the quantization's list and a page of Help > Lessons. | Every key is named with ⌘, ⌥ and ⇧, none as Ctrl or Alt, and the keys named work. |
 | 1646 | With a screen reader on (Narrator, NVDA, VoiceOver or Orca): move over the Drum Synth's pads, a kit's pads and chains, a rack, the clip panel's section buttons, the scenes and the track headers. | Each is read by the name it shows (Kick, Snare, a chain's or a track's name), none only as "Pad", "Chain" or "Tab". |
 
 ## The newest CraftLibs (moved to on 2026-12-31)

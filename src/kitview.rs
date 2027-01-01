@@ -357,7 +357,7 @@ impl App {
                 cx += 54.0;
                 // choke group: None or 1..16
                 let fr = field(cx, 54.0);
-                let cresp = crate::craftpress::press_sense(ui, Id::new(("kitchoke", d.uid, i)), fr, "Choke", Sense::CLICK);
+                let cresp = crate::craftpress::press_sense(ui, Id::new(("kitchoke", d.uid, i)), fr, &format!("Choke {}", pad_says(d, i)), Sense::CLICK);
                 p.rect_filled(fr, crate::theme::rr(1.0), crate::theme::g(28));
                 let label = if mix.choke == 0 { "None".to_string() } else { mix.choke.to_string() };
                 p.text(pos2(fr.left() + 4.0, fr.center().y), Align2::LEFT_CENTER, label, tiny(), TEXT());
@@ -708,7 +708,7 @@ impl App {
             // the choke group, as a small box at the end of the knob row
             let cb = Rect::from_min_size(pos2(pr.left() + 6.0 + 3.0 * 70.0, ky + 18.0), vec2(64.0, 18.0));
             p.text(pos2(cb.center().x, ky + 6.0), Align2::CENTER_CENTER, "Choke", tiny(), DIM());
-            let cresp = crate::craftpress::press_sense(ui, Id::new(("kitpanelchoke", d.uid, i)), cb, "Choke", Sense::CLICK);
+            let cresp = crate::craftpress::press_sense(ui, Id::new(("kitpanelchoke", d.uid, i)), cb, &format!("Choke {}", pad_says(d, i)), Sense::CLICK);
             p.rect_filled(cb, crate::theme::rr(2.0), crate::theme::g(28));
             p.text(cb.center(), Align2::CENTER_CENTER, if mix.choke == 0 { "None".to_string() } else { format!("Group {}", mix.choke) }, tiny(), TEXT());
             if let Some(g) = choke_menu(&cresp, mix.choke) {

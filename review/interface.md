@@ -111,19 +111,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
+### - [x] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+- **Fixed:** 2027-01-01 12:28 UTC. Every view goes by the scroll itself, which carries the keys it began with, and none asks for the Shift, Alt or Ctrl held now: `widgets::sideways` (the lists and mixer rows), the Session View, the Arrangement (Alt is read from the scroll's own events), the note editor and the waveform. Looked at every place that reads the wheel.
+- **To verify:** `panel_tests::a_coasting_scroll_heeds_no_key` (three views; begun without a key and a key pressed while it coasts, and the other way round), `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`; on a real trackpad: docs/TRY-OUTS.md, CL 3
 
 `src/arrange.rs:402`: Alt pressed while a trackpad scroll coasts now stops the scroll dead, and Shift turns it sideways: the wheel events keep the modifiers the scroll began with, but the Arrangement also reads the live Alt and Shift keys. docs/TRY-OUTS.md CL 3 promises that it goes on scrolling and does not change direction, so that try-out will fail for two of its three keys (Ctrl is right). The piano roll (src/detail.rs), widgets::sideways and grainview read the live Shift the same way (by reading). Example: Harness probe: trackpad scroll, then ten Momentum events of 10 points each. No key: y 340 to 440. Ctrl: the same, no zoom. Alt: y stays 340 and no height changes. Shift: y stays 340, x 20 to 25.6. By reading, before the update Alt changed the track's height here and Shift already turned it sideways.
 
 **Fix:** Take Alt and Shift from the wheel events' own modifiers, as CraftLibs' changelog says, or correct the CL 3 row.
 
-### - [ ] 1746. Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697) (Low)
+### - [x] 1746. Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:11 UTC, commit `59c0a411c` (Cycle 19 validation)
+- **Fixed:** 2027-01-01 12:28 UTC. Each says whose it is: a rack chain's two buttons, a clip section's title and fold, a pad's Choke (in the list and in the panel), a track's Stop, Record, Activator, Peak Level and Pan Centre, a group's fold and slots, a clip's Launch, and in the Arrangement the fold, the automation chooser, Back to Arrangement and the take lanes.
+- **To verify:** `panel_tests::controls_are_called_what_they_show`
 
 `src/rackview.rs:189`: Example: With a screen reader on, go through a rack of four chains: it says Chain Activator and Chain Solo four times, never whose.
 
@@ -219,19 +223,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Show the path within the Place, at least when a name is shared.
 
-### - [ ] 1840. A script just opened can be shown as failed, or as done, because of the script that was running before it (Low)
+### - [x] 1840. A script just opened can be shown as failed, or as done, because of the script that was running before it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. The run keeps its script's name and text version. When another text stands in the editor as it ends, the outcome begins with whose it is, no line is marked in the new text, and the undo step has the name of the script that ran.
+- **To verify:** `scripteditor::tests::a_result_names_the_script_it_is_of`
 
 `src/scriptview.rs:587`: `script_finish` writes its `result` and `error` whatever text is in the editor now, and `script_put` can replace the text during a run. Example: Run a long script, then pick an example from the menu while it runs. When the first script fails, "Failed: ..." appears under the example, which was never run.
 
 **Fix:** When `run.version` differs from the document's version, name the script the outcome belongs to, or don't show it under the new one.
 
-### - [ ] 1841. After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text (Low)
+### - [x] 1841. After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Use It clears the outcome, the marked line and the note, and so does an assistant's version that goes right into the editor (`ScriptState::new_text`, used by every way another text gets there).
+- **To verify:** `scripteditor::tests::a_result_names_the_script_it_is_of`
 
 `src/scripteditor.rs:541`: `Ask::Beside` calls only `use_proposal()` and, unlike `script_put`, clears none of `result`, `error` and `note`. Example: A script fails, the assistant proposes a corrected version and the person clicks Use It. The window still says "Failed: ..." over the corrected text, which has not been run.
 
@@ -248,19 +256,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use `wheel_notches` in `drag_steps`.
 
-### - [ ] 1843. Invert can leave two notes stacked on the same pitch and start (Low)
+### - [x] 1843. Invert can leave two notes stacked on the same pitch and start (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Invert and Fit to Scale share what moves the notes (`repitch`): one that lands on another takes its place instead of doubling it, the picked ones stay picked, and the status line says how many went. Looked at the other buttons that change pitches: Transpose and dragging have their own rules.
+- **To verify:** `panel_tests::inverting_doubles_no_note`
 
 `src/clippanel.rs:917`: It flips only the picked notes and doesn't check whether one lands on a note that wasn't picked. Example: A chord has C3, E3 and G3, with only C3 and E3 picked, and another unpicked C3 starts with them. Invert moves E3 to C3, on top of the unpicked C3, leaving a double that is hard to see.
 
 **Fix:** After flipping, drop a moved note that lands on one already there, as Fit to Scale does.
 
-### - [ ] 1844. Dragging Length down on a very short loop makes the loop longer (Low)
+### - [x] 1844. Dragging Length down on a very short loop makes the loop longer (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Length goes no lower than a quarter beat, but a loop shorter already isn't made longer by it; Position's Set button keeps such a loop's length too.
+- **To verify:** `panel_tests::a_very_short_loop_stays_short`
 
 `src/clippanel.rs:540`: The Loop Length field holds the result to at least 0.25 beat even when the loop is already shorter. The End field was fixed for this, but Length was not. Example: A clip has a loop of 0.125 beat. Dragging Length down one step works out to less than 0.25 and is raised to 0.25, so the loop doubles.
 
@@ -288,100 +300,122 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep that distance from the press and take it off while dragging.
 
-### - [ ] 1847. A new macro variation can get a name that is already in use (Low)
+### - [x] 1847. A new macro variation can get a name that is already in use (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. A new variation gets the first number that is free.
+- **To verify:** `panel_tests::a_new_variation_has_a_name_of_its_own`
 
 `src/rackview.rs:388`: New names it from the number of variations plus one, which repeats after one has been deleted. Example: Store Variation 1 and Variation 2, delete Variation 1, then click New. The rack now has two called "Variation 2".
 
 **Fix:** Use the first "Variation N" that isn't taken.
 
-### - [ ] 1848. The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops (Low)
+### - [x] 1848. The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. The Chorus picture adds its LFO's way up from frame to frame, with the same helper as the other LFO pictures (`lfo_phase`): a turn of Rate changes only its speed, and it stays where it is when the sound stops.
+- **To verify:** `panel_tests::the_chorus_sweep_moves_smoothly`
 
 `src/devview.rs:573`: Its phase is the app's running time multiplied by the current rate, so a small change of rate moves it a long way. Example: With AbleCraft open for 10 minutes, turning Rate from 1.0 to 1.1 Hz moves the phase by 60 cycles at once, so the picture flickers through the whole drag.
 
 **Fix:** Add up the phase frame by frame, as the other LFO pictures do.
 
-### - [ ] 1849. Slice can give the wrong reason when it does nothing (Low)
+### - [x] 1849. Slice can give the wrong reason when it does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. The message says what stopped it: the sample isn't there, the part is no longer than one slice of the length picked, or no hits were found.
+- **To verify:** `panel_tests::slice_says_what_stopped_it`
 
 `src/zoneview.rs:240`: Every result of one piece or none says "no hits found (try 1/16 or 1/8)", including a missing sample file or a beat size longer than the zone. Example: A zone's sample file has been moved away. Slicing it by 1/16 says no hits were found and suggests 1/16, which can't help.
 
 **Fix:** Say that the sample is missing, or that the zone is shorter than one slice, in those cases.
 
-### - [ ] 1850. Edit > Solo Track is greyed while a return track is selected, although the command works there (Low)
+### - [x] 1850. Edit > Solo Track is greyed while a return track is selected, although the command works there (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Edit > Solo Track works with a return selected, as its key does.
+- **To verify:** `panel_tests::the_menu_solos_a_return`
 
 `src/menus.rs:509`: The entry is enabled only for ordinary tracks (`track_sel`), but `solo_selected` solos returns too. This change corrected Duplicate and Delete for returns, but not Solo Track. Example: Select return A and open the Edit menu: Solo Track is grey. The command behind the entry, `edit.solo_track`, would solo the return.
 
 **Fix:** Enable it for a selected return as well.
 
-### - [ ] 1851. Samples may make the window slow with big sample folders (Low)
+### - [x] 1851. Samples may make the window slow with big sample folders (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Timed with 12,000 samples in three added folders: about 240 ms a frame. The rows are now kept until what they come from changes (the section, the added folders and their files, the sample folder, favorites, tags, the plug-in list, the tuning in use, the Set's folder), the filter's and the search's results likewise, and only the rows in view are drawn.
+- **To verify:** `browser::kept_list_tests::rows_are_made_once_and_only_those_in_view_drawn`, `browser::kept_list_tests::a_change_shows_at_once`
 
 `src/browser.rs:933`: The new loop builds a row for every sample in every added folder on each frame, searching each name for genre and key. This was not measured. Example: Add three Places of about 4,000 samples each and open Samples. About 12,000 rows are built on every drawn frame, even when nothing changed.
 
 **Fix:** Time it with a few thousand samples and, if it shows, keep the rows until the folders change.
 
-### - [ ] 1852. Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened (Low)
+### - [x] 1852. Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. The start keeps which chosen folder couldn't be opened; for that one Settings says so, and for one chosen since that it is used from the next start.
+- **To verify:** `panel_tests::a_lost_autosaves_folder_isnt_new`
 
 `src/dialogs.rs:720`: The new line shows whenever this run's autosaves go somewhere other than the chosen folder, and that is also so after AbleCraft fell back to its own folder at the start. Example: Autosaves are set to a USB drive that isn't plugged in when AbleCraft starts. Settings then says "The new Autosaves folder is used from the next start", though nothing was changed and the next start fails the same way without the drive.
 
 **Fix:** Remember that the chosen folder failed to open, and say that here instead.
 
-### - [ ] 1853. Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads (Low)
+### - [x] 1853. Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. The browser's messages say audio files.
+- **To verify:** `panel_tests::the_browser_asks_for_audio_files`
 
 `src/browser.rs:945`: They are the empty Samples note, the empty folder note (line 1147) and the Sound Libraries window's text (line 2118). Example: Someone with a folder of FLAC files reads "WAV files and .ackit drum kits in these folders show up" and thinks the folder can't be used.
 
 **Fix:** Say "audio files" in all three, as Current Project now does.
 
-### - [ ] 1854. On a Mac the control bar shows the wrong shortcut keys (Low)
+### - [x] 1854. On a Mac the control bar shows the wrong shortcut keys (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Keys named in the Info View's texts, the lessons and Settings are shown as the computer's own (`commands::in_text`), and the control bar's menus take theirs from the commands themselves. Searched src/ for texts that name Ctrl.
+- **To verify:** `commands::tests::keys_in_a_text_are_the_computers_own`, `panel_tests::the_control_bar_shows_the_commands_keys`; how it looks on a Mac: docs/TRY-OUTS.md
 
 `src/controlbar.rs:339`: Its right-click menu has "Ctrl+M" and "Ctrl+K" written in, while the main menus take the same shortcuts from `commands::keys`, which shows the Mac keys. Groove Pool (line 408), the two map buttons' hints (lines 1003 and 1021) and the launch quantization list also have them written in. Example: On macOS, right-click Play: the menu says Ctrl+M for Edit MIDI Map, while the Options menu shows the Command key for the same command.
 
 **Fix:** Take them from `commands::keys`.
 
-### - [ ] 1855. Export can say a short loop is "0 bars" long (Low)
+### - [x] 1855. Export can say a short loop is "0 bars" long (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. Part of a bar is given with its decimals, never as 0.
+- **To verify:** `panel_tests::a_short_loop_isnt_no_bars`
 
 `src/dialogs.rs:1009`: The length is rounded to whole bars, so anything under half a bar becomes 0. Example: Set a one-beat loop in 4/4 and pick Loop region in Export. The Length row starts with "0 bars".
 
 **Fix:** Show a part of a bar with a decimal, or show beats when it is under one bar.
 
-### - [ ] 1856. When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" (Low)
+### - [x] 1856. When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. One slice left over is spoken of as one.
+- **To verify:** `panel_tests::slice_says_what_stopped_it`
 
 `src/zoneview.rs:236`: The text in the slice button's code has only a plural form. Example: Slice a zone into one more piece than there are keys left. The status line shows the ungrammatical sentence.
 
 **Fix:** Add wording for one slice.
 
-### - [ ] 1857. In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control (Low)
+### - [x] 1857. In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 12:28 UTC. It says what it takes off: the control on the MIDI tab, the key on the other.
+- **To verify:** `panel_tests::unmap_says_what_it_unmaps`
 
 `src/dialogs.rs:101`: The key and MIDI lists share this one text. Example: Open MIDI Mappings with a knob mapped and hold the pointer over its ✕. The hint talks about a key.
 

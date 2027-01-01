@@ -192,7 +192,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Compare positions in a unit both sides share.
 
-- #1732 (Low): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
+- #1732 (Low - fixed, not yet verified): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
 - #1820 (Medium - fixed, not yet verified): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
 
 ## 104. Export from the command line (2 Low)
@@ -206,23 +206,23 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
-- #1731 (Low): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
+- #1731 (Low - fixed, not yet verified): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
 - #1810 (Low - fixed, not yet verified): Automation Mode can stay switched on with no automation lane showing
 - #1817 (Medium - fixed, not yet verified): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
-- #1850 (Low): Edit > Solo Track is greyed while a return track is selected, although the command works there
+- #1850 (Low - fixed, not yet verified): Edit > Solo Track is greyed while a return track is selected, although the command works there
 
 ## 100. Panels: readable, scrolling and only edits count (2 Medium, 6 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
-- #1746 (Low): Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697)
+- #1746 (Low - fixed, not yet verified): Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697)
 - #1842 (Medium - fixed, not yet verified): A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps
 - #1846 (Medium - fixed, not yet verified): Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts
-- #1849 (Low): Slice can give the wrong reason when it does nothing
-- #1854 (Low): On a Mac the control bar shows the wrong shortcut keys
-- #1855 (Low): Export can say a short loop is "0 bars" long
-- #1856 (Low): When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there"
-- #1857 (Low): In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control
+- #1849 (Low - fixed, not yet verified): Slice can give the wrong reason when it does nothing
+- #1854 (Low - fixed, not yet verified): On a Mac the control bar shows the wrong shortcut keys
+- #1855 (Low - fixed, not yet verified): Export can say a short loop is "0 bars" long
+- #1856 (Low - fixed, not yet verified): When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there"
+- #1857 (Low - fixed, not yet verified): In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control
 
 ## 95. Tests that fail by chance or only on GitHub (5 Low)
 
@@ -257,15 +257,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The editor keeps the text safe and shows what matters.
 
-- #1840 (Low): A script just opened can be shown as failed, or as done, because of the script that was running before it
-- #1841 (Low): After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text
+- #1840 (Low - fixed, not yet verified): A script just opened can be shown as failed, or as done, because of the script that was running before it
+- #1841 (Low - fixed, not yet verified): After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text
 
 ## 79. Files keep everything and say what is missing (1 Medium, 1 Low)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
 - #1778 (Medium - fixed, not yet verified): A big sample folder added to Places is listed only in part, and nothing says so
-- #1852 (Low): Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened
+- #1852 (Low - fixed, not yet verified): Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened
 
 ## 78. SFZ and SoundFont playback rules (2 Low)
 
@@ -306,8 +306,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1818 (Low - fixed, not yet verified): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1819 (Medium - fixed, not yet verified): Dragging a note's left edge earlier can run it over the note before it on the same pitch
-- #1843 (Low): Invert can leave two notes stacked on the same pitch and start
-- #1844 (Low): Dragging Length down on a very short loop makes the loop longer
+- #1843 (Low - fixed, not yet verified): Invert can leave two notes stacked on the same pitch and start
+- #1844 (Low - fixed, not yet verified): Dragging Length down on a very short loop makes the loop longer
 
 ## 80. Audio to notes, grooves and tempo lanes (2 Medium)
 
@@ -338,7 +338,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1821 (Medium - fixed, not yet verified): A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window
 - #1823 (Medium - fixed, not yet verified): A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down
-- #1848 (Low): The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops
+- #1848 (Low - fixed, not yet verified): The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops
 
 ## 93. Panels: everything can be reached (2 Medium, 2 Low)
 
@@ -346,11 +346,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1839 (Medium - fixed, not yet verified): Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart
 - #1845 (Medium - fixed, not yet verified): Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar
-- #1851 (Low): Samples may make the window slow with big sample folders
-- #1853 (Low): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads
+- #1851 (Low - fixed, not yet verified): Samples may make the window slow with big sample folders
+- #1853 (Low - fixed, not yet verified): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads
 
 ## 83. Song model checks and references (1 Low)
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
-- #1847 (Low): A new macro variation can get a name that is already in use
+- #1847 (Low - fixed, not yet verified): A new macro variation can get a name that is already in use
