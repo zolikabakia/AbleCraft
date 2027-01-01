@@ -52,6 +52,13 @@ pub struct Vst3Plugin {
     has_output: bool,
     event_input: bool,
     held: [bool; 128],
+    /// The velocity of each held key's note-on.
+    velocity: [u8; 128],
+    /// Held keys to strike again with the next block: the plugin was activated again while they
+    /// sounded, which ends its voices. Added by AbleCraft (AbleCraft #1736).
+    strike: [bool; 128],
+    /// The processor has every value the host set, or has them waiting in `pending`.
+    told: bool,
     channels: usize,
     max_block: usize,
     latency: usize,
@@ -98,6 +105,9 @@ impl Vst3Plugin {
             has_output: false,
             event_input: false,
             held: [false; 128],
+            velocity: [0; 128],
+            strike: [false; 128],
+            told: false,
             channels: 2,
             max_block: 0,
             latency: 0,
@@ -161,8 +171,31 @@ impl Vst3Plugin {
             }
         }
         self.pending.clear();
+        self.told = true;
         for u in self.unsynced.iter() {
             u.store(SYNCED, Ordering::Relaxed);
+        }
+    }
+
+    /// What the plugin asks its host for while it runs; stays valid after the instance is dropped.
+    /// Added by AbleCraft (AbleCraft #1736).
+    pub fn requests(&self) -> HostRequests {
+        HostRequests { host: self.inst.host_ref() }
+    }
+
+    /// Queues the keys to strike again (see `strike`), each let go first: a plugin that kept its
+    /// voice has one of them, not two.
+    fn strike_again(&mut self) {
+        if !self.strike.contains(&true) {
+            return;
+        }
+        for key in 0..128u8 {
+            let at = usize::from(key);
+            if self.strike.get_mut(at).is_some_and(std::mem::take) {
+                let velocity = f32::from(self.velocity.get(at).copied().unwrap_or(100)) / 127.0;
+                self.push_note(NoteEvent::Off { time: 0, key });
+                self.push_note(NoteEvent::On { time: 0, key, velocity });
+            }
         }
     }
 
@@ -170,6 +203,21 @@ impl Vst3Plugin {
     /// allocates on the audio thread).
     fn push_note(&mut self, e: NoteEvent) {
         push_sorted(&mut self.notes, e);
+    }
+}
+
+/// What a running VST3 plugin asked its host for. Added by AbleCraft (AbleCraft #1736): nothing
+/// read the requests, so a plugin whose buses or controllers changed was never activated again.
+#[derive(Clone)]
+pub struct HostRequests {
+    host: ComWrapper<HostContext>,
+}
+
+impl HostRequests {
+    /// The plugin wants to be activated again (`restartComponent`): with [`Plugin::prepare`],
+    /// which answers every request made until then. (A new latency alone is read while it runs.)
+    pub fn restart_wanted(&self) -> bool {
+        self.host.restart_requested.load(Ordering::Relaxed)
     }
 }
 
@@ -250,7 +298,21 @@ impl Plugin for Vst3Plugin {
                 self.latency = 0;
             }
         }
-        // Re-send every value so a re-activated plugin matches the session.
+        // (what it asked for before, or while it was activated, has been answered)
+        self.inst.host().restart_requested.store(false, Ordering::Relaxed);
+        // The keys still held are struck again with the next block: those whose note-on doesn't
+        // wait in the queue anyway.
+        if self.inst.is_active() {
+            for (key, (s, h)) in (0u8..).zip(self.strike.iter_mut().zip(&self.held)) {
+                *s = *h && !self.notes.iter().any(|e| matches!(*e, NoteEvent::On { key: k, .. } if k == key));
+            }
+        }
+        // Send every value the first time, so the plugin matches the session. Activated again, or
+        // after a state was loaded, it has them: the values rounded to SoundCraft's units aren't
+        // sent over it (AbleCraft #1736).
+        if std::mem::replace(&mut self.told, true) {
+            return;
+        }
         self.pending.clear();
         for i in 0..self.ids.len().min(PARAM_QUEUE_CAP) {
             if let (Some(&id), Some(n)) = (self.ids.get(i), self.values.get(i).and_then(|&v| self.normalized_from_plain(i, v))) {
@@ -271,6 +333,7 @@ impl Plugin for Vst3Plugin {
         self.controls.clear();
         self.all_notes_off();
         self.held = [false; 128];
+        self.strike = [false; 128];
     }
 
     fn set_param(&mut self, id: &str, value: f32) -> bool {
@@ -309,6 +372,7 @@ impl Plugin for Vst3Plugin {
         if self.inst.host().latency_changed.swap(false, Ordering::Relaxed) {
             self.latency = self.inst.latency() as usize;
         }
+        self.strike_again();
         let last = u32::try_from(frames - 1).unwrap_or(u32::MAX);
         for e in &mut self.notes {
             if e.time() > last {
@@ -373,8 +437,9 @@ impl Plugin for Vst3Plugin {
         }
         let time = u32::try_from(offset).unwrap_or(u32::MAX);
         self.push_note(NoteEvent::On { time, key: note, velocity: f32::from(velocity.min(127)) / 127.0 });
-        if let Some(h) = self.held.get_mut(note as usize) {
-            *h = true;
+        let at = usize::from(note);
+        if let (Some(h), Some(v), Some(s)) = (self.held.get_mut(at), self.velocity.get_mut(at), self.strike.get_mut(at)) {
+            (*h, *v, *s) = (true, velocity.min(127), false);
         }
     }
 
@@ -384,8 +449,9 @@ impl Plugin for Vst3Plugin {
         }
         let time = u32::try_from(offset).unwrap_or(u32::MAX);
         self.push_note(NoteEvent::Off { time, key: note });
-        if let Some(h) = self.held.get_mut(note as usize) {
-            *h = false;
+        let at = usize::from(note);
+        if let (Some(h), Some(s)) = (self.held.get_mut(at), self.strike.get_mut(at)) {
+            (*h, *s) = (false, false);
         }
     }
 
@@ -421,6 +487,9 @@ impl Plugin for Vst3Plugin {
         let ok = self.inst.load_state(data);
         if ok {
             self.refresh_values();
+            if self.inst.is_active() {
+                self.latency = self.inst.latency() as usize;
+            }
         }
         ok
     }

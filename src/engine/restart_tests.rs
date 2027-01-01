@@ -1,0 +1,393 @@
+//! Tests of hosted plug-ins whose latency depends on their settings (src/engine/restart.rs, #1736),
+//! with a stand-in plug-in that, like a CLAP one, counts a new latency from its next start.
+
+use super::*;
+use crate::model::{ArrClip, AutoLane, AutoPoint, AutoTarget};
+use crate::plugins::stand_in::ahead;
+
+const SR: f32 = 48_000.0;
+/// A beat, and where in it each click lies.
+const BEAT: usize = 24_000;
+const AT: usize = 7_200;
+
+/// Eight beats of clicks, one a beat, on two tracks: one of half the level through the plug-in with
+/// its look-ahead at `look` (its patch, and not what its control shows), one without.
+fn set(look: f32) -> Song {
+    ahead::register();
+    let mut s = Song::empty();
+    s.tempo = 120.0;
+    for (k, level) in [0.25, 0.5].into_iter().enumerate() {
+        s.add_track(TrackKind::Audio, k);
+        let mut wave = vec![0.0; BEAT * 8];
+        for b in 0..8 {
+            wave[b * BEAT + AT] = level;
+        }
+        let mut c = Clip::midi("clicks", [0, 0, 0], 8.0);
+        c.audio = Some(AudioRef { path: "clicks.wav".into(), data: Some(Arc::new(AudioData::new(SR, vec![wave.clone(), wave]))) });
+        s.tracks[k].arrangement = vec![ArrClip::new(0.0, 8.0, c)];
+    }
+    let mut d = s.device("stereo_utility").unwrap();
+    (d.kind, d.params, d.state) = (ahead::ID.into(), vec![0.0], Some(ahead::patch(look)));
+    s.tracks[0].devices = vec![d];
+    s.fix();
+    s
+}
+
+/// The clicks of `v`: the frame of each and its level, those that lie together as one.
+fn clicks(v: &[f32]) -> Vec<(usize, f32)> {
+    v.iter().enumerate().filter(|(_, x)| x.abs() > 0.05).map(|(i, x)| (i, *x)).collect()
+}
+
+/// Both tracks' clicks at the same moment, `late` after their place, from beat `from` to beat `to`.
+#[track_caller]
+fn together(v: &[f32], late: usize, from: usize, to: usize, what: &str) {
+    let got: Vec<_> = clicks(v).into_iter().filter(|(i, _)| *i >= from * BEAT && *i < to * BEAT).collect();
+    let places: Vec<_> = got.iter().map(|(i, _)| *i).collect();
+    assert_eq!(places, (from..to).map(|b| b * BEAT + AT + late).collect::<Vec<_>>(), "{what}");
+    let both = got[0].1;
+    assert!(both > 0.6 && got.iter().all(|(_, x)| (x - both).abs() < 0.01), "{what}: both tracks in each: {got:?}");
+}
+
+fn play(rt: &mut Rt, frames: usize) -> Vec<f32> {
+    let mut v = vec![];
+    while v.len() < frames {
+        let n = (frames - v.len()).min(480);
+        rt.render(n);
+        v.extend(rt.out.chunks(2).map(|f| f[0]));
+    }
+    v
+}
+
+fn started(mut rt: Rt) -> Rt {
+    rt.back_to_arrangement();
+    rt.play();
+    rt
+}
+
+fn uid(s: &Song) -> u64 {
+    s.tracks[0].devices[0].uid
+}
+
+/// The screen's frame: what it does for the engine, at `now` seconds.
+fn frame(engine: &Mutex<Rt>, now: f64) {
+    let readout = engine.lock().unwrap().readout.clone();
+    answer(engine, &readout, now);
+}
+
+/// A saved patch's latency counts from the first block: played, exported, handed over from outside
+/// the engine's lock, in a rack, and after the output changed its rate. Each started it once.
+#[test]
+fn a_saved_latency_counts_when_the_set_opens() {
+    let mut s = set(480.0);
+    let (n, mut rt) = ahead::starts(|| started(Rt::new(&s, SR)));
+    assert_eq!(n, 1, "started once");
+    together(&play(&mut rt, 2 * BEAT), 480, 0, 2, "played");
+    let (n, mut rt) = ahead::starts(|| started(Rt::new_offline(&s, SR)));
+    assert_eq!(n, 1);
+    let data = render_until(&mut rt, 4.0, 4 * BEAT, 2, None).unwrap();
+    together(&data.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0, 0, 4, "exported");
+    // the patch the plug-in has now, not the saved one, at the new rate
+    let mut rt = Rt::new(&s, 44_100.0);
+    assert!(rt.device_mut(uid(&s)).unwrap().plugin.load_state(&ahead::patch(960.0)));
+    let (n, ()) = ahead::starts(|| rt.rebuild_at(SR));
+    assert_eq!(n, 1);
+    let heard = rt.readout.asks.lock().unwrap().clone();
+    assert!(heard.len() == 1 && Arc::ptr_eq(&heard[0].1, rt.device_mut(uid(&s)).unwrap().asks.as_ref().unwrap()), "the new one is heard from");
+    together(&play(&mut started(rt), 2 * BEAT), 960, 0, 2, "at a new rate");
+    // in a rack, added to a Set that plays
+    let d = s.tracks[0].devices.remove(0);
+    let engine = Mutex::new(Rt::new(&s, SR));
+    let mut rack = s.device("rack").unwrap();
+    rack.chains = vec![crate::model::Chain { name: "A".into(), devices: vec![d], ..Default::default() }];
+    s.tracks[0].devices = vec![rack];
+    s.fix();
+    let (n, ()) = ahead::starts(|| sync_song(&engine, &s));
+    assert_eq!(n, 1);
+    let mut rt = started(engine.into_inner().unwrap());
+    together(&play(&mut rt, 2 * BEAT), 480, 0, 2, "in a rack");
+    assert_eq!(rt.readout.asks.lock().unwrap().len(), 1, "heard from in a rack too");
+}
+
+/// The latency changed by a control while the Set plays: the plug-in asks for its restart from inside
+/// its playing, gets it from the screen's next frame, and the block after has the waits and the room
+/// for them: nothing is asked of the screen again. Down again likewise.
+#[test]
+fn a_latency_changed_while_playing_is_counted() {
+    let mut s = set(0.0);
+    let engine = Mutex::new(started(Rt::new(&s, SR)));
+    together(&play(&mut engine.lock().unwrap(), BEAT), 0, 0, 1, "at first");
+    {
+        // (the least room every Set asks for once)
+        let mut rt = engine.lock().unwrap();
+        let want = rt.readout.lag_want.swap(0, Relaxed);
+        rt.reserve_lag_room(want);
+    }
+    for (k, look) in [480.0, 2_400.0, 96.0].into_iter().enumerate() {
+        s.tracks[0].devices[0].params[0] = look;
+        sync_song(&engine, &s);
+        play(&mut engine.lock().unwrap(), 960);
+        let (n, ()) = ahead::starts(|| frame(&engine, k as f64));
+        assert_eq!(n, 1, "to {look}");
+        let mut rt = engine.lock().unwrap();
+        let v = play(&mut rt, BEAT - 960);
+        assert_eq!(rt.readout.lag_want.load(Relaxed), 0, "to {look}: the room was there");
+        assert!(!rt.readout.pdc_want.load(Relaxed), "to {look}: the waits were there");
+        let got = clicks(&v);
+        let places: Vec<_> = got.iter().map(|c| c.0).collect();
+        assert_eq!(places, [AT - 960 + look as usize], "to {look}: both tracks' clicks at once");
+        assert!(got[0].1 > 0.6);
+        // and nothing more to do
+        drop(rt);
+        assert_eq!(ahead::starts(|| (0..5).for_each(|i| frame(&engine, k as f64 + 0.5 + i as f64 * 0.01))).0, 0);
+    }
+}
+
+/// One that changes nothing of its latency is never started again, whatever it is told.
+#[test]
+fn a_plug_in_that_asks_for_nothing_is_left_alone() {
+    let mut s = set(480.0);
+    let engine = Mutex::new(started(Rt::new(&s, SR)));
+    let (n, ()) = ahead::starts(|| {
+        for k in 0..8u32 {
+            let d = &mut s.tracks[0].devices[0];
+            d.params[0] = 480.0;
+            // (and another patch with the same latency)
+            if k == 4 {
+                (d.patch_no, d.state) = (d.patch_no + 1, Some(ahead::patch(480.0)));
+            }
+            s.tracks[1].volume_db = -(k as f32);
+            sync_song(&engine, &s);
+            play(&mut engine.lock().unwrap(), 480);
+            frame(&engine, f64::from(k));
+        }
+    });
+    assert_eq!(n, 0);
+    assert_eq!(engine.lock().unwrap().pdc_total, 480);
+}
+
+/// Many requests in a row - a look-ahead dragged along - are one restart, and a plug-in that is never
+/// content is started again only now and then, not with every frame.
+#[test]
+fn many_requests_are_one_restart() {
+    let mut s = set(0.0);
+    let engine = Mutex::new(started(Rt::new(&s, SR)));
+    let ask = |s: &mut Song, look: f32| {
+        s.tracks[0].devices[0].params[0] = look;
+        sync_song(&engine, s);
+        play(&mut engine.lock().unwrap(), 480);
+    };
+    for look in [100.0, 200.0, 300.0] {
+        ask(&mut s, look);
+    }
+    assert_eq!(ahead::starts(|| frame(&engine, 10.0)).0, 1, "three at once");
+    let (n, ()) = ahead::starts(|| {
+        for k in 1..5 {
+            ask(&mut s, 300.0 + k as f32 * 10.0);
+            frame(&engine, 10.0 + f64::from(k) * 0.04);
+        }
+    });
+    assert_eq!(n, 0, "too soon: they wait");
+    assert_eq!(ahead::starts(|| frame(&engine, 10.3)).0, 1, "and are one restart then");
+    play(&mut engine.lock().unwrap(), 480);
+    assert_eq!(engine.lock().unwrap().pdc_total, 340, "the last one's");
+    ask(&mut s, ahead::NEVER_CONTENT);
+    let (n, ()) = ahead::starts(|| {
+        for k in 0..100 {
+            frame(&engine, 20.0 + f64::from(k) * 0.01);
+            play(&mut engine.lock().unwrap(), 64);
+        }
+    });
+    assert!((4..=6).contains(&n), "a second of it: {n}");
+}
+
+/// Another patch for a running plug-in - Reset to Defaults, an undo - brings its latency, whichever
+/// way the Set is handed over, and the plug-in is started again once, its patch given once.
+#[test]
+fn another_patch_brings_its_latency() {
+    for outside in [true, false] {
+        let mut s = set(0.0);
+        let engine = Mutex::new(started(Rt::new(&s, SR)));
+        play(&mut engine.lock().unwrap(), 960);
+        for (no, look) in [(1, 480.0), (2, 1_200.0), (1, 480.0), (0, 0.0)] {
+            let d = &mut s.tracks[0].devices[0];
+            (d.patch_no, d.state) = (no, Some(ahead::patch(look)));
+            let (n, ()) = ahead::starts(|| if outside { sync_song(&engine, &s) } else { engine.lock().unwrap().sync(&s) });
+            assert_eq!(n, 1, "patch {no}, outside the lock: {outside}");
+            let mut rt = engine.lock().unwrap();
+            play(&mut rt, 480);
+            assert_eq!((rt.pdc_total, rt.device_mut(uid(&s)).unwrap().plugin.param("look")), (look as usize, Some(look)), "patch {no}, outside the lock: {outside}");
+        }
+    }
+}
+
+/// A patch for a running plug-in is loaded with the engine's lock free, so the sound goes on.
+#[test]
+fn a_patch_is_loaded_while_the_others_play() {
+    let mut s = set(0.0);
+    let engine = Arc::new(Mutex::new(started(Rt::new(&s, SR))));
+    let heard = Heard::default();
+    assert!(engine.lock().unwrap().put_plugin(uid(&s), Box::new(Writes(heard.clone(), 0.0, Arc::downgrade(&engine)))));
+    s.tracks[0].devices[0].patch_no += 1;
+    sync_song(&engine, &s);
+    assert_eq!(*heard.lock().unwrap(), ["load, the lock free: true"]);
+}
+
+/// An automated look-ahead in an export: the plug-in is started again along the way, and both tracks
+/// stay in their places in the file, before and after, up and down.
+#[test]
+fn a_request_during_an_export_keeps_the_file_in_place() {
+    let mut s = set(0.0);
+    let p = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+    s.tracks[0].auto = vec![AutoLane { target: AutoTarget::Device { dev: uid(&s), param: 0 }, points: vec![p(0.0, 0.0), p(2.0, 0.0), p(2.0, 0.5), p(4.0, 0.5), p(4.0, 0.1), p(8.0, 0.1)], unlinked: 0.0 }];
+    let mut rt = started(Rt::new_offline(&s, SR));
+    let (n, data) = ahead::starts(|| render_until(&mut rt, 6.0, 6 * BEAT, 2, None).unwrap());
+    assert_eq!((n, data.len()), (2, 6 * BEAT * 2));
+    assert_eq!(rt.pdc_total, 480);
+    together(&data.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0, 0, 6, "in the file");
+}
+
+/// What the engine told the plug-in, in the order it came.
+type Heard = Arc<Mutex<Vec<String>>>;
+
+/// A plug-in that writes down what it is told, with its control's value, and the engine it is in.
+struct Writes(Heard, f32, std::sync::Weak<Mutex<Rt>>);
+impl Writes {
+    fn note(&self, s: String) {
+        self.0.lock().unwrap().push(s);
+    }
+}
+impl Plugin for Writes {
+    fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+        crate::plugins::STAND_IN.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|i| i.id == ahead::ID).unwrap()
+    }
+    fn prepare(&mut self, _: f32, _: usize, _: usize) {
+        self.note("prepare".into());
+    }
+    fn reset(&mut self) {
+        self.note("reset".into());
+    }
+    fn set_param(&mut self, id: &str, v: f32) -> bool {
+        self.1 = v;
+        self.note(format!("{id} {v}"));
+        true
+    }
+    fn param(&self, _: &str) -> Option<f32> {
+        Some(self.1)
+    }
+    fn process(&mut self, io: &mut [Vec<f32>], _: usize) {
+        io.iter_mut().for_each(|c| c.fill(1.0));
+    }
+    fn latency(&self) -> usize {
+        480
+    }
+    fn note_on(&mut self, _: usize, n: u8, v: u8) {
+        self.note(format!("on {n} {v}"));
+    }
+    fn note_off(&mut self, _: usize, n: u8) {
+        self.note(format!("off {n}"));
+    }
+    fn midi(&mut self, _: usize, m: [u8; 3]) {
+        self.note(format!("midi {m:?}"));
+    }
+    fn load_state(&mut self, _: &[u8]) -> bool {
+        self.note(format!("load, the lock free: {}", self.2.upgrade().is_some_and(|e| e.try_lock().is_ok())));
+        true
+    }
+    fn all_notes_off(&mut self) {
+        self.note("all off".into());
+    }
+}
+
+/// While a plug-in is worked on the engine's lock is free and the other tracks play on in time; its
+/// own part is silent, costs the audio no memory, and what it is told meanwhile reaches it after: the
+/// controls, the pedal, the notes that ended and those that still sound - not those that came and
+/// went.
+#[test]
+fn what_comes_while_a_plug_in_is_away_reaches_it_after() {
+    let s = set(480.0);
+    let d = uid(&s);
+    let mut rt = started(Rt::new(&s, SR));
+    let heard = Heard::default();
+    assert!(rt.put_plugin(d, Box::new(Writes(heard.clone(), 4.0, Default::default()))));
+    rt.threads_here = 1;
+    play(&mut rt, 480);
+    let (steady, _, _) = crate::alloc_count::count(|| rt.render(480));
+    let engine = Mutex::new(rt);
+    heard.lock().unwrap().clear();
+    let away = |p: &mut dyn Plugin| {
+        let mut rt = engine.try_lock().expect("the lock is free");
+        let r = rt.device_mut(d).unwrap();
+        let told = crate::alloc_count::count(|| {
+            let q = &mut r.plugin;
+            q.note_off(0, 60);
+            q.note_on(0, 64, 100);
+            q.note_on(5, 65, 90);
+            q.note_off(9, 65);
+            q.midi(0, [0xB0, 64, 127]);
+            q.midi(0, [0xB0, 64, 20]);
+            q.set_param("look", 7.0);
+            q.set_param("look", 9.0);
+        });
+        assert_eq!(told.0, 0);
+        assert_eq!(r.plugin.param("look"), Some(9.0));
+        let mut v = vec![];
+        let (allocs, _, ()) = crate::alloc_count::count(|| rt.render(480));
+        assert_eq!(allocs, steady, "it costs no memory");
+        v.extend(rt.out.iter().copied());
+        v.extend(play(&mut rt, BEAT));
+        let got = clicks(&v);
+        assert!(got.len() == 1 && got[0].1 < 0.6, "the other track's click alone: {got:?}");
+        assert!(rt.pdc_total == 480 && !rt.readout.pdc_want.load(Relaxed), "in time as before");
+        p.prepare(SR, CHUNK, 2);
+        true
+    };
+    work_on(&engine, d, away, |_, ok| assert!(ok));
+    assert_eq!(*heard.lock().unwrap(), ["prepare", "look 9", "midi [176, 64, 20]", "off 60", "on 64 100", "off 65"]);
+    // Stop, and an envelope that took its control and let it go again
+    heard.lock().unwrap().clear();
+    let stop = |_: &mut dyn Plugin| {
+        let mut rt = engine.lock().unwrap();
+        let r = rt.device_mut(d).unwrap();
+        r.plugin.note_on(0, 70, 100);
+        r.plugin.all_notes_off();
+        r.plugin.reset();
+        let own = r.plugin.param("look").unwrap();
+        r.rest[0] = (own, None);
+        r.plugin.set_param("look", 2.0);
+        r.plugin.set_param("look", own);
+        true
+    };
+    work_on(&engine, d, stop, |_, _| ());
+    assert_eq!(*heard.lock().unwrap(), ["all off", "reset"], "its control stays where the plug-in had it");
+    assert_eq!(engine.lock().unwrap().device_mut(d).unwrap().rest[0].0, 9.0, "and the envelope knows where that is");
+}
+
+/// A Set closed, or the plug-in's device taken out, while it asks: nothing waits, nothing is started;
+/// and one whose code fails as it is started is switched off, as when it fails playing.
+#[test]
+fn a_set_that_closes_and_a_plug_in_that_fails_are_no_trouble() {
+    let mut s = set(0.0);
+    let engine = Mutex::new(started(Rt::new(&s, SR)));
+    s.tracks[0].devices[0].params[0] = 480.0;
+    sync_song(&engine, &s);
+    play(&mut engine.lock().unwrap(), 480);
+    let readout = engine.lock().unwrap().readout.clone();
+    let before = readout.asks.lock().unwrap().clone();
+    assert!(before[0].1.restart_wanted());
+    let d = uid(&s);
+    // its device goes while it is worked on
+    let gone = |_: &mut dyn Plugin| {
+        sync_song(&engine, &Song::empty());
+        true
+    };
+    work_on(&engine, d, gone, |_, _| panic!("there is none any more"));
+    assert!(readout.asks.lock().unwrap().is_empty());
+    *readout.asks.lock().unwrap() = before;
+    assert_eq!(ahead::starts(|| answer(&engine, &readout, 1.0)).0, 0);
+    // one that fails
+    sync_song(&engine, &s);
+    work_on(&engine, d, |_| panic!("a plug-in made to break by a test"), |_, ok| assert!(!ok));
+    let mut rt = engine.lock().unwrap();
+    assert!(rt.device_mut(d).unwrap().faulted);
+    rt.render(480);
+}

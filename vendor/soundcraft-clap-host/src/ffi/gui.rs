@@ -268,6 +268,30 @@ impl GuiLink {
         g.alive && g.created && g.visible && g.window.as_ref().is_none_or(hostwin::HostWindow::is_visible)
     }
 
+    /// Runs `on_main_thread` when the plugin asked for a callback (main thread only), for an
+    /// instance whose editor nobody drives: one that hears of a new latency in `process` asks for
+    /// its restart from there. Added by AbleCraft (AbleCraft #1736).
+    pub fn service_callback(&self) {
+        if !self.host.callback.load(Ordering::Relaxed) || !on_main_thread() {
+            return;
+        }
+        let g = self.lock();
+        if g.alive {
+            self.answer_callback(&g);
+        }
+    }
+
+    /// Runs a requested `on_main_thread` (main thread, with the plugin alive).
+    fn answer_callback(&self, g: &GuiInner) {
+        if self.host.callback.swap(false, Ordering::Relaxed) {
+            // SAFETY: `plugin` is valid while `alive`; we copy its vtable struct.
+            if let Some(f) = unsafe { (*g.plugin).on_main_thread } {
+                // SAFETY: live plugin, main thread, requested via `request_callback`.
+                unsafe { f(g.plugin) };
+            }
+        }
+    }
+
     /// Main-thread housekeeping: runs a requested `on_main_thread`, follows the plugin's
     /// show/hide/closed requests, and returns the parameter edits reported since the last call.
     pub fn idle(&self) -> Vec<(u32, f64)> {
@@ -278,13 +302,7 @@ impl GuiLink {
         if !g.alive {
             return Vec::new();
         }
-        if self.host.callback.swap(false, Ordering::Relaxed) {
-            // SAFETY: `plugin` is valid while `alive`; we copy its vtable struct.
-            if let Some(f) = unsafe { (*g.plugin).on_main_thread } {
-                // SAFETY: live plugin, main thread, requested via `request_callback`.
-                unsafe { f(g.plugin) };
-            }
-        }
+        self.answer_callback(&g);
         self.service_timers(&g);
         #[cfg(target_os = "linux")]
         self.service_fds(&g);

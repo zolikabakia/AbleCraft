@@ -145,6 +145,11 @@ impl Instance {
         self.gui.available().then(|| Arc::clone(&self.gui))
     }
 
+    /// The same link, for a handle on what the plugin asks for.
+    pub fn link(&self) -> Arc<GuiLink> {
+        Arc::clone(&self.gui)
+    }
+
     /// The same link, for state handles (`None` when the plugin has no `clap.state`).
     pub fn state_link(&self) -> Option<Arc<GuiLink>> {
         (!self.state_ext.is_null()).then(|| Arc::clone(&self.gui))

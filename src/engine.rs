@@ -2,6 +2,8 @@
 //! SoundCraft instruments and effects, mixes tracks, sends, returns and the main bus.
 //! The audio-device code follows the pattern of the borrowed AudioCraft engine.
 
+mod restart;
+
 use crate::model::*;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use soundcraft_dsp::{Plugin, SampleSource, Transport, db_to_gain};
@@ -33,6 +35,12 @@ struct DevRt {
     hits: u32,
     /// a hosted plug-in: the number of the patch it runs with (`Device::patch_no`)
     patch_no: u32,
+    /// another patch given to it ahead of the sync that says so: its number, and whether the
+    /// plug-in took it (`restart::give_patches`)
+    patched: Option<(u32, bool)>,
+    /// what it asks for while it runs, and when it was last started again for that (seconds)
+    asks: Option<Arc<dyn crate::plugins::Asks>>,
+    restarted: Option<f64>,
     /// a drum kit: its own return chains, and the pads played apart (pad, its effects chain,
     /// its sends to the returns)
     returns: Vec<ChainRt>,
@@ -893,6 +901,9 @@ pub struct Readout {
     /// of the waits replaced - the audio thread neither works them out nor frees them (#706)
     pdc_want: AtomicBool,
     pdc_retired: AtomicBool,
+    /// what the running hosted plug-ins ask for, by device id: listed by each sync, answered by
+    /// the screen (`Engine::keep_hosted`); the audio thread never looks (#1736)
+    asks: Mutex<restart::AsksList>,
     /// how many times it was written (the screen notices when the sound card stopped asking)
     renders: AtomicU64,
     /// changes whenever the engine's tracks come or go (the screen fetches the cells again)
@@ -1961,6 +1972,9 @@ pub struct Rt {
     ring_beat: Option<f64>,
     /// Metronome volume 0..=1.5 (1.0 = default click level).
     pub click_vol: f32,
+    /// An offline render whose plug-ins were started again just now (`restart_offline`): Delay
+    /// Compensation's wait until then
+    moved_from: Option<usize>,
     /// Offline rendering (a bounce): devices created while this is set render offline
     /// (VST3 processMode, CLAP render mode), which some plug-ins use for better algorithms.
     offline: bool,
@@ -3479,6 +3493,7 @@ impl Rt {
             ring_beat: None,
             click_vol: 1.0,
             offline,
+            moved_from: None,
         };
         rt.sync(song);
         rt
@@ -3661,6 +3676,7 @@ impl Rt {
             }
         }
         keep_only(&mut self.tracks, &mut alive);
+        self.list_asks();
         if changed || self.tracks.len() != before {
             self.readout.tracks_gen.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
@@ -4259,7 +4275,7 @@ impl Rt {
         // (the old engine - every hosted plug-in in it - is dropped here: a plug-in's teardown can
         // switch the drawing context away from AbleCraft's window - #997)
         let _keep = crate::glkeep::GlKeep::new();
-        let song = (*self.song).clone();
+        let mut song = (*self.song).clone();
         let metronome = self.metronome;
         let readout = self.readout.clone();
         let syncs = self.song_syncs;
@@ -4301,6 +4317,13 @@ impl Rt {
                 slots: std::mem::take(&mut self.slot_rec),
             });
         }
+        // (each new instance is made with its patch, as when a Set is opened: given it afterwards,
+        // its latency was that of its defaults - #1736)
+        for (uid, s) in states {
+            if let Some(d) = song.find_device_mut(uid) {
+                d.state = Some(s);
+            }
+        }
         *self = Rt::new(&song, sr);
         self.old_rate_takes = old_rate_takes;
         self.keep_readout(readout);
@@ -4312,23 +4335,6 @@ impl Rt {
         self.out_ports = out_ports;
         self.chase = chase;
         self.clock_ports = clock_ports;
-        // (MIDI clock out goes on to the same ports)
-        fn give_states(ds: &mut [DevRt], states: &[(u64, Vec<u8>)]) {
-            for d in ds.iter_mut() {
-                if let Some((_, s)) = states.iter().find(|(u, _)| *u == d.uid) {
-                    let p = &mut d.plugin;
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.load_state(s)));
-                }
-                for c in d.chains.iter_mut().chain(d.returns.iter_mut()) {
-                    give_states(&mut c.devs, states);
-                }
-            }
-        }
-        if !states.is_empty() {
-            for tr in self.tracks.values_mut() {
-                give_states(&mut tr.devs, &states);
-            }
-        }
     }
 
     /// Every note sent out to an external synth ends: each one's note-off to its own port and
@@ -4435,6 +4441,7 @@ impl Rt {
     pub fn keep_readout(&mut self, r: Arc<Readout>) {
         self.readout = r;
         self.readout.tracks_gen.fetch_add(1, std::sync::atomic::Ordering::Release);
+        self.list_asks();
     }
 
     /// Renders `frames` stereo frames into `self.out` (interleaved).
@@ -4442,6 +4449,9 @@ impl Rt {
         #[cfg(test)]
         if std::mem::take(&mut self.fail_next) {
             panic!("a test's engine panic");
+        }
+        if self.offline {
+            self.restart_offline();
         }
         self.out_frames = frames;
         self.out.resize(frames * 2, 0.0);
@@ -6795,6 +6805,7 @@ pub fn sync_song_counted(engine: &std::sync::Mutex<Rt>, song: &Song, n: Option<u
         (device_ids(&rt), rt.sr, rt.offline)
     };
     let ready = prepare_devices(song, &have, sr, offline);
+    restart::give_patches(engine, song);
     PREPARED.with(|m| *m.borrow_mut() = ready);
     // (the Cycle Blend samples analysed here, outside the lock - #49)
     for t in song.tracks.iter().chain(song.returns.iter()).chain(std::iter::once(&song.master)) {
@@ -7078,7 +7089,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                     (Some(p), _) => old.remove(p),
                     (None, Some(x)) => x,
                     (None, None) => {
-                        let Some(p) = crate::fx::create(&d.kind) else { continue };
+                        let Some((p, asks)) = crate::fx::create_asking(&d.kind) else { continue };
                         // Hi-Quality: the effect inside the oversampler, at twice the rate
                         let mut p: Box<dyn Plugin> = if hq { Box::new(crate::oversample::Oversampled::new(p)) } else { p };
                         p.set_offline(offline);
@@ -7090,19 +7101,22 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                                 p.set_param(pi.id, *v);
                             }
                         }
-                        p.prepare(sr, CHUNK, 2);
                         // Hosted plug-ins: their saved internal state (a blob taken at the last
                         // save) carries its own parameter values, so after restoring it the
                         // push-cache is filled from the plug-in instead of pushing model values
-                        // over the restored state.
-                        let mut trust_plugin = false;
-                        if crate::plugins::is_hosted(&d.kind) && d.state.as_deref().is_some_and(|st| p.load_state(st)) {
-                            trust_plugin = true;
+                        // over the restored state. It comes before `prepare`, which reads the
+                        // latency: read before it, a saved look-ahead wasn't counted (#1736).
+                        let patch = d.state.as_deref().filter(|_| crate::plugins::is_hosted(&d.kind));
+                        let mut trust_plugin = patch.is_some_and(|st| p.load_state(st));
+                        p.prepare(sr, CHUNK, 2);
+                        // (one that takes its state only once it is started)
+                        if let Some(st) = patch.filter(|_| !trust_plugin) {
+                            trust_plugin = restart::load_patch(&mut *p, asks.as_ref(), st, sr);
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
                         let release = releases(p.info(), sr);
-                        let mut dr = DevRt { release, sounding: Vec::with_capacity(if instrument { 256 } else { 0 }), owed: vec![], retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState::of(&d.kind), mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { release, sounding: Vec::with_capacity(if instrument { 256 } else { 0 }), owed: vec![], retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, patched: None, asks, restarted: None, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState::of(&d.kind), mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
                         if crate::plugins::is_hosted(&d.kind) {
                             dr.rest = vec![(0.0, None); dr.plugin.info().params.len()];
                         }
@@ -7121,8 +7135,10 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                 // takes that, and the Set's values count as sent, as when it is made (#1419)
                 if dr.patch_no != d.patch_no {
                     dr.patch_no = d.patch_no;
+                    // (given to it before this sync, with the engine's lock released)
+                    let given = dr.patched.take().filter(|(no, _)| *no == d.patch_no).map(|(_, ok)| ok);
                     if let Some(st) = d.state.as_deref().filter(|_| crate::plugins::is_hosted(&d.kind))
-                        && dr.plugin.load_state(st)
+                        && given.unwrap_or_else(|| restart::load_patch(&mut *dr.plugin, dr.asks.as_ref(), st, sr))
                     {
                         dr.cache = dr.plugin.info().params.iter().zip(&d.params).map(|(_, v)| *v).collect();
                         // (a control an envelope has goes back to the new patch's value, not the
@@ -8900,6 +8916,12 @@ impl Engine {
         }
     }
 
+    /// Starts the hosted plug-ins again that asked for it (a latency or ports that changed), here on
+    /// the screen's thread and with the engine's lock released (#1736). Called every frame.
+    pub fn keep_hosted(&self) {
+        restart::answer(&self.rt, &self.readout, now_ns() as f64 * 1e-9);
+    }
+
     /// Starts the worker threads the engine asked for, here on the screen's thread, and hands
     /// them over under the lock; the pool they replace is let go here too (its threads are
     /// joined). Called every frame; nothing to do almost always.
@@ -9360,26 +9382,29 @@ fn render_until(rt: &mut Rt, end: f64, total: usize, nch: usize, deadline: Optio
             }
         }
         rt.render(n);
-        if nch == 6 {
-            let left = skip.get_or_insert(rt.pdc_total);
-            let from = (*left).min(n);
-            *left -= from;
-            data.extend_from_slice(&rt.out6[from * 6..n * 6]);
-        } else {
-            take_rendered(rt, n, &mut skip, &mut data);
-        }
+        take_rendered(rt, n, nch, &mut skip, &mut data);
     }
     data.truncate(total * nch);
     Ok(data)
 }
 
 /// Keeps a rendered block, less Delay Compensation's wait at the start (so a render begins
-/// with what plays at its first beat, and frozen or exported audio lines up with the Set).
-fn take_rendered(rt: &Rt, n: usize, skip: &mut Option<usize>, data: &mut Vec<f32>) {
-    let left = skip.get_or_insert(rt.pdc_total);
+/// with what plays at its first beat, and frozen or exported audio lines up with the Set). A
+/// plug-in started again with another latency changes that wait along the way: what follows is
+/// moved back to its place, as much silence left out or put in (#1736).
+fn take_rendered(rt: &Rt, n: usize, nch: usize, skip: &mut Option<usize>, data: &mut Vec<f32>) {
+    let (now, was) = (rt.pdc_total, rt.moved_from);
+    let first = skip.is_none();
+    let left = skip.get_or_insert(now);
+    if let Some(was) = was.filter(|_| !first) {
+        let due = *left + now;
+        *left = due.saturating_sub(was);
+        data.resize(data.len() + was.saturating_sub(due) * nch, 0.0);
+    }
     let from = (*left).min(n);
     *left -= from;
-    data.extend_from_slice(&rt.out[from * 2..n * 2]);
+    let out = if nch == 6 { &rt.out6 } else { &rt.out };
+    data.extend_from_slice(&out[from * nch..n * nch]);
 }
 
 /// One stem: the Set with only track `ti` heard - with the groups it plays through, or, for a

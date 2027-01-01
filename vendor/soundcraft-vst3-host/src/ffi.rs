@@ -295,6 +295,21 @@ mod tests {
         }
         assert_eq!(read_c16(&name), "SoundCraft");
         assert!(h.latency_changed.load(Ordering::Relaxed));
+        // what the host reads only while it activates the plugin asks for that; the rest doesn't
+        // (AbleCraft #1736)
+        for (flag, again) in [
+            (sv::RestartFlags_::kLatencyChanged, false),
+            (sv::RestartFlags_::kParamValuesChanged, false),
+            (sv::RestartFlags_::kParamTitlesChanged, false),
+            (sv::RestartFlags_::kIoChanged, true),
+            (sv::RestartFlags_::kReloadComponent, true),
+            (sv::RestartFlags_::kMidiCCAssignmentChanged, true),
+        ] {
+            h.restart_requested.store(false, Ordering::Relaxed);
+            // SAFETY: a call on our own object.
+            assert_eq!(unsafe { h.restartComponent(flag as i32) }, sb::kResultOk);
+            assert_eq!(h.restart_requested.load(Ordering::Relaxed), again, "flag {flag}");
+        }
         assert_eq!(hex(&[0xAB; 16]), "AB".repeat(16));
     }
 }

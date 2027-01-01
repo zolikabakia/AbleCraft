@@ -388,3 +388,50 @@ fn every_copy_of_devices_is_made_where_the_patch_is_taken() {
     }
     assert_eq!(seen, known.iter().map(|k| k.to_string()).collect(), "copies made elsewhere: see this test's comment");
 }
+
+/// A plug-in whose latency follows its settings, in the program as it runs: its control moved, Reset
+/// to Defaults with a saved default, Undo and Redo each bring the latency that goes with them, with
+/// the next look of the window at the engine and no other (#1736).
+#[test]
+fn a_latency_follows_the_settings() {
+    use crate::plugins::stand_in::ahead;
+    ahead::register();
+    let dir = crate::test_dir::TestDir::new("latency-1736");
+    crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = Some(dir.to_path_buf()));
+    let (mut app, t, _) = with_plugin();
+    let mut d = app.song.device("stereo_utility").unwrap();
+    (d.kind, d.params) = (ahead::ID.into(), vec![480.0]);
+    let uid = d.uid;
+    app.song.tracks[t].devices = vec![d];
+    app.changed();
+    app.finish_edit();
+    // (the sound card's blocks, and the window's frame between them)
+    let mut now = 1.0;
+    let mut waits = |app: &mut App| {
+        app.engine.lock().render(512);
+        // (two requests within a fifth of a second wait for each other: as if it had passed)
+        app.engine.lock().forget_restarts();
+        now += 1.0;
+        app.read_engine(now);
+        app.engine.lock().render(512);
+        app.engine.lock().render(512);
+        app.engine.lock().pdc_total
+    };
+    assert_eq!(waits(&mut app), 480, "as it was added");
+    device_menu(&mut app, "Save as Default Preset");
+    app.song.tracks[t].devices[0].params[0] = 1_200.0;
+    app.changed();
+    app.finish_edit();
+    assert_eq!(waits(&mut app), 1_200, "its control moved");
+    device_menu(&mut app, "Reset to Defaults");
+    assert_eq!(waits(&mut app), 480, "{}", app.status);
+    app.undo();
+    assert_eq!(waits(&mut app), 1_200, "Undo");
+    app.redo();
+    assert_eq!(waits(&mut app), 480, "Redo");
+    app.undo();
+    app.undo();
+    assert_eq!(waits(&mut app), 480, "before the control moved");
+    assert!(app.engine.lock().hosted_state(uid).is_some_and(|p| p == ahead::patch(480.0)));
+    crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = None);
+}

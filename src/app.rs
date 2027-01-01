@@ -8763,6 +8763,7 @@ impl App {
             }
         }
         let mp = g.master;
+        self.engine.keep_hosted();
         self.rebind_plugin_windows();
         // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user
         // closed, and take the parameter edits made in them (clamped into range by Device::set)

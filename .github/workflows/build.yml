@@ -203,6 +203,10 @@ jobs:
       - name: Run the tests
         shell: bash
         run: cargo test --release --offline --locked
+      - name: Run the plug-in hosts' own tests
+        # (AbleCraft's own copies in vendor/, changed here: no other step tests them - #1736)
+        shell: bash
+        run: cargo test --release --offline --locked -p soundcraft-clap-host -p soundcraft-vst3-host
       - name: Real OpenGL keep (EGL and GLX under Xvfb)
         # (#727: glkeep's real EGL and GLX calls, on Mesa's software renderer with libglvnd's
         # dispatch; ABLECRAFT_REAL_GL makes a set-up that fails a failure, and both tests must run)

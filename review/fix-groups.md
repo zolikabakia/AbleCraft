@@ -123,7 +123,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
-- #1736 (Medium): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
+- #1736 (Medium - fixed, not yet verified): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
 
 ## 89. Release publishing (3 Low)
 

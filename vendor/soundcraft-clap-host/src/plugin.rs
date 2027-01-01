@@ -14,6 +14,8 @@ const MAX_CHANNELS: usize = 64;
 /// parameter changes, note-ons or other MIDI filled still has room to release every held key on
 /// a reset (#1464).
 const RELEASE_RESERVE: usize = 128;
+/// Most controllers (pedal, wheel, bend, pressure) remembered for a plugin activated again.
+const CONTROLLERS: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum NoteMode {
@@ -40,6 +42,13 @@ pub struct ClapPlugin {
     /// The note port takes raw MIDI (controllers, pitch bend, program changes).
     midi_in: bool,
     held: [bool; 128],
+    /// The velocity of each held key's note-on.
+    velocity: [u8; 128],
+    /// Held keys to strike again with the next block: the plugin was activated again while they
+    /// sounded, which ends its voices. Added by AbleCraft (AbleCraft #1736), as `controllers`.
+    strike: [bool; 128],
+    /// Where the controllers were last put (one message each), for the same case.
+    controllers: Vec<[u8; 3]>,
     channels: usize,
     max_block: usize,
     latency: usize,
@@ -64,6 +73,9 @@ impl ClapPlugin {
             notes: NoteMode::None,
             midi_in: false,
             held: [false; 128],
+            velocity: [0; 128],
+            strike: [false; 128],
+            controllers: Vec::with_capacity(CONTROLLERS),
             channels: 2,
             max_block: 0,
             latency: 0,
@@ -83,9 +95,109 @@ impl ClapPlugin {
         self.queue.retain(|e| !matches!(e, Event::Param { .. }));
     }
 
+    /// What the plugin asks its host for while it runs; stays valid after the instance is dropped.
+    /// Added by AbleCraft (AbleCraft #1736).
+    pub fn requests(&self) -> HostRequests {
+        HostRequests { link: self.inst.link() }
+    }
+
+    /// The plugin was activated (again): what it asked for before, or while it was, has been
+    /// answered, and the keys still held are struck again with the next block, the controllers
+    /// where they were.
+    fn activated(&mut self) {
+        let asked = self.inst.state();
+        asked.restart.store(false, Ordering::Relaxed);
+        asked.latency_changed.store(false, Ordering::Relaxed);
+        if !self.inst.is_active() || !self.held.contains(&true) && self.controllers.is_empty() {
+            return;
+        }
+        for (key, (s, h)) in (0u8..).zip(self.strike.iter_mut().zip(&self.held)) {
+            // (a key whose note-on still waits in the queue is struck by that)
+            *s = *h && !self.queue.iter().any(|e| strikes(e, key));
+        }
+        for at in 0..self.controllers.len() {
+            let Some(&data) = self.controllers.get(at) else { break };
+            if !self.queue.iter().any(|e| matches!(e, Event::Midi { data: d, .. } if same_controller(*d, data))) {
+                self.push(Event::Midi { time: 0, data });
+            }
+        }
+    }
+
+    /// Queues the note-on of `key`, with its tuning.
+    fn push_on(&mut self, time: u32, key: u8, velocity: u8) {
+        match self.notes {
+            NoteMode::Clap => {
+                self.push(Event::NoteOn { time, key, velocity: f64::from(velocity) / 127.0 });
+                // the host's tuning: the note's own distance from equal temperament, as a tuning
+                // expression (plugins that don't take expressions simply ignore it)
+                let cents = soundcraft_dsp::tune_cents(key);
+                if cents.abs() > 0.01 {
+                    self.push(Event::Tuning { time, key, semitones: f64::from(cents) / 100.0 });
+                }
+            }
+            NoteMode::Midi => self.push(Event::Midi { time, data: [0x90, key, velocity] }),
+            NoteMode::None => {}
+        }
+    }
+
+    /// Queues the keys to strike again (see `strike`), each let go first: a plugin that kept its
+    /// voice has one of them, not two.
+    fn strike_again(&mut self) {
+        if !self.strike.contains(&true) {
+            return;
+        }
+        for key in 0..128u8 {
+            let at = usize::from(key);
+            if self.strike.get_mut(at).is_some_and(std::mem::take) {
+                if let Some(e) = release_event(self.notes, 0, key) {
+                    let _ = push_event(&mut self.queue, e, true);
+                }
+                self.push_on(0, key, self.velocity.get(at).copied().unwrap_or(100));
+            }
+        }
+    }
+
     /// Queues an event other than a note release; see [`push_event`].
     fn push(&mut self, e: Event) {
         push_event(&mut self.queue, e, false);
+    }
+}
+
+/// Whether `e` is a note-on of `key`.
+fn strikes(e: &Event, key: u8) -> bool {
+    match *e {
+        Event::NoteOn { key: k, .. } => k == key,
+        Event::Midi { data: [status, k, velocity], .. } => status == 0x90 && k == key && velocity > 0,
+        _ => false,
+    }
+}
+
+/// Whether two MIDI messages put the same controller somewhere (a control change of one number,
+/// the pitch bend or the pressure of one channel).
+fn same_controller(a: [u8; 3], b: [u8; 3]) -> bool {
+    a[0] == b[0] && (a[0] & 0xF0 != 0xB0 || a[1] == b[1])
+}
+
+/// What a running CLAP plugin asked its host for. Added by AbleCraft (AbleCraft #1736): nothing
+/// read the plugin's requests, so one whose latency or ports changed was never activated again.
+#[derive(Clone)]
+pub struct HostRequests {
+    link: Arc<GuiLink>,
+}
+
+impl HostRequests {
+    /// Gives the plugin the `on_main_thread` call it asked for. Main thread only (nothing happens
+    /// on another one).
+    pub fn service(&self) {
+        self.link.service_callback();
+    }
+
+    /// The plugin wants to be activated again (`request_restart`, or `latency.changed`, which is
+    /// only allowed while it is): with [`Plugin::prepare`], which answers every request made until
+    /// then.
+    pub fn restart_wanted(&self) -> bool {
+        let h = self.link.host();
+        h.restart.load(Ordering::Relaxed) || h.latency_changed.load(Ordering::Relaxed)
     }
 }
 
@@ -248,6 +360,7 @@ impl Plugin for ClapPlugin {
                 self.out_main = None;
                 self.max_block = 0;
                 self.latency = 0;
+                self.activated();
                 return;
             }
         };
@@ -259,17 +372,16 @@ impl Plugin for ClapPlugin {
         self.notes = note_mode(port);
         self.midi_in = port.is_some_and(|p| p.supported & CLAP_NOTE_DIALECT_MIDI != 0);
         self.max_block = mb;
-        self.inst.state().restart.store(false, Ordering::Relaxed);
         match self.inst.activate(sr, 1, u32::try_from(mb).unwrap_or(u32::MAX)) {
             Ok(()) => {
                 self.latency = self.inst.latency() as usize;
-                self.inst.state().latency_changed.store(false, Ordering::Relaxed);
             }
             Err(e) => {
                 log::warn!("{}: {e}", self.info.id);
                 self.latency = 0;
             }
         }
+        self.activated();
     }
 
     fn set_offline(&mut self, offline: bool) {
@@ -283,6 +395,7 @@ impl Plugin for ClapPlugin {
         // voices, but some plugins' doesn't (Surge XT's), and they would sound on with nothing
         // left to release them (#1464).
         release_on_reset(&mut self.queue, &mut self.held, self.notes);
+        self.strike = [false; 128];
     }
 
     fn set_param(&mut self, id: &str, value: f32) -> bool {
@@ -315,6 +428,7 @@ impl Plugin for ClapPlugin {
         if frames == 0 || ch == 0 {
             return;
         }
+        self.strike_again();
         let last = u32::try_from(frames - 1).unwrap_or(u32::MAX);
         for e in &mut self.queue {
             if e.time() > last {
@@ -368,21 +482,13 @@ impl Plugin for ClapPlugin {
         }
         let time = u32::try_from(offset).unwrap_or(u32::MAX);
         let vel = velocity.min(127);
-        match self.notes {
-            NoteMode::Clap => {
-                self.push(Event::NoteOn { time, key: note, velocity: f64::from(vel) / 127.0 });
-                // the host's tuning: the note's own distance from equal temperament, as a tuning
-                // expression (plugins that don't take expressions simply ignore it)
-                let cents = soundcraft_dsp::tune_cents(note);
-                if cents.abs() > 0.01 {
-                    self.push(Event::Tuning { time, key: note, semitones: f64::from(cents) / 100.0 });
-                }
-            }
-            NoteMode::Midi => self.push(Event::Midi { time, data: [0x90, note, vel] }),
-            NoteMode::None => return,
+        if self.notes == NoteMode::None {
+            return;
         }
-        if let Some(h) = self.held.get_mut(note as usize) {
-            *h = true;
+        self.push_on(time, note, vel);
+        let at = usize::from(note);
+        if let (Some(h), Some(v), Some(s)) = (self.held.get_mut(at), self.velocity.get_mut(at), self.strike.get_mut(at)) {
+            (*h, *v, *s) = (true, vel, false);
         }
     }
 
@@ -391,12 +497,23 @@ impl Plugin for ClapPlugin {
             return;
         }
         let time = u32::try_from(offset).unwrap_or(u32::MAX);
+        if let Some(s) = self.strike.get_mut(usize::from(note)) {
+            *s = false;
+        }
         queue_release(&mut self.queue, &mut self.held, self.notes, time, note);
     }
 
     fn midi(&mut self, offset: usize, msg: [u8; 3]) {
         if self.midi_in {
             self.push(Event::Midi { time: u32::try_from(offset).unwrap_or(u32::MAX), data: msg });
+            // (channel mode messages - All Notes Off and the like - are no place a controller is in)
+            if matches!(msg[0] & 0xF0, 0xB0 | 0xD0 | 0xE0) && (msg[0] & 0xF0 != 0xB0 || msg[1] < 120) {
+                if let Some(c) = self.controllers.iter_mut().find(|c| same_controller(**c, msg)) {
+                    *c = msg;
+                } else if self.controllers.len() < CONTROLLERS {
+                    self.controllers.push(msg);
+                }
+            }
         }
     }
 
@@ -412,6 +529,11 @@ impl Plugin for ClapPlugin {
         let ok = self.inst.load_state(data);
         if ok {
             self.refresh_values();
+            // (one that says another latency without asking for its restart: it takes effect when
+            // it is activated again all the same)
+            if self.inst.is_active() && self.inst.latency() as usize != self.latency {
+                self.inst.state().restart.store(true, Ordering::Relaxed);
+            }
         }
         ok
     }
@@ -484,6 +606,132 @@ impl PluginEditor for ClapEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests' own plugin (`ffi::fake`) as the host makes one: activated once already.
+    fn plugin(by_callback: bool) -> ClapPlugin {
+        static INFO: PluginInfo = PluginInfo {
+            id: "clap:fake",
+            name: "Fake",
+            category: soundcraft_dsp::Category::Instrument,
+            short_name: "Fake",
+            params: &[soundcraft_dsp::ParamInfo {
+                id: "7",
+                name: "Look",
+                unit: soundcraft_dsp::Unit::None,
+                min: 0.0,
+                max: 4_800.0,
+                default: 0.0,
+                taper: soundcraft_dsp::Taper::Linear,
+                choices: &[],
+            }],
+            is_instrument: true,
+            audiosuite: false,
+        };
+        let mut p = ClapPlugin::new(crate::ffi::fake(by_callback), &INFO);
+        p.prepare(48_000.0, 1024, 2);
+        let _ = crate::ffi::heard(&p.inst);
+        p
+    }
+
+    fn block(p: &mut ClapPlugin) -> Vec<String> {
+        p.process(&mut vec![vec![0.0; 64]; 2], 64);
+        crate::ffi::heard(&p.inst)
+    }
+
+    /// The latency is read after the state is there, and a state given later asks for another
+    /// activation, which reads it again (AbleCraft #1736).
+    #[test]
+    fn a_latency_that_comes_with_the_state_is_read() {
+        let mut p = plugin(false);
+        let asks = p.requests();
+        assert!(p.load_state(&480u32.to_le_bytes()));
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.restart_wanted()), (480, false), "one activation is enough");
+        assert!(p.load_state(&96u32.to_le_bytes()));
+        assert_eq!((p.latency(), asks.restart_wanted()), (480, true), "a patch given while it runs asks for another");
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.restart_wanted()), (96, false));
+        // the same latency again: nothing to activate it for
+        assert!(p.load_state(&96u32.to_le_bytes()));
+        assert!(!asks.restart_wanted());
+    }
+
+    /// A control that changes the latency: the plugin asks from inside `process`, several times,
+    /// and one activation answers them all. What needs none doesn't ask (AbleCraft #1736).
+    #[test]
+    fn a_restart_asked_for_while_playing_is_seen_and_answered_once() {
+        let mut p = plugin(false);
+        let asks = p.requests();
+        let _ = block(&mut p);
+        assert!(!asks.restart_wanted(), "nothing asked for");
+        for look in [100.0, 200.0, 480.0] {
+            p.set_param("7", look);
+            let _ = block(&mut p);
+            assert!(asks.restart_wanted());
+        }
+        assert_eq!(p.latency(), 0, "until it is activated again it holds the sound up as before");
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.restart_wanted()), (480, false));
+        assert_eq!(block(&mut p), ["activate"], "once");
+        assert!(!asks.restart_wanted());
+        // `latency.changed` alone, without a request
+        p.inst.state().latency_changed.store(true, Ordering::Relaxed);
+        assert!(asks.restart_wanted());
+        // (and a handle kept longer than the plugin does nothing)
+        drop(p);
+        asks.service();
+    }
+
+    /// A plugin that asks for a callback first gets it without an open editor, on the main thread
+    /// only (AbleCraft #1736). (macOS knows its main thread by itself: no test runs there.)
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_restart_asked_for_on_the_main_thread_is_seen() {
+        let mut p = plugin(true);
+        let asks = p.requests();
+        p.set_param("7", 480.0);
+        let _ = block(&mut p);
+        asks.service();
+        assert!(!asks.restart_wanted(), "not on this thread");
+        let there = asks.clone();
+        std::thread::Builder::new().name("main".into()).spawn(move || there.service()).unwrap().join().unwrap();
+        assert!(asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!(p.latency(), 480);
+    }
+
+    /// Activated again, the plugin has its voices back: the keys still held are struck as they
+    /// were, and the pedal is where it was; a key let go of or struck anew meanwhile is not struck
+    /// twice (AbleCraft #1736).
+    #[test]
+    fn held_keys_sound_again_after_a_restart() {
+        let mut p = plugin(false);
+        for (key, velocity) in [(60, 90), (64, 50), (67, 70), (72, 30)] {
+            p.note_on(0, key, velocity);
+        }
+        p.midi(0, [0xB0, 64, 127]);
+        p.midi(0, [0xB0, 64, 90]);
+        p.midi(0, [0xB0, 123, 0]);
+        let _ = block(&mut p);
+        p.note_off(0, 72);
+        let _ = block(&mut p);
+        p.prepare(48_000.0, 64, 2);
+        // one let go, one struck anew before the next block
+        p.note_off(0, 64);
+        p.note_on(0, 67, 110);
+        assert_eq!(block(&mut p), ["activate", "midi [176, 64, 90]", "off 64", "on 67 110", "off 60", "on 60 90"]);
+        assert_eq!(block(&mut p), Vec::<String>::new(), "once");
+        p.note_off(0, 60);
+        assert_eq!(block(&mut p), ["off 60"]);
+        // a note-on that still waits is the only one
+        p.note_on(0, 62, 80);
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!(block(&mut p).iter().filter(|h| *h == "on 62 80").count(), 1);
+        // and a reset leaves nothing to strike
+        p.prepare(48_000.0, 64, 2);
+        p.reset();
+        assert!(!block(&mut p).iter().any(|h| h.starts_with("on")));
+    }
 
     /// A reset keeps parameter changes and one release per key, at the start of the next block,
     /// and drops note-ons and other MIDI.

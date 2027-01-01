@@ -52,7 +52,7 @@ mod plugin;
 mod registry;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use plugin::Vst3Plugin;
+pub use plugin::{HostRequests, Vst3Plugin};
 
 use soundcraft_dsp::{Category, Plugin, PluginInfo};
 use std::path::{Path, PathBuf};

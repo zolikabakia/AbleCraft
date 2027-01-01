@@ -1679,16 +1679,18 @@ pub fn info(kind: &str) -> Option<&'static PluginInfo> {
     OWN.iter().copied().find(|i| i.id == kind).or_else(|| soundcraft_dsp::plugin_info(kind))
 }
 
+/// As `create`, with what a hosted plug-in asks for while it runs.
+pub fn create_asking(kind: &str) -> Option<crate::plugins::Made> {
+    if !crate::plugins::is_hosted(kind) {
+        return create(kind).map(|p| (p, None));
+    }
+    // a plug-in that cannot load (removed, or hosting off) is silent; the device stays
+    crate::plugins::create(kind).inspect_err(|e| log::warn!("{e}")).ok()
+}
+
 pub fn create(kind: &str) -> Option<Box<dyn Plugin>> {
     if crate::plugins::is_hosted(kind) {
-        return match crate::plugins::create(kind) {
-            Ok(p) => Some(p),
-            // a plug-in that cannot load (removed, or hosting off) is silent; the device stays
-            Err(e) => {
-                log::warn!("{e}");
-                None
-            }
-        };
+        return create_asking(kind).map(|(p, _)| p);
     }
     // (the devices on craft-libs' effects: src/craftfx.rs, `create`)
     if let Some(fx) = crate::craftfx::create(kind) {

@@ -835,7 +835,7 @@ pub(crate) static STAND_IN_MAKE: std::sync::Mutex<Vec<(&'static str, MakeStandIn
 
 /// Makes one running instance of a stand-in plug-in (tests).
 #[cfg(test)]
-pub(crate) type MakeStandIn = fn() -> Box<dyn Plugin>;
+pub(crate) type MakeStandIn = fn() -> Made;
 
 /// A stand-in hosted plug-in for the tests: plays as Utility, and has a state of its own (what
 /// a real plug-in keeps beyond its controls - a patch): each instance starts with a patch named
@@ -901,9 +901,9 @@ pub(crate) mod stand_in {
         INFO.get_or_init(|| Box::leak(Box::new(PluginInfo { id: ID, ..crate::fx::info("stereo_utility").expect("Utility").clone() })))
     }
 
-    fn make() -> Box<dyn Plugin> {
+    fn make() -> super::Made {
         let n = MADE.with(|m| m.replace(m.get() + 1)) + 1;
-        Box::new(StandIn(crate::fx::create("stereo_utility").expect("Utility"), format!("patch {n}").into_bytes()))
+        (Box::new(StandIn(crate::fx::create("stereo_utility").expect("Utility"), format!("patch {n}").into_bytes())), None)
     }
 
     /// A running stand-in with the patch `patch`, as if it had been picked in its own window.
@@ -913,13 +913,123 @@ pub(crate) mod stand_in {
 
     /// Makes the stand-in known (its controls and its running instance); idempotent.
     pub fn register() {
+        known(info(), make);
+    }
+
+    fn known(info: &'static PluginInfo, make: super::MakeStandIn) {
         let mut infos = super::STAND_IN.lock().unwrap_or_else(|p| p.into_inner());
-        if !infos.iter().any(|i| i.id == ID) {
-            infos.push(info());
+        if !infos.iter().any(|i| i.id == info.id) {
+            infos.push(info);
         }
         let mut makers = super::STAND_IN_MAKE.lock().unwrap_or_else(|p| p.into_inner());
-        if !makers.iter().any(|(i, _)| *i == ID) {
-            makers.push((ID, make));
+        if !makers.iter().any(|(i, _)| *i == info.id) {
+            makers.push((info.id, make));
+        }
+    }
+
+    /// A stand-in that holds the sound up by its `look` control (samples), which is its patch too
+    /// (`patch`). As a CLAP plug-in's, a new latency counts from the next `prepare`, which it asks
+    /// for (#1736).
+    pub mod ahead {
+        use super::super::{Asks, Made};
+        use soundcraft_dsp::{ParamInfo, Plugin, PluginInfo, Taper, Unit};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+        pub const ID: &str = "clap:test.stand-in-that-looks-ahead";
+        /// The `look` with which it asks for a restart again and again, whatever it gets.
+        pub const NEVER_CONTENT: f32 = 4_799.0;
+
+        thread_local!(static STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+        /// How many times `f` has one of these started (or started again), on this thread.
+        pub fn starts<T>(f: impl FnOnce() -> T) -> (usize, T) {
+            let before = STARTS.with(|s| s.get());
+            let t = f();
+            (STARTS.with(|s| s.get()) - before, t)
+        }
+
+        /// Its patch with `look` at `samples`.
+        pub fn patch(samples: f32) -> Vec<u8> {
+            samples.to_le_bytes().to_vec()
+        }
+
+        struct Flag(AtomicBool);
+        impl Asks for Flag {
+            fn restart_wanted(&self) -> bool {
+                self.0.load(Relaxed)
+            }
+        }
+
+        struct Ahead {
+            look: f32,
+            /// What it was started with: the samples that come out first.
+            line: Vec<Vec<f32>>,
+            asks: Arc<Flag>,
+        }
+        impl Ahead {
+            fn ask(&self) {
+                if self.look as usize != self.line[0].len() || self.look == NEVER_CONTENT {
+                    self.asks.0.store(true, Relaxed);
+                }
+            }
+        }
+        impl Plugin for Ahead {
+            fn info(&self) -> &'static PluginInfo {
+                info()
+            }
+            fn prepare(&mut self, _sr: f32, max_block: usize, _channels: usize) {
+                STARTS.with(|s| s.set(s.get() + 1));
+                // (room for what a block brings, so that playing asks for no memory)
+                self.line = vec![vec![0.0; self.look as usize]; 2];
+                self.line.iter_mut().for_each(|l| l.reserve(max_block));
+                self.asks.0.store(false, Relaxed);
+            }
+            fn reset(&mut self) {}
+            fn set_param(&mut self, id: &str, value: f32) -> bool {
+                assert!(value.is_finite(), "{id}: {value}");
+                self.look = value;
+                true
+            }
+            fn param(&self, _id: &str) -> Option<f32> {
+                Some(self.look)
+            }
+            fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+                for (l, c) in self.line.iter_mut().zip(io) {
+                    l.extend_from_slice(&c[..frames]);
+                    c[..frames].copy_from_slice(&l[..frames]);
+                    l.drain(..frames);
+                }
+                self.ask();
+            }
+            fn latency(&self) -> usize {
+                self.line[0].len()
+            }
+            fn save_state(&mut self) -> Option<Vec<u8>> {
+                Some(patch(self.look))
+            }
+            fn load_state(&mut self, data: &[u8]) -> bool {
+                let Ok(b) = data.try_into() else { return false };
+                self.look = f32::from_le_bytes(b);
+                self.ask();
+                true
+            }
+        }
+
+        fn info() -> &'static PluginInfo {
+            static PARAMS: [ParamInfo; 1] = [ParamInfo { id: "look", name: "Look", unit: Unit::None, min: 0.0, max: 4_800.0, default: 0.0, taper: Taper::Linear, choices: &[] }];
+            static INFO: std::sync::OnceLock<&'static PluginInfo> = std::sync::OnceLock::new();
+            INFO.get_or_init(|| Box::leak(Box::new(PluginInfo { id: ID, params: &PARAMS, ..crate::fx::info("stereo_utility").expect("Utility").clone() })))
+        }
+
+        fn make() -> Made {
+            let asks = Arc::new(Flag(AtomicBool::new(false)));
+            (Box::new(Ahead { look: 0.0, line: vec![vec![]; 2], asks: asks.clone() }), Some(asks))
+        }
+
+        /// Makes it known; idempotent.
+        pub fn register() {
+            super::known(info(), make);
         }
     }
 }
@@ -968,8 +1078,36 @@ pub(crate) fn same_in(list: &[PluginEntry], id: &str, name: &str, vendor: &str) 
 }
 
 
-// Create a hosted plug-in instance by id. Errors are returned, never panics.
-pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
+/// What a running hosted plug-in asks of AbleCraft, read on the interface's thread while the
+/// instance plays on the audio thread; stays valid after the instance is gone (#1736).
+pub trait Asks: Send + Sync {
+    /// Gives the plug-in the call on the interface's thread it asked for.
+    fn service(&self) {}
+    /// It wants to be stopped and started again (`Plugin::prepare`): its latency or its ports
+    /// changed, and count only from then.
+    fn restart_wanted(&self) -> bool;
+}
+
+impl Asks for soundcraft_clap_host::HostRequests {
+    fn service(&self) {
+        self.service();
+    }
+    fn restart_wanted(&self) -> bool {
+        self.restart_wanted()
+    }
+}
+
+impl Asks for soundcraft_vst3_host::HostRequests {
+    fn restart_wanted(&self) -> bool {
+        self.restart_wanted()
+    }
+}
+
+/// A plug-in's running instance, and for a hosted one what it asks for.
+pub type Made = (Box<dyn Plugin>, Option<std::sync::Arc<dyn Asks>>);
+
+/// Create a hosted plug-in instance by id. Errors are returned, never panics.
+pub fn create(id: &str) -> Result<Made, String> {
     if !is_hosted(id) {
         return Err(format!("not a hosted plug-in: {id}"));
     }
@@ -986,9 +1124,13 @@ pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
     allow_hosting()?;
     reach_here(id)?;
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
-        soundcraft_clap_host::instantiate(id).map_err(|e| e.to_string())
+        let p = soundcraft_clap_host::instantiate_plugin(id).map_err(|e| e.to_string())?;
+        let asks = p.requests();
+        Ok((Box::new(p), Some(std::sync::Arc::new(asks))))
     } else {
-        soundcraft_vst3_host::instantiate(id).map_err(|e| e.to_string())
+        let p = soundcraft_vst3_host::instantiate_plugin(id).map_err(|e| e.to_string())?;
+        let asks = p.requests();
+        Ok((Box::new(p), Some(std::sync::Arc::new(asks))))
     }
 }
 

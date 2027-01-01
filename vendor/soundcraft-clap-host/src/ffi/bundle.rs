@@ -27,8 +27,9 @@ pub(crate) struct RawDescriptor {
 pub(crate) struct Bundle {
     entry: *const clap_plugin_entry,
     factory: *const clap_plugin_factory,
-    // Dropped last: the library must outlive every pointer above.
-    _lib: libloading::Library,
+    // Dropped last: the library must outlive every pointer above. (`None`: a test's plugin, which
+    // is part of the program.)
+    _lib: Option<libloading::Library>,
 }
 
 // SAFETY: CLAP requires the entry and the plugin factory to be thread-safe; the raw pointers are
@@ -101,7 +102,13 @@ impl Bundle {
             }
             return Err(err("no plugin factory".into()));
         }
-        Ok(Bundle { entry, factory, _lib: lib })
+        Ok(Bundle { entry, factory, _lib: Some(lib) })
+    }
+
+    /// A plugin of a test's own, in this program (AbleCraft #1736).
+    #[cfg(test)]
+    pub fn of_test(entry: &'static clap_plugin_entry, factory: &'static clap_plugin_factory) -> Arc<Bundle> {
+        Arc::new(Bundle { entry, factory, _lib: None })
     }
 
     fn factory(&self) -> clap_plugin_factory {

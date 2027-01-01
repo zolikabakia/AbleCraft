@@ -48,6 +48,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 1085 | Turn the computer MIDI keyboard on, open a synth plug-in's own window, and press Ctrl+S and Ctrl+A in it; then play a few letter keys. | The shortcuts play no note; the letter keys alone still do. |
 | 1523 | On an AZERTY or QWERTZ keyboard (or with that layout chosen in Windows), turn the computer MIDI keyboard on, open a synth plug-in's own window and play the two letter rows. | Each key plays the note it plays with AbleCraft's own window in front. |
 | 1565 | On a computer where AbleCraft never ran: `ablecraft --export mix.wav SET` of a Set with an installed plug-in. | It scans first, then exports with the plug-in heard; it doesn't say "not installed". |
+| 1736 | Put a CLAP plug-in with look-ahead (a limiter such as LSP's or ZL's) on a drum track, beside a copy of that track without it. Play, and switch its look-ahead on and off, in its own window and with its control in AbleCraft. Save the Set, open it again and play. Then export both tracks together. | Both tracks stay exactly together each time (one drum, no flam), after a short gap at the switch at most; so they do right after opening the Set and in the exported file. A CLAP synth held on a chord while its latency changes sounds on. |
 
 ## On a Mac (Apple silicon or Intel)
 

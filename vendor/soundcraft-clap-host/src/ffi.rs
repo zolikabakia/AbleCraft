@@ -117,6 +117,11 @@ mod hostwin;
 mod hostwin;
 
 #[cfg(test)]
+mod fake;
+#[cfg(test)]
+pub(crate) use fake::{fake, heard};
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

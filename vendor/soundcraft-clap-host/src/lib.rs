@@ -40,7 +40,7 @@ mod plugin;
 mod registry;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use plugin::ClapPlugin;
+pub use plugin::{ClapPlugin, HostRequests};
 
 use soundcraft_dsp::{Category, Plugin, PluginInfo};
 use std::path::{Path, PathBuf};
@@ -112,7 +112,7 @@ mod api {
         registry::load_bundle(path)
     }
     pub fn instantiate(id: &str) -> Result<Box<dyn Plugin>, ClapError> {
-        registry::instantiate(id)
+        registry::instantiate(id).map(|p| Box::new(p) as Box<dyn Plugin>)
     }
     pub fn plugin_info(id: &str) -> Option<&'static PluginInfo> {
         registry::plugin_info(id)
@@ -225,6 +225,13 @@ pub fn load_bundle(path: &Path) -> Result<Vec<ClapDescriptor>, ClapError> {
 /// `soundcraft_dsp::create`), with the reason when it fails.
 pub fn instantiate(id: &str) -> Result<Box<dyn Plugin>, ClapError> {
     api::instantiate(id)
+}
+
+/// Like [`instantiate`], but returns the concrete [`ClapPlugin`] (for [`ClapPlugin::requests`]).
+/// Added by AbleCraft (AbleCraft #1736).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn instantiate_plugin(id: &str) -> Result<ClapPlugin, ClapError> {
+    registry::instantiate(id)
 }
 
 /// Creates a plugin by `clap:<id>`; `None` if unknown or it fails to load.

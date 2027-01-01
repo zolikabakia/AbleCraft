@@ -11,6 +11,7 @@ use super::{
 /// writes them into the session, from where they reach the processor).
 pub(crate) struct HostContext {
     pub latency_changed: AtomicBool,
+    /// The plugin changed what is only read while it is activated (see [`NEEDS_RESTART`]).
     pub restart_requested: AtomicBool,
     /// `performEdit` values (normalized), bounded by `EDIT_CAP`.
     pub edits: Mutex<Vec<(u32, f64)>>,
@@ -81,6 +82,13 @@ impl IHostApplicationTrait for HostContext {
     }
 }
 
+/// The `restartComponent` flags answered by activating the plugin again: its buses, which
+/// parameter each MIDI controller drives, or all of it changed, and these are read only then. A new
+/// latency alone is read while it runs (`latency_changed`); new values, titles and the like
+/// change nothing of what the host set up. Added by AbleCraft (AbleCraft #1736).
+const NEEDS_RESTART: u32 =
+    sv::RestartFlags_::kReloadComponent as u32 | sv::RestartFlags_::kIoChanged as u32 | sv::RestartFlags_::kMidiCCAssignmentChanged as u32;
+
 impl IComponentHandlerTrait for HostContext {
     unsafe fn beginEdit(&self, _id: sv::ParamID) -> sb::tresult {
         sb::kResultOk
@@ -104,7 +112,9 @@ impl IComponentHandlerTrait for HostContext {
         if flags as u32 & sv::RestartFlags_::kLatencyChanged as u32 != 0 {
             self.latency_changed.store(true, Ordering::Relaxed);
         }
-        self.restart_requested.store(true, Ordering::Relaxed);
+        if flags as u32 & NEEDS_RESTART != 0 {
+            self.restart_requested.store(true, Ordering::Relaxed);
+        }
         sb::kResultOk
     }
 }
