@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(192).md`](../ISSUES(192).md).
+progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(145).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -198,3 +198,30 @@ result is returned or logged, and buffered log lines can be lost.
 `src/main.rs:1606`: It writes the stand-in program and runs it right away, while other tests start processes in parallel; one forked during the write holds the file open for writing until its own exec. This is a rare race that I did not see happen. Example: On a busy CI machine another test starts git or python while `std::fs::write(&program, ..)` has the file open. The check script's `"$B" --mcp` then fails with ETXTBSY, and the case that should pass reports failures.
 
 **Fix:** Have the script started through `sh` instead of executed directly, or try again when the run ends with 'Text file busy'.
+
+### - [ ] 1882. `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+
+`src/recording_tests.rs:993`: The code is right (tried). Example: The button could go back to the screen's copy unnoticed: pressed just after Stop, it would record with the transport stopped.
+
+**Fix:** Add starting a slot recording in the frame after a stop.
+
+### - [ ] 1883. The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+
+`src/ride.rs:483`: Example: The part for Delay Compensation could be broken unnoticed; with the loop at beats 4 to 8 the fault shows for about one screen frame.
+
+**Fix:** Run it with a loop that does not begin at beat 0 too; there the fault shows.
+
+### - [ ] 1884. The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+
+`src/grain.rs:1424`: Example: The shift from the end is applied to reversed grains again by mistake: they start a grain too early and no test notices.
+
+**Fix:** Make only the last 3,000 samples loud for Position 100 %, and let the forward run use its own stretch.

@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(192).md`](../ISSUES(192).md).
+progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(145).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -253,17 +253,6 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/ablecraft-setup.iss:156`: CurStepChanged deletes the old program, but the old `AbleCraft.Set` registry command and the desktop shortcut are rewritten only when their tasks are ticked this time. Example: The first install has 'Open .ablecraft Sets with AbleCraft' and the desktop shortcut ticked. The update picks a new folder and the person unticks both. The old ablecraft.exe is deleted, while HKCU\Software\Classes\AbleCraft.Set\shell\open\command and the shortcut still name it, so both fail with a missing program.
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
-
-### - [x] 1785. On Linux a changed AbleCraft icon never reaches people who already have an older one (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. The icon is compared with the one this version brings and written again when it differs, as the other files are.
-- **To verify:** `the_file_type_is_registered_once_and_kept_up_to_date`
-
-`src/desktop.rs:168`: `register` says it writes files that are 'missing or out of date', but for the icon it checks only `!icon.exists()`, while the MIME file is compared by content. Example: A release ships a new icon: after the update the app menu still shows the old one until the person deletes ~/.local/share/icons/hicolor/256x256/apps/ablecraft.png.
-
-**Fix:** Compare the icon's bytes with ICON_256, or correct the comment if this is meant.
 
 ### - [ ] 1825. A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again (Low)
 

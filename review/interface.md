@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(192).md`](../ISSUES(192).md).
+progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(145).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -129,17 +129,6 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Name each with what it belongs to, as #1646 did for the others.
 
-### - [x] 1767. Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. Each plug-in of one name is told apart by the first of folder, version, short id, whole id and path that only it has
-- **To verify:** `plugins::label_tests::same_named_plug_ins_can_be_told_apart`
-
-`src/plugins.rs:400`: When name, format and folder name are shared, the version is used without checking that it differs, and the id is used only when there is no version. Example: Two different VST3 plug-ins both called 'Comp', version 1.0.0, sit in the system and the per-user folder, both named 'VST3'. Both show as 'Comp (VST3, v1.0.0)', and the person can't tell which one they are adding.
-
-**Fix:** Use the version only when no other entry in that group has it, else fall back to the id part.
-
 ### - [ ] 1810. Automation Mode can stay switched on with no automation lane showing (Low)
 
 - **Status:** Open
@@ -148,50 +137,6 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/actions.rs:67`: `automation_mode` only asks whether `auto_show` is empty, and deleting a track leaves its id in there. Example: Show the automation lane of one track, then delete that track. The Automation Mode button and the View menu still show it as on although no lane is visible. Pressing A then seems to do nothing, as it only clears the leftover id, and a second press is needed to show the lanes.
 
 **Fix:** Count only ids of tracks that are in the Set, in `automation_mode` and in `toggle_automation_mode`; keep the id itself so Undo still brings the lane back.
-
-### - [x] 1813. Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 07:12 UTC. A slot's take ending asks the engine itself whether the song plays, not the screen's copy a frame old, before it launches its clip; the slot's record button asks it too. Looked at every caller (the tick, the slot's button, Stop, Stop All Clips, closing and another Set, a changed output rate): none asks the screen's copy any more
-- **To verify:** `app::recording_tests::stop_ends_a_slot_take_and_the_song` (Space, the Stop button, a mapped key, a control surface, the audio engine off, MIDI clock Stop, Network Sync, another Set; and the takes that end while the song plays on: the slot's button, disarming, the track's Stop, Stop All Clips)
-
-`src/app.rs:7846`: Since #1618, `audio_input_tick` ends the take on the engine's own `playing`, but `place_slot_take` (line 8015) still asks the screen's copy `self.rv.playing`, which is a frame old. Its `launch_clip` then restarts the stopped transport. Example: Arm an audio track, record into an empty slot, then press Space. In that frame `read_engine` has set rv.playing = true, `handle_keys` stops the engine, and `audio_input_tick` sees playing == false and calls `finish_slot_take`. `place_slot_take` sees rv.playing == true and calls `launch_clip`, whose `start_if_stopped` calls `play()`. The song plays on with the new clip instead of stopping. `finish_recording` avoids this by setting rv.playing = false itself. The on-screen Stop button is not affected, because it is drawn after the tick.
-
-**Fix:** Have `place_slot_take` read `self.engine.lock().playing` (or pass it in), and extend `a_slot_take_outlasts_a_late_screen` to record real frames and check that the transport stays stopped.
-
-### - [x] 1814. After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. The frozen or bounced track's clip is cut where a clip with a Pan, Send or panner envelope begins and ends, so beside those clips the track's own pan and sends count. Consolidate makes one clip and is unchanged
-- **To verify:** `app::song_edit_tests::a_frozen_tracks_pan_still_works`
-
-`src/app.rs:6237`: Since #1608, `freeze_track` keeps AutoTarget::Pan through `heard_envelopes`. That also writes the track's current pan into every gap and every clip without the envelope, and the rendered clip's envelope overrides the knob and the lane. Example: A track has ten Arrangement clips and one of them has a Pan envelope. Freeze it, or Flatten it for good, then turn Pan or draw Pan automation. The single rendered clip carries a Pan envelope from beat 0 to the end, and the engine takes the clip envelope first, so nothing is heard to change, even in bars where no clip had an envelope. Before the change the knob worked. Sends have done the same since #1049.
-
-**Fix:** Keep the pan envelope only over the parts that had one (for example one rendered clip per stretch), or write those parts into the track's Pan lane.
-
-### - [x] 1815. A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard (High)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 07:12 UTC. A recording without a file stays kept when another Set opens as long as the clipboard names it, and once written it is renamed on the clipboard (a clip, a track, tracks, copied time, a device) and in a running script's copy of the Set too. Saving and closing count the recordings this Set or its undo steps name, so a new Set doesn't ask for one only the clipboard has, and asks once it is pasted
-- **To verify:** `app::recording_tests::a_copied_take_without_a_file_is_not_lost`, `app::interface_tests::a_take_with_no_file_goes_with_its_set`, `app::files_tests::a_copy_says_what_has_no_file`
-
-`src/app.rs:4961`: Since #1613, `replace_song` clears `unsaved_takes`, but the clipboard outlives the Set and still holds a clip naming that unwritten file. `write_unsaved_takes` (line 5508) has the same gap: when a take lands in another folder it renames the path in the Set and its undo steps, not in the clipboard. Example: The disk is full, so a take stays only in memory. Copy its clip, choose File > New without saving, then paste and save. Nothing warns, because `unsaved_takes` is empty, but the clip names a file that was never written, so it is missing when the Set is reopened. Likewise in one Set: cut the clip, let the retry every 30 seconds write the take to AbleCraft's own folder, then paste. The pasted clip names the old path.
-
-**Fix:** Keep the takes the clipboard names when another Set opens, and rename the clipboard's paths too.
-
-### - [x] 1816. With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. A control held over the loop's end is written at the loop's start a quarter beat before the end, in time for the engine, and stays only until what is heard has gone round too; let go before, nothing is left there
-- **To verify:** `ride::tests::a_held_fader_stays_down_round_the_loop` (no wait, 200 ms, and let go within it)
-
-`src/ride.rs:167`: Since #1578 `ride_frame` carries the move over the loop only when the place heard wraps. The engine wraps earlier by the whole wait and reads the lane, which still has its old values at the loop's start. Example: Plug-ins add 200 ms of delay, the loop is bars 1 to 4, and a fader is pulled down in bar 3 and held. When the engine wraps to bar 1, the lane there is still the one from before the move, so about 200 ms of sound is rendered at the old, louder level. Only then does `ride_frame` see the heard place wrap and write the held value. Before the change this gap was about one screen frame.
-
-**Fix:** Carry the value to the loop's start as soon as the engine's own beat wraps, or have the engine hold the control's value while a move goes on.
 
 ### - [ ] 1817. Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack (Medium)
 
@@ -238,17 +183,6 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use `interact_pos()` (kept after PointerGone), or skip the frame when there is no position. Check on Linux and macOS which systems send the leave event during a drag.
 
-### - [x] 1822. While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. Next and Previous Locator count from what is heard, and from the place of a jump just made until that is heard
-- **To verify:** `app::interface_tests::locators_are_counted_from_what_is_heard`
-
-`src/app.rs:6171`: Since #1578 `locator_beat` sets locators at the place heard (`rv.heard()`), but `jump_locator` still measures from the transport's own place, which is ahead by the wait. Example: Plug-ins add 200 ms of delay, the tempo is 120 BPM and a locator is at beat 16. At the moment beat 15.8 is heard, the transport is at 16.2. Next Locator jumps to the one after beat 16, and Previous Locator jumps forward to beat 16 as heard.
-
-**Fix:** Use `self.rv.heard().0` in `jump_locator` while playing.
-
 ### - [ ] 1823. A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down (Medium)
 
 - **Status:** Open
@@ -258,53 +192,10 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start each from `press_origin()`, falling back to `interact_pointer_pos()`.
 
-### - [x] 1835. In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it (Medium)
+### - [ ] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. Samples lists each file once, by its path, however many of the added folders it is in
-- **To verify:** `app::interface_tests::samples_are_listed_once_and_told_apart`
-
-`src/browser.rs:933`: `rows_for` adds files from every added folder but checks only against `sample_files`, not paths it has already added, so overlapping folders repeat them. The Drums list (lines 824 and 834) has the same duplicates, from before this change. Example: Add D:\Sounds and D:\Sounds\Drums as Places and open Samples. Each file in Drums has two rows with the same `row_key`, so both look picked. Down goes to the twin, then looks up the first matching position and returns to the twin, never getting past it.
-
-**Fix:** Keep a `seen` set of paths while building both lists, as All does.
-
-### - [x] 1836. Fit to Scale can delete a note you hear because a switched-off note is in its way (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. A switched-off note gives way to one that sounds where both land on one place: Fit to Scale, Add Interval and the other moves that go through the same function
-- **To verify:** `app::panel_tests::a_switched_off_note_makes_way`
-
-`src/clippanel.rs:1492`: `fit_to_scale` removes a moved note that lands on any note with the same pitch and start, and doesn't check whether that note is switched off. Snap Notes to Scale (`src/app.rs` 2877) uses the same code, and Add Interval (line 1509) skips copies in the same way. Example: In C major a clip has a switched-off C3 and a sounding C#3 at the same start. Fit to Scale moves C#3 to C3, finds the switched-off note there and deletes the sounding one. That beat is now silent.
-
-**Fix:** Let only notes that are on block a moved note that is on, and drop the switched-off one instead.
-
-### - [x] 1837. A script that doesn't compile now shows its error in the dim colour instead of red (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. A "Not run" line is red
-- **To verify:** `scripteditor::tests::a_refused_run_is_red_until_the_next_one`
-
-`src/scripteditor.rs:327`: The status line is red only while `note` is none, but `script_go` (line 508) sets `note` to "Not run: ..." for every start error, compile errors included. Example: Type `local x =` and press Run. `script_start` stores the error, `script_go` then sets the note, and the red condition fails, so the message looks like ordinary status text.
-
-**Fix:** Set the note only when `script_start` left no `result`, or draw a "Not run" note in red.
-
-### - [x] 1838. The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 08:14 UTC. Every script that starts takes the last run's line away, whoever started it
-- **To verify:** `scripteditor::tests::a_refused_run_is_red_until_the_next_one`
-
-`src/scriptview.rs:273`: `script_start` clears `error` and `result` but not `note`, and the status line shows the note before the result. Example: The person presses Run and it is refused, which leaves a note. An assistant then runs the same script over MCP (line 756) without changing the text. It succeeds, but the window still shows the old refusal.
-
-**Fix:** Clear `note` in `script_start` too.
-
-### - [x] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-01 (separate reviewer), partial:** The write-up's example works (test `app::interface_tests::samples_are_listed_once_and_told_apart` fails with bare names), but two cases in `told_apart` (src/browser.rs) still give identical rows, both tried: added folders of one name (A\Drums and B\Drums, each with Kick.wav, both show `Drums\Kick.wav`), and a Kick.wav right in the Settings sample folder beside one in an added folder (both show `Kick.wav`), as the sample folder's own rows aren't counted. Fix: count the names of `sample_files` too, and where the shown path is still shared add more of the folders above, or the whole path; add both cases to the test.
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 08:14 UTC. Files of one name in Samples and Drums are shown with their folder
 - **To verify:** `app::interface_tests::samples_are_listed_once_and_told_apart`
@@ -474,3 +365,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/dialogs.rs:101`: The key and MIDI lists share this one text. Example: Open MIDI Mappings with a knob mapped and hold the pointer over its ✕. The hint talks about a key.
 
 **Fix:** Say "Unmap this control" for MIDI mappings.
+
+### - [ ] 1880. With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+
+`src/app.rs:9305`: Its test checks seams at a steady tempo only. The piece's place is worked out by `secs_into` (src/engine.rs:8430), where the clip before had added it up block by block. Example: Tempo 80 to 170 BPM over 6 beats, a steady tone through a clip with a Pan envelope from beat 4.3: frozen, the samples differ by up to 0.43 from before from the cut on (the tone's phase is off, under 0.5 ms). With no envelope, so no cut, they are the same.
+
+**Fix:** Have both reckon the same way, or cross-fade the cuts.

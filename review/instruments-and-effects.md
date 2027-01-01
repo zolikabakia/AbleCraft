@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(192).md`](../ISSUES(192).md).
+progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(145).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -26,20 +26,10 @@ anything `set_param` does counts as audio-thread work.
 - Seen in the person's logs: on 18 December a build calling itself 0.3.0 ran at 08:37 UTC and rewrote the Core Library at 08:38 UTC, between 0.3.179 and 0.3.199. The rewritten files are correct.
 - Needed from the person: which Set and which kit is silent, whether it is silent on Play, on launching a clip or when playing the pads by hand, and the computer it runs on. Or a try-out: open `F:\METU\1.ablecraft`, play bar 5, and see whether track 3 shows a level.
 
-### - [x] 1786. In Grain Cloud, reversed grains at Position 0 % play the end of the sample instead of its start (Medium)
+### - [ ] 1787. Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. A grain's place is worked out after its direction is known: one played backwards with no room before it begins one grain further in, and at 100 % only a forward grain is moved back from the end. Grain Cloud's golden sounds were recorded again (`grain_cloud`, `grain_cloud@moved`).
-- **To verify:** `reversed_grains_stay_where_position_is`
-
-`src/grain.rs:920`: A reversed grain reads backwards from Position, so at the region's start it wraps straight round to the region's end; the Position 100 % correction (#1705, line 884) also moves reversed grains, which should start at the very end. Example: Grain Cloud with Position 0 %, Spray 0, Scan 0 and Reverse 100 %, on a sample with a loud attack and a different ending: pos = rs and step < 0, so the next read is rem_euclid-wrapped to just before re, and every grain sounds the sample's ending.
-
-**Fix:** Choose the direction before the position, start a reversed grain one grain's read length further in when there is no room before it, and apply the 100 % shift to forward grains only.
-
-### - [x] 1787. Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-01 (separate reviewer), broken:** The low and high sounds named are right now (the test fails with either search taken out), but sounds with a strong resonance, mostly notes from 55 to 82 Hz, which were cut right before, are now taken for the resonance or for an octave too low. A saw at 65.4 Hz through a 1.8 kHz low-pass with Q 4 was 65.4 Hz and is now 32.7 Hz; with Q 10 it is 1822 Hz. Of 480 resonant saws tried (41 to 330 Hz, Q 0.7 to 20), 52 went from right to wrong, and samples in old Sets are analysed again. src/cycleblend.rs:271-280: the high pitch is taken whenever the middle search finds none (`mid.is_none_or`) and up to 1.5 times worse than it. Fix: take the high pitch only when the sound has no longer period that fits (look on the fine copy over the lags down to 50 Hz as well, and keep the high one only if the longer ones are whole multiples of it and fit no better), take the low one only when no period above 50 Hz fits in the longer window, settle the range once for the whole sound instead of frame by frame, and add resonant saws to the test.
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 09:07 UTC. Cycle Blend looks for the pitch in three ranges: 50 to 1000 Hz as before, up to 4 kHz on a finer copy, and down to 25 Hz with a longer window, taking the outer ones only where they fit clearly better.
 - **To verify:** `low_and_high_sounds_are_cut_into_their_cycles`
@@ -48,20 +38,10 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Widen the search to about 25 Hz - 4 kHz, with a longer window for the low end and less decimation for the high end.
 
-### - [x] 1788. Turning up Grain Delay's Frequency from a low value can leave a hole in the delayed sound for up to about a second (Medium)
+### - [ ] 1789. Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. When Frequency rises, the wait for the next grain is cut to the new distance; Reset clears it. (Tried out: there was no gap, as the old long grains went on, but the new ones came up to a second late.)
-- **To verify:** `grains_come_at_once_when_frequency_rises`
-
-`src/fx3.rs:391`: The countdown to the next grain (`next`) was set from the old, slow rate and is not shortened when the rate rises; `reset` does not clear it either. Example: Frequency at 1 Hz, then automated to 150 Hz just after a grain has started: `next` is still about 48,000 samples, so no short grain starts for nearly a second. The wet sound is only the old long grain fading out, then the dense grains begin suddenly.
-
-**Fix:** Limit it each block with `self.next = self.next.min(every)`, and set it to 0 in `reset`.
-
-### - [x] 1789. Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-01 (separate reviewer), partial:** Erode's Sine mode, the Dual Reverb and the made room are alike at every rate (both tests fail with each scaling taken out), but Erode's Noise and Wide Noise still shake less at a higher rate: at Frequency 1 kHz and Amount 100 % the change measured is 0.115 at 48 kHz, 0.081 at 96 kHz (so with Hi-Quality on too) and 0.057 at 192 kHz. src/fx2.rs:668-675: the noise is made per sample, so its band holds less of it at a higher rate. Fix: multiply the band-passed noise by sqrt(sr / 48000), and run the Erode test in all three modes.
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 09:07 UTC. Erode's delay, Dual Reverb's wobble and the made room's darkening are now in time rather than in samples, so they are the same at every rate; at 48 kHz nothing changed. Searched the other effects for depths counted in samples: none left.
 - **To verify:** `a_wobble_is_as_wide_at_every_rate`, `a_made_room_is_as_dark_at_every_rate`
@@ -70,31 +50,10 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Scale the depths by sr / 48000 (and Erosion's 64-sample buffer with them), and work out the room's smoothing from a cutoff in Hz.
 
-### - [x] 1790. Switching the Auto Filter back to its Comb type plays a moment of old sound (Medium)
+### - [ ] 1792. With every voice in use, a new note cuts the oldest one off dead, which can click (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. A filter type starts empty when it is chosen; among Low-pass to Morph, which share their state, the sound goes on as before.
-- **To verify:** `a_filter_type_begins_empty`
-
-`src/fx.rs:646`: The comb's delay line, and the held value of the Resampling type, keep what they held when another Type was chosen, and nothing clears them on the way back. Example: Play a loud chord through Comb at high Resonance, switch Type to Low-pass for some bars, stop the input, then switch back to Comb: the stale line is read and fed back, so the old chord rings out of silence.
-
-**Fix:** Remember the last Type, and clear the comb line, its glide, `hold` and the other types' filter states when it changes.
-
-### - [x] 1791. With At the End on Loop, a held Cycle Blend note can click each time its curves come round (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. The last 40 ms of a looped Cycle Blend note fade into its start, in pitch, level and wave.
-- **To verify:** `a_looped_note_comes_round_without_a_click`
-
-`src/cycleblend.rs:740`: Time jumps from the last cycle to the first at whatever point the wave is at, so the wave shape and the loudness from the amp curve both change within a sample or a few. Example: Load a decaying pluck as A with Amp From A and At the End = Loop, and hold a note: at the loop point the level goes from nearly 0 to the loudest cycle in the middle of a wave, giving a click on every pass.
-
-**Fix:** Crossfade the last stretch into the start over a few cycles, or at least jump at a cycle boundary and smooth `amp` across it.
-
-### - [x] 1792. With every voice in use, a new note cuts the oldest one off dead, which can click (Medium)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-01 (separate reviewer), broken:** One to four notes taken at once fade on all 13 instruments of the test (it fails for each with the fade taken out), and no voice was left stuck at 44.1 to 192 kHz in blocks of 1, 32 and 4096. But (1) new: in the grain devices a taken voice's grains stay in the pool of 256, so with the pool full the new note's first grain finds no place and is dropped, and the note starts late: Grain Player with Grain Size 1000 ms, Density 40 and 8 notes held, the 9th starts about 31 ms late (at once before). (2) With five or more notes at once and every voice in use, the fifth and later ones still cut a voice off dead: FM steps by 20 % of its level with 5 notes, Cycle Blend by 35 %, Grain Studio by 65 %, against 0.3 % or less with 4. Fix: in `Granular::spawn` (src/grain.rs:987) take a fading voice's grain when none is free, and start no new grains for a fading voice; raise TAKEN (src/inst.rs:314) to 8 as the kit has, or better to the number of voices, and test a chord of 6 to 8 and a full pool.
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 09:07 UTC. A voice taken for a new note moves to one of four extra places and fades out there in 5 ms. One routine (`Ages::take`) does it for FM, Wavetable, E-Piano, Mallet, String, the drum synths, Duo, Cycle Blend and the grain devices, whose grains and filters go with their voice.
 - **To verify:** `a_taken_voice_fades_out` (the Snare, Hat, Clap and Cymbal share the Kick's and Tom's code; their noise can't be compared)
@@ -102,61 +61,6 @@ anything `set_param` does counts as audio-thread work.
 `src/cycleblend.rs:553`: The voice taken is overwritten at once here, and the voice choice shared through `Ages::pick` (src/inst.rs:270) leaves the synths and granular instruments to do the same; the Drum Sampler Kit fades the hit it takes (#1450). Example: Cycle Blend with Release at 5 s, and a 17th note played while 16 voices still sound: the oldest voice drops from its current level to zero between two samples, heard as a click with low or sustained sounds.
 
 **Fix:** Fade the taken voice out over a few milliseconds, as the kit does; check each instrument that uses `Ages::pick`.
-
-### - [x] 1793. Key pressure (polyphonic aftertouch) from a keyboard does nothing on the granular instruments (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. Polyphonic key pressure moves its own note's pressure in the grain devices, and Reset All Controllers clears it.
-- **To verify:** `key_pressure_moves_its_own_note`
-
-`src/grain.rs:1104`: Their `midi` takes only channel pressure (0xD0), while the app passes key pressure (0xA0) on to instruments and the synths in src/inst.rs (line 350) use it. Example: Grain Studio with Pressure routed to Cutoff, played from a keyboard that sends polyphonic aftertouch: pressing harder sends 0xA0 messages, which fall into the `_ => {}` arm, so the cutoff never moves. The same keyboard deepens the vibrato on the FM Synth.
-
-**Fix:** Take 0xA0 too, with the value from msg[2], ideally for the voice playing that key in Grain Studio.
-
-### - [x] 1794. At high sample rates the Frequency Shifter no longer shifts bass cleanly: a second copy, shifted the other way, is heard with it (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. The Frequency Shifter's quarter turn is worked out for the running rate and is good from 20 Hz. Found with it: the one-sample wait stood on the wrong side, so at 48 kHz the unwanted copy was only about 1 dB below the wanted one at 5 kHz; that is put right too. The golden sounds `freq_shifter` and `freq_shifter@moved` were recorded again.
-- **To verify:** `the_frequency_shifter_shifts_one_way`
-
-`src/fx5.rs:106`: Its all-pass coefficients are fixed numbers made for 44.1/48 kHz, so the range where the two chains stay a quarter-turn apart moves up with the rate. Example: A Set at 192 kHz, or at 96 kHz with Hi-Quality on, shifting a 41 Hz bass note: worked out from these coefficients, the unwanted copy is only about 16 dB below the wanted one (11 dB at 30 Hz), against about 47 dB at 48 kHz. The bass beats and sounds muddy.
-
-**Fix:** Work the coefficients out for the running rate, or add sections for the higher rates so the range still reaches down to about 20 Hz.
-
-### - [x] 1795. High notes on the FM Synth can carry harsh, out-of-tune tones (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. The FM amount is held to what the note's pitch leaves room for under half the sample rate; notes that had room sound as before.
-- **To verify:** `high_fm_notes_fold_nothing_back`
-
-`src/inst.rs:493`: The modulator runs at up to 16 times the note with no check against half the sample rate, so it and its sidebands fold back; the Electric Piano's bell (#775) and the Wavetable Synth (#776) were corrected for this, but not this one. Example: Mod Ratio 16 and Mod Amount 3 at 48 kHz, playing C7 (2093 Hz): the modulator is at 33.5 kHz, above the 24 kHz limit, so it acts as 14.5 kHz and puts sidebands at frequencies unrelated to the note.
-
-**Fix:** Fade the modulation amount out as the modulator and its main sidebands near the top of the band (`near_top` does this for the bell), or run the voice oversampled.
-
-### - [x] 1796. An impulse response recorded at a higher sample rate than the Set can sound harsher than the file (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. A response recorded at a higher rate is low-passed before it is stepped down.
-- **To verify:** `a_response_at_a_higher_rate_folds_nothing_back`
-
-`src/convo.rs:434`: It is brought down to the running rate by reading between neighbouring samples only, with no low-pass first, so everything above half the new rate folds back into the audible range; High Cut is applied afterwards and cannot separate it. Example: Load a 96 kHz room response into a 48 kHz Set: every second sample is taken, so the response's content at 30 kHz lands at 18 kHz and that at 42 kHz at 6 kHz, which stays audible even with High Cut at its default 9 kHz.
-
-**Fix:** Low-pass the response below half the running rate before stepping through it whenever `ratio` is above 1, or use a proper resampler (this runs off the audio thread while sound plays).
-
-### - [x] 1797. In long bars at a slow tempo, bar-synced times are cut short and fall out of time (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 09:07 UTC. A synced time longer than the effect can hold is halved until it fits, so it stays on the beat: Tempo Echo, Grain Delay and Stutter Repeat.
-- **To verify:** `long_bars_stay_on_the_beat`
-
-`src/fx.rs:868`: The Tempo Echo's line holds 24.5 s, enough for 8 beats at 20 BPM, but "2 Bars" now follows the Set's own bar length and can be longer; Granular Delay (src/fx3.rs:366, 26 s) and Stutter Repeat's "1 Bar" grid (src/fx3.rs:763, 12.2 s) have the same limit. Example: A Set in 7/4 at 30 BPM with Tempo Echo's Time on 2 Bars: 14 beats are 28 s, `target` is clamped to about 24.5 s, and every repeat comes 3.5 s early. In the same Set, Stutter Repeat with Grid 1 Bar needs 14 s and catches only 12.2 s.
-
-**Fix:** Size the lines for the longest bar supported, or halve a synced time that does not fit so it stays on the beat.
 
 ### - [ ] 1800. Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings (Low)
 
@@ -176,3 +80,12 @@ anything `set_param` does counts as audio-thread work.
 `src/fx4.rs:1726`: `reset` clears the look-ahead and the envelope, but not the `tilt` low and high shelves. Example: Color turned away from 0 with loud bass playing, then the device is reset while the sound is loud: the first samples afterwards carry the shelves' old state, a faint thump or tick where silence is expected.
 
 **Fix:** Reset the four `tilt` filters there too.
+
+### - [ ] 1885. Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+
+`src/fx.rs:874`: Example: A Set in 7/4 at 34.5 BPM with Tempo Echo on 2 Bars (24.35 s) played its repeat on time before and now plays it after 12.2 s. Found by reading, not run.
+
+**Fix:** Make the limit the line's own length less the wobble or spray.
