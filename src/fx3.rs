@@ -5,7 +5,7 @@
 //! the borrowed SoundCraft biquad, ring buffers, envelope followers).
 
 use crate::fx::{Bars, Params, SYNC_NAMES, choice, lin, log, toggle};
-use crate::dsp_common::{coef, gain_or_off, to_db};
+use crate::dsp_common::{coef, fallen, gain_or_off, to_db};
 use crate::dsp_common::io_size;
 use soundcraft_dsp::biquad::{Biquad, FilterType};
 use soundcraft_dsp::{Category, ParamInfo, Plugin, PluginInfo, Transport, Unit, db_to_gain};
@@ -440,6 +440,8 @@ const BC_ATTACKS: &[&str] = &["0.01", "0.1", "0.3", "1", "3", "10", "30"];
 const BC_ATTACK_MS: [f32; 7] = [0.01, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0];
 const BC_RELEASES: &[&str] = &["0.1", "0.2", "0.4", "0.6", "0.8", "1.2", "Auto"];
 const BC_RELEASE_S: [f32; 6] = [0.1, 0.2, 0.4, 0.6, 0.8, 1.2];
+/// Auto's slower release.
+const BC_AUTO_SLOW_MS: f32 = 1200.0;
 static BC_PARAMS: [ParamInfo; 7] = [
     lin("threshold", "Threshold", -40.0, 0.0, 0.0, Unit::Db),
     choice("ratio", "Ratio", BC_RATIOS, 0),
@@ -488,6 +490,10 @@ impl Plugin for BusComp {
         self.gr_fast = 0.0;
         self.gr_slow = 0.0;
     }
+    /// Its release: rested before that was over, it held down what came after a pause (#1604).
+    fn tail_samples(&self) -> usize {
+        fallen(BC_RELEASE_S.get(self.p.g(3) as usize).map_or(BC_AUTO_SLOW_MS, |s| s * 1000.0), self.sr)
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         let thr = self.p.g(0);
@@ -496,7 +502,7 @@ impl Plugin for BusComp {
         let rel_i = self.p.g(3) as usize;
         let auto = rel_i >= 6;
         let rel = coef(BC_RELEASE_S[rel_i.min(5)] * 1000.0, self.sr);
-        let (rel_fast, rel_slow) = (coef(80.0, self.sr), coef(1200.0, self.sr));
+        let (rel_fast, rel_slow) = (coef(80.0, self.sr), coef(BC_AUTO_SLOW_MS, self.sr));
         // (the slow one fills in a fifth of a second: at the Attack it was as full as the quick one
         // after any peak, and held the level down for over a second after one drum hit - #1250)
         let att_slow = coef(200.0, self.sr).max(att);
@@ -555,6 +561,9 @@ static MB_PARAMS: [ParamInfo; 13] = [
 ];
 pub static MB_INFO: PluginInfo = PluginInfo { id: "multiband_dyn", name: "Three-Band Dynamics", short_name: "3BandDyn", category: Category::Dynamics, params: &MB_PARAMS, is_instrument: false, audiosuite: true };
 
+/// How long each band takes to let go.
+const MB_RELEASE_MS: f32 = 120.0;
+
 /// Splits the sound into low, mid and high bands and compresses each on its own.
 pub struct MultibandDyn {
     p: Params,
@@ -576,6 +585,10 @@ impl Plugin for MultibandDyn {
         self.bands.reset();
         self.env = [0.0; 3];
     }
+    /// Its bands' release, as the Bus Compressor's (#1604).
+    fn tail_samples(&self) -> usize {
+        fallen(MB_RELEASE_MS, self.sr)
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         let fl = self.p.g(0);
@@ -584,7 +597,7 @@ impl Plugin for MultibandDyn {
         let amt = self.p.g(11) / 100.0;
         let out = db_to_gain(self.p.g(12));
         let att = coef(5.0, self.sr);
-        let rel = coef(120.0, self.sr);
+        let rel = coef(MB_RELEASE_MS, self.sr);
         let band = |k: usize| (self.p.g(2 + k * 3), self.p.g(3 + k * 3), db_to_gain(self.p.g(4 + k * 3)));
         let bands = [band(0), band(1), band(2)];
         // (each frame split as it is played, not into a buffer made each block - #48)
@@ -650,7 +663,7 @@ pub struct StutterRepeat {
     slice: usize,
     /// samples left in the current repeat window (0 = not repeating), and samples played
     left: usize,
-    played: f32,
+    played: f64,
     cycle: i64,
     /// where the song should be when the next block begins
     next_q: f64,
@@ -733,7 +746,7 @@ impl StutterRepeat {
                 for b in self.buf.iter_mut() {
                     b[..self.rec].fill(0.0);
                 }
-                self.played = (gone - self.rec) as f32 * 2f32.powf(self.p.g(5) / 12.0);
+                self.played = (gone - self.rec) as f64 * 2f64.powf(self.p.g(5) as f64 / 12.0);
             } else {
                 self.left = 0;
             }
@@ -799,7 +812,7 @@ impl Plugin for StutterRepeat {
         self.played_on = true;
         let beats_per_sample = self.tempo / 60.0 / self.sr as f64;
         let (interval, shift) = self.interval();
-        let rate = 2f32.powf(self.p.g(5) / 12.0);
+        let rate = 2f64.powf(self.p.g(5) as f64 / 12.0);
         let decay = self.p.g(6) / 100.0;
         let vol = gain_or_off(self.p.g(8), -36.0);
         let filt = self.p.g(9) >= 0.5;
@@ -844,12 +857,16 @@ impl Plugin for StutterRepeat {
                     self.rec += 1;
                 } else {
                     repeating = true;
-                    let pos = self.played % self.slice as f32;
-                    let k = (self.played / self.slice as f32).floor();
+                    let pos = self.played % self.slice as f64;
+                    let k = (self.played / self.slice as f64).floor() as f32;
                     let fade = (1.0 - decay).powf(k + 1.0);
-                    let idx = pos as usize;
+                    // (read between a sample and the next - at the slice's end, its first: with Pitch
+                    // down, each one played twice and more was harsh - #1698)
+                    let (idx, part) = (pos as usize, pos.fract() as f32);
+                    let next = if idx + 1 < self.slice { idx + 1 } else { 0 };
                     for c in 0..nc {
-                        let mut y = self.buf[c][idx] * fade * vol;
+                        let (a, b) = (self.buf[c][idx], self.buf[c][next]);
+                        let mut y = (a + (b - a) * part) * fade * vol;
                         if filt {
                             y = self.filt[c].process_sample(y);
                         }

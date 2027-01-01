@@ -794,7 +794,9 @@ impl Granular {
                     let moved = v.scan * ssr;
                     let within = if dist > 1.0 { moved.rem_euclid(dist) / dist } else { 0.0 };
                     let curved = within.powf(self.g("scan_curve") as f64) * dist;
-                    st.pos = rs + ((self.g("position") / 100.0 + key_pos + lfo_pos) as f64).rem_euclid(1.0) * rl + curved;
+                    // (exactly the end stays the end: `spawn`)
+                    let p = (self.g("position") / 100.0 + key_pos + lfo_pos) as f64;
+                    st.pos = rs + if p == 1.0 { p } else { p.rem_euclid(1.0) } * rl + curved;
                     st.spray = self.g("spray") as f64 * 0.001 * ssr;
                     st.semis = note_semis;
                     st.gain = 1.0 - self.g("vel") / 100.0 * (1.0 - v.vel);
@@ -875,8 +877,14 @@ impl Granular {
         let (rs, re) = self.region(frames);
         let rl = re - rs;
         let v = self.voices[vi];
-        let st = v.set;
+        let mut st = v.set;
         let mut size = st.size;
+        // (Position at the very end, and nothing scanned: the last grain's worth of the sample. Its end
+        // is where it comes round to its start, and that was played - #1705)
+        if st.pos == re {
+            let last = st.size as f64 * ssr * 2f64.powf(st.semis as f64 / 12.0);
+            st.pos = (re - last.max(1.0)).max(rs);
+        }
         // where: Position (and Scan), scattered by Spray
         let r = self.rand();
         let offset = match kind {

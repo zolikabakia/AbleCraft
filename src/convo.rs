@@ -423,16 +423,17 @@ fn response_of(key: Key, src: Option<&Arc<dyn SampleSource>>) -> Vec<Vec<f32>> {
     let max = ((MAX_SECS * sr) as usize).min(MAX_PARTS * BLOCK);
     let mut ch: Vec<Vec<f32>> = match src {
         Some(s) if s.frames() > 0 => {
-            let ratio = s.sample_rate().max(1.0) / sr;
-            let frames = ((s.frames() as f32 / ratio) as usize).min(max);
+            let ratio = s.sample_rate().max(1.0) as f64 / sr as f64;
+            let frames = ((s.frames() as f64 / ratio) as usize).min(max);
             (0..s.num_channels().clamp(1, 2))
                 .map(|c| {
                     let d = s.channel(c).unwrap_or(&[]);
                     (0..frames)
                         .map(|i| {
-                            let x = i as f32 * ratio;
+                            // (in f64: seconds in, an f32 has little of the fraction left - #1703)
+                            let x = i as f64 * ratio;
                             let k = x as usize;
-                            let f = x - k as f32;
+                            let f = (x - k as f64) as f32;
                             d.get(k).copied().unwrap_or(0.0) * (1.0 - f) + d.get(k + 1).copied().unwrap_or(0.0) * f
                         })
                         .collect()
@@ -988,5 +989,25 @@ mod builder_panic_tests {
         c.set_param("lowcut", 300.0);
         wait(&mut c, &mut io, "Low Cut moved after the failure is built", &|c| c.building.is_none() && c.built == c.key());
         assert!(!c.lanes.is_empty(), "a response in use");
+    }
+
+    /// A long response read at another rate is as clean at its end as at its start: its places in the
+    /// file, counted in an f32, lost what lies between two samples (#1703).
+    #[test]
+    fn a_long_response_is_read_cleanly_to_its_end() {
+        let (from, to) = (96_000.0f32, 44_100.0);
+        let x: Vec<f32> = (0..from as usize * 8).map(|i| (i as f64 * 200.0 / from as f64 * std::f64::consts::TAU).sin() as f32 * 0.5).collect();
+        let src: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: from, channels: vec![x] });
+        let y = &response_of((1.0, 0.0, 20.0, 20_000.0, to, true), Some(&src))[0];
+        // what is left of a stretch of it once its 200 Hz are taken out
+        let left = |a: usize| {
+            let part = &y[a..a + 44_100];
+            let w = |i: usize| (i as f64 * 200.0 / to as f64 * std::f64::consts::TAU).sin_cos();
+            let (s, c) = part.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, v)| (s + *v as f64 * w(i).0 / 22_050.0, c + *v as f64 * w(i).1 / 22_050.0));
+            let rest = part.iter().enumerate().map(|(i, v)| (*v as f64 - s * w(i).0 - c * w(i).1).powi(2)).sum::<f64>() / 44_100.0;
+            (rest * 2.0).sqrt() / s.hypot(c)
+        };
+        let (start, end) = (left(44_100), left(44_100 * 7 - 1_000));
+        assert!(end < 1e-4 && end < 3.0 * start, "{end} of its end is noise, {start} of its start");
     }
 }

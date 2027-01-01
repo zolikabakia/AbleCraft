@@ -14,6 +14,13 @@ pub(crate) fn coef(ms: f32, sr: f32) -> f32 {
     (-1.0 / (ms.max(0.01) * 0.001 * sr)).exp()
 }
 
+/// How many samples a follower with the time constant `ms` takes to fall by 70 dB: an effect with one
+/// isn't rested before (`tail_samples`), or it would hold the sound after a pause by what was before it
+/// (#1604).
+pub(crate) fn fallen(ms: f32, sr: f32) -> usize {
+    (ms.max(0.0) * 0.001 * sr * 8.0) as usize
+}
+
 /// A level in dB (at least -120).
 pub(crate) fn to_db(x: f32) -> f32 {
     20.0 * x.max(1e-6).log10()
@@ -145,9 +152,9 @@ impl DcBlock {
 /// (`w + len - d`) kept less than a quarter of a sample on a long line, and at 192 kHz no
 /// fraction at all, so modulated delays moved in steps (#831).
 #[inline]
-pub(crate) fn read_at(w: usize, len: usize, d: f32) -> (usize, f32) {
+pub(crate) fn read_at(w: usize, len: usize, d: f64) -> (usize, f32) {
     let whole = d as usize;
-    let frac = d - whole as f32;
+    let frac = (d - whole as f64) as f32;
     if frac <= 0.0 {
         ((w + len - whole) % len, 0.0)
     } else {
@@ -185,7 +192,7 @@ impl Ring {
         let n = self.buf.len();
         let d = d.clamp(1.0, (n - 2) as f32);
         // (the whole samples in integers, only the fraction in f32 - #831)
-        let (i, f) = read_at(self.w, n, d);
+        let (i, f) = read_at(self.w, n, d as f64);
         let a = self.buf[i];
         let b = self.buf[if i + 1 == n { 0 } else { i + 1 }];
         a + (b - a) * f

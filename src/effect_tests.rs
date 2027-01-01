@@ -981,3 +981,317 @@ fn a_filter_moved_a_hair_plays_on() {
         }
     }
 }
+
+/// How loud what comes after a pause is for how loud it is with nothing before the pause, `kind` on a
+/// track set to `set`: a loud second, `pause` seconds of silence, a quiet tenth of one.
+fn after_a_pause(kind: &str, set: &[(&str, f32)], pause: f32) -> f32 {
+    let sr = SR as usize;
+    let from = sr + (pause * SR) as usize;
+    let play = |loud: f32| {
+        let mut x: Vec<f32> = tone(330.0, from + sr / 5);
+        for (i, v) in x.iter_mut().enumerate() {
+            *v *= if i < sr { loud } else if i < from { 0.0 } else { 0.03 };
+        }
+        let y = on_a_track(kind, SR, set, &x, |_| {});
+        let wait = device(kind, SR, set).latency();
+        rms(&y[(from + wait).min(y.len() - 4_800)..][..4_800])
+    };
+    play(1.9) / play(0.0).max(1e-9)
+}
+
+/// What an effect heard before a long pause has no say in what comes after it: the engine rested it
+/// while its follower still stood where the sound had put it, so a quiet part after a loud one and five
+/// seconds of nothing began held down, or with the filter open (#1604).
+#[test]
+fn a_pause_lets_go_of_what_came_before() {
+    type Case = (&'static str, &'static [(&'static str, f32)]);
+    let cases: [Case; 17] = [
+        ("bus_comp", &[("threshold", -30.0), ("ratio", 2.0), ("release", 6.0)]),
+        ("bus_comp", &[("threshold", -30.0), ("ratio", 2.0), ("release", 5.0)]),
+        ("bus_comp", &[("threshold", -30.0), ("ratio", 2.0), ("release", 0.0)]),
+        ("multiband_dyn", &[("mid_thr", -50.0), ("mid_ratio", 20.0), ("low_thr", -50.0), ("low_ratio", 20.0)]),
+        ("transient", &[("attack", 100.0), ("sustain", 100.0)]),
+        ("transient", &[("attack", -100.0), ("sustain", -100.0)]),
+        ("band_shaper", &[("mid_attack", 100.0), ("mid_sustain", 100.0)]),
+        ("auto_wah", &[("release", 600.0), ("freq", 100.0)]),
+        ("auto_filter", &[("freq", 60.0), ("env", 100.0), ("env_release", 600.0)]),
+        ("tube_drive", &[("envelope", 100.0), ("release", 600.0)]),
+        ("drum_bus", &[("comp", 1.0), ("transients", 100.0)]),
+        ("compressor", &[]),
+        ("compressor", &[("threshold", -50.0), ("release", 600.0)]),
+        ("expander_gate", &[("threshold", -3.0), ("release", 600.0)]),
+        ("maximizer", &[("threshold", -30.0)]),
+        ("color_limiter", &[("gain", 24.0)]),
+        ("color_limiter", &[("gain", 24.0), ("lookahead", 0.0), ("release", 500.0)]),
+    ];
+    for (kind, set) in cases {
+        let r = after_a_pause(kind, set, 5.0);
+        assert!((r - 1.0).abs() < 0.05, "{kind} {set:?}: {r} of its level after the pause");
+    }
+}
+
+/// A drum hit rings out as Decay says from where it is when that is turned: a loud one was cut dead
+/// with a click, as it was older than the new Decay lets a hit last (#1601). Turned up, it rings on.
+#[test]
+fn a_ringing_hit_is_not_cut_by_a_turned_decay() {
+    for id in ["kick_synth", "snare_synth", "hat_synth", "clap_synth", "tom_synth", "cymbal_synth"] {
+        let decay = crate::fx::info(id).unwrap().params.iter().find(|p| p.id == "decay").unwrap();
+        let mut p = device(id, SR, &[("decay", decay.max)]);
+        p.note_on(0, 60, 127);
+        // (older than the short Decay lets a hit last)
+        through(p.as_mut(), &vec![0.0; 48_000]);
+        let was = rms(&through(p.as_mut(), &[0.0; 960])[0]);
+        assert!(was > 0.001, "{id}: silent");
+        let short = 100f32.clamp(decay.min, decay.max);
+        p.set_param("decay", short);
+        let y = &through(p.as_mut(), &vec![0.0; 96_000])[0];
+        let (soon, later) = (rms(&y[..960]), rms(&y[(short * 48.0) as usize..][..960]));
+        assert!(soon > 0.5 * was && later < 0.6 * soon && later > 0.05 * was, "{id}: {was}, then {soon} and {later}");
+        assert!(rms(&y[90_000..]) < 1e-6, "{id}: and it ends");
+    }
+}
+
+/// The Auto Filter's Comb moves without a crackle, swept by its LFO or turned far in one go: its read
+/// jumped every 16 samples (#1602).
+#[test]
+fn a_moving_comb_does_not_crackle() {
+    let x = tone(200.0, 96_000);
+    let peak = |y: &[f32]| y[24_000..].iter().fold(0f32, |m, v| m.max(v.abs()));
+    let set = [("type", 6.0), ("res", 80.0), ("freq", 400.0), ("env", 0.0), ("lfo_rate", 2.0)];
+    // turned an octave or two, either way: how sharply it bends just then
+    for (from, to) in [(100.0, 400.0), (400.0, 150.0)] {
+        let mut p = device("auto_filter", SR, &set);
+        p.set_param("lfo_amount", 0.0);
+        p.set_param("freq", from);
+        let mut y = through(p.as_mut(), &x[..48_030])[0].clone();
+        p.set_param("freq", to);
+        y.extend(&through(p.as_mut(), &x[48_030..])[0]);
+        let sharp = y[48_000..48_200].windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0f32, f32::max) / peak(&y);
+        assert!(sharp < 0.08, "{from} to {to} Hz: a bend of {sharp}");
+    }
+    // swept: what is above 2.5 kHz, where the tone and the slow sweep have next to nothing
+    let mut p = device("auto_filter", SR, &set);
+    p.set_param("lfo_amount", 50.0);
+    let y = &through(p.as_mut(), &x)[0];
+    let high = || soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::HighPass, 2_500.0, 0.707, 0.0, SR);
+    let (mut f, mut g) = (high(), high());
+    let grit = peak(&y.iter().map(|v| g.process_sample(f.process_sample(*v))).collect::<Vec<_>>()) / peak(y);
+    assert!(grit < 0.002, "swept: {grit} of it is crackle");
+}
+
+/// A fast sweep of the Auto Filter's Morph type and of the Auto Wah is smooth: their tuning stood still
+/// for 16 samples at a time (#1700).
+#[test]
+fn a_swept_morph_and_wah_are_not_stepped() {
+    let sets: [(&str, &[(&str, f32)]); 2] = [
+        ("auto_filter", &[("type", 4.0), ("res", 90.0), ("freq", 400.0), ("env", 0.0), ("lfo_amount", 50.0), ("lfo_rate", 20.0)]),
+        ("auto_wah", &[("freq", 100.0), ("range", 5.0), ("sens", 60.0), ("attack", 20.0), ("release", 20.0), ("mix", 100.0), ("mode", 1.0), ("res", 90.0)]),
+    ];
+    for (kind, set) in sets {
+        // (a low tone, coming and going 10 times a second)
+        let x: Vec<f32> = tone(110.0, 96_000).iter().enumerate().map(|(i, v)| v * (0.5 - 0.5 * (i as f32 * TAU * 10.0 / SR).cos())).collect();
+        let y = &through(device(kind, SR, set).as_mut(), &x)[0][24_000..];
+        // (the steps came 3,000 times a second)
+        let steps = part_at(y, 3_000.0 + 110.0, SR).max(part_at(y, 3_000.0 - 110.0, SR)) / rms(y);
+        assert!(steps < 2.5e-5, "{kind}: {steps}");
+    }
+}
+
+/// Tempo Echo's Repitch reaches a long time, so Freeze stands still on it: it stopped some samples
+/// short, and each pass of the frozen sound lost highs (#1605). At twice the sample rate it glides there
+/// in the same time (#1706).
+#[test]
+fn a_repitched_echo_reaches_a_long_time() {
+    let mut p = device("tempo_echo", SR, &[("sync", 0.0), ("link", 1.0), ("time_l", 500.0), ("mod", 100.0), ("feedback", 50.0), ("mix", 100.0), ("lp", 20_000.0), ("hp", 20.0), ("transition", 0.0)]);
+    through(p.as_mut(), &tone(5_000.0, 48_000));
+    p.set_param("time_l", 2_000.0);
+    through(p.as_mut(), &tone(5_000.0, 192_000));
+    p.set_param("freeze", 1.0);
+    through(p.as_mut(), &vec![0.0; 9_600]);
+    let first = rms(&through(p.as_mut(), &vec![0.0; 96_000])[0]);
+    through(p.as_mut(), &vec![0.0; 96_000 * 30]);
+    let last = rms(&through(p.as_mut(), &vec![0.0; 96_000])[0]);
+    assert!(first > 0.05 && (last / first - 1.0).abs() < 0.01, "{first}, 30 passes on {last}");
+    // the pitch while it glides, a tenth of a second in
+    let glide = |sr: f32| {
+        let n = |secs: f32| (secs * sr) as usize;
+        let x = crate::dsp_common::test_util::sine(1_000.0, sr, n(1.3));
+        let mut p = device("tempo_echo", sr, &[("sync", 0.0), ("link", 1.0), ("time_l", 200.0), ("feedback", 0.0), ("mix", 100.0), ("transition", 0.0)]);
+        through(p.as_mut(), &x[..n(1.0)]);
+        p.set_param("time_l", 240.0);
+        let y = &through(p.as_mut(), &x[n(1.0)..])[0][n(0.05)..n(0.1)];
+        y.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count()
+    };
+    let (a, b) = (glide(48_000.0), glide(96_000.0));
+    assert!(a < 48 && a.abs_diff(b) <= 1, "{a} cycles in 50 ms, and {b} at 96 kHz");
+}
+
+/// Vinyl's clicks and Spectral Blur's wash last as long at every sample rate (#1706).
+#[test]
+fn clicks_and_blur_last_as_long_at_every_rate() {
+    // (on a steady level, of which the wear makes nothing: what is added is a click)
+    let rise = |sr: f32| {
+        let mut p = device("vinyl", sr, &[("tracing", 0.0), ("pinch", 0.0), ("crackle", 10.0), ("crackle_vol", 0.0), ("mix", 100.0)]);
+        let y = through(p.as_mut(), &vec![0.5; sr as usize * 4])[0][sr as usize..].iter().map(|v| (v - 0.5).abs()).collect::<Vec<_>>();
+        let on = (64..y.len() - 2_000).find(|&i| y[i] > 0.02 && y[i - 64..i].iter().all(|v| *v < 1e-4)).expect("a click alone");
+        let top = (on..on + 200).max_by(|&a, &b| y[a].total_cmp(&y[b])).unwrap();
+        (top - on) as f32 / sr
+    };
+    let (a, b) = (rise(48_000.0), rise(96_000.0));
+    assert!((a - b).abs() < 1.1 / 48_000.0, "a click comes up in {a} s, at 96 kHz in {b} s");
+    let left = |sr: f32| {
+        let mut x = crate::dsp_common::test_util::sine(1_000.0, sr, sr as usize * 2);
+        x[sr as usize..].fill(0.0);
+        let y = through(device("spectral_blur", sr, &[("amount", 50.0), ("low", 20.0), ("high", 20_000.0), ("mix", 100.0)]).as_mut(), &x);
+        let at = |s: f32| (s * sr) as usize;
+        rms(&y[0][at(1.3)..at(1.4)]) / rms(&y[0][at(0.8)..at(0.95)])
+    };
+    let (a, b) = (left(48_000.0), left(96_000.0));
+    assert!((0.6..1.7).contains(&(a / b)), "{a} of it is left, at 96 kHz {b}");
+}
+
+/// Spectral Blur's range opened again plays what comes in now, not what was there when it closed
+/// (#1696).
+#[test]
+fn a_reopened_blur_has_forgotten_the_old_sound() {
+    let play = |loud: f32| {
+        let mut p = device("spectral_blur", SR, &[("amount", 100.0), ("low", 20.0), ("high", 20_000.0), ("residual", 0.0), ("mix", 100.0)]);
+        through(p.as_mut(), &tone(100.0, 96_000).iter().map(|v| v * loud).collect::<Vec<_>>());
+        p.set_param("low", 500.0);
+        through(p.as_mut(), &vec![0.0; 480_000]);
+        p.set_param("low", 20.0);
+        rms(&through(p.as_mut(), &vec![0.0; 24_000])[0])
+    };
+    let (none, loud) = (play(0.0), play(1.0));
+    assert!(loud < none + 0.002, "{loud} of the old sound");
+}
+
+/// Pump comes down at each step without a tick, and is as low as Depth says 2 ms later (#1697).
+#[test]
+fn pump_comes_down_without_a_tick() {
+    let mut p = device("pump", SR, &[("rate", 8.0), ("depth", 80.0)]);
+    let mut y = vec![];
+    for k in 0..1_500 {
+        p.set_transport(&Transport { playing: true, tempo: 120.0, numerator: 4, denominator: 4, quarters: k as f64 * 64.0 / 24_000.0, ..Default::default() });
+        y.extend_from_slice(&through(p.as_mut(), &[1.0; 64])[0]);
+    }
+    let (low, high) = y.iter().fold((9f32, 0f32), |(l, h), v| (l.min(*v), h.max(*v)));
+    assert!(low < 0.25 && high > 0.99, "from {high} to {low}");
+    let most = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    assert!(most < 0.02, "a step of {most}");
+    // (down within 2.5 ms of where it turns)
+    let top = y.windows(2).position(|w| w[1] < w[0] - 1e-3).unwrap();
+    assert!(y[top + 120] < 0.3, "{} after 2.5 ms", y[top + 120]);
+}
+
+/// Stutter Repeat pitched down reads between the samples of its slice: each played twice or more, which
+/// added harsh highs (#1698). Unpitched it is the slice itself.
+#[test]
+fn a_stutter_pitched_down_is_clean() {
+    let play = |pitch: f32| {
+        let mut p = device("beat_repeat", SR, &[("interval", 5.0), ("grid", 3.0), ("gate", 8.0), ("chance", 100.0), ("pitch", pitch), ("mode", 1.0)]);
+        let x = tone(1_000.0, 72_000);
+        let mut y = vec![];
+        for (k, part) in x.chunks(64).enumerate() {
+            p.set_transport(&Transport { playing: true, tempo: 120.0, numerator: 4, denominator: 4, quarters: k as f64 * 64.0 / 24_000.0, ..Default::default() });
+            y.extend_from_slice(&through(p.as_mut(), part)[0]);
+        }
+        y[30_000..46_000].to_vec()
+    };
+    // (an octave down 500 Hz; doubled samples mirror it at 24 kHz - 500, two octaves' at 12 kHz - 250)
+    for (pitch, hz, mirror) in [(-12.0, 500.0, 23_500.0), (-24.0, 250.0, 11_750.0)] {
+        let y = play(pitch);
+        let (tone, harsh) = (part_at(&y, hz, SR), part_at(&y, mirror, SR));
+        assert!(tone > 0.45 && harsh < 0.002, "{pitch}: {harsh} beside {tone}");
+    }
+    let y = play(0.0);
+    assert!(y.iter().zip(&tone(1_000.0, 72_000)[30_000..]).all(|(a, b)| (a - b).abs() < 1e-3), "unpitched, the slice as it was");
+}
+
+/// A partial goes out little by little as the pitch takes it to the top of the band, on Mallet Physics
+/// (#1701) and the Duo Synth's Harmonic engine (#1707): it went at once, a tick each time.
+#[test]
+fn a_partial_fades_at_the_top_of_the_band() {
+    // (`semis` up on key `note` with the wheel, which goes two)
+    let play = |kind: &str, set: &[(&str, f32)], note: u8, semis: f32| {
+        let mut p = device(kind, SR, set);
+        let w = ((semis / 2.0 * 8_192.0) as i32 + 8_192).clamp(0, 16_383);
+        p.midi(0, [0xE0, (w & 127) as u8, (w >> 7) as u8]);
+        through(p.as_mut(), &[0.0; 64]);
+        p.note_on(0, note, 127);
+        through(p.as_mut(), &[0.0; 9_600])[0][1_200..].to_vec()
+    };
+    let hz = |note: u8, semis: f32| 440.0 * 2f32.powf((note as f32 + semis - 69.0) / 12.0);
+    // the mallet's fourth partial, 17.6 times the note, of wood
+    let mallet = |at: f32| {
+        let semis = 12.0 * (at * SR / 17.6 / hz(86, 0.0)).log2();
+        part_at(&play("mallet_synth", &[("material", 0.0), ("brightness", 100.0), ("hardness", 0.0), ("decay", 8_000.0)], 86, semis), 17.6 * hz(86, semis), SR)
+    };
+    let (full, near, over) = (mallet(0.39), mallet(0.448), mallet(0.452));
+    assert!(full > 0.01 && near < 0.1 * full && over < 0.01 * full, "{full}, then {near} and {over}");
+    // the Duo's eighth: the others get louder as it goes
+    let duo = |at: f32| {
+        let semis = 12.0 * (at * SR / 8.0 / hz(100, 0.0)).log2();
+        part_at(&play("duo_synth", &[("a_type", 3.0), ("a_shape", 100.0), ("b_level", 0.0), ("cutoff", 18_000.0), ("res", 0.0), ("f_env", 0.0), ("m1_amt", 0.0), ("m2_amt", 0.0)], 100, semis), hz(100, semis), SR)
+    };
+    let (under, over) = (duo(0.4495), duo(0.4505));
+    assert!(under > 0.01 && (under / over - 1.0).abs() < 0.02, "its first partial {under}, then {over}");
+}
+
+/// A reset lets the sustain pedal up and forgets what it held and what waits, on every instrument
+/// (#1704).
+#[test]
+fn a_reset_lets_the_pedal_up() {
+    for info in crate::fx::instruments() {
+        let play = |pedal: bool, waiting: bool| {
+            let Some(mut p) = crate::fx::create(info.id) else { return vec![] };
+            p.prepare(SR, 512, 2);
+            p.set_param("sustain", 100.0);
+            p.set_param("release", 20.0);
+            p.set_param("target_zone", 0.0);
+            p.set_param("loop", 1.0);
+            p.set_sample(sample(tone(220.0, 48_000)));
+            if pedal {
+                p.midi(0, [0xB0, 64, 127]);
+                p.note_on(0, 60, 100);
+                through(p.as_mut(), &[0.0; 1_280]);
+                p.note_off(0, 60);
+                through(p.as_mut(), &[0.0; 64]);
+            }
+            if waiting {
+                p.note_on(0, 72, 100);
+            }
+            p.reset();
+            let after = through(p.as_mut(), &[0.0; 2_560])[0].clone();
+            p.note_on(0, 64, 100);
+            through(p.as_mut(), &[0.0; 1_280]);
+            p.note_off(0, 64);
+            through(p.as_mut(), &vec![0.0; 24_000]);
+            vec![rms(&after), rms(&through(p.as_mut(), &vec![0.0; 24_000])[0])]
+        };
+        let (fresh, pedalled, waiting) = (play(false, false), play(true, false), play(false, true));
+        for (f, what, got) in [(&fresh, "the pedal down", &pedalled), (&fresh, "a note waiting", &waiting)] {
+            assert!(f.iter().zip(got).all(|(a, b)| *b < *a * 1.2 + 1e-4), "{}, reset with {what}: {got:?}, not {f:?}", info.id);
+        }
+    }
+}
+
+/// Grains at Position 100 % play the end of the sample: they played its start (#1705).
+#[test]
+fn grains_at_the_end_play_the_end() {
+    // (the first half 220 Hz, the second 880)
+    let x: Vec<f32> = tone(220.0, 48_000).iter().zip(tone(880.0, 48_000)).enumerate().map(|(i, (a, b))| if i < 24_000 { *a } else { b }).collect();
+    for kind in ["grain_player", "grain_cloud", "grain_stream", "grain_studio"] {
+        for (position, end) in [(0.0, false), (80.0, true), (100.0, true)] {
+            let mut p = device(kind, SR, &[("position", position), ("scan", 0.0), ("spray", 0.0), ("size", 60.0)].iter().copied().filter(|(id, _)| crate::fx::info(kind).unwrap().params.iter().any(|p| p.id == *id)).collect::<Vec<_>>());
+            for (id, v) in [("reverse", 0.0), ("octaves", 0.0), ("pitch_spray", 0.0), ("variation", 0.0), ("release", 2_000.0)] {
+                p.set_param(id, v);
+            }
+            p.set_sample(sample(x.clone()));
+            p.note_on(0, 60, 100);
+            let y = &through(p.as_mut(), &[0.0; 24_000])[0][4_800..];
+            let (low, high) = (part_at(y, 220.0, SR), part_at(y, 880.0, SR));
+            assert!(if end { high > 4.0 * low } else { low > 4.0 * high }, "{kind} at {position} %: {low} of the start, {high} of the end");
+        }
+    }
+}

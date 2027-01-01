@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 84 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 107 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 115 | Nothing to verify yet |
+| Open, not fixed (here) | 92 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 115 open, 1 fixed in part and 84 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 92 open, 1 fixed in part and 107 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -376,20 +376,20 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1724 | Interface | Low | A picked track's name plate in the Arrangement stays light blue in every theme | Open | 2026-12-31 20:49 |  |  |
 | 1725 | Interface | Low | After dragging a clip's edge, Paste can go to a different track from the clip just worked on | Open | 2026-12-31 20:49 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1601 | Instruments and effects | Medium | A ringing drum hit is cut dead with a click when Decay is turned or automated down | Open | 2026-12-31 20:42 |  |  |
-| 1602 | Instruments and effects | Medium | The Auto Filter's Comb type can crackle or sound gritty while its frequency moves | Open | 2026-12-31 20:42 |  |  |
-| 1604 | Instruments and effects | Medium | The Bus Compressor holds the sound down after a pause, however long the pause was | Open | 2026-12-31 20:42 |  |  |
-| 1605 | Instruments and effects | Medium | Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound | Open | 2026-12-31 20:42 |  |  |
-| 1696 | Instruments and effects | Low | Spectral Blur can play old sound when its Low Freq or High Freq is opened up again | Open | 2026-12-31 20:42 |  |  |
-| 1697 | Instruments and effects | Low | Pump clicks at the start of each step on a held sound | Open | 2026-12-31 20:42 |  |  |
-| 1698 | Instruments and effects | Low | Stutter Repeat sounds gritty when Pitch is turned down | Open | 2026-12-31 20:42 |  |  |
-| 1700 | Instruments and effects | Low | A fast sweep of the Auto Filter's Morph type can sound stepped | Open | 2026-12-31 20:42 |  |  |
-| 1701 | Instruments and effects | Low | High notes on Mallet Physics can tick as their pitch bends | Open | 2026-12-31 20:42 |  |  |
-| 1703 | Instruments and effects | Low | The later part of a long impulse response is resampled roughly | Open | 2026-12-31 20:42 |  |  |
-| 1704 | Instruments and effects | Low | The Duo Synth's `reset` leaves the sustain pedal, the notes it holds and the queued notes as they were, while the instruments in src/inst.rs call `ev.let_go()` there (#1526) | Open | 2026-12-31 20:42 |  |  |
-| 1705 | Instruments and effects | Low | Turning the grain Position to 100 % plays the start of the sample instead of its end | Open | 2026-12-31 20:42 |  |  |
-| 1706 | Instruments and effects | Low | Some effects move at a different speed at another sample rate | Open | 2026-12-31 20:42 |  |  |
-| 1707 | Instruments and effects | Low | High notes on the Duo Synth's Harmonic engine can tick as their pitch bends | Open | 2026-12-31 20:42 |  |  |
+| 1601 | Instruments and effects | Medium | A ringing drum hit is cut dead with a click when Decay is turned or automated down | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1602 | Instruments and effects | Medium | The Auto Filter's Comb type can crackle or sound gritty while its frequency moves | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1604 | Instruments and effects | Medium | The Bus Compressor holds the sound down after a pause, however long the pause was | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1605 | Instruments and effects | Medium | Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1696 | Instruments and effects | Low | Spectral Blur can play old sound when its Low Freq or High Freq is opened up again | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1697 | Instruments and effects | Low | Pump clicks at the start of each step on a held sound | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1698 | Instruments and effects | Low | Stutter Repeat sounds gritty when Pitch is turned down | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1700 | Instruments and effects | Low | A fast sweep of the Auto Filter's Morph type can sound stepped | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1701 | Instruments and effects | Low | High notes on Mallet Physics can tick as their pitch bends | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1703 | Instruments and effects | Low | The later part of a long impulse response is resampled roughly | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1704 | Instruments and effects | Low | The Duo Synth's `reset` leaves the sustain pedal, the notes it holds and the queued notes as they were, while the instruments in src/inst.rs call `ev.let_go()` there (#1526) | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1705 | Instruments and effects | Low | Turning the grain Position to 100 % plays the start of the sample instead of its end | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1706 | Instruments and effects | Low | Some effects move at a different speed at another sample rate | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1707 | Instruments and effects | Low | High notes on the Duo Synth's Harmonic engine can tick as their pitch bends | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
 | 1591 | Tests and startup | Medium | `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
@@ -452,15 +452,15 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1716 | Files | Low | Export settings chosen for a stems export can be forgotten at the next start | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 01:27 |  |
 | 1606 | Song model and editing | High | Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
 | 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
-| 1603 | Song model and editing | Medium | Span's Legato cuts a sounding note short at a switched-off note | Open | 2026-12-31 20:42 |  |  |
-| 1608 | Song model and editing | Medium | Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred | Open | 2026-12-31 20:49 |  |  |
-| 1609 | Song model and editing | Medium | Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch | Open | 2026-12-31 20:49 |  |  |
-| 1610 | Song model and editing | Medium | Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note | Open | 2026-12-31 20:49 |  |  |
-| 1695 | Song model and editing | Low | Legato on part of a melody runs the last selected note over the notes after it | Open | 2026-12-31 20:42 |  |  |
-| 1699 | Song model and editing | Low | Strum leaves a hole where a chord has a switched-off note | Open | 2026-12-31 20:42 |  |  |
-| 1708 | Song model and editing | Low | Glue throws away the expression of the notes it joins on | Open | 2026-12-31 20:42 |  |  |
-| 1710 | Song model and editing | Low | Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it | Open | 2026-12-31 20:49 |  |  |
-| 1711 | Song model and editing | Low | After a take lane is deleted, the next one can get a name that another lane on the track already has | Open | 2026-12-31 20:49 |  |  |
+| 1603 | Song model and editing | Medium | Span's Legato cuts a sounding note short at a switched-off note | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1608 | Song model and editing | Medium | Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
+| 1609 | Song model and editing | Medium | Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
+| 1610 | Song model and editing | Medium | Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
+| 1695 | Song model and editing | Low | Legato on part of a melody runs the last selected note over the notes after it | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1699 | Song model and editing | Low | Strum leaves a hole where a chord has a switched-off note | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1708 | Song model and editing | Low | Glue throws away the expression of the notes it joins on | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
+| 1710 | Song model and editing | Low | Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
+| 1711 | Song model and editing | Low | After a take lane is deleted, the next one can get a name that another lane on the track already has | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 02:22 |  |
 | 1651 | Code quality | Low | The Device Reference on GitHub is out of date, though its first lines say it always matches the program | Open | 2026-12-31 21:03 |  |  |
 | 1663 | Code quality | Low | A test's description stands over the wrong test | Open | 2026-12-31 20:56 |  |  |
 | 1677 | Code quality | Low | A leftover comment describes the wrong function and says the opposite of what the code does | Open | 2026-12-31 21:03 |  |  |

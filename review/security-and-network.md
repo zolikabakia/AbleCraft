@@ -111,8 +111,8 @@ practice, but it is not a cryptographic generator.
 
 - **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
-- **Fixed:** 2027-01-01 01:09 UTC. A request may be 16 MiB, room for the 100,000 notes one call may hold, and the 413 answer says how big the request was, what the limit is, and to send it in parts; the bridge passes that on.
-- **To verify:** `mcp_live::tests::a_request_past_the_limit_says_the_limit`
+- **Fixed:** 2027-01-01 01:09 UTC. A request may be 16 MiB, room for the 100,000 notes one call may hold, and the 413 answer says how big the request was, what the limit is, and to send it in parts; the bridge passes that on. Added the same day: a body that big has more than ten seconds to arrive, and the bridge takes an answer that is all there although Windows then resets the connection - with 100,000 notes that happened whenever all the tests ran together, and the answer was lost.
+- **To verify:** `mcp_live::tests::a_request_past_the_limit_says_the_limit` (in the whole suite), `mcp_live::tests::an_answer_is_whole_when_its_length_is_there`, `mcp_live::tests::a_big_request_may_arrive_slowly`
 
 `src/mcp_live.rs:438`: The note tools accept up to 100,000 notes a call, which is several MB of JSON, so the allowed size can't be reached. Example: An assistant writes a dense clip of about 30,000 notes with `set_clip_notes`, within the stated note limit. The JSON is over 1 MiB, the call fails with "AbleCraft answered 413: ", and nothing tells the assistant to split the notes over smaller calls.
 

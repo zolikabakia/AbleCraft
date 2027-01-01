@@ -210,6 +210,9 @@ fn held32(v: &mut f32, lo: f32, hi: f32, or: f32, changed: &mut bool) {
     }
 }
 
+/// What each expression lane stands at without points: no bend, half slide, no pressure.
+pub const EXPR_REST: [f32; 3] = [0.0, 0.5, 0.0];
+
 /// The three expression lanes.
 pub const EXPR_LANES: [(&str, f32, f32); 3] = [("Pitch", -12.0, 12.0), ("Slide", 0.0, 1.0), ("Pressure", 0.0, 1.0)];
 
@@ -234,6 +237,35 @@ impl Note {
             self.expr.pts.iter_mut().flatten().for_each(|p| p[0] *= k);
         }
         self.len = len;
+    }
+
+    /// Plays on through `x`, a later note of its pitch: as long as both, `x`'s expression heard where
+    /// `x` was (#1708). A lane `x` has no points in goes on as this note's.
+    pub fn join(&mut self, x: &Note) {
+        let (from, until) = (x.start - self.start, x.start + x.len - self.start);
+        let (was, len) = (*self, until.max(self.len));
+        self.set_len(len);
+        for l in 0..EXPR_LANES.len() {
+            let Some(first) = x.expr.value(l, 0.0) else { continue };
+            // (this note's value `b` beats in: at rest, as far as it has no curve)
+            let own = |b: f64| was.expr.value(l, (b / was.len.max(1e-9)) as f32).unwrap_or(EXPR_REST[l]);
+            let at = |b: f64| (b / len).clamp(0.0, 1.0) as f32;
+            let mine = |keep: &dyn Fn(f64) -> bool| was.expr.lane(l).iter().map(|p| (p[0] as f64 * was.len, p[1])).filter(|p| keep(p.0)).map(|(b, v)| [at(b), v]).collect::<Vec<_>>();
+            let mut pts = vec![];
+            if from > 1e-9 {
+                pts.push([0.0, own(0.0)]);
+                pts.extend(mine(&|b| b < from));
+                pts.push([at(from), own(from)]);
+            }
+            pts.push([at(from), first]);
+            pts.extend(x.expr.lane(l).iter().map(|p| [at(from + p[0] as f64 * x.len), p[1]]));
+            pts.push([at(until), x.expr.value(l, 1.0).unwrap_or(first)]);
+            if until < was.len - 1e-9 {
+                pts.push([at(until), own(until)]);
+                pts.extend(mine(&|b| b > until));
+            }
+            self.expr.draw(l, pts);
+        }
     }
 
     /// The part of the note from `from` beats into it, `len` beats long, with the part of its
@@ -318,6 +350,32 @@ impl Expr {
         }
         (a, b)
     }
+    /// Lane `l` drawn through `pts` (in order, 0..1 through the note): all of them that matter, and
+    /// where a lane hasn't room for those, the ones the curve changes least without go.
+    fn draw(&mut self, l: usize, mut pts: Vec<[f32; 2]>) {
+        // (how far the curve would be from point `k` without it)
+        let off = |pts: &[[f32; 2]], k: usize| {
+            let [t, v] = pts[k];
+            let (a, b) = (k.checked_sub(1).map(|j| pts[j]), pts.get(k + 1).copied());
+            let without = match (a, b) {
+                (Some(a), Some(b)) if b[0] - a[0] < 1e-6 => return 0.0,
+                (Some(a), Some(b)) => a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]),
+                (Some(p), None) | (None, Some(p)) => p[1],
+                (None, None) => return f32::MAX,
+            };
+            (v - without).abs()
+        };
+        while let Some((k, d)) = (0..pts.len()).map(|k| (k, off(&pts, k))).min_by(|a, b| a.1.total_cmp(&b.1)) {
+            if d > 1e-5 && pts.len() <= EXPR_PTS {
+                break;
+            }
+            pts.remove(k);
+        }
+        self.n[l] = 0;
+        for [t, v] in pts {
+            self.add(l, t, v);
+        }
+    }
     /// Lane `l`'s value at `t` (0..1 through the note): straight lines between the points,
     /// flat before the first and after the last. None when the lane has no points.
     pub fn value(&self, l: usize, t: f32) -> Option<f32> {
@@ -378,7 +436,8 @@ impl Expr {
 pub fn expression_at(c: &Clip, pos: f64) -> Option<(f32, f32, f32)> {
     let n = c.notes.iter().filter(|n| !n.off && !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6)).max_by(|a, b| a.start.total_cmp(&b.start))?;
     let t = ((pos - n.start) / n.len.max(1e-6)) as f32;
-    Some((n.expr.value(0, t).unwrap_or(0.0), n.expr.value(1, t).unwrap_or(0.5), n.expr.value(2, t).unwrap_or(0.0)))
+    let lane = |l: usize| n.expr.value(l, t).unwrap_or(EXPR_REST[l]);
+    Some((lane(0), lane(1), lane(2)))
 }
 
 /// Every note of `c` sounding at `pos` that has expression, with its own (place in the clip's
@@ -393,7 +452,8 @@ pub fn expressions_at(c: &Clip, pos: f64) -> impl Iterator<Item = (usize, u8, f3
         .filter(move |(_, n)| !n.off && !n.expr.is_empty() && pos >= n.start && pos < n.start + n.len.max(1e-6))
         .map(move |(i, n)| {
             let t = ((pos - n.start) / n.len.max(1e-6)) as f32;
-            (i, n.pitch, n.expr.value(0, t).unwrap_or(0.0), n.expr.value(1, t).unwrap_or(0.5), n.expr.value(2, t).unwrap_or(0.0))
+            let lane = |l: usize| n.expr.value(l, t).unwrap_or(EXPR_REST[l]);
+            (i, n.pitch, lane(0), lane(1), lane(2))
         })
 }
 
@@ -2143,7 +2203,9 @@ pub fn played_region(c: &Clip, placed: Option<(f64, f64)>) -> PlayedRegion {
         }
     };
     let from = if looped { b0.min(ls) } else { b0 };
-    let to = if looped { end } else { played_to }.max(from + 0.25);
+    // (the shortest a clip can be - and a loop as long as it is: a loop under a quarter beat was made
+    // one, its stutter at half the speed, and a short piece took in sound past its end - #1610)
+    let to = if looped { end } else { played_to }.max(from + 0.0625);
     PlayedRegion { from, to, play_at: b0 - from, loop_at: looped.then_some(ls - from), lead: 0.0 }
 }
 
@@ -4646,7 +4708,9 @@ impl Track {
 
     /// A new, empty take lane at the bottom ("Take N"); its index. The lanes show.
     pub fn new_take_lane(&mut self) -> usize {
-        let n = self.takes.len() + 1;
+        // (one past the highest number there: by how many there are, one came twice once another
+        // lane was deleted - #1711)
+        let n = self.takes.iter().filter_map(|l| l.name.strip_prefix("Take ")?.trim().parse::<u32>().ok()).max().unwrap_or(0).saturating_add(1);
         self.takes.push(TakeLane { name: format!("Take {n}"), ..Default::default() });
         self.show_takes = true;
         self.takes.len() - 1

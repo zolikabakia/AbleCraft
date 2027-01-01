@@ -380,6 +380,9 @@ static DRUMBUS_PARAMS: [ParamInfo; 12] = [
 ];
 pub static DRUMBUS_INFO: PluginInfo = PluginInfo { id: "drum_bus", name: "Drum Bus", short_name: "DrumBus", category: Category::Dynamics, params: &DRUMBUS_PARAMS, is_instrument: false, audiosuite: true };
 
+/// How quickly Comp takes hold and lets go.
+const DRUMBUS_COMP_MS: f32 = 80.0;
+
 pub struct DrumBus {
     p: Params,
     sr: f32,
@@ -429,6 +432,10 @@ impl Plugin for DrumBus {
             b.reset();
         }
     }
+    /// Comp's release: rested before it was over, it held down what came after a pause (#1604).
+    fn tail_samples(&self) -> usize {
+        crate::dsp_common::fallen(DRUMBUS_COMP_MS, self.sr)
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         set2(&mut self.damp, LP, self.p.g(4), 0.707, 0.0, self.sr);
@@ -446,7 +453,7 @@ impl Plugin for DrumBus {
         let kf = (-1.0 / (0.002 * self.sr)).exp();
         let mut boom_peak = 0.0f32;
         let ks = (-1.0 / (0.05 * self.sr)).exp();
-        let kc = (-1.0 / (0.08 * self.sr)).exp();
+        let kc = (-1.0 / (DRUMBUS_COMP_MS * 0.001 * self.sr)).exp();
         for i in 0..n {
             let level = (0..nc).map(|c| io[c][i].abs()).fold(0.0, f32::max) * trim;
             self.fast = level + (self.fast - level) * kf;
@@ -581,7 +588,7 @@ impl Plugin for Resonators {
                 let b = &mut self.buf[k];
                 let p = self.pos[k];
                 let past = place.read(|lens| {
-                    let (at, f) = read_at(p, len, lens[k]);
+                    let (at, f) = read_at(p, len, lens[k] as f64);
                     b[at] + (b[if at + 1 == len { 0 } else { at + 1 }] - b[at]) * f
                 });
                 // a comb filter with a little low-pass in its loop: the colour darkens the ring
@@ -729,6 +736,8 @@ impl Plugin for Vinyl {
         let cvol = db_to_gain(self.p.g(4));
         let wet = self.p.g(5) / 100.0;
         let decay = (-1.0 / (0.0008 * self.sr)).exp();
+        // (each click's edge rounded off alike at every sample rate - #1706)
+        let round = 1.0 - 0.65f32.powf(48_000.0 / self.sr);
         // (it falls with the music within a fraction of a second: no crackle trailing on after
         // the sound has stopped)
         let fall = (-1.0 / (0.15 * self.sr)).exp();
@@ -751,7 +760,7 @@ impl Plugin for Vinyl {
                 // the stylus's uneven tracing (even harmonics), and "pinch" pulling the sides apart
                 let t = b + tracing * 2.0 * b * b.abs();
                 let pz = pinch * 1.5 * b * b * if c == 0 { 1.0 } else { -1.0 };
-                self.click_lp[c] += 0.35 * (self.click[c] - self.click_lp[c]);
+                self.click_lp[c] += round * (self.click[c] - self.click_lp[c]);
                 self.click[c] *= decay;
                 // full crackle from about -30 dB of music up; below that it fades out with it
                 let amount = (self.turning / 0.03).min(1.0);

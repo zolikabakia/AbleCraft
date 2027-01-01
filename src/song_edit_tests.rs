@@ -486,3 +486,206 @@ fn the_written_showcase_finds_its_loop() {
     whole_paths(&serde_json::from_str(&std::fs::read_to_string(&set).unwrap()).unwrap(), &mut whole);
     assert!(whole.is_empty(), "{whole:?}");
 }
+
+/// The peak of each side of `app`'s Arrangement from beat `a` to `b`.
+fn sides(app: &App, a: f64, b: f64) -> [f32; 2] {
+    let mut rt = crate::engine::Rt::new_offline(&app.song, 48_000.0);
+    rt.back_to_arrangement();
+    rt.sync(&app.song);
+    rt.beat = 0.0;
+    rt.playing = true;
+    let mut most = [0.0f32; 2];
+    while rt.beat < b {
+        rt.render(64);
+        if rt.beat > a {
+            for (c, m) in most.iter_mut().enumerate() {
+                *m = rt.out.iter().skip(c).step_by(2).fold(*m, |m, v| m.max(v.abs()));
+            }
+        }
+    }
+    most
+}
+
+/// A clip's Pan envelope stands in the place of the track's pan, and goes on doing so after
+/// Consolidate, Freeze and both bounces: baked into the audio, a hard left clip on a track panned
+/// hard right went silent (#1608).
+#[test]
+fn a_pan_envelope_is_not_heard_twice() {
+    let dir = crate::test_dir::TestDir::new("pan-1608");
+    for left in [0.0, 0.25] {
+        pan_kept(&dir, left);
+    }
+}
+
+/// `a_pan_envelope_is_not_heard_twice`, with the envelope at `at` (0: hard left, 0.5: the middle).
+fn pan_kept(dir: &crate::test_dir::TestDir, at: f32) {
+    let pan = |v: f32| lane(AutoTarget::Pan, &[(0.0, v), (4.0, v)]);
+    let made = |slot: bool| {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let mut c = clip("tone", 4.0, true);
+        c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()])));
+        c.looping = false;
+        c.envelopes = vec![pan(at)];
+        let t = &mut app.song.tracks[1];
+        t.pan = 1.0;
+        t.arrangement.clear();
+        match slot {
+            true => t.slots[0] = Some(c),
+            false => t.arrangement.push(ArrClip::new(0.0, 4.0, c)),
+        }
+        app.view = if slot { View::Session } else { View::Arrange };
+        app.changed();
+        app.finish_edit();
+        app.sel.set_track(TrackRef::Track(1));
+        app.sel.set_clip(Some(if slot { ClipSel::Slot(1, 0) } else { ClipSel::Arr(1, 0) }));
+        app
+    };
+    let was = sides(&made(false), 0.5, 3.5);
+    assert!(was[0] > 0.1 && was[1] < 0.9 * was[0] && (at > 0.0 || was[1] < 1e-3), "{was:?}");
+    let same = |app: &App, what: &str| {
+        let got = sides(app, 0.5, 3.5);
+        assert!((got[0] - was[0]).abs() < 0.02 * was[0] && (got[1] - was[1]).abs() < 0.02 * was[0], "{what} at {at}: {got:?}, not {was:?} ({})", app.status);
+    };
+    let mut a = made(false);
+    run(&mut a, "edit.consolidate");
+    assert!(a.song.tracks[1].arrangement[0].clip.name == "tone" && a.status.contains("Consolidated"), "{}", a.status);
+    same(&a, "Consolidate");
+    for keep in [true, false] {
+        let mut a = made(false);
+        a.freeze_track(1, keep);
+        same(&a, if keep { "Freeze" } else { "Bounce Track in Place" });
+    }
+    let mut a = made(false);
+    a.bounce_to_new_track();
+    a.song.tracks[1].mute = true;
+    same(&a, "Bounce to New Track");
+    // (a session clip bounced, and pasted as bounced audio on a track panned the other way)
+    let mut a = made(true);
+    a.bounce_to_new_track();
+    let c = a.song.tracks[2].slots[0].take().unwrap_or_else(|| panic!("{}", a.status));
+    a.song.tracks[1].slots[0] = None;
+    a.song.tracks[2].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+    same(&a, "a session clip bounced");
+    // (Split Stereo Pan goes its own way, whatever the envelope says: the bounce has none)
+    let mut a = made(false);
+    a.song.tracks[1].split_pan = true;
+    a.bounce_to_new_track();
+    assert!(a.song.tracks[2].arrangement[0].clip.envelopes.is_empty());
+}
+
+/// Slices of a Repitch clip are tuned as the clip is heard: by the tempo it plays at - a marker's
+/// stretch of it on its own pads -, not its Transpose, which Repitch has no use for (#1609).
+#[test]
+fn slices_of_a_repitch_clip_are_at_the_pitch_heard() {
+    let dir = crate::test_dir::TestDir::new("slice-1609");
+    let quarters = crate::editops::SLICE_BY.iter().position(|s| s.1 == 1.0).unwrap();
+    let down = 12.0 * (0.75f32).log2();
+    for (mode, tempo, markers, want) in [
+        (3, 90.0, vec![], [down; 4]),
+        (3, 120.0, vec![[2.0, 1.0], [4.0, 1.75]], [0.0, 0.0, down, down]),
+        (0, 90.0, vec![], [12.0; 4]),
+    ] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.view = View::Session;
+        app.song.tempo = tempo;
+        let mut c = clip("loop", 4.0, true);
+        c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()])));
+        (c.warp, c.warp_bpm, c.warp_mode, c.transpose, c.warp_markers) = (true, 120.0, mode, 12.0, markers);
+        app.song.tracks[1].slots[0] = Some(c);
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Slot(1, 0)));
+        app.slice_to_new_midi_track(quarters);
+        let t = app.song.tracks.iter().find(|t| t.devices.iter().any(|d| d.kind == "drum_kit")).unwrap_or_else(|| panic!("{}", app.status));
+        let got: Vec<f32> = (0..4).map(|k| crate::fx::kit_pad_mix(&t.devices[0], crate::fx::KIT_FIRST_SHOWN as usize + k).tune).collect();
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01), "mode {mode} at {tempo}: {got:?}, not {want:?}");
+    }
+}
+
+/// A loop shorter than a quarter beat is sliced and converted as long as it is, and a piece that short
+/// takes in no sound past its end (#1610).
+#[test]
+fn a_very_short_loop_stays_as_long_as_it_is() {
+    let dir = crate::test_dir::TestDir::new("short-1610");
+    let quarters = crate::editops::SLICE_BY.iter().position(|s| s.1 == 1.0).unwrap();
+    for (slice, looping) in [(true, true), (true, false), (false, true)] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.view = View::Arrange;
+        let mut c = clip("stutter", 1.125, true);
+        // (a hit where the loop begins; loud past its end)
+        let x: Vec<f32> = (0..96_000).map(|i| if i >= 27_000 { 0.9 } else if i >= 24_000 { 0.4 * (1.0 - (i - 24_000) as f32 / 3_000.0) * (i as f32 * 0.06).sin() } else { 0.0 }).collect();
+        c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![x])));
+        (c.warp, c.warp_bpm, c.looping, c.loop_start, c.start_marker) = (true, 120.0, looping, 1.0, 1.0);
+        app.song.tempo = 120.0;
+        app.song.tracks[1].arrangement = vec![ArrClip::new(0.0, if looping { 2.0 } else { 0.125 }, c)];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(1, 0)));
+        match slice {
+            true => app.slice_to_new_midi_track(quarters),
+            false => app.convert_to_midi("drums"),
+        }
+        let t = app.song.tracks.get(2).unwrap_or_else(|| panic!("{}", app.status));
+        let a = t.arrangement.first().unwrap_or_else(|| panic!("{}", app.status));
+        assert_eq!((a.clip.length - a.clip.loop_start, a.clip.looping, a.len), (0.125, looping, if looping { 2.0 } else { 0.125 }), "slice {slice}");
+        if slice {
+            let pad = t.devices[0].pads.iter().flatten().next().unwrap().data.clone().unwrap();
+            assert_eq!((pad.ch()[0].len(), pad.ch()[0].iter().all(|v| v.abs() < 0.5)), (3_000, true), "none of what comes after");
+        }
+    }
+}
+
+/// An audio clip's own time signature stays with what is made of it: consolidated, sliced and
+/// converted (#1710).
+#[test]
+fn an_audio_clips_signature_is_kept() {
+    let dir = crate::test_dir::TestDir::new("sig-1710");
+    for what in ["consolidate", "slice", "drums"] {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        app.view = View::Arrange;
+        let mut c = clip("waltz", 6.0, true);
+        let x: Vec<f32> = (0..144_000).map(|i| (1.0 - (i % 24_000) as f32 / 4_000.0).max(0.0) * (i as f32 * 0.01).sin()).collect();
+        c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![x])));
+        c.sig = Some((3, 4));
+        app.song.tracks[1].arrangement = vec![ArrClip::new(0.0, 6.0, c)];
+        app.changed();
+        app.finish_edit();
+        app.sel.set_clip(Some(ClipSel::Arr(1, 0)));
+        let at = match what {
+            "consolidate" => {
+                run(&mut app, "edit.consolidate");
+                1
+            }
+            "slice" => {
+                app.slice_to_new_midi_track(crate::editops::SLICE_BY.iter().position(|s| s.1 == 1.0).unwrap());
+                2
+            }
+            _ => {
+                app.convert_to_midi(what);
+                2
+            }
+        };
+        let c = app.song.tracks.get(at).and_then(|t| t.arrangement.first()).unwrap_or_else(|| panic!("{what}: {}", app.status));
+        assert_eq!(c.clip.sig, Some((3, 4)), "{what}: {}", app.status);
+        assert!(c.clip.name != "waltz" || what != "drums");
+    }
+}
+
+/// A new take lane's name is one no lane on the track has, also after another was deleted (#1711).
+#[test]
+fn a_new_take_lane_has_a_name_of_its_own() {
+    let mut app = app();
+    let t = &mut app.song.tracks[0];
+    for _ in 0..3 {
+        t.new_take_lane();
+    }
+    t.takes[1].name = "Best".into();
+    t.takes.remove(0);
+    let k = t.new_take_lane();
+    assert_eq!(t.takes.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Best", "Take 3", "Take 4"]);
+    assert_eq!(k, 2);
+}

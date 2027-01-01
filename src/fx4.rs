@@ -5,7 +5,8 @@
 //! (filters from the borrowed SoundCraft biquad, FFTs from craft-libs through `crate::fft`).
 
 use crate::fx::{Params, choice, lin, log, toggle};
-use crate::dsp_common::coef;
+use crate::dsp_common::{coef, fallen};
+use crate::fx5::SLOW_RELEASE_MS;
 use crate::dsp_common::io_size;
 use crate::fft::{Complex32, Fft, Scratch};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
@@ -1377,7 +1378,8 @@ impl Plugin for SpectralBlur {
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
-        let a = 0.5 + (self.p.g(0) / 100.0).powf(0.5) * 0.495;
+        // (the blur as long at every sample rate - #1706)
+        let a = (0.5 + (self.p.g(0) / 100.0).powf(0.5) * 0.495).powf(48_000.0 / self.sr);
         let bin_hz = self.sr / FFT_N as f32;
         let (lo, hi) = (self.p.g(1).min(self.p.g(2)), self.p.g(1).max(self.p.g(2)));
         let (b0, b1) = (((lo / bin_hz) as usize).min(BINS - 1), ((hi / bin_hz) as usize).min(BINS - 1));
@@ -1396,14 +1398,16 @@ impl Plugin for SpectralBlur {
                         tmp[b] = s[b].norm();
                     }
                     for b in 0..BINS {
+                        // halo: the loudest neighbour within reach
+                        let (l, r) = (b.saturating_sub(halo), (b + halo).min(BINS - 1));
+                        let m = tmp[l..=r].iter().fold(0.0f32, |acc, v| acc.max(*v)) * 0.6 + tmp[b] * 0.4;
+                        // (outside Low to High too: once that opened again, it played on from the sound
+                        // of long ago - #1696)
+                        av[b] = av[b] * a + m * (1.0 - a);
                         if b < b0 || b > b1 {
                             s[b] *= resid;
                             continue;
                         }
-                        // halo: the loudest neighbour within reach
-                        let (l, r) = (b.saturating_sub(halo), (b + halo).min(BINS - 1));
-                        let m = tmp[l..=r].iter().fold(0.0f32, |acc, v| acc.max(*v)) * 0.6 + tmp[b] * 0.4;
-                        av[b] = av[b] * a + m * (1.0 - a);
                         s[b] = Complex32::from_polar(av[b], rng.next() * TAU);
                     }
                 };
@@ -1579,6 +1583,10 @@ impl Plugin for BandShaper {
         self.slow = [[0.0; 3]; 2];
         self.bands.reset();
     }
+    /// Its slow follower's fall, as the Transient Shaper's (#1604).
+    fn tail_samples(&self) -> usize {
+        2 * fallen(SLOW_RELEASE_MS, self.sr)
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         self.bands.set(self.p.g(0), self.p.g(1), self.sr);
@@ -1586,7 +1594,7 @@ impl Plugin for BandShaper {
         let out = db_to_gain(self.p.g(8));
         let mix = self.p.g(9) / 100.0;
         let (fa, fr) = (coef(1.0, self.sr), coef(30.0, self.sr));
-        let (sa, srl) = (coef(25.0, self.sr), coef(250.0, self.sr));
+        let (sa, srl) = (coef(25.0, self.sr), coef(SLOW_RELEASE_MS, self.sr));
         for c in 0..nc {
             for i in 0..n {
                 // (a real crossover, as the Three-Band EQ's: the middle was what the other two left

@@ -331,6 +331,8 @@ struct AutoFilter {
     /// the Comb's delay lines and where they write
     comb: [Vec<f32>; 2],
     comb_pos: [usize; 2],
+    /// how far back each reads (0: not read yet)
+    comb_d: [f32; 2],
     /// Resampling: the held sample and how far to the next one, per channel
     hold: [f32; 2],
     hold_ph: [f32; 2],
@@ -355,7 +357,7 @@ struct AutoFilter {
 
 impl AutoFilter {
     fn new() -> Self {
-        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, swept: Default::default(), dj: [None; 2], svf: [[[0.0; 2]; 2]; 2], comb: [vec![], vec![]], comb_pos: [0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
+        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, swept: Default::default(), dj: [None; 2], svf: [[[0.0; 2]; 2]; 2], comb: [vec![], vec![]], comb_pos: [0; 2], comb_d: [0.0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
     }
 }
 
@@ -388,6 +390,7 @@ impl Plugin for AutoFilter {
             c.fill(0.0);
         }
         self.comb_pos = [0; 2];
+        self.comb_d = [0.0; 2];
         self.hold = [0.0; 2];
         self.hold_ph = [0.0; 2];
         self.env = 0.0;
@@ -401,12 +404,14 @@ impl Plugin for AutoFilter {
     /// The Comb's ringing: its longest repeat comes up to 50 ms on, and each is as much quieter as
     /// Resonance says. Rested after three silent blocks, it lost them, and played them under the
     /// next sound (#1368). The other types ring on at once: nothing to wait for.
+    /// With Env Amount up, its envelope has to fall too: after a pause the filter was still open (#1604).
     fn tail_samples(&self) -> usize {
+        let env = if self.p.g(3) == 0.0 { 0 } else { crate::dsp_common::fallen(self.p.g(4), self.sr) };
         if self.p.g(0) as usize != 6 {
-            return 0;
+            return env;
         }
         let repeats = (1e-4f32.ln() / comb_feedback(self.p.g(2)).clamp(0.01, 0.999).ln()).ceil() as usize;
-        self.comb[0].len() * (repeats + 1)
+        env.max(self.comb[0].len() * (repeats + 1))
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let n = io.iter().map(|c| c.len()).min().unwrap_or(0).min(frames);
@@ -484,15 +489,22 @@ impl Plugin for AutoFilter {
                 let l = lfo_value(shape, ph, self.rnd);
                 let octs = l * lfo_amt * 4.0 + self.env.min(1.0) * env_amt * 6.0;
                 let f = (base * 2f32.powf(octs)).clamp(20.0, self.sr * 0.45);
+                // (the tuning of the types below glides from the last stretch's to this one's sample
+                // by sample: no steps while it sweeps - Morph held it, #1700)
+                let g1 = (std::f32::consts::PI * f / self.sr).tan();
+                let g0 = if self.g_last[c] > 0.0 { self.g_last[c] } else { g1 };
+                self.g_last[c] = g1;
+                let dg = (g1 - g0) / (end - i) as f32;
                 if ty >= 5 {
                     self.extra(ty, c, &mut io[c][i..end], f, q, res, morph, steep);
                 } else if morph_on {
                     // a state-variable filter: its low, band and high outputs blended by Morph
-                    let g = (std::f32::consts::PI * f / self.sr).tan();
+                    let mut g = g0;
                     let k = 1.0 / q;
-                    let a1 = 1.0 / (1.0 + g * (g + k));
                     let stages = if steep { 2 } else { 1 };
                     for s in &mut io[c][i..end] {
+                        g += dg;
+                        let a1 = 1.0 / (1.0 + g * (g + k));
                         let mut x = *s;
                         for st in 0..stages {
                             let [ic1, ic2] = &mut self.svf[st][c];
@@ -508,13 +520,7 @@ impl Plugin for AutoFilter {
                     }
                 } else {
                     // a state-variable (TPT) filter - the clean one, or a circuit with its
-                    // saturation inside and Drive pushing into it - its tuning gliding from the
-                    // last stretch's to this one's sample by sample (no steps while it sweeps,
-                    // and no coefficients worked out again)
-                    let g1 = (std::f32::consts::PI * f / self.sr).tan();
-                    let g0 = if self.g_last[c] > 0.0 { self.g_last[c] } else { g1 };
-                    self.g_last[c] = g1;
-                    let dg = (g1 - g0) / (end - i) as f32;
+                    // saturation inside and Drive pushing into it
                     // (Smooth keeps its resonance a little lower)
                     let k = 1.0 / q * if circuit == 3 { 1.3 } else { 1.0 };
                     let stages = if steep { 2 } else { 1 };
@@ -626,9 +632,14 @@ impl AutoFilter {
                 if len < 4 {
                     return;
                 }
-                let d = (sr / f.max(20.0)).clamp(1.0, (len - 2) as f32);
+                let to = (sr / f.max(20.0)).clamp(1.0, (len - 2) as f32);
+                // (the read glides there, at most two samples a sample: jumped to, it crackled as the
+                // frequency moved - #1602)
+                let mut d = if self.comb_d[c] > 0.0 { self.comb_d[c] } else { to };
+                let step = ((to - d) / buf.len().max(1) as f32).clamp(-2.0, 2.0);
                 let mut pos = self.comb_pos[c] % len;
                 for s in buf.iter_mut() {
+                    d = (d + step).max(1.0);
                     // the line read d samples back (between two samples: in between)
                     let rp = pos as f32 + len as f32 - d;
                     let (i0, fr) = (rp.floor() as usize % len, rp.fract());
@@ -638,7 +649,7 @@ impl AutoFilter {
                     pos = (pos + 1) % len;
                     *s = y * (1.0 - fb);
                 }
-                self.comb_pos[c] = pos;
+                (self.comb_pos[c], self.comb_d[c]) = (pos, d);
             }
             7 => {
                 let step = (f * 2.0 / sr).min(1.0);
@@ -791,9 +802,11 @@ struct Echo {
     tempo: f64,
     bars: Bars,
     mphase: f32,
-    cur: [f32; 2],
+    /// how far back each side reads (in f64: its glide to a long time stopped some samples short of
+    /// it - #1605)
+    cur: [f64; 2],
     /// Fade transition: the delay being faded away from, and how far the fade has got (1 = done)
-    fade_from: [f32; 2],
+    fade_from: [f64; 2],
     fade_t: [f32; 2],
     /// Whether Wobble moves the read (1) or it stands still for Freeze (0), and the same of the read
     /// faded away from
@@ -803,10 +816,10 @@ struct Echo {
 
 impl Echo {
     /// One read of channel `c`'s line `d` samples back (between samples, straight lines).
-    fn read(&self, c: usize, d: f32) -> f32 {
+    fn read(&self, c: usize, d: f64) -> f32 {
         let len = self.buf[c].len();
         // (within the line: a time and wobble past its end would read near the write head)
-        let d = d.clamp(1.0, len as f32 - 2.0);
+        let d = d.clamp(1.0, len as f64 - 2.0);
         // (the whole samples in integers, only the fraction in f32: worked out as one f32 the
         // position lost its fraction on a long line - at 192 kHz whole samples only, so Wobble
         // and glides moved in steps - #831)
@@ -865,7 +878,7 @@ impl Plugin for Echo {
         let n = io[0].len().min(io[1].len()).min(frames);
         let len = self.buf[0].len();
         let (tl, tr) = echo_times(&self.p.v, self.tempo, self.bars);
-        let target = [(tl * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0), (tr * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0)];
+        let target = [tl, tr].map(|t| (t * 0.001 * self.sr).clamp(1.0, len as f32 - 4.0) as f64);
         let fb = self.p.g(6) / 100.0;
         let pp = self.p.g(7) >= 0.5;
         for c in 0..2 {
@@ -883,6 +896,8 @@ impl Plugin for Echo {
         let transition = self.p.g(13).round() as usize;
         let freeze = self.p.g(14) >= 0.5;
         let fade_step = 1.0 / (0.06 * self.sr);
+        // (Repitch's glide, as quick at every sample rate - #1706)
+        let glide = 1.0 - 0.9995f64.powf(48_000.0 / self.sr as f64);
         for k in 0..n {
             let x = [io[0][k], io[1][k]];
             let m = (self.mphase * std::f32::consts::TAU).sin() * md;
@@ -919,12 +934,12 @@ impl Plugin for Echo {
                         }
                     }
                     // Repitch: glide there
-                    _ => self.cur[c] += (target[c] - self.cur[c]) * 0.0005,
+                    _ => self.cur[c] += (target[c] - self.cur[c]) * glide,
                 }
                 let wob = if c == 0 { m } else { -m };
-                let mut v = self.read(c, self.cur[c] + wob * self.sway[c]);
+                let mut v = self.read(c, self.cur[c] + (wob * self.sway[c]) as f64);
                 if self.fade_t[c] < 1.0 {
-                    let old = self.read(c, self.fade_from[c] + wob * self.fade_sway[c]);
+                    let old = self.read(c, self.fade_from[c] + (wob * self.fade_sway[c]) as f64);
                     v = old + (v - old) * self.fade_t[c];
                     self.fade_t[c] = (self.fade_t[c] + fade_step).min(1.0);
                 }
@@ -2169,7 +2184,7 @@ mod long_echo_tests {
         }
         e.w = len - 10;
         for (d, want) in [(100.25f32, 0.25f32), (100.75, 0.75), (101.5, 0.5)] {
-            let got = e.read(0, d);
+            let got = e.read(0, d as f64);
             assert!((got - want).abs() < 0.01, "{d} back: {got}, not {want}");
         }
     }

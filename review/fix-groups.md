@@ -223,7 +223,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1586 (High - fixed, not yet verified): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
 - #1606 (High - fixed, not yet verified): Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note
-- #1608 (Medium): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
+- #1608 (Medium - fixed, not yet verified): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
 - #1716 (Low - fixed, not yet verified): Export settings chosen for a stems export can be forgotten at the next start
 
 ## 74. Network Sync and assistant connection (1 Medium, 2 Low)
@@ -276,41 +276,41 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Use the clip as it is heard.
 
 - #1599 (Medium - fixed, not yet verified): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
-- #1609 (Medium): Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch
-- #1610 (Medium): Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note
+- #1609 (Medium - fixed, not yet verified): Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch
+- #1610 (Medium - fixed, not yet verified): Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note
 - #1630 (Low): Slicing a long sample merges everything after the 92nd slice into one, without saying so
-- #1710 (Low): Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it
+- #1710 (Low - fixed, not yet verified): Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it
 
 ## 82. Voices, tails and state in devices (1 Medium, 4 Low)
 
 **Shared fix:** Release and level followers behave as their settings say.
 
-- #1601 (Medium): A ringing drum hit is cut dead with a click when Decay is turned or automated down
-- #1701 (Low): High notes on Mallet Physics can tick as their pitch bends
-- #1704 (Low): The Duo Synth's `reset` leaves the sustain pedal, the notes it holds and the queued notes as they were, while the instruments in src/inst.rs call `ev.let_go()` there (#1526)
-- #1705 (Low): Turning the grain Position to 100 % plays the start of the sample instead of its end
-- #1707 (Low): High notes on the Duo Synth's Harmonic engine can tick as their pitch bends
+- #1601 (Medium - fixed, not yet verified): A ringing drum hit is cut dead with a click when Decay is turned or automated down
+- #1701 (Low - fixed, not yet verified): High notes on Mallet Physics can tick as their pitch bends
+- #1704 (Low - fixed, not yet verified): The Duo Synth's `reset` leaves the sustain pedal, the notes it holds and the queued notes as they were, while the instruments in src/inst.rs call `ev.let_go()` there (#1526)
+- #1705 (Low - fixed, not yet verified): Turning the grain Position to 100 % plays the start of the sample instead of its end
+- #1707 (Low - fixed, not yet verified): High notes on the Duo Synth's Harmonic engine can tick as their pitch bends
 
 ## 81. Filters, gain and tuning in devices (1 Medium, 3 Low)
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1602 (Medium): The Auto Filter's Comb type can crackle or sound gritty while its frequency moves
-- #1700 (Low): A fast sweep of the Auto Filter's Morph type can sound stepped
-- #1703 (Low): The later part of a long impulse response is resampled roughly
-- #1706 (Low): Some effects move at a different speed at another sample rate
+- #1602 (Medium - fixed, not yet verified): The Auto Filter's Comb type can crackle or sound gritty while its frequency moves
+- #1700 (Low - fixed, not yet verified): A fast sweep of the Auto Filter's Morph type can sound stepped
+- #1703 (Low - fixed, not yet verified): The later part of a long impulse response is resampled roughly
+- #1706 (Low - fixed, not yet verified): Some effects move at a different speed at another sample rate
 
 ## 85. Note, envelope and marker editing (2 Medium, 7 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
-- #1603 (Medium): Span's Legato cuts a sounding note short at a switched-off note
+- #1603 (Medium - fixed, not yet verified): Span's Legato cuts a sounding note short at a switched-off note
 - #1617 (Medium): Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does
 - #1634 (Low): Fit to Scale can leave two identical notes on top of each other
 - #1638 (Low): Dragging a short looped clip's End down can make it longer
-- #1695 (Low): Legato on part of a melody runs the last selected note over the notes after it
-- #1699 (Low): Strum leaves a hole where a chord has a switched-off note
-- #1708 (Low): Glue throws away the expression of the notes it joins on
+- #1695 (Low - fixed, not yet verified): Legato on part of a melody runs the last selected note over the notes after it
+- #1699 (Low - fixed, not yet verified): Strum leaves a hole where a chord has a switched-off note
+- #1708 (Low - fixed, not yet verified): Glue throws away the expression of the notes it joins on
 - #1718 (Low): A right-click in the velocity or chance lane changes the notes under it
 - #1719 (Low): Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it
 
@@ -318,11 +318,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
 
-- #1604 (Medium): The Bus Compressor holds the sound down after a pause, however long the pause was
-- #1605 (Medium): Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound
-- #1696 (Low): Spectral Blur can play old sound when its Low Freq or High Freq is opened up again
-- #1697 (Low): Pump clicks at the start of each step on a held sound
-- #1698 (Low): Stutter Repeat sounds gritty when Pitch is turned down
+- #1604 (Medium - fixed, not yet verified): The Bus Compressor holds the sound down after a pause, however long the pause was
+- #1605 (Medium - fixed, not yet verified): Tempo Echo's Repitch glide never reaches a long delay time, and Freeze then dulls the sound
+- #1696 (Low - fixed, not yet verified): Spectral Blur can play old sound when its Low Freq or High Freq is opened up again
+- #1697 (Low - fixed, not yet verified): Pump clicks at the start of each step on a held sound
+- #1698 (Low - fixed, not yet verified): Stutter Repeat sounds gritty when Pitch is turned down
 
 ## 99. Commands act on what is shown and picked (5 Medium, 5 Low)
 
@@ -345,7 +345,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1615 (Medium): Group on a device silently stops the modulation on it
 - #1621 (Medium): Extract Chain silently loses the automation and macro control of the chain's devices
-- #1711 (Low): After a take lane is deleted, the next one can get a name that another lane on the track already has
+- #1711 (Low - fixed, not yet verified): After a take lane is deleted, the next one can get a name that another lane on the track already has
 - #1721 (Low): A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more
 
 ## 92. Clips and views drawn (3 Medium, 6 Low)

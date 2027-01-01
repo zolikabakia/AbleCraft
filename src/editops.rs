@@ -701,7 +701,9 @@ impl App {
         };
         // (which part plays, when, and how the new clip loops: the one rule Convert to MIDI uses
         // too - `model::played_region`, #272, #524, #932)
-        let Some(crate::convert::Source { ti, clip, slot, arr_start, arr_len, region, groove }) = self.clip_source(sel) else { return };
+        let Some(src) = self.clip_source(sel) else { return };
+        let crate::convert::Source { ti, slot, arr_start, arr_len, groove, .. } = src;
+        let (clip, region) = (&src.clip, &src.region);
         // (a frozen track's clip is its render, not a part of its own - #781)
         if self.song.tracks.get(ti).is_some_and(|t| t.frozen.is_some()) {
             self.notify("That track is frozen: unfreeze it first to slice its clip");
@@ -714,7 +716,7 @@ impl App {
         let (b0, b1) = (region.from, region.to);
         let tempo = self.song.tempo;
         let sr = data.sr.max(1.0);
-        let frame_at = |b: f64| ((crate::model::audio_secs(&clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch().first().map(|c| c.len()).unwrap_or(0));
+        let frame_at = |b: f64| ((crate::model::audio_secs(clip, b, tempo) * sr as f64).max(0.0) as usize).min(data.ch().first().map(|c| c.len()).unwrap_or(0));
         let (f0, f1) = (frame_at(b0), frame_at(b1));
         if f1 <= f0 + 64 {
             self.notify("The clip is too short to slice");
@@ -725,7 +727,7 @@ impl App {
         // stands says - #523)
         let bar = match (clip.sig, arr_start) {
             (None, Some(st)) => self.song.bar_info(st).2,
-            _ => self.song.clip_bar_len(&clip),
+            _ => self.song.clip_bar_len(clip),
         };
         let step = if by == 4 { bar } else { SLICE_BY.get(by).map(|s| s.1).unwrap_or(0.0) };
         let mut starts: Vec<f64> = if step > 0.0 {
@@ -740,7 +742,7 @@ impl App {
             // (each hit's frame back to the beat where it plays: through the warp markers, as
             // the slice edges go to frames - a straight line cut warped clips off their hits -
             // #614)
-            onset_frames(data.ch(), sr, f0, f1).into_iter().map(|f| (beat_of_secs(&clip, f as f64 / sr as f64, tempo) - b0).max(0.0)).collect()
+            onset_frames(data.ch(), sr, f0, f1).into_iter().map(|f| (beat_of_secs(clip, f as f64 / sr as f64, tempo) - b0).max(0.0)).collect()
         };
         // (and where the clip starts to play and where it loops from: the slice they lie in began
         // before them, so its note was never played there, and the sound up to the next was missing
@@ -767,16 +769,12 @@ impl App {
         kit.pads = vec![None; crate::fx::KIT_PADS];
         kit.pads_by_note = true;
         kit.preset = clip.name.clone();
-        // (the slices play as the clip did: its Gain in their sound, its Transpose and Detune on
-        // every pad - #1129)
+        // (the slices play as the clip did: its Gain in their sound, and each pad tuned as its part
+        // was heard: by the clip's Transpose and Detune - #1129 - or a Repitch clip's speed - #1609)
         let gain = soundcraft_dsp::db_to_gain(clip.gain_db);
-        let tune = clip.transpose + clip.detune / 100.0;
-        if tune != 0.0 {
-            kit.pad_mix = vec![crate::model::PadMix { tune, ..Default::default() }; crate::fx::KIT_PADS];
-        }
         let mut midi = Clip::midi(&clip.name, clip.color, region.beats());
         region.shape(&mut midi);
-        midi.groove = groove;
+        (midi.groove, midi.sig) = (groove, clip.sig);
         let mut lost = 0usize;
         for (k, &sb) in starts.iter().enumerate() {
             let eb = starts.get(k + 1).copied().unwrap_or(b1 - b0);
@@ -805,6 +803,11 @@ impl App {
             };
             let pad = crate::fx::KIT_FIRST_SHOWN as usize + k;
             kit.pads[pad] = Some(AudioRef { path, data: Some(audio) });
+            let tune = src.heard_shift(&self.song, sb, eb);
+            if tune != 0.0 {
+                kit.pad_mix.resize(crate::fx::KIT_PADS, Default::default());
+                kit.pad_mix[pad].tune = tune;
+            }
             midi.notes.push(Note { pitch: pad as u8, start: sb + region.lead, len: (eb - sb).max(1.0 / 64.0), vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }
         if midi.notes.is_empty() {
@@ -976,10 +979,12 @@ impl App {
         let (name, color) = first.map(|c| (c.clip.name.clone(), c.clip.color)).unwrap_or((t.name.clone(), t.color));
         let mut c = Clip::midi(&name, color, len);
         c.looping = false;
-        // (what the clips did to the devices and sends goes on in the new clip: the render has
-        // neither - #1123)
+        // (and its bars, as a consolidated MIDI clip has - #1710)
+        c.sig = first.and_then(|c| c.clip.sig);
+        // (what the clips did to the devices, sends and pan goes on in the new clip: the render has
+        // none of them - #1123, #1608)
         let over: Vec<ArrClip> = t.heard_audio(at, len).map(|c| heard_part(c, at, at + len)).collect();
-        c.envelopes = t.heard_envelopes(&over, at, len, |t| matches!(t, AutoTarget::Send(_) | AutoTarget::Device { .. }));
+        c.envelopes = t.heard_envelopes(&over, at, len, |t| matches!(t, AutoTarget::Pan | AutoTarget::Send(_) | AutoTarget::Device { .. }));
         c.audio = Some(AudioRef { path, data: Some(audio) });
         // (warped at the tempo it was rendered at when the clips it replaces followed the tempo:
         // made unwarped, it ran ahead or behind once the tempo changed - #153)

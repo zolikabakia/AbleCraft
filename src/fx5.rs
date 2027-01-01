@@ -5,7 +5,7 @@
 //! and Latch. The designs and the sound are AbleCraft's own.
 
 use crate::dsp_common::plugin_basics;
-use crate::dsp_common::{coef, to_db};
+use crate::dsp_common::{coef, fallen, to_db};
 use crate::dsp_common::io_size;
 use crate::fx::{Params, choice, lin, log, toggle};
 use soundcraft_dsp::biquad::{Biquad, FilterType};
@@ -33,6 +33,9 @@ pub struct TransientShaper {
     g_to: f32,
     k: usize,
 }
+/// How long the slow follower takes to fall, here and in the Band Shaper.
+pub(crate) const SLOW_RELEASE_MS: f32 = 250.0;
+
 impl TransientShaper {
     pub fn new() -> Self {
         Self { p: Params::new(&TS_INFO), sr: 48000.0, fast: 0.0, slow: 0.0, g: 1.0, g_to: 1.0, k: 0 }
@@ -54,13 +57,18 @@ impl Plugin for TransientShaper {
         self.fast = 0.0;
         self.slow = 0.0;
     }
+    /// Its slow follower's fall - to -120 dB, where it meets the quick one: rested before, it took the
+    /// sound after a pause for the tail of the one before it (#1604).
+    fn tail_samples(&self) -> usize {
+        2 * fallen(SLOW_RELEASE_MS, self.sr)
+    }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
         let (att, sus) = (self.p.g(0) / 100.0, self.p.g(1) / 100.0);
         let out = self.p.g(2);
         let mix = self.p.g(3) / 100.0;
         let (fa, fr) = (coef(0.3, self.sr), coef(30.0, self.sr));
-        let (sa, sr_) = (coef(25.0, self.sr), coef(250.0, self.sr));
+        let (sa, sr_) = (coef(25.0, self.sr), coef(SLOW_RELEASE_MS, self.sr));
         let ctrl = ctrl();
         for i in 0..n {
             let x = (0..nc).map(|c| io[c][i].abs()).fold(0.0f32, f32::max);
@@ -219,10 +227,12 @@ pub struct AutoWah {
     sr: f32,
     env: f32,
     st: [[f32; 2]; 2],
+    /// the filter's tuning now (0: not tuned yet)
+    g: f32,
 }
 impl AutoWah {
     pub fn new() -> Self {
-        Self { p: Params::new(&WAH_INFO), sr: 48000.0, env: 0.0, st: [[0.0; 2]; 2] }
+        Self { p: Params::new(&WAH_INFO), sr: 48000.0, env: 0.0, st: [[0.0; 2]; 2], g: 0.0 }
     }
 }
 impl Plugin for AutoWah {
@@ -233,6 +243,7 @@ impl Plugin for AutoWah {
     fn reset(&mut self) {
         self.env = 0.0;
         self.st = [[0.0; 2]; 2];
+        self.g = 0.0;
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         let (nc, n) = io_size(io, frames);
@@ -244,7 +255,7 @@ impl Plugin for AutoWah {
         let lowpass = self.p.g(6) >= 0.5;
         let mix = self.p.g(7) / 100.0;
         let k = 1.0 / q;
-        let mut g = 0.0;
+        let (mut g, mut step) = (self.g, 0.0);
         let ctrl = ctrl();
         for i in 0..n {
             let x = (0..nc).map(|c| io[c][i].abs()).fold(0.0f32, f32::max) * sens;
@@ -252,8 +263,14 @@ impl Plugin for AutoWah {
             self.env = c * self.env + (1.0 - c) * x;
             if i % ctrl == 0 {
                 let f = (base * 2f32.powf(self.env.min(1.0) * range)).min(self.sr * 0.45);
-                g = (std::f32::consts::PI * f / self.sr).tan();
+                let to = (std::f32::consts::PI * f / self.sr).tan();
+                if g <= 0.0 {
+                    g = to;
+                }
+                // (it glides there sample by sample: held, a fast sweep was stepped - #1700)
+                step = (to - g) / ctrl.min(n - i) as f32;
             }
+            g += step;
             for ch in 0..nc {
                 let [s1, s2] = &mut self.st[ch];
                 let xin = io[ch][i];
@@ -268,6 +285,7 @@ impl Plugin for AutoWah {
                 io[ch][i] = xin * (1.0 - mix) + y * mix;
             }
         }
+        self.g = g;
     }
 }
 
@@ -327,14 +345,22 @@ impl Plugin for Pump {
         let per_frame = self.tempo / 60.0 / self.sr as f64;
         // in time with the song while it plays; free-running at its tempo while stopped
         let mut q = if self.playing { self.quarters + shift } else { self.free };
-        let gain_at = |q: f64| pump_gain((q / beats).rem_euclid(1.0) as f32, depth, rel, curve);
+        // (at a step's start the level comes down over 2 ms, from full - where a step always ends: in
+        // one sample it ticked - #1697)
+        let fall = (0.002 * self.tempo / 60.0).min(beats * 0.25);
+        let gain_at = |q: f64| {
+            let phase = (q / beats).rem_euclid(1.0);
+            let g = pump_gain(phase as f32, depth, rel, curve);
+            let t = (phase * beats / fall).min(1.0) as f32;
+            1.0 + (g - 1.0) * t * t * (3.0 - 2.0 * t)
+        };
         let ctrl = ctrl();
         let mut i = 0;
         while i < n {
             let m = ctrl.min(n - i);
             let (g0, g1) = (gain_at(q), gain_at(q + per_frame * m as f64));
-            // (a step's start is a jump down: no gliding across it)
-            let wrap = ((q + per_frame * m as f64) / beats).floor() > (q / beats).floor();
+            // (a step's start is a quick way down: no gliding across it)
+            let wrap = ((q + per_frame * m as f64) / beats).floor() > (q / beats).floor() || (q / beats).rem_euclid(1.0) * beats < fall;
             for j in 0..m {
                 let g = if wrap { gain_at(q + per_frame * j as f64) } else { g0 + (g1 - g0) * j as f32 / m as f32 };
                 for c in 0..nc {

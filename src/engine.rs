@@ -22,6 +22,9 @@ struct DevRt {
     /// Blocks in a row this effect has had silence in and out (it rests after a few; see
     /// [`run_effect`])
     quiet: u32,
+    /// Its Release control, if it has one in ms, and how many samples each ms of it takes to be over
+    /// (`releases`)
+    release: Option<(&'static str, f32)>,
     uid: u64,
     kind: String,
     /// a rack: the chain that last took a new note (Auto Select follows it), and how many times one
@@ -6885,7 +6888,8 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         }
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
-                        let mut dr = DevRt { sounding: Vec::with_capacity(if instrument { 256 } else { 0 }), owed: vec![], retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, taken: if KEEPS_NOTES.contains(&d.kind.as_str()) || d.kind == "midi_chance" { Vec::with_capacity(TAKEN_ROOM) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
+                        let release = releases(p.info(), sr);
+                        let mut dr = DevRt { release, sounding: Vec::with_capacity(if instrument { 256 } else { 0 }), owed: vec![], retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, taken: if KEEPS_NOTES.contains(&d.kind.as_str()) || d.kind == "midi_chance" { Vec::with_capacity(TAKEN_ROOM) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
                         if crate::plugins::is_hosted(&d.kind) {
                             dr.rest = vec![(0.0, None); dr.plugin.info().params.len()];
                         }
@@ -7571,10 +7575,20 @@ fn rest_after(d: &DevRt, n: usize) -> usize {
     if d.plugin.param("freeze").is_some_and(|v| v >= 0.5) {
         return usize::MAX;
     }
-    rest_wait(d.plugin.as_ref(), n)
+    // (and till its Release is over: a compressor rested sooner held down what came after a pause,
+    // however long that was - #1604)
+    let release = d.release.map_or(0.0, |(id, a_ms)| d.plugin.param(id).unwrap_or(0.0) * a_ms) as usize;
+    rest_wait(d.plugin.as_ref(), n).max(release)
 }
 
-/// `rest_after` for an effect that holds nothing frozen.
+/// The control by which an effect lets go of the sound before, if it is one in ms called Release, and
+/// how many samples each of them takes (`dsp_common::fallen`).
+fn releases(info: &'static soundcraft_dsp::PluginInfo, sr: f32) -> Option<(&'static str, f32)> {
+    let p = info.params.iter().find(|p| p.id == "release" && p.unit == soundcraft_dsp::Unit::Ms)?;
+    (!info.is_instrument).then_some((p.id, crate::dsp_common::fallen(1_000.0, sr) as f32 / 1_000.0))
+}
+
+/// `rest_after` for an effect that holds nothing frozen, nor the sound before with a Release.
 pub(crate) fn rest_wait(p: &dyn Plugin, n: usize) -> usize {
     (p.tail_samples() + p.latency()).max(3 * n.max(1))
 }
@@ -9149,12 +9163,13 @@ pub fn render_track(song: &Song, ti: usize, sr: u32) -> Result<(Vec<f32>, f64), 
             o.pan = 0.0;
             o.sends.iter_mut().for_each(|v| *v = 0.0);
             // (what the mixer does when the rendered audio plays there is left out of it: the
-            // crossfader and Split Stereo Pan were in it twice - #1048 - and so were the returns
-            // a Send lane or clip envelope reached - #1049, #1123)
+            // crossfader and Split Stereo Pan were in it twice - #1048 -, the returns a Send lane or
+            // clip envelope reached - #1049, #1123 - and a Pan envelope, which stands in the place of
+            // the track's pan: with both, a clip could go silent - #1608)
             o.xfade = 0;
             o.split_pan = false;
             for c in o.arrangement.iter_mut().map(|a| &mut a.clip) {
-                c.envelopes.retain(|l| !matches!(l.target, AutoTarget::Send(_)));
+                c.envelopes.retain(|l| !matches!(l.target, AutoTarget::Pan | AutoTarget::Send(_)));
             }
             o.output.clear();
             // (straight to Main: in a group, its sound went into the group - muted here with

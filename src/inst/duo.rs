@@ -225,10 +225,11 @@ fn engine(kind: usize, e: &mut Eng, f: f32, shape: f32, sr: f32, rng: &mut crate
             let p = 2.5 - 2.0 * shape;
             let (mut s, mut norm) = (0.0, 0.0);
             for k in 1..=8 {
-                if k as f32 * f > sr * 0.45 {
+                let heard = crate::inst::near_top(k as f32 * f / sr);
+                if heard <= 0.0 {
                     break;
                 }
-                let a = crate::inst::fexp(-p * (k as f32).ln());
+                let a = crate::inst::fexp(-p * (k as f32).ln()) * heard;
                 s += sin_t(fr(e.ph * k as f32)) * a;
                 norm += a;
             }
@@ -294,6 +295,8 @@ impl Plugin for DuoSynth {
         self.sr = sr;
     }
     fn reset(&mut self) {
+        // (the pedal up and nothing waiting, as the others - #1704)
+        self.ev.let_go();
         for v in self.v.iter_mut() {
             v.env = Adsr::default();
             v.s1 = 0.0;

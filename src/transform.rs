@@ -97,7 +97,9 @@ fn strum(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     let down = v[1] == 1;
     let span = crate::model::PlaySpan::of(c);
     let mut n = 0;
-    for g in chord_groups(c, tgt) {
+    // (a switched-off note takes no place in the strum: the chord began late, or had a hole - #1699)
+    let sounding: Vec<usize> = tgt.iter().copied().filter(|&i| !c.notes[i].off).collect();
+    for g in chord_groups(c, &sounding) {
         let mut g = g;
         if down {
             g.reverse();
@@ -196,7 +198,8 @@ fn glue(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
             if x.pitch != h.pitch || x.start > h.start + h.len + gap + 1e-9 {
                 break;
             }
-            c.notes[head].set_len((x.start + x.len).max(h.start + h.len) - h.start);
+            // (with its expression: the joined note played on without it - #1708)
+            c.notes[head].join(&x);
             gone.push(idx[j]);
             j += 1;
         }
@@ -210,24 +213,32 @@ fn glue(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     format!("Glued {n} notes onto their neighbours")
 }
 
+/// For a note starting at a beat of `c`, where the next one that sounds starts - of all the clip's
+/// notes, picked or not (#1695), but none that is switched off (#1603) -, else where the clip's play
+/// ends: its End marker with Loop off (past the loop's end the last note was squashed to nothing -
+/// #1540, #1559).
+pub fn legato_ends(c: &Clip) -> impl Fn(f64) -> f64 + use<> {
+    let end = clip_end(c);
+    let mut starts: Vec<f64> = c.notes.iter().filter(|n| !n.off).map(|n| n.start).collect();
+    starts.sort_by(f64::total_cmp);
+    move |at| {
+        let next = starts.get(starts.partition_point(|s| *s <= at + 1e-6)).copied().unwrap_or(end);
+        // (a note past the clip's end is never heard)
+        if at < end { next.min(end) } else { next }
+    }
+}
+
 fn span(c: &mut Clip, tgt: &[usize], v: &[i32], _: &Ctx) -> String {
     // note lengths: Legato (to the next start), a fixed length, or a share of their own length
     let mode = v[0];
-    let groups = chord_groups(c, tgt);
-    let starts: Vec<f64> = groups.iter().map(|g| c.notes[g[0]].start).collect();
-    // (Loop off, it plays on to its End marker: past the loop's end the last note was squashed to
-    // nothing - #1540)
-    let end = clip_end(c);
-    for (gi, g) in groups.iter().enumerate() {
-        let next = starts.get(gi + 1).copied().unwrap_or(end);
-        for &i in g {
-            let n = &mut c.notes[i];
-            n.set_len(match mode {
-                0 => (next - n.start).max(0.03),
-                1 => STEPS.get(v[1] as usize).map(|s| s.1).unwrap_or(0.25),
-                _ => (n.len * v[2] as f64 / 100.0).max(0.03),
-            });
-        }
+    let until = legato_ends(c);
+    for &i in tgt {
+        let n = &mut c.notes[i];
+        n.set_len(match mode {
+            0 => (until(n.start) - n.start).max(0.03),
+            1 => STEPS.get(v[1] as usize).map(|s| s.1).unwrap_or(0.25),
+            _ => (n.len * v[2] as f64 / 100.0).max(0.03),
+        });
     }
     format!("Changed the length of {} notes", tgt.len())
 }

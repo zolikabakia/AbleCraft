@@ -268,3 +268,90 @@ fn consolidating_names_the_frozen_tracks_left_out() {
         }
     }
 }
+
+/// Legato - the panel's button and Transform's Span - lasts to the next note that sounds: not to one
+/// that is switched off (#1603), and with a part of the clip picked not over the notes after it
+/// (#1695).
+#[test]
+fn legato_lasts_to_the_next_note_that_sounds() {
+    let mut app = App::for_tests();
+    let lens = |c: &Clip| c.notes.iter().map(|n| n.len).collect::<Vec<_>>();
+    let mut off = note(60, 1.0, 0.5);
+    off.off = true;
+    let c = holding(&[note(60, 0.0, 0.5), off, note(60, 2.0, 0.5), note(64, 2.0, 0.5), note(60, 5.0, 0.5)]);
+    for picked in [vec![], vec![0], vec![2, 3], vec![0, 4]] {
+        let mut want = vec![2.0, 1.0, 3.0, 3.0, 3.0];
+        for (k, w) in want.iter_mut().enumerate() {
+            if !picked.is_empty() && !picked.contains(&k) {
+                *w = 0.5;
+            }
+        }
+        *app.sel.notes_mut() = picked.clone();
+        assert_eq!(lens(&clicked(&mut app, c.clone(), egui::Id::new("cp_leg"))), want, "Legato with {picked:?}");
+        *app.sel.notes_mut() = picked.clone();
+        assert_eq!(lens(&transformed(&mut app, c.clone(), "Span", &[0, 2, 100])), want, "Span with {picked:?}");
+    }
+}
+
+/// A switched-off note of a chord takes no place in its strum or its arpeggio, and stays as it is
+/// (#1699).
+#[test]
+fn switched_off_notes_take_no_place_in_a_strum() {
+    let mut app = App::for_tests();
+    let mut low = note(60, 1.0, 2.0);
+    low.off = true;
+    let c = holding(&[low, note(64, 1.0, 2.0), note(67, 1.0, 2.0)]);
+    for (down, want) in [(0, [1.0, 1.0, 1.1]), (1, [1.0, 1.1, 1.0])] {
+        let got = transformed(&mut app, c.clone(), "Strum", &[100, down]);
+        assert!(got.notes.iter().zip(want).all(|(n, w)| (n.start - w).abs() < 1e-9), "down {down}: {:?}", got.notes.iter().map(|n| n.start).collect::<Vec<_>>());
+        assert_eq!(got.notes[0].len, 2.0);
+    }
+    // (Up, one octave, a 1/4 beat each, half of it held)
+    let got = transformed(&mut app, c, "Arpeggiate", &[0, 1, 12, 1, 50]);
+    let mut sounding: Vec<(f64, u8)> = got.notes.iter().filter(|n| !n.off).map(|n| (n.start, n.pitch)).collect();
+    sounding.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(sounding, (0..8).map(|k| (1.0 + k as f64 * 0.25, if k % 2 == 0 { 64 } else { 67 })).collect::<Vec<_>>());
+    assert_eq!(got.notes.iter().filter(|n| n.off).map(|n| (n.pitch, n.start, n.len)).collect::<Vec<_>>(), [(60, 1.0, 2.0)]);
+}
+
+/// Glue keeps the expression of every note it joins, where each was: a bend on the second only, one on
+/// both with a step between, more points than a note holds, and one inside a longer note (#1708).
+#[test]
+fn glue_keeps_the_expression_of_what_it_joins() {
+    let mut app = App::for_tests();
+    let mut glued = |notes: &[Note]| {
+        let c = transformed(&mut app, holding(notes), "Glue", &[100]);
+        assert_eq!(c.notes.len(), 1);
+        c.notes[0]
+    };
+    let near = |n: &Note, want: &[(f64, f32)], most: f32, what: &str| {
+        for &(at, v) in want {
+            assert!((bend(n, at) - v).abs() < most, "{what}: {} at {at}, not {v}: {:?}", bend(n, at), n.expr.lane(0));
+        }
+    };
+    let second = bent(60, 2.0, 2.0, &[(0.0, 2.0), (1.0, 10.0)]);
+    let n = glued(&[note(60, 0.0, 2.0), second]);
+    assert_eq!(n.len, 4.0);
+    near(&n, &[(0.0, 0.0), (1.0, 0.0), (1.99, 0.0), (2.01, 2.0), (3.0, 6.0), (4.0, 10.0)], 0.1, "the second's alone");
+    // (a gap between them, a slide on the one and a pressure on the other)
+    let mut first = bent(60, 0.0, 1.9, &[(0.0, 4.0), (0.5, 8.0)]);
+    first.expr.add(1, 0.0, 0.9);
+    let mut later = second;
+    later.expr.add(2, 0.5, 0.7);
+    let n = glued(&[first, later]);
+    near(&n, &[(0.0, 4.0), (0.95, 8.0), (1.95, 8.0), (2.01, 2.0), (4.0, 10.0)], 0.1, "both");
+    assert_eq!((n.expr.value(1, 1.0), n.expr.value(2, 0.25), n.expr.value(2, 0.75)), (Some(0.9), Some(0.0), Some(0.7)));
+    // (a saw of eight points in each half: the shape stays, its smallest corners go)
+    let saw: Vec<(f32, f32)> = (0..8).map(|k| (k as f32 / 7.0, if k == 4 { 12.0 } else { k as f32 * 0.01 })).collect();
+    let n = glued(&[bent(60, 0.0, 2.0, &saw), bent(60, 2.0, 2.0, &saw)]);
+    near(&n, &[(0.0, 0.0), (8.0 / 7.0, 12.0), (2.0, 0.07), (2.0 + 8.0 / 7.0, 12.0), (4.0, 0.07)], 0.2, "many points");
+    // (a short one within a long one: the long one's curve goes on after it)
+    let n = glued(&[bent(60, 0.0, 4.0, &[(0.0, 0.0), (1.0, 8.0)]), bent(60, 1.0, 1.0, &[(0.0, -5.0)])]);
+    assert_eq!(n.len, 4.0);
+    near(&n, &[(0.5, 1.0), (1.5, -5.0), (2.5, 5.0), (4.0, 8.0)], 0.1, "inside");
+    // chopped and glued again, a curve is the one it was
+    let c = transformed(&mut app, holding(&[bent(60, 0.0, 4.0, &[(0.0, 0.0), (0.3, 6.0), (1.0, -6.0)])]), "Chop", &[4, 100, 0]);
+    let c = transformed(&mut app, c, "Glue", &[0]);
+    assert_eq!((c.notes.len(), c.notes[0].expr.lane(0).len()), (1, 3));
+    near(&c.notes[0], &[(0.0, 0.0), (1.2, 6.0), (4.0, -6.0)], 1e-3, "chopped and glued");
+}

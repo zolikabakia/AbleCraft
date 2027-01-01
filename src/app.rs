@@ -6205,9 +6205,9 @@ impl App {
             written.borrow_mut().push(path.clone());
             let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the rendered audio back: {e}"))?;
             let audio = AudioRef { path, data: Some(audio) };
-            // (the sends its clips' envelopes moved go on moving: the returns aren't in the
-            // render - #1049)
-            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, |t| kept(t) || matches!(t, AutoTarget::Send(_)));
+            // (the sends and the pan its clips' envelopes moved go on moving: neither is in the
+            // render - #1049, #1608)
+            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, |t| kept(t) || matches!(t, AutoTarget::Pan | AutoTarget::Send(_)));
             let mut c = match like {
                 // a session clip keeps its name, colour and launch settings; it plays the audio
                 Some(l) => {
@@ -6313,7 +6313,9 @@ impl App {
         t.slots[0] = Some(clip.clone());
         let sr = (self.engine.lock().sr as u32).max(8000);
         let (data, beats) = crate::engine::render_session_clip(&s, ti, 0, sr)?;
-        self.bounced_audio(ti, clip, &data, beats, sr)
+        let mut c = self.bounced_audio(ti, clip, &data, beats, sr)?;
+        c.envelopes = Self::bounced_pan(&mut s.tracks[ti], ArrClip::new(0.0, beats, clip.clone()), beats);
+        Ok(c)
     }
 
     /// Renders arrangement piece `a` of track `ti` as it plays there - from its offset (a split
@@ -6333,7 +6335,20 @@ impl App {
         let mut c = self.bounced_audio(ti, &a.clip, &data, beats, sr)?;
         // (the piece's loop is in the audio already, played through to its end)
         c.looping = false;
+        c.envelopes = Self::bounced_pan(&mut s.tracks[ti], ArrClip { start: 0.0, ..a.clone() }, beats);
         Ok(c)
+    }
+
+    /// The Pan envelope of the bounced clip `a` as it played on track `t` (a copy of it): no render has
+    /// it, as it stands in the place of the pan of the track a clip is on (#1608). Centred after the
+    /// clip's end, as its ring-out is rendered; none with Split Stereo Pan, which goes its own way.
+    fn bounced_pan(t: &mut Track, a: ArrClip, beats: f64) -> Vec<AutoLane> {
+        if t.split_pan {
+            return vec![];
+        }
+        t.pan = 0.0;
+        t.auto.clear();
+        t.heard_envelopes(&[a], 0.0, beats, |t| t == AutoTarget::Pan)
     }
 
     /// Writes a bounce render of `clip` on track `ti` to the bounce folder and returns it as
@@ -6471,7 +6486,7 @@ impl App {
             Ok(a) => ArrClip { start: 0.0, ..a.clone() },
             Err(_) => ArrClip::new(0.0, bounced.length, clip.clone()),
         };
-        bounced.envelopes = src.heard_envelopes(&[over], 0.0, bounced.length, theirs);
+        bounced.envelopes.extend(src.heard_envelopes(&[over], 0.0, bounced.length, theirs));
         let map = self.own_devices(&mut panners);
         crate::model::remap_lanes(&mut lanes, &map);
         crate::model::remap_lanes(&mut bounced.envelopes, &map);

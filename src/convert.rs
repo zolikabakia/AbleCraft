@@ -176,6 +176,25 @@ pub(crate) struct Source {
     pub groove: Option<usize>,
 }
 
+impl Source {
+    /// How many semitones above the file's the part from `a` to `z` (beats of its region) is heard:
+    /// the clip's Transpose and Detune (#1093) or, with Repitch, what the speed it plays at makes of
+    /// it (#1351).
+    pub(crate) fn heard_shift(&self, song: &Song, a: f64, z: f64) -> f32 {
+        let (c, r) = (&self.clip, &self.region);
+        if !c.warp || crate::model::WARP_MODES.get(c.warp_mode as usize).is_none_or(|m| m.1 > 0.0) {
+            return c.transpose + c.detune / 100.0;
+        }
+        let secs = audio_secs(c, r.from + z, song.tempo) - audio_secs(c, r.from + a, song.tempo);
+        // (at the tempo where that part is first heard: a clip that starts inside its loop plays
+        // what lies before its start only when it has come round - #1599)
+        let at = a - r.play_at;
+        let heard = if at >= -1e-9 { at.max(0.0) } else { (r.to - r.from - r.play_at + a - r.loop_at.unwrap_or(0.0)).max(0.0) };
+        let bpm = self.arr_start.and_then(|s| crate::model::tempo_at(song, s + heard)).unwrap_or(song.tempo);
+        (12.0 * (secs * bpm / (60.0 * (z - a).max(1e-9))).clamp(1.0 / 64.0, 64.0).log2()) as f32
+    }
+}
+
 /// The most audio Convert to MIDI analyses in one go (seconds).
 pub const CONVERT_MAX_SECS: f32 = 300.0;
 
@@ -241,21 +260,7 @@ impl App {
         // a straight line from the first frame to the last put a stretched or warped clip's
         // notes at the wrong times - #118)
         let beat = |f: usize| (crate::editops::beat_of_secs(&src.clip, (f0 + f) as f64 / sr as f64, tempo) - b0).max(0.0);
-        // (the pitches heard: the clip's Transpose and Detune on top of the file's - #1093 - or, with
-        // Repitch, what the speed it plays at makes of them, from `a` to `z` of its beats - #1351)
-        let repitch = crate::model::WARP_MODES.get(src.clip.warp_mode as usize).is_some_and(|m| m.1 <= 0.0) && src.clip.warp;
-        let shift = |a: f64, z: f64| {
-            if !repitch {
-                return (src.clip.transpose + src.clip.detune / 100.0).round() as i32;
-            }
-            let secs = audio_secs(&src.clip, b0 + z, tempo) - audio_secs(&src.clip, b0 + a, tempo);
-            // (at the tempo where that part is first heard: a clip that starts inside its loop plays
-            // what lies before its start only when it has come round - #1599)
-            let (at, r) = (a - src.region.play_at, &src.region);
-            let heard = if at >= -1e-9 { at.max(0.0) } else { (r.to - r.from - r.play_at + a - r.loop_at.unwrap_or(0.0)).max(0.0) };
-            let bpm = src.arr_start.and_then(|s| crate::model::tempo_at(&self.song, s + heard)).unwrap_or(tempo);
-            (12.0 * (secs * bpm / (60.0 * (z - a).max(1e-9))).clamp(1.0 / 64.0, 64.0).log2()).round() as i32
-        };
+        let shift = |a: f64, z: f64| src.heard_shift(&self.song, a, z).round() as i32;
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
         let (notes, instrument, label): (Vec<Note>, &str, &str) = match what {
             "drums" => (drum_notes(&drum_hits(&x, sr).into_iter().map(|(f, p, v)| note(p, beat(f), 0.25, v)).collect::<Vec<_>>()), "drum_synth", "Drums"),
@@ -307,7 +312,7 @@ impl App {
         src.region.shape(&mut midi);
         let n = notes.len();
         midi.notes = notes.into_iter().map(|n| Note { start: n.start + src.region.lead, ..n }).collect();
-        midi.groove = src.groove;
+        (midi.groove, midi.sig) = (src.groove, src.clip.sig);
         if let Some(s) = src.slot {
             if t.slots.len() <= s {
                 t.slots.resize(s + 1, None);

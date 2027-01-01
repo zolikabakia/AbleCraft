@@ -606,6 +606,8 @@ impl Plugin for CycleBlend {
         self.sr = sr.max(1.0);
     }
     fn reset(&mut self) {
+        // (the pedal up and nothing waiting, as the others - #1704)
+        self.all_notes_off();
         self.v = [Voice::default(); VOICES];
     }
     // (the queue is bounded, with room made up front: past 1,024 waiting, new notes are dropped;

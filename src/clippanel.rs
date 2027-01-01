@@ -1017,15 +1017,10 @@ impl App {
             self.hint(&rv, "Reverse", "Plays the selected notes backwards.");
             let lg = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_leg"), "Legato", false, true);
             if lg.clicked() {
-                let mut starts: Vec<f64> = tgt.iter().map(|&k| nc.notes[k].start).collect();
-                starts.sort_by(|a, b| a.total_cmp(b));
-                starts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-                // (Loop off, it plays on to its End marker - #1559)
-                let end = crate::model::clip_end(nc);
+                let until = crate::transform::legato_ends(nc);
                 for &i in &tgt {
                     let s = nc.notes[i].start;
-                    let next = starts.iter().copied().find(|x| *x > s + 1e-6).unwrap_or(end);
-                    nc.notes[i].set_len((next - s).max(0.0625));
+                    nc.notes[i].set_len((until(s) - s).max(0.0625));
                 }
                 *changed = true;
             }
@@ -1411,7 +1406,8 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
     let mut at: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
     let mut picked = vec![false; c.notes.len()];
     for &k in tgt {
-        let Some(n) = c.notes.get(k).copied() else { continue };
+        // (a switched-off note stays as it is: it made the arpeggio's every so many steps silent - #1699)
+        let Some(n) = c.notes.get(k).copied().filter(|n| !n.off) else { continue };
         picked[k] = true;
         let key = (n.start * 1e6).round() as i64;
         match at.get(&key) {

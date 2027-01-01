@@ -819,7 +819,7 @@ impl Plugin for EPiano {
                     // (the bell, 13.9 times the note, fades out as it nears the top of the band:
                     // above it, it folded back as an out-of-tune tone - #775; below 0.40 of the
                     // sample rate it is untouched)
-                    let bg = ((0.45 - inc * 13.9) * 20.0).clamp(0.0, 1.0);
+                    let bg = near_top(inc * 13.9);
                     let bell = sin_t(x.pb) * x.bell * tine * 0.5 * bg;
                     out += (body + bell) * x.amp * (0.3 + 0.7 * x.vel);
                     x.pc = fr(x.pc + inc);
@@ -873,8 +873,16 @@ struct MalVoice {
     /// out once a block (or at the strike), instead of a power and four sines every sample
     osc: [(f32, f32); 4],
     rot: [(f32, f32); 4],
-    /// partials below the top of the hearing range
-    live: [bool; 4],
+    /// how much of each partial is heard (`near_top`)
+    live: [f32; 4],
+}
+
+/// How much of a partial at `f` (a part of the sample rate) is heard: all of it up to 0.40, and from
+/// there ever less up to 0.45, past which it would fold back as an out-of-tune tone (#775) - not all or
+/// nothing, which ticked as the pitch moved a partial past the limit (#1701, #1707).
+#[inline]
+pub(crate) fn near_top(f: f32) -> f32 {
+    ((0.45 - f) * 20.0).clamp(0.0, 1.0)
 }
 
 /// Sets a mallet voice's partials turning at `f` Hz times each ratio (and keeps its turning
@@ -882,7 +890,7 @@ struct MalVoice {
 fn mal_tune(x: &mut MalVoice, f: f32, ratios: &[f32; 4], sr: f32) {
     for k in 0..4 {
         let fk = f * ratios[k];
-        x.live[k] = fk < sr * 0.45;
+        x.live[k] = near_top(fk / sr);
         let (s, c) = (std::f32::consts::TAU * fk / sr).sin_cos();
         x.rot[k] = (c, s);
         let (re, im) = x.osc[k];
@@ -952,7 +960,7 @@ impl Plugin for MalletSynth {
                 let i = self.ages.pick(v.iter().map(|x| x.on));
                 let vf = vel as f32 / 127.0;
                 let amps: [f32; 4] = std::array::from_fn(|k| vf * (bright * (0.4 + vf * 0.6)).powf(k as f32 * 0.5) * if k == 0 { 1.0 } else { 0.6 });
-                v[i] = MalVoice { note, on: true, held: true, amp: amps, click: vf * hard, rng: crate::dsp_common::Rng(0x9E37_79B9 ^ note as u32), osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [false; 4] };
+                v[i] = MalVoice { note, on: true, held: true, amp: amps, click: vf * hard, rng: crate::dsp_common::Rng(0x9E37_79B9 ^ note as u32), osc: [(1.0, 0.0); 4], rot: [(1.0, 0.0); 4], live: [0.0; 4] };
                 mal_tune(&mut v[i], mtof(note as f32 + bend), &ratios, sr);
             },
             |v, note| v.iter_mut().filter(|x| x.note == note).for_each(|x| x.held = false),
@@ -961,9 +969,7 @@ impl Plugin for MalletSynth {
                 for x in v.iter_mut().filter(|x| x.on) {
                     for k in 0..4 {
                         let (re, im) = x.osc[k];
-                        if x.live[k] {
-                            out += im * x.amp[k];
-                        }
+                        out += im * x.amp[k] * x.live[k];
                         let (c, sn) = x.rot[k];
                         x.osc[k] = (re * c - im * sn, re * sn + im * c);
                         x.amp[k] *= if x.held { decays[k] } else { decays[k].min(rk) };
@@ -1217,7 +1223,12 @@ struct DrumVoice {
     /// the hit's decays, each multiplied down every sample instead of an exponential worked
     /// out from the time: the body, the pitch drop, the click and the snare's tone
     env: [f32; 4],
+    /// how long its body has been as good as silent
+    past: f32,
 }
+
+/// Where a drum hit's body is as good as silent: eight of its decays on, -70 dB.
+const DRUM_GONE: f32 = 3.354_626_3e-4;
 
 pub struct DrumSynth {
     kind: DrumKind,
@@ -1322,7 +1333,7 @@ impl Plugin for DrumSynth {
             frames,
             |s, note, vel| {
                 let i = self.ages.pick(s.0.iter().map(|x| x.on));
-                s.0[i] = DrumVoice { on: true, t: 0.0, vel: vel as f32 / 127.0, pitch: 2f32.powf((note as f32 - 60.0) / 12.0), ph: 0.0, ph2: 0.0, mph: [0.0; 6], env: [1.0; 4] };
+                s.0[i] = DrumVoice { on: true, t: 0.0, vel: vel as f32 / 127.0, pitch: 2f32.powf((note as f32 - 60.0) / 12.0), ph: 0.0, ph2: 0.0, mph: [0.0; 6], env: [1.0; 4], past: 0.0 };
             },
             |_, _| {},
             |s| {
@@ -1379,8 +1390,13 @@ impl Plugin for DrumSynth {
                     };
                     out += y * x.vel;
                     x.t += isr;
-                    if t > dec * 8.0 + 0.05 {
-                        x.on = false;
+                    // (by how far it has died away, not by its age: with Decay turned down meanwhile, one
+                    // still loud was cut dead - #1601; a while longer, for a clap's bursts)
+                    if x.env[0] < DRUM_GONE {
+                        x.past += isr;
+                        if x.past > 0.05 {
+                            x.on = false;
+                        }
                     }
                 }
                 let noisy = match kind {

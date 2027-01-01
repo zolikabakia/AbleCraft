@@ -274,10 +274,8 @@ fn too_busy(mut stream: TcpStream) {
         total += n;
         if need.is_none() && head.len() <= MAX_HEAD {
             head.extend_from_slice(&buf[..n]);
-            if let Some(end) = head.windows(4).position(|w| w == b"\r\n\r\n") {
-                let text = String::from_utf8_lossy(&head[..end]).to_ascii_lowercase();
-                let len = text.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
-                need = Some(end + 4 + len.min(REFUSED_BODY));
+            if let Some(end) = head_end(&head) {
+                need = Some(end + content_length(&head[..end]).min(REFUSED_BODY));
             }
         }
     }
@@ -302,8 +300,14 @@ impl Read for Deadline {
     }
 }
 
-/// How long a client has to send its whole request.
+/// How long a client has to send its request's head, and a refused one's body.
 const REQUEST_TIME: Duration = Duration::from_secs(10);
+
+/// How long a client with the token has to send a body of `len` bytes: five seconds more for each
+/// MiB, so a big request still arrives on a busy computer.
+fn body_time(len: usize) -> Duration {
+    REQUEST_TIME + Duration::from_secs(5) * len.min(MAX_BODY * 2).div_ceil(1 << 20) as u32
+}
 
 /// The most of a refused request's body read before answering (enough for any honest request
 /// to get its answer rather than a reset; a client without the token gets no more).
@@ -403,6 +407,7 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
         return respond(&mut stream, status, "text/plain", why, extra);
     }
     // the body, read whole before any other answer (for the same reason)
+    reader.get_mut().until = Instant::now() + body_time(len);
     let body = if len <= MAX_BODY {
         let mut body = vec![0u8; len];
         if reader.read_exact(&mut body).is_err() {
@@ -552,17 +557,18 @@ pub fn post_in(port: u16, token: &str, body: &str, link: &mut Link) -> Result<(u
     if let Some(v) = &link.version {
         more.push_str(&format!("MCP-Protocol-Version: {v}\r\n"));
     }
+    // (read before connecting: the server's time for the request runs from then on)
+    let wait = answer_wait(&serde_json::from_str(body).unwrap_or(Value::Null)) + Duration::from_secs(30);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| format!("cannot reach AbleCraft on port {port}: {e}"))?;
-    let _ = s.set_read_timeout(Some(answer_wait(&serde_json::from_str(body).unwrap_or(Value::Null)) + Duration::from_secs(30)));
+    let _ = s.set_read_timeout(Some(wait));
     write!(
         s,
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nAuthorization: Bearer {token}\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .map_err(|e| e.to_string())?;
-    let mut resp = String::new();
-    s.read_to_string(&mut resp).map_err(|e| e.to_string())?;
+    let resp = read_answer(&mut s).map_err(|e| e.to_string())?;
     let (head, body) = resp.split_once("\r\n\r\n").unwrap_or((resp.as_str(), ""));
     let status = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
     if status == 200 {
@@ -577,6 +583,38 @@ pub fn post_in(port: u16, token: &str, body: &str, link: &mut Link) -> Result<(u
         }
     }
     Ok((status, body.to_string()))
+}
+
+/// The server's whole answer: up to the end its Content-Length gives, however the connection ends then
+/// (after a big request Windows can reset it, and the answer, all there, was lost).
+fn read_answer(s: &mut impl Read) -> std::io::Result<String> {
+    let mut got: Vec<u8> = vec![];
+    let mut buf = [0u8; 16 * 1024];
+    let mut whole = None;
+    while whole.is_none_or(|n| got.len() < n) {
+        let n = match s.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        got.extend_from_slice(&buf[..n]);
+        if whole.is_none()
+            && let Some(end) = head_end(&got) {
+                whole = Some(end + content_length(&got[..end]));
+            }
+    }
+    String::from_utf8(got).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Where an HTTP head ends - past its empty line - once it is all there.
+fn head_end(b: &[u8]) -> Option<usize> {
+    b.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4)
+}
+
+/// The Content-Length an HTTP head gives (0: none).
+fn content_length(head: &[u8]) -> usize {
+    String::from_utf8_lossy(head).to_ascii_lowercase().lines().find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0)
 }
 
 /// Whether a running AbleCraft has MCP on and answers on its port.
@@ -2686,6 +2724,52 @@ mod tests {
         let said = got[0]["error"]["message"].as_str().unwrap_or_default();
         assert!(said.contains("413") && said.contains("16 MiB") && said.contains("smaller parts"), "{got:?}");
         drop(sv);
+    }
+
+    /// An answer that is all there counts, though the connection is reset after it, as Windows now and
+    /// then does after a big request (#1691); one cut off does not.
+    #[test]
+    fn an_answer_is_whole_when_its_length_is_there() {
+        struct Reset<'a>(std::collections::VecDeque<&'a [u8]>);
+        impl Read for Reset<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let Some(b) = self.0.pop_front() else { return Err(std::io::ErrorKind::ConnectionReset.into()) };
+                buf[..b.len()].copy_from_slice(b);
+                Ok(b.len())
+            }
+        }
+        let text = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbody";
+        for cut in [3, 19, 38, 40] {
+            let (a, b) = text.split_at(cut);
+            assert_eq!(read_answer(&mut Reset([a, b].into())).unwrap().as_bytes(), text, "in two parts, at {cut}");
+            assert!(read_answer(&mut Reset([a].into())).is_err(), "cut off at {cut}");
+        }
+    }
+
+    /// A big request that takes longer than ten seconds to arrive is still answered (#1691).
+    #[test]
+    fn a_big_request_may_arrive_slowly() {
+        let token = new_token();
+        let sv = McpServer::start(0, token.clone(), None).expect("listens");
+        let port = sv.port;
+        let worker = std::thread::spawn(move || {
+            if let Ok(req) = sv.rx.recv_timeout(Duration::from_secs(60)) {
+                let _ = req.reply.send(Some(json!({"jsonrpc": "2.0", "id": 1, "result": {}})));
+            }
+            sv
+        });
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": "y".repeat(3 << 20)}}).to_string();
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        write!(s, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n", body.len()).unwrap();
+        let (first, rest) = body.split_at(body.len() / 2);
+        s.write_all(first.as_bytes()).unwrap();
+        std::thread::sleep(REQUEST_TIME + Duration::from_millis(500));
+        let sent = s.write_all(rest.as_bytes());
+        let mut got = String::new();
+        let read = s.read_to_string(&mut got);
+        assert!(got.starts_with("HTTP/1.1 200"), "{sent:?} {read:?} {got:?}");
+        drop(worker.join().unwrap());
     }
 
     /// Every action is either offered to assistants at a level or held back on purpose: those
