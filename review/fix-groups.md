@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(140).md`](../ISSUES(140).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(151).md`](../ISSUES(151).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 06:38 UTC: every finding of `ISSUES(140).md` in its group.
+As of 2027-01-01 06:45 UTC: every finding of `ISSUES(151).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (5 High, 8 Medium, 6 Low)
+## 2. Release packaging (5 High, 8 Medium, 7 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -33,6 +33,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
 - #1785 (Low): On Linux a changed AbleCraft icon never reaches people who already have an older one
+- #1825 (Low): A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again
 
 ## 46. Imported and collected files (1 High)
 
@@ -127,7 +128,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 
-## 88. Checks that measure or pass on nothing (7 Low)
+## 88. Checks that measure or pass on nothing (14 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
@@ -138,6 +139,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1745 (Low): `a_plug_in_is_found_without_a_scan` calls `reach`, not `create`: it passes with `reach_here(id)?` taken out of `create`, and no test loads one real bundle through `know`
 - #1748 (Low): Each run of the tests leaves empty files in the temp folder for good: 19 single-*.lock on Windows, 16 and some 15 ablecraft-test-*.sock on Linux
 - #1749 (Low): The Sample End test still takes NaN for silence (f32::max over the device's own output), as do some silence checks on the engine's output, though #1652's Fixed line says all such tests were changed
+- #1826 (Low): The stress report still counts devices that were refused as edits made
+- #1827 (Low): The Delay Compensation tests pass when the delayed sound is NaN. `differs` keeps only blocks where `(a - b).abs() > by`, which is false for NaN. Both `the_mixer_moves_with_the_sound_it_holds` and `an_export_moves_its_mixer_with_the_sound` rest on it
+- #1828 (Low): The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours
+- #1829 (Low): `a_delay_turned_while_it_sounds_doesnt_crackle` passes when one channel's sound is broken
+- #1830 (Low): `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound
+- #1831 (Low): `two_notes_on_one_frame_both_end` passes when one of the two notes is never played
+- #1832 (Low): `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half
 
 ## 96. Live Sets, racks and presets come in whole (8 Medium, 2 Low)
 
@@ -177,7 +185,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
 - #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
 - #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
-- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(140).md forbids ('The audio thread never allocates')
+- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(151).md forbids ('The audio thread never allocates')
 
 ## 67. Delay Compensation for keys and cue (4 Medium)
 
@@ -198,12 +206,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1766 (Low): `ablecraft --mcp` still refuses requests that the running app takes since #1691
 - #1820 (Medium): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
 
-## 104. Export from the command line (1 Medium, 1 Low)
+## 104. Export from the command line (1 Medium, 2 Low)
 
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
 - #1747 (Low): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
 - #1782 (Medium): --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed
+- #1824 (Low): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
 
 ## 99. Commands act on what is shown and picked (1 Medium, 2 Low)
 
@@ -219,13 +228,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1746 (Low): Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697)
 
-## 95. Tests that fail by chance or only on GitHub (3 Low)
+## 95. Tests that fail by chance or only on GitHub (4 Low)
 
 **Shared fix:** A test depends on nothing but what it sets itself.
 
 - #1733 (Low): Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice
 - #1734 (Low): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
 - #1735 (Low): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock
+- #1833 (Low): `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy'
 
 ## 69. MIDI clock, metronome and position (2 Medium)
 
@@ -240,7 +250,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1752 (Medium): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
 
-## 90. Copies and stranded comments (4 Low)
+## 90. Copies and stranded comments (5 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
@@ -248,6 +258,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1802 (Low): A few comments and lines no longer match the code and can mislead the next person
 - #1811 (Low): The demo Set's 'Chords' clip has a note outside the Set's own scale
 - #1812 (Low): A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do
+- #1834 (Low): The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is
 
 ## 73. Tool arguments (2 Medium, 1 Low)
 

@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(140).md).
+progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
 
 ### - [ ] 1757. The description of `publish` stands on the wrong function (Low)
 
@@ -38,3 +38,12 @@ progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(
 `src/demo_song3.rs:209`: The Drums track has no volume lane, and its Hats clip plays at full level in bars 88-92. Example: Someone relying on the comment expects the whole mix to fade from bar 88. In fact the hats stay at full level for four bars and then stop, while the pad and keys fade to bar 96.
 
 **Fix:** Correct the comment, or add the fade to the Drums track if the hats were meant to fade.
+
+### - [ ] 1834. The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/golden.rs:6`: Both say only devices moved onto craft-libs were recorded again, and the document says every other run is still the first recording, of 226 runs. Pump, Auto Wah and Stutter Repeat were recorded again in `63dafd986` for click fixes, other fix commits changed the file before that, and it now holds 230 runs. Example: Someone checking whether Pump still sounds as it did before the craft-libs move trusts the recording as the original. Its recorded values changed by up to 0.72 on 2027-01-01, and neither place says so.
+
+**Fix:** Say that fixes re-record devices too, list those with their finding numbers, and correct the count.

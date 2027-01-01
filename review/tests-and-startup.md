@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(140).md).
+progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -117,3 +117,84 @@ result is returned or logged, and buffered log lines can be lost.
 `src/engine.rs:12120`: Example: A sampler giving NaN after its sample end passes the test that it stops.
 
 **Fix:** Use test_util::largest there too.
+
+### - [ ] 1824. An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/main.rs:489`: #1653 replaced `println!` with `say`, but `eprintln!` panics in the same way when stderr is closed; it is used for the usage text here, in `give_report` (line 313), in `fail` (line 500) and in the other messages of `main`. The test `a_closed_pipe_loses_no_report` leaves `eprintln!` out of its count on purpose. Example: `ablecraft --bogus 2>&1 | head -1`: `head` takes the first line and exits, the second `eprintln!` (USAGE) can then hit the closed pipe and panic, and the exit code is 101, not 2. In `give_report`, a report that couldn't be written, with stderr closed, ends in a panic before `plugins::finish(1)` runs.
+
+**Fix:** Write errors with a `say`-like helper that ignores a failed write to stderr, and count `eprintln!` in the test too.
+
+### - [ ] 1826. The stress report still counts devices that were refused as edits made (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/stress.rs:172`: `tally` compares whole Sets, and `Song::device` raises `next_uid` before `put_device` decides, so a refused device leaves the Set 'changed' by its id counter alone. It happens in `edit`'s "add a device" whenever an instrument or a MIDI effect lands on an audio track. #1661 was meant to end such counts, and its test checks only three other edits. Example: The fuzz draws an instrument for an audio track. `put_device` returns an error and the chain stays as it was, but `next_uid` went up by one, so `was != now` holds and the report's "add a device" row goes up by one for an edit that did nothing.
+
+**Fix:** Leave `next_uid` out of the comparison (set both to the same value first), and add a refused device to the test.
+
+### - [ ] 1827. The Delay Compensation tests pass when the delayed sound is NaN. `differs` keeps only blocks where `(a - b).abs() > by`, which is false for NaN. Both `the_mixer_moves_with_the_sound_it_holds` and `an_export_moves_its_mixer_with_the_sound` rest on it (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/wait_tests.rs:125`: Example: A later change makes the held-back path put out NaN whenever a track is at -100 ms. `later` is NaN from some block on, no block is listed as different, and both tests pass with broken sound.
+
+**Fix:** Count a block as different unless every difference is `<= by`, or return every block when a value isn't finite, as `worst_difference` does.
+
+### - [ ] 1828. The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/wait_tests.rs:128`: `differs` drops every lone block when there are 12 or fewer, though its comment allows this only where a lane jumps (a loop's end, a moved playhead). The export test uses it too, and an export has no loop wrap or moved playhead. Example: With something early in the Set, an export gets one silent or clicking 64-frame block at its start or where its tail begins. That is one lone block, so `differs` returns an empty list and `an_export_moves_its_mixer_with_the_sound`, which is meant to cover the export's end and tail, passes.
+
+**Fix:** Pass in the blocks where a jump is expected and forgive only those; for the export, only the one at the lane's step.
+
+### - [ ] 1829. `a_delay_turned_while_it_sounds_doesnt_crackle` passes when one channel's sound is broken (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/effect_tests.rs:895`: `sharp` now divides `bend` by `largest`; for a channel with NaN both are infinite, so the result is NaN, and `f32::max` between the two channels drops it. #1652 was meant to close this gap. Example: Turning Delay on the Chorus makes its right channel NaN while the left stays clean. `sharp(left).max(NaN)` gives the left's value, `turned < still + 0.012` holds, and the test passes.
+
+**Fix:** Assert that `largest(y)` is finite in `sharp`, as `peak` does in `a_moving_comb_does_not_crackle`, or combine the channels with `largest`.
+
+### - [ ] 1830. `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/effect_tests.rs:1280`: It compares near-silence with near-silence, so an instrument that plays nothing on the keys used (60, 64, 72) passes unchecked. `golden.rs` says the Drum Kit and Drum Synth play nothing on C3, and the kit's sample goes to its target pad alone. An instrument that can't be created returns an empty list, which passes as well. Example: The Drum Kit's `reset` stops clearing its waiting hits. In the test the kit has no sample on pads 60, 64 or 72, so `fresh`, `pedalled` and `waiting` are all silent and the test passes.
+
+**Fix:** Play keys that sound (as `bench::profile_notes` and `give_sample` do), assert a level before the reset, and fail when `create` returns None.
+
+### - [ ] 1831. `two_notes_on_one_frame_both_end` passes when one of the two notes is never played (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/held_tests.rs:154`: It checks that every note seen ends and that at least one began, but not that there are two. Example: A later fix for hanging notes drops the second note-on of the same pitch and frame. The instrument hears one note that ends properly, and the test still passes although a note is lost.
+
+**Fix:** Also assert how many notes of pitch 48 were told to the instrument in each case (two, if both are meant to sound).
+
+### - [ ] 1832. `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/panel_tests.rs:327`: In that case `.filter(|_| changed)` sets `app.recovery` to None, so the line can't appear whatever the code does, and the folder named for that case (`autosave_dir()`) is never used. Example: The comparison `s.dir() != autosave_dir()` in src/dialogs.rs:719 is lost or turned into always true. Settings then always says a new Autosaves folder waits for the next start, and the test still passes.
+
+**Fix:** For the unchanged case give the app a store opened on the folder `prefs::autosave_dir()` returns, with that location set to a test folder.
+
+### - [ ] 1833. `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy' (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/main.rs:1606`: It writes the stand-in program and runs it right away, while other tests start processes in parallel; one forked during the write holds the file open for writing until its own exec. This is a rare race that I did not see happen. Example: On a busy CI machine another test starts git or python while `std::fs::write(&program, ..)` has the file open. The check script's `"$B" --mcp` then fails with ETXTBSY, and the case that should pass reports failures.
+
+**Fix:** Have the script started through `sh` instead of executed directly, or try again when the run ends with 'Text file busy'.

@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(140).md).
+progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -262,3 +262,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `src/desktop.rs:168`: `register` says it writes files that are 'missing or out of date', but for the icon it checks only `!icon.exists()`, while the MIME file is compared by content. Example: A release ships a new icon: after the update the app menu still shows the old one until the person deletes ~/.local/share/icons/hicolor/256x256/apps/ablecraft.png.
 
 **Fix:** Compare the icon's bytes with ICON_256, or correct the comment if this is meant.
+
+### - [ ] 1825. A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`build.rs:130`: For a library without a licence, `licences` watches only its Cargo.toml, not its folder, and nothing watches `vendor/` itself for a new loose licence file. Many crates in `vendor/crates` have no licence file now, `accesskit` among them. Example: Someone adds the missing `vendor/crates/accesskit/LICENSE-MIT` and builds again. Cargo.lock and the crate's Cargo.toml are unchanged, so build.rs doesn't run, and `--licences` still lists accesskit under 'Libraries without a licence file of their own', without the text.
+
+**Fix:** Also watch the top folder of each library without a licence, and `vendor/` for loose files without walking all of it (Cargo scans a watched folder in full), or compare a list of names.
