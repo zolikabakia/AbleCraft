@@ -1727,6 +1727,7 @@ impl Plugin for SatLimiter {
     }
     fn reset(&mut self) {
         self.la.iter_mut().for_each(Ring::clear);
+        self.tilt.iter_mut().flatten().for_each(|f| f.reset());
         self.env = 1.0;
         (self.win_at, self.win_len) = (0, 0);
         self.ramp_len = 0;

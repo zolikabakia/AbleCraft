@@ -63,12 +63,14 @@ impl App {
     }
 
     /// Automation Mode: shows every track's automation lane in the timeline.
+    /// (A deleted track's stays noted, for Undo to bring its lane back with it, and counts for nothing until
+    /// then: the button stood on with no lane in sight - #1810.)
     pub fn automation_mode(&self) -> bool {
-        !self.auto_show.is_empty()
+        self.song.all_tracks().any(|t| self.auto_show.contains(&t.uid))
     }
 
     pub fn toggle_automation_mode(&mut self) {
-        if self.auto_show.is_empty() {
+        if !self.automation_mode() {
             let uids: Vec<u64> = self.song.tracks.iter().map(|t| t.uid).collect();
             self.auto_show.extend(uids);
             self.view = View::Arrange;

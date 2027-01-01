@@ -1123,6 +1123,8 @@ pub fn secs_between(song: &Song, a: f64, b: f64) -> f64 {
 thread_local! {
     /// For tests: how often the tempo lane was looked up on this thread (`tempo_at`).
     pub(crate) static TEMPO_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// And how many points `AutoLane::value_at` looked at to find its place.
+    pub(crate) static LANE_POINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The beat reached `secs` seconds after beat `a`: `secs_between` the other way round.
@@ -1185,14 +1187,16 @@ impl AutoLane {
         if beat >= last.beat {
             return last.value;
         }
-        for w in self.points.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            if beat >= a.beat && beat <= b.beat {
-                let span = (b.beat - a.beat).max(1e-9);
-                return a.value + (b.value - a.value) * curved((beat - a.beat) / span, a.curve) as f32;
-            }
-        }
-        last.value
+        // (the first point there or later, halved down to: a long tempo lane, looked at for each piece of
+        // a clip's sound begun in the middle, was gone through from its start every time - #1877)
+        let k = self.points.partition_point(|p| {
+            #[cfg(test)]
+            LANE_POINTS.with(|n| n.set(n.get() + 1));
+            p.beat < beat
+        });
+        let (Some(a), Some(b)) = (k.checked_sub(1).and_then(|k| self.points.get(k)), self.points.get(k)) else { return last.value };
+        let span = (b.beat - a.beat).max(1e-9);
+        a.value + (b.value - a.value) * curved((beat - a.beat) / span, a.curve) as f32
     }
 
     /// The value just after `beat`: where points sit on it (a step), the last one's - `value_at`

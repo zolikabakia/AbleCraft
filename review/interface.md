@@ -129,10 +129,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Name each with what it belongs to, as #1646 did for the others.
 
-### - [ ] 1810. Automation Mode can stay switched on with no automation lane showing (Low)
+### - [x] 1810. Automation Mode can stay switched on with no automation lane showing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 11:58 UTC. `automation_mode` counts only tracks that are in the Set, and the switch goes by it; a deleted track's id stays for Undo.
+- **To verify:** `panel_tests::a_deleted_tracks_lane_keeps_no_automation_mode`
 
 `src/actions.rs:67`: `automation_mode` only asks whether `auto_show` is empty, and deleting a track leaves its id in there. Example: Show the automation lane of one track, then delete that track. The Automation Mode button and the View menu still show it as on although no lane is visible. Pressing A then seems to do nothing, as it only clears the leftover id, and a second press is needed to show the lanes.
 
@@ -149,10 +151,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** End Hot-Swap when its device is grouped, or swap it inside the rack; if the device isn't in a chain, say so and add nothing.
 
-### - [ ] 1818. Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step (Low)
+### - [x] 1818. Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 11:58 UTC. The double-click asks `note_in_step` as Draw Mode does and adds nothing where the step has a note of that pitch. The third place that adds notes by hand, painting in Draw Mode, asked already.
+- **To verify:** `panel_tests::a_double_click_doubles_no_note`
 
 `src/detail.rs:2179`: The new note starts at the step's beginning, wherever in the step the click was, and nothing checks for a note there. #1719 added `note_in_step` for Draw Mode only. Example: With a 1/4 grid, a C3 note 1/16 long starts on beat 1. Double-click the empty part of that step on the C3 row. A 1/4 C3 is added at beat 1 over the short one: two notes of one pitch start together, the note plays doubled, and deleting one leaves the other.
 
@@ -383,10 +387,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Say "Unmap this control" for MIDI mappings.
 
-### - [ ] 1880. With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut (Low)
+### - [x] 1880. With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+- **Fixed:** 2027-01-01 11:58 UTC. A clip that begins where the one before it ends, in the same sound at the same place, takes over that one's place, counted from sample to sample, instead of working it out along the tempo lane (`carry_on`). That holds for a frozen or bounced track's cuts and for any audio clip split by hand.
+- **To verify:** `song_edit_tests::a_frozen_tracks_pan_still_works` (with the tempo moving 80, 170, 100 BPM)
 
 `src/app.rs:9305`: Its test checks seams at a steady tempo only. The piece's place is worked out by `secs_into` (src/engine.rs:8430), where the clip before had added it up block by block. Example: Tempo 80 to 170 BPM over 6 beats, a steady tone through a clip with a Pan envelope from beat 4.3: frozen, the samples differ by up to 0.43 from before from the cut on (the tone's phase is off, under 0.5 ms). With no envelope, so no cut, they are the same.
 

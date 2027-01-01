@@ -75,19 +75,23 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Use the halved size in the overlap count in Loop mode. This changes the level of existing Sets, so decide whether that is wanted.
 
-### - [ ] 1801. Resetting the Saturating Limiter leaves a little of the old sound in its Color filters (Low)
+### - [x] 1801. Resetting the Saturating Limiter leaves a little of the old sound in its Color filters (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 11:58 UTC. `SatLimiter::reset` clears its four Color filters too.
+- **To verify:** `effect_tests::the_limiters_color_begins_afresh`
 
 `src/fx4.rs:1726`: `reset` clears the look-ahead and the envelope, but not the `tilt` low and high shelves. Example: Color turned away from 0 with loud bass playing, then the device is reset while the sound is loud: the first samples afterwards carry the shelves' old state, a faint thump or tick where silence is expected.
 
 **Fix:** Reset the four `tilt` filters there too.
 
-### - [ ] 1885. Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved (Low)
+### - [x] 1885. Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+- **Fixed:** 2027-01-01 11:58 UTC. The Tempo Echo's longest synced time is its line less the 4 ms of Wobble and a few samples (24.495 s), the Grain Delay's its line less the most Spray (25.495 s). The third user of `fits`, Stutter Repeat, goes by its own line's length already.
+- **To verify:** `fx3::tests::long_bars_stay_on_the_beat` (7/4 at 34.5 BPM, 24.35 s, on both)
 
 `src/fx.rs:874`: Example: A Set in 7/4 at 34.5 BPM with Tempo Echo on 2 Bars (24.35 s) played its repeat on time before and now plays it after 12.2 s. Found by reading, not run.
 

@@ -75,7 +75,9 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
 /// What the zones of a font say that craft-sf2 passes over and a Multi Sampler hasn't, in words: a pitch that
 /// follows the keys otherwise than by semitones (scaleTuning), and zones that cut each other off
 /// (exclusiveClass) (#1781). Found in the font's generator lists, of four bytes each: which, and how much.
-fn left_by_the_reader(bytes: &[u8]) -> Vec<&'static str> {
+/// Those are the lists of all its presets, and the words say so where there are `more` than the one loaded
+/// (#1881).
+fn left_by_the_reader(bytes: &[u8], more: bool) -> Vec<String> {
     let word = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
     let size = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
     let (mut scaled, mut exclusive) = (false, false);
@@ -98,12 +100,13 @@ fn left_by_the_reader(bytes: &[u8]) -> Vec<&'static str> {
         }
         at = (at + 8).saturating_add(len).saturating_add(len % 2);
     }
+    let some = if more { "some zones in this file, maybe of another preset," } else { "some of its zones" };
     let mut out = vec![];
     if scaled {
-        out.push("some of its zones don't follow the keys by semitones, as AbleCraft's do");
+        out.push(format!("{some} don't follow the keys by semitones, as AbleCraft's do"));
     }
     if exclusive {
-        out.push("some of its zones cut each other off (an open and a closed hi-hat), which AbleCraft's don't");
+        out.push(format!("{some} cut each other off (an open and a closed hi-hat), which AbleCraft's don't"));
     }
     out
 }
@@ -123,7 +126,7 @@ fn load_up_to(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path, most: usiz
     if font.presets.len() > 1 {
         notes.push(format!("{} has {} presets; its first, {}, was loaded", path.display(), font.presets.len(), dev.preset));
     }
-    notes.extend(left_by_the_reader(bytes).into_iter().map(|what| format!("{}: {what}", path.display())));
+    notes.extend(left_by_the_reader(bytes, font.presets.len() > 1).into_iter().map(|what| format!("{}: {what}", path.display())));
     // each stretch of the pool once, as a 32-bit float WAV at its recorded rate
     let mut written: HashMap<(usize, usize, u32), String> = HashMap::new();
     let mut envelopes = vec![];
@@ -274,10 +277,31 @@ mod tests {
         assert_eq!(said(vec![(56, 100), (57, 0)]), (false, false, 0));
         assert_eq!(said(vec![(56, 0)]), (true, false, 1));
         assert_eq!(said(vec![(57, 3)]), (false, true, 1));
+        // (with more presets than the one loaded, they may be another's: both notices say so - #1881)
+        let sample = || Sample { data: vec![8_000; 400], rate: 44_100, pitch: 60, gens: vec![(43, range(0, 127)), (56, 0), (57, 3)] };
+        let notes = |bytes: &[u8]| {
+            let dir = crate::test_dir::TestDir::new("sf2-1881");
+            let all = load_into(&mut Song::empty(), Path::new("Kit.sf2"), bytes, &dir).unwrap().1;
+            let about = |words: &str| all.iter().filter(|n| n.contains(words)).count();
+            (about("of its zones"), about("some zones in this file, maybe of another preset,"), about("has 2 presets"))
+        };
+        let mut two = craft_sf2::fixture::build(&[sample()], &[], 2);
+        assert_eq!(notes(&two), (2, 0, 0));
+        // (a second preset in the list of them, 38 bytes each: it has the second of the two zones)
+        let find = |b: &[u8], what: &[u8]| b.windows(4).position(|w| w == what).unwrap();
+        let (list, heads) = (find(&two, b"pdta"), find(&two, b"phdr"));
+        let mut head = two[heads + 8..heads + 46].to_vec();
+        (head[20], head[24]) = (6, 1);
+        for size in [4, list - 4, heads + 4] {
+            let now = u32::from_le_bytes(two[size..size + 4].try_into().unwrap()) + 38;
+            two[size..size + 4].copy_from_slice(&now.to_le_bytes());
+        }
+        two.splice(heads + 46..heads + 46, head);
+        assert_eq!(notes(&two), (0, 2, 1));
         // (a file cut anywhere is no trouble)
         let bytes = craft_sf2::fixture::build(&[Sample { data: vec![8_000; 40], rate: 44_100, pitch: 60, gens: vec![(56, 0)] }], &[], 1);
         for n in 0..bytes.len() {
-            left_by_the_reader(&bytes[..n]);
+            left_by_the_reader(&bytes[..n], false);
         }
     }
 

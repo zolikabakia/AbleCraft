@@ -509,3 +509,85 @@ fn a_long_pitch_envelope_is_walked_once() {
     let (got, want) = (tape_at(&c, &own, 4_000.0, 4_000.0, None, &along), 2_000.0);
     assert!(got / want > 1.1 && got / want < 1.5, "{}", got / want);
 }
+
+/// A note held over a cut sounds on after it on each pass of a loop, also where the wrap is to a slower
+/// tempo: the first pass's notes ended a hair past the loop's end, which at the new tempo was frames, and
+/// the next piece's was taken for one still sounding and left out (#1876).
+#[test]
+fn a_note_across_a_cut_sounds_on_where_the_loop_slows_down() {
+    std::thread::scope(|scope| {
+        for part in 0..4usize {
+            scope.spawn(move || {
+                for k in 0..40usize {
+                    let cut = 0.25 + ((part * 40 + k) as f64 * 0.618_034).fract() * 3.4;
+                    // (the loop from the note's start, or from inside it: brought in by Chase there)
+                    let start = if part % 2 == 1 { cut * 0.5 } else { 0.0 };
+                    let (from, to) = [(60.0, 180.0), (180.0, 60.0), (90.0, 300.0), (120.0, 120.0)][k % 4];
+                    let mut s = set();
+                    let (l, r) = ArrClip::new(0.0, 8.0, clip(&[(60, 0.0, 8.0)], 8.0)).split(cut);
+                    s.tracks[0].arrangement = vec![l, r];
+                    let p = |beat: f64, bpm: f64| AutoPoint { beat, value: crate::model::tempo_to_norm(bpm), curve: 0.0 };
+                    s.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![p(start, from), p(4.0, to)], unlinked: 0.0 }];
+                    (s.loop_on, s.loop_start, s.loop_len) = (true, start, 4.0 - start);
+                    let mut rt = Rt::new_offline(&s, SR);
+                    let log = clerk(&mut rt.tracks.get_mut(&s.tracks[0].uid).unwrap().devs);
+                    rt.play();
+                    let (mut pass, mut last) = (0, 0.0);
+                    while pass < 3 {
+                        rt.render(64);
+                        pass += usize::from(rt.beat < last);
+                        last = rt.beat;
+                        // (away from the cut and the wrap by more than a block's worth)
+                        if [0.0, start, cut, 4.0].iter().any(|b| (b - last).abs() < 0.03) {
+                            continue;
+                        }
+                        let on = sounded(&log, 0.0).iter().filter(|n| n.2.is_infinite()).count();
+                        assert_eq!(on, 1, "{from} to {to} BPM, cut at {cut}, looped from {start}, pass {pass}, beat {last}");
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// A lane's value is found by halving, and is the one found going through it from its start - on a point,
+/// on a step of two, at its ends. A clip begun far into long tempo and Transposition lanes looks at a
+/// fraction of the points it did (#1877).
+#[test]
+fn a_long_tempo_lane_isnt_gone_through_for_each_piece() {
+    let searched = |l: &AutoLane, beat: f64| {
+        let (first, last) = (l.points[0], l.points[l.points.len() - 1]);
+        if beat <= first.beat {
+            return first.value;
+        }
+        if beat >= last.beat {
+            return last.value;
+        }
+        let w = l.points.windows(2).find(|w| beat >= w[0].beat && beat <= w[1].beat).unwrap();
+        w[0].value + (w[1].value - w[0].value) * crate::model::curved((beat - w[0].beat) / (w[1].beat - w[0].beat).max(1e-9), w[0].curve) as f32
+    };
+    let lane = |target, n: usize, by: f64| AutoLane {
+        target,
+        // (every seventh stands on the one before it: a step)
+        points: (0..n).map(|k| AutoPoint { beat: (k - usize::from(k % 7 == 6)) as f64 * by, value: 0.3 + 0.1 * (k * 7 % 13) as f32 / 13.0, curve: if k % 5 == 0 { 0.5 } else { 0.0 } }).collect(),
+        unlinked: 0.0,
+    };
+    for n in [1, 2, 3, 20, 1_000] {
+        let l = lane(AutoTarget::Volume, n, 0.5);
+        for q in -4..(n as i32 * 8 + 8) {
+            let beat = q as f64 / 16.0;
+            assert_eq!(l.value_at(beat), searched(&l, beat), "{n} points, beat {beat}");
+        }
+    }
+    let mut s = Song::empty();
+    s.master.auto = vec![lane(AutoTarget::Tempo, 1_000, 0.4)];
+    let mut c = Clip::midi("a", [0, 0, 0], 400.0);
+    let bend = lane(AutoTarget::Transpose, 1_000, 0.4);
+    c.envelopes = vec![bend.clone()];
+    let along = Along { song: &s, frame: 0, last: Default::default() };
+    crate::model::LANE_POINTS.with(|n| n.set(0));
+    crate::model::TEMPO_LOOKUPS.with(|n| n.set(0));
+    let got = tape_at(&c, &bend, 399.0, 399.0, Some(399.0), &along);
+    let (looked, asked) = (crate::model::LANE_POINTS.with(|n| n.get()), crate::model::TEMPO_LOOKUPS.with(|n| n.get()));
+    assert!(got > 0.0 && asked > 1_000 && looked < asked * 12, "{looked} points for {asked} places on the lane");
+}

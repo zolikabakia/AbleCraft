@@ -113,7 +113,8 @@ pub fn in_mix(song: &Song, part: Option<(f64, f64)>) -> Song {
 }
 
 /// The tracks and returns of `song` whose sound goes nowhere: muted, and no other track takes it in as a
-/// sidechain or an input; and those inside a muted group, with no sends of their own.
+/// sidechain or an input; those inside a muted group, with no sends of their own; and those another
+/// one's Solo turns off, that send to no soloed return (#1747).
 fn silent_tracks(song: &Song) -> Vec<u64> {
     use crate::model::{AudioSrc, AutoTarget};
     let plan = crate::model::routing_plan(song);
@@ -132,14 +133,21 @@ fn silent_tracks(song: &Song) -> Vec<u64> {
             _ => None,
         });
     }
-    let sends = |t: &Track| {
-        let on = |lanes: &[crate::model::AutoLane]| lanes.iter().any(|l| matches!(l.target, AutoTarget::Send(_)));
-        t.sends.iter().any(|s| *s > 0.0) || on(&t.auto) || t.arrangement.iter().any(|a| on(&a.clip.envelopes))
+    let sends = |t: &Track, to: &dyn Fn(usize) -> bool| {
+        let on = |lanes: &[crate::model::AutoLane]| lanes.iter().any(|l| matches!(l.target, AutoTarget::Send(k) if to(k)));
+        t.sends.iter().enumerate().any(|(k, s)| *s > 0.0 && to(k)) || on(&t.auto) || t.arrangement.iter().any(|a| on(&a.clip.envelopes))
     };
     let mut out: Vec<u64> = song.tracks.iter().chain(&song.returns).filter(|t| t.mute && !used.contains(&t.uid)).map(|t| t.uid).collect();
+    // (a soloed return hears the sends of the tracks turned off too)
+    let (heard, rets) = song.solo_heard();
+    let picked = song.returns.iter().any(|r| r.solo);
+    let to_soloed = |k: usize| picked && rets.get(k) == Some(&true);
+    let off = song.tracks.iter().zip(&heard).chain(song.returns.iter().zip(&rets)).filter(|(t, heard)| !**heard && !out.contains(&t.uid) && !used.contains(&t.uid) && !sends(t, &to_soloed));
+    let off: Vec<u64> = off.map(|(t, _)| t.uid).collect();
+    out.extend(off);
     // (groups inside groups: until no more are found)
     loop {
-        let more: Vec<u64> = song.tracks.iter().enumerate().filter(|(i, t)| t.group.is_some() && !out.contains(&t.uid) && !used.contains(&t.uid) && !sends(t) && plan.audio_to[*i].is_some_and(|g| out.contains(&song.tracks[g].uid))).map(|(_, t)| t.uid).collect();
+        let more: Vec<u64> = song.tracks.iter().enumerate().filter(|(i, t)| t.group.is_some() && !out.contains(&t.uid) && !used.contains(&t.uid) && !sends(t, &|_| true) && plan.audio_to[*i].is_some_and(|g| out.contains(&song.tracks[g].uid))).map(|(_, t)| t.uid).collect();
         if more.is_empty() {
             return out;
         }

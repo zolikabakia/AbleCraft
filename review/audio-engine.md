@@ -90,28 +90,34 @@ count a busy lock as an input underrun.
 
 **Fix:** For a loop wrap, begin the take before the loop's start by that much, or begin it at the loop's end as a pass of its own; else say it in the docs.
 
-### - [ ] 1876. A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start (Low)
+### - [x] 1876. A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+- **Fixed:** 2027-01-01 11:58 UTC. In the Arrangement a note's end is counted from where the block really begins, the hair past the loop's start the wrap leaves (`play_part`, `emit_notes`), and so is that of a note Chase brings in (`chase_notes`). Looked at the session clips' notes too: they don't wrap by blocks, nothing to change.
+- **To verify:** `held_tests::a_note_across_a_cut_sounds_on_where_the_loop_slows_down` (160 cuts, three passes, tempos rising, falling and steady, loops from the note's start and from inside it)
 
 `src/engine.rs:5027`: In the first block after the wrap, chased notes are timed from `e0` (the loop's start) but `tr.held[i].1 -= span` counts from `a0`, a hair later, so they end that hair late; at a much slower tempo the hair is more than the 2.5 frames `chase_notes` allows. Example: A note over beats 0-8, split at beat 1, loop 0-4, tempo lane from 60 up to 180 BPM: 171 of 2,560 rounds tried at random cuts were silent after the cut. None were at one tempo, on a slope from about 110 to 130, or with a step from 90 to 140.
 
 **Fix:** Take the `a0 - e0` of that block off the held notes too.
 
-### - [ ] 1877. `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751 (Low)
+### - [x] 1877. `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+- **Fixed:** 2027-01-01 11:58 UTC. `AutoLane::value_at` finds its place by halving instead of from the first point on; every reader of a lane has it (tempo, Transposition, mixer and device lanes, clip envelopes). The values are the same, steps of two points on one beat included.
+- **To verify:** `held_tests::a_long_tempo_lane_isnt_gone_through_for_each_piece`
 
 `src/engine.rs:8296`: Example: Measured in the test build: 1,000 tempo points and 1,000 Transposition points take 0.69 ms at 64 beats (0.37 ms before) and 3.1 ms at 400 beats (0.53 ms before), where a 64-frame block has 1.3 ms. With few tempo points it is faster than before.
 
 **Fix:** Walk the tempo lane's points along with the envelope's.
 
-### - [ ] 1878. Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost (Low)
+### - [x] 1878. Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+- **Fixed:** 2027-01-01 11:58 UTC. Each modulated control's movement is kept apart for the modulators before the device and those after it; what the ones after moved in the block before is added to the ones before, in `modulate` (every device on the track, in a rack or not: with a modulator on each side only the one before was heard there too) and in `process_rack` (under a macro).
+- **To verify:** `interface_tests::modulators_on_both_sides_of_a_rack_add_up`, `interface_tests::a_modulator_moves_what_a_macro_has`
 
 `src/engine.rs:8032`: Example: An LFO before a rack and an envelope follower after it are both mapped to a filter's Frequency that Macro 1 has too: only the LFO is heard.
 

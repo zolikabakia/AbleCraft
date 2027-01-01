@@ -2177,7 +2177,8 @@ impl App {
                 // the scale only tints rows: a note goes exactly where it is placed
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let start = (x2b(pp.x) / g).floor() * g;
-                if start >= 0.0 {
+                // (none on top of one of that pitch in the step: it played doubled - #1818)
+                if start >= 0.0 && !note_in_step(&clip.notes, pitch, start, g, None) {
                     clip.notes.push(Note { pitch, start, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                     self.sel.set_notes(vec![clip.notes.len() - 1]);
                     changed = true;

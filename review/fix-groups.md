@@ -179,14 +179,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
 - #1737 (Medium - fixed, not yet verified): Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before
-- #1876 (Low): A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start
+- #1876 (Low - fixed, not yet verified): A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start
 
 ## 71. Per-block work and modulation (2 Low)
 
 **Shared fix:** No allocation per block.
 
-- #1877 (Low): `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751
-- #1878 (Low): Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost
+- #1877 (Low - fixed, not yet verified): `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751
+- #1878 (Low - fixed, not yet verified): Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost
 
 ## 74. Network Sync and assistant connection (1 Medium, 1 Low)
 
@@ -199,7 +199,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
-- #1747 (Low): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
+- #1747 (Low - fixed, not yet verified): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
 - #1824 (Low): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
 
 ## 99. Commands act on what is shown and picked (1 Medium, 3 Low)
@@ -207,7 +207,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1731 (Low): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
-- #1810 (Low): Automation Mode can stay switched on with no automation lane showing
+- #1810 (Low - fixed, not yet verified): Automation Mode can stay switched on with no automation lane showing
 - #1817 (Medium - fixed, not yet verified): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
 - #1850 (Low): Edit > Solo Track is greyed while a return track is selected, although the command works there
 
@@ -272,14 +272,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Read the opcodes as the format says.
 
 - #1879 (Low - fixed, not yet verified): Brought in by #1779's fix: an SFZ file with very many #define or #include on ONE line takes time that grows with the square of its length, and holds the window up
-- #1881 (Low): The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded
+- #1881 (Low - fixed, not yet verified): The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded
 
 ## 82. Voices, tails and state in devices (1 Medium, 1 Low)
 
 **Shared fix:** Release and level followers behave as their settings say.
 
 - #1792 (Medium - fixed, not yet verified): With every voice in use, a new note cuts the oldest one off dead, which can click
-- #1801 (Low): Resetting the Saturating Limiter leaves a little of the old sound in its Color filters
+- #1801 (Low - fixed, not yet verified): Resetting the Saturating Limiter leaves a little of the old sound in its Color filters
 
 ## 81. Filters, gain and tuning in devices (1 Medium, 1 Low)
 
@@ -298,13 +298,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
-- #1885 (Low): Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved
+- #1885 (Low - fixed, not yet verified): Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved
 
 ## 85. Note, envelope and marker editing (1 Medium, 3 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
-- #1818 (Low): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
+- #1818 (Low - fixed, not yet verified): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1819 (Medium - fixed, not yet verified): Dragging a note's left edge earlier can run it over the note before it on the same pitch
 - #1843 (Low): Invert can leave two notes stacked on the same pitch and start
 - #1844 (Low): Dragging Length down on a very short loop makes the loop longer
@@ -330,7 +330,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1880 (Low): With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut
+- #1880 (Low - fixed, not yet verified): With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut
 
 ## 92. Clips and views drawn (2 Medium, 1 Low)
 

@@ -391,6 +391,54 @@ fn a_modulator_moves_what_a_macro_has() {
     }
 }
 
+/// Two modulators on one control of a device in a rack, one before the rack and one after it, both move it,
+/// with a macro on it or none: only the one before was heard (#1878). One standing after the rack moves it
+/// a block later, no more.
+#[test]
+fn modulators_on_both_sides_of_a_rack_add_up() {
+    use crate::model::{Chain, MacroMap};
+    // (where the rack stands among the two)
+    let play = |rack_at: usize, by_macro: bool, both: bool| {
+        let mut app = app();
+        let mut gain = app.song.device("stereo_utility").unwrap();
+        let k = gain.info().unwrap().params.iter().position(|p| p.id.contains("gain")).unwrap();
+        let pi = gain.info().unwrap().params[k].clone();
+        gain.set(pi.id, pi.from_normalized(if by_macro { 0.9 } else { 0.5 }));
+        let uid = gain.uid;
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![Chain { name: "One".into(), devices: vec![gain], ..Default::default() }];
+        rack.set("macro1", 127.0);
+        if by_macro {
+            rack.macro_maps = vec![MacroMap { mac: 0, chain: 0, dev: 0, param: k, lo: 0.3, hi: 0.5 }];
+        }
+        let lfo = |app: &mut App, rate: f32, depth: f32| {
+            let mut l = app.song.device("mod_lfo").unwrap();
+            l.set("rate", rate);
+            l.set("depth", depth);
+            l.toggle_mod_target((uid, k as u8));
+            l
+        };
+        let mut devices = vec![lfo(&mut app, 2.0, 6.0)];
+        if both {
+            devices.push(lfo(&mut app, 0.7, 9.0));
+        }
+        devices.insert(rack_at, rack);
+        app.song.tracks[1].devices = devices;
+        app.song.fix();
+        crate::engine::render_track(&app.song, 1, 48_000).unwrap().0
+    };
+    let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).skip(2_000).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    let want = play(2, false, true);
+    let high = want.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    assert!(apart(&want, &play(1, false, false)) > 0.15 * high, "the second one is heard");
+    for by_macro in [false, true] {
+        for rack_at in [0, 1, 2] {
+            let off = apart(&want, &play(rack_at, by_macro, true));
+            assert!(off < 0.04 * high, "the rack at {rack_at}, a macro: {by_macro}: {off} of {high}");
+        }
+    }
+}
+
 /// A file in two of the added folders - one inside the other - is in Samples and Drums once, so the Down
 /// arrow goes past it (#1835), and two of a name say where each is (#1839).
 #[test]

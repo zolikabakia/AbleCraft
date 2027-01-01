@@ -1814,6 +1814,29 @@ mod cli_tests {
         check(&s, true, "in a muted group");
         s.tracks[0].sends = vec![0.5];
         check(&s, false, "in a muted group, sent to a return");
+        // another one soloed, or a return; its send to one that is, and one that listens to it; Solo as Cue
+        // (#1747)
+        let mut s = base();
+        s.tracks[0].arrangement = vec![clip()];
+        s.tracks[1].solo = true;
+        check(&s, true, "another track soloed");
+        s.tracks[0].sends = vec![0.5];
+        check(&s, true, "another track soloed, sent to a return that isn't");
+        s.cue_mode = true;
+        check(&s, false, "Solo as Cue");
+        s.cue_mode = false;
+        s.tracks[0].solo = true;
+        check(&s, false, "both soloed");
+        (s.tracks[0].solo, s.tracks[1].solo) = (false, false);
+        s.returns = vec![model::Track { uid: 99_000, solo: true, ..s.master.clone() }];
+        check(&s, false, "sent to the soloed return");
+        s.tracks[0].sends = vec![0.0];
+        check(&s, true, "a return soloed it sends nothing to");
+        s.returns.clear();
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(s.tracks[0].uid);
+        (s.tracks[1].devices, s.tracks[1].solo) = (vec![comp], true);
+        check(&s, false, "the soloed one's sidechain");
         // a rack's chain, a drum pad
         let mut s = base();
         let t = s.add_track(model::TrackKind::Midi, 0);

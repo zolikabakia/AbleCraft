@@ -627,8 +627,13 @@ fn a_frozen_tracks_pan_still_works() {
     }
     // (no clip with an envelope: one clip, as before; and where there is one the sound runs on through the
     // cuts as through one clip)
-    let render = |envelope: bool| {
+    // (under a steady tempo, and where it moves - #1880)
+    let render = |envelope: bool, ramp: bool| {
         let mut app = app();
+        if ramp {
+            let n = crate::model::tempo_to_norm;
+            app.song.master.auto = vec![lane(AutoTarget::Tempo, &[(0.0, n(80.0)), (6.0, n(170.0)), (9.0, n(100.0))])];
+        }
         app.path = Some(dir.join("Set.ablecraft"));
         let mut c = clip("tone", 12.0, true);
         c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![(0..288_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()])));
@@ -655,9 +660,11 @@ fn a_frozen_tracks_pan_still_works() {
         }
         out
     };
-    let (one, cut) = (render(false), render(true));
-    let off = one.iter().zip(&cut).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
-    assert!(off < 2e-3, "{off}");
+    for ramp in [false, true] {
+        let (one, cut) = (render(false, ramp), render(true, ramp));
+        let off = one.iter().zip(&cut).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(off < 2e-3, "the tempo moving {ramp}: {off}");
+    }
 }
 
 /// Slices of a Repitch clip are tuned as the clip is heard: by the tempo it plays at - a marker's

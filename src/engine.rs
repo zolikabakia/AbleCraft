@@ -1106,11 +1106,10 @@ pub struct TrackRt {
     /// the track's volume (dB) and pan as a modulator moves them this block
     mod_vol: Option<f32>,
     mod_pan: Option<f32>,
-    /// The device controls modulated this block: (device, control, its value in force, what the
-    /// modulators add), normalized
-    mods: Vec<(u64, u8, f32, f32)>,
+    /// The device controls modulated this block, normalized
+    mods: Vec<Moved>,
     /// `mods` of the block before
-    mods_before: Vec<(u64, u8, f32, f32)>,
+    mods_before: Vec<Moved>,
     /// notes this track has sent to an external MIDI port that are still sounding there
     /// (port, channel, pitch, and how long they waited: `Out::to`)
     ext_on: Vec<(usize, u8, u8, usize)>,
@@ -1906,8 +1905,8 @@ pub struct Rt {
     /// sets it, so tests running side by side can't change each other's count (#83).
     pub(crate) threads_here: usize,
     /// While something is soloed, which tracks' own outputs and which returns play
-    /// (`Song::solo_heard`, worked out at each sync, not in the callback); None with nothing
-    /// soloed (#756, #757).
+    /// (`Song::solo_heard`, worked out at each sync, not in the callback; no returns listed: none is
+    /// soloed); None with nothing soloed (#756, #757).
     solo: Arc<Option<(Vec<bool>, Vec<bool>)>>,
     /// Blocks this engine shared out over more than one thread.
     pub(crate) blocks_shared: usize,
@@ -3109,15 +3108,21 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
         // (inside the track's racks too: put in one, a device was no longer moved - #1615)
         let Some(td) = t.device_deep(tuid) else { continue };
         let Some(pi) = td.info().and_then(|i| i.params.get(tp as usize)) else { continue };
+        let after = find_dev_mut(&mut tr.devs[..=di], tuid).is_some();
         if let Some(dr) = find_dev_mut(&mut tr.devs, tuid) {
             // around the control's value in force: its automation this block, else its setting;
             // modulators on one control add up (#1069: each started from the setting, so a drawn
             // sweep wasn't heard and only the last modulator counted)
+            // (one after the device moves it for the next block: the first one before it left that out,
+            // and only the ones before were heard - #1878)
             let k = tr.mods.iter().position(|x| x.0 == tuid && x.1 == tp);
+            let (early, late) = if after { (0.0, m) } else { (m, 0.0) };
+            let waiting = if after { 0.0 } else { moved_after(&tr.mods_before, tuid, tp as usize) };
             let (base, sum) = match k {
                 Some(k) => {
-                    tr.mods[k].3 += m;
-                    (tr.mods[k].2, tr.mods[k].3)
+                    let x = &mut tr.mods[k];
+                    (x.3, x.4) = (x.3 + early, x.4 + late);
+                    (x.2, x.3 + x.4 + waiting)
                 }
                 None => {
                     let drawn = dr.automated.get(tp as usize / 64).is_some_and(|w| w >> (tp % 64) & 1 == 1);
@@ -3125,9 +3130,9 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
                     let base = pi.to_normalized(now.unwrap_or(pi.default));
                     // (within the room made for it: no memory is asked for here)
                     if tr.mods.len() < tr.mods.capacity() {
-                        tr.mods.push((tuid, tp, base, m));
+                        tr.mods.push((tuid, tp, base, early, late));
                     }
-                    (base, m)
+                    (base, m + waiting)
                 }
             };
             let v = pi.from_normalized((base + sum).clamp(0.0, 1.0));
@@ -3277,6 +3282,15 @@ fn drive(devs: &mut [DevRt], set: &[Device], ringing: bool, lanes: [Option<(&[Au
             }
         }
     });
+}
+
+/// What a track's modulators moved in a block: a device's control (its id, the control's number), the
+/// value it is moved around, and how far those before the device and those after it moved it.
+type Moved = (u64, u8, f32, f32, f32);
+
+/// How far the modulators after device `uid` moved its control `param` in the block `before`.
+fn moved_after(before: &[Moved], uid: u64, param: usize) -> f32 {
+    before.iter().find(|x| x.0 == uid && x.1 as usize == param).map_or(0.0, |x| x.4)
 }
 
 /// The device `uid` among `ds`, or in their racks' chains and kits' returns at any depth.
@@ -3742,7 +3756,12 @@ impl Rt {
             self.sc_bus.retain(|k, _| bp.sc_wanted.contains(k));
         }
         // who plays while something is soloed (#756, #757)
-        let (heard, rets) = song.solo_heard();
+        // (no list of returns with none soloed: told by all of them being heard, a Set's only return soloed
+        // counted as none, and was fed nothing)
+        let (heard, mut rets) = song.solo_heard();
+        if !song.returns.iter().any(|r| r.solo) {
+            rets.clear();
+        }
         self.solo = Arc::new((heard.iter().chain(rets.iter()).any(|h| !h)).then_some((heard, rets)));
         // (the sidechain keys' waits with the devices as they stand now: the same waits in
         // another order leave Delay Compensation's key as it was - #1057)
@@ -5973,7 +5992,7 @@ impl<'a> SoloOut<'a> {
             None => SoloOut::default(),
             Some((tracks, rets)) => {
                 let heard = if ret { rets.get(k) } else { tracks.get(k) };
-                SoloOut { off: !heard.copied().unwrap_or(true), rets: if rets.iter().all(|h| *h) { &[] } else { rets } }
+                SoloOut { off: !heard.copied().unwrap_or(true), rets }
             }
         }
     }
@@ -6217,6 +6236,10 @@ fn note_now(nt: &crate::model::Note, g: f64) -> Option<u8> {
 /// What track `t` plays over `p`: its session clip, or the arrangement.
 fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
     let &Place { c0, c1, a0, a1, e0, a_lim, bpf, n, chase } = p;
+    // (after a loop's wrap the block begins a hair past the loop's start, and its notes with it: they
+    // ended that hair late, and where the tempo drops there it was frames enough for a note across a
+    // cut to count as still sounding, and the next piece's was left out - #1876)
+    let late = a0 - e0;
     if let Some(ps) = tr.playing {
         if let Some(Some(clip)) = t.slots.get(ps.slot) {
             let end = clip_stops_at(clip, ps.started_at);
@@ -6229,7 +6252,7 @@ fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
             } else if t.kind == TrackKind::Audio {
                 mix_audio(clip, ps.origin, from, end, c0, bpf, n, (along, false), &mut tr.aud, &mut tr.buf);
             } else {
-                emit_notes(clip, ps.origin, from, end, c0, c1, bpf, n, clip.launch_velocity, &mut tr.events, &mut tr.held);
+                emit_notes(clip, ps.origin, from, end, (c0, 0.0), c1, bpf, n, clip.launch_velocity, &mut tr.events, &mut tr.held);
             }
         }
     } else if !tr.arr_off {
@@ -6241,11 +6264,14 @@ fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
             }
             let origin = s - ac.offset;
             if t.kind == TrackKind::Audio {
+                if s > a0 - bpf {
+                    carry_on(&t.arrangement, ac, along.frame, &mut tr.aud);
+                }
                 mix_audio_faded(&ac.clip, origin, s, e, a0, bpf, n, (along, true), ac.fades(), &mut tr.aud, &mut tr.buf);
             } else {
                 if chase {
                     // (up to where `emit_notes` starts)
-                    chase_notes(&ac.clip, origin, (s, f64::NEG_INFINITY), e, (e0, 0), bpf, &mut tr.events, &mut tr.held);
+                    chase_notes(&ac.clip, origin, (s, f64::NEG_INFINITY), e, (e0, 0, late), bpf, &mut tr.events, &mut tr.held);
                 }
                 // (a piece cut out of a clip: what sounded across the cut goes on in it - #1607)
                 // (on the frame the piece before ends its notes on: a hair's breadth short of a whole
@@ -6253,9 +6279,9 @@ fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
                 // was cut from left out stays out - #1737)
                 if ac.chase && s >= e0 && s < a_lim && !(chase && s == e0) {
                     let at = (((s - e0) / bpf + 1e-6) as usize).min(n - 1);
-                    chase_notes(&ac.clip, origin, (s, origin + ac.chase_from), e, (s, at), bpf, &mut tr.events, &mut tr.held);
+                    chase_notes(&ac.clip, origin, (s, origin + ac.chase_from), e, (s, at, late), bpf, &mut tr.events, &mut tr.held);
                 }
-                emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, 0, &mut tr.events, &mut tr.held);
+                emit_notes(&ac.clip, origin, s, e, (e0, late), a_lim, bpf, n, 0, &mut tr.events, &mut tr.held);
             }
         }
     }
@@ -6278,10 +6304,10 @@ fn end_held(held: &mut Vec<(u8, f64, u32)>, ev: &mut Vec<Ev>, at: usize, bpf: f6
     });
 }
 
-/// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held. `by`:
-/// the clip's launch Velocity.
+/// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held. `late`:
+/// how far into that the block begins (`Place::e0`). `by`: the clip's launch Velocity.
 #[allow(clippy::too_many_arguments)]
-fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64, bpf: f64, n: usize, by: i16, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
+fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, (t0, late): (f64, f64), t1: f64, bpf: f64, n: usize, by: i16, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
     // a clip that doesn't loop plays up to its End marker
     let l = if clip.looping { clip.length.max(0.0625) } else { crate::model::clip_end(clip) };
     // the first pass runs from the start marker to the loop end (or the clip's end)
@@ -6320,7 +6346,7 @@ fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64
                 if held.len() < 1024 {
                     let id = clip_note_id(clip.id, ni);
                     ev.push(Ev { offset, on: true, pitch: nt.pitch, vel: launched_vel(vel, by), id });
-                    held.push((nt.pitch, (off_g - t0).max((offset + 1) as f64 * bpf), id));
+                    held.push((nt.pitch, (off_g - t0 - late).max((offset + 1) as f64 * bpf), id));
                 }
             }
         }
@@ -8007,7 +8033,7 @@ fn silence_stopped(devs: &mut [DevRt], here: bool) {
 struct NoteCtx<'a> {
     held: &'a [(u8, u32)],
     /// What the track's modulators move this block, and moved the block before (`TrackRt::mods`).
-    mods: [&'a [(u64, u8, f32, f32)]; 2],
+    mods: [&'a [Moved]; 2],
     expr: &'a [NoteExpr],
     /// The sidechain keys of this block (by source track), for effects in the rack's chains.
     sc_bus: &'a HashMap<u64, Vec<Vec<f32>>>,
@@ -8045,8 +8071,10 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         let Some(pi) = info.params.get(m.param) else { continue };
         let t = macros.get(m.mac as usize).copied().unwrap_or(0.0) / 127.0;
         // (a modulator mapped to the same control moves it around where the macro has it: the macro's value
-        // was written over it each block - #1754. One after the rack moved it in the block before)
-        let moved = notes.mods.iter().find_map(|l| l.iter().find(|x| x.0 == dv.uid && x.1 as usize == m.param)).map_or(0.0, |x| x.3);
+        // was written over it each block - #1754. Those after the rack moved it in the block before, and
+        // add to those before it - #1878)
+        let [now, before] = notes.mods;
+        let moved = now.iter().find(|x| x.0 == dv.uid && x.1 as usize == m.param).map_or(0.0, |x| x.3) + moved_after(before, dv.uid, m.param);
         let v = pi.from_normalized(((m.lo + (m.hi - m.lo) * t).clamp(0.0, 1.0) + moved).clamp(0.0, 1.0));
         dv.plugin.set_param(pi.id, v);
         if let Some(c) = dv.cache.get_mut(m.param) {
@@ -8199,9 +8227,9 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
 
 /// Chase MIDI Notes: the notes of `clip` that started before `t0` and still sound at `t0`
 /// start there (at the block's frame `at`) and end where they would have ended. The clip is heard from
-/// `reg_s` to `reg_e`; notes begun before `begun` are left out.
+/// `reg_s` to `reg_e`; notes begun before `begun` are left out. `late`: as for `emit_notes`.
 #[allow(clippy::too_many_arguments)]
-fn chase_notes(clip: &Clip, origin: f64, (reg_s, begun): (f64, f64), reg_e: f64, (t0, at): (f64, usize), bpf: f64, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
+fn chase_notes(clip: &Clip, origin: f64, (reg_s, begun): (f64, f64), reg_e: f64, (t0, at, late): (f64, usize, f64), bpf: f64, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
     if t0 < reg_s || t0 >= reg_e {
         return;
     }
@@ -8231,7 +8259,7 @@ fn chase_notes(clip: &Clip, origin: f64, (reg_s, begun): (f64, f64), reg_e: f64,
                 let id = clip_note_id(clip.id, ni);
                 end_held(held, ev, at, bpf, |h| h.0 == nt.pitch);
                 ev.push(Ev { offset: at, on: true, pitch: nt.pitch, vel, id });
-                held.push((nt.pitch, from + (off_g - t0).max(bpf), id));
+                held.push((nt.pitch, from + (off_g - t0 - late).max(bpf), id));
             }
     }
 }
@@ -8451,6 +8479,47 @@ fn secs_into(clip: &Clip, el: f64, local: f64, t: f64, along: &Along) -> f64 {
         Some(bpm) => from * 60.0 / bpm.max(1.0) + along.secs(began, t),
         None => local * 60.0 / along.song.tempo.max(1.0),
     }
+}
+
+/// A clip `ac` that begins where the one before it ends, in the same sound at the same place - the other
+/// half of a split clip, a render cut for an envelope - takes over that one's place in it, as it was
+/// counted from sample to sample. Worked out along the tempo lane (`secs_into`), it was up to half a
+/// millisecond off on a tempo ramp: a click in a sound that runs through the cut (#1880). `frame`: this
+/// block's first.
+fn carry_on(arr: &[ArrClip], ac: &ArrClip, frame: u64, aud: &mut Vec<AudPos>) {
+    let origin = ac.start - ac.offset;
+    let own = aud.iter().position(|p| p.clip == ac.clip.id && p.origin == origin);
+    if own.is_some_and(|k| aud[k].frame == frame) {
+        return;
+    }
+    let before = |b: &&ArrClip| b.clip.id != ac.clip.id && (b.start + b.len - ac.start).abs() < 1e-6 && (b.start - b.offset - origin).abs() < 1e-6 && plays_alike(&b.clip, &ac.clip);
+    let Some(b) = arr.iter().find(before) else { return };
+    // (only one that played up to here: `mix_audio_faded` asks whether the place follows on, too)
+    let Some(at) = aud.iter().find(|p| p.clip == b.clip.id && p.origin == b.start - b.offset && p.frame >= frame).copied() else { return };
+    let at = AudPos { clip: ac.clip.id, origin, ..at };
+    match own {
+        Some(k) => aud[k] = at,
+        None => {
+            // (within the room made with the track: the oldest makes way)
+            if aud.len() >= AUD_ROOM {
+                aud.remove(0);
+            }
+            aud.push(at);
+        }
+    }
+}
+
+/// Whether two clips go through the same sound in the same way: their place in it is the same at the same
+/// place on their timelines.
+fn plays_alike(a: &Clip, b: &Clip) -> bool {
+    let sound = |c: &Clip| c.audio.as_ref().and_then(|x| x.data.as_ref()).map(Arc::as_ptr);
+    let bends = |c: &Clip| c.envelopes.iter().position(|l| l.target == AutoTarget::Transpose);
+    sound(a) == sound(b)
+        && (a.looping, a.length, a.loop_start, a.start_marker) == (b.looping, b.length, b.loop_start, b.start_marker)
+        && (a.warp, a.warp_bpm, a.warp_mode, a.transpose, a.detune) == (b.warp, b.warp_bpm, b.warp_mode, b.transpose, b.detune)
+        && a.warp_markers == b.warp_markers
+        && a.audio_groove == b.audio_groove
+        && bends(a).map(|k| &a.envelopes[k]) == bends(b).map(|k| &b.envelopes[k])
 }
 
 /// How long the grains of `clip`'s warp mode are (seconds); 0: it has none (Repitch, not warped).
@@ -13211,14 +13280,14 @@ mod chase_tests {
     fn a_long_note_sounds_when_playback_starts_inside_it() {
         let clip = long_note_clip();
         let (mut ev, mut held) = (vec![], vec![]);
-        chase_notes(&clip, 0.0, (0.0, 0.0), 4.0, (1.5, 0), 0.001, &mut ev, &mut held);
+        chase_notes(&clip, 0.0, (0.0, 0.0), 4.0, (1.5, 0, 0.0), 0.001, &mut ev, &mut held);
         assert_eq!(ev.len(), 1, "the sounding note is chased");
         assert!(ev[0].on && ev[0].pitch == 60 && ev[0].offset == 0);
         // it ends where it would have: 2.5 beats later
         assert_eq!(held[0].1, 2.5);
         // starting exactly on the note is left to the normal note start
         let (mut ev, mut held) = (vec![], vec![]);
-        chase_notes(&clip, 0.0, (0.0, 0.0), 4.0, (0.0, 0), 0.001, &mut ev, &mut held);
+        chase_notes(&clip, 0.0, (0.0, 0.0), 4.0, (0.0, 0, 0.0), 0.001, &mut ev, &mut held);
         assert!(ev.is_empty());
     }
 }
@@ -16224,6 +16293,11 @@ mod solo_tests {
         let mut t = s.clone();
         t.returns[1].solo = true;
         assert!(main_level(&t, a) < 1e-4, "a return nothing is sent to, soloed: silence");
+        // (every one soloed, or the only one there is)
+        t.returns.iter_mut().for_each(|r| r.solo = true);
+        assert!((main_level(&t, a) / alone - 1.0).abs() < 0.01, "all returns soloed");
+        t.returns.truncate(1);
+        assert!((main_level(&t, a) / alone - 1.0).abs() < 0.01, "the only return soloed");
     }
 }
 

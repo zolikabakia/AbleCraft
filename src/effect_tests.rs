@@ -1303,3 +1303,20 @@ fn grains_at_the_end_play_the_end() {
         }
     }
 }
+
+/// Stopped and begun again, the Saturating Limiter begins afresh: its Color filters kept what was in them,
+/// heard as a thump at the start (#1801).
+#[test]
+fn the_limiters_color_begins_afresh() {
+    for color in [-100.0, 100.0] {
+        let mut p = device("color_limiter", SR, &[("color", color), ("gain", 12.0)]);
+        // (low and high, and stopped where neither is at nothing)
+        let mut io = vec![(0..4_801).map(|i| 0.5 + 0.3 * (i as f32 * 0.01).sin() + 0.2 * (i as f32 * 1.9).sin()).collect::<Vec<f32>>(); 2];
+        p.process(&mut io, 4_801);
+        assert!(largest(&io[0]) > 0.3);
+        p.reset();
+        let mut io = vec![vec![0.0f32; 4_800]; 2];
+        p.process(&mut io, 4_800);
+        assert_eq!((largest(&io[0]), largest(&io[1])), (0.0, 0.0), "Color {color}");
+    }
+}

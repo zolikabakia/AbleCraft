@@ -37,10 +37,12 @@ progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(
 
 **Left as it is (2026-12-31):** nothing here can settle it. A Set or preset saved by Live 9 or 10 whose sample lies outside its own folder would: its `RelativePathElement` lines show whether an empty `Dir` means one folder up. Asked for in docs/TRY-OUTS.md.
 
-### - [ ] 1747. --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences (Low)
+### - [x] 1747. --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:11 UTC, commit `59c0a411c` (Cycle 19 validation)
+- **Fixed:** 2027-01-01 11:58 UTC. `silent_tracks` also takes tracks and returns another one's Solo turns off, unless another track listens to them or they send to a soloed return. Found beside it and fixed: with every return soloed, or a Set's only one, playing and exporting gave silence, as "all returns heard" was taken for "none soloed" (`Rt::solo`).
+- **To verify:** `cli_tests::an_export_misses_nothing_that_is_muted`, `engine::solo_tests::a_soloed_return_plays_alone`
 
 `src/missing.rs:113`: Example: Tried with the release build: the first track soloed, a missing sample on another one. --export --loop ends with 1, 'sample not found', though the file made with --skip-missing is byte for byte the one made without that clip.
 
@@ -81,10 +83,12 @@ progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(
 
 **Fix:** Stop each search at the first match of either word going forward only once over the line (one pass), or cap the directives read on a line.
 
-### - [ ] 1881. The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded (Low)
+### - [x] 1881. The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
+- **Fixed:** 2027-01-01 11:58 UTC. With more than one preset in the file both notices say "some zones in this file, maybe of another preset"; with one, as before.
+- **To verify:** `sf2::tests::what_the_reader_passes_over_is_said`
 
 `src/sf2.rs:78`: Example: By reading: a General MIDI font whose first preset is a piano: the notice says some of its zones cut each other off, though only its drum presets do.
 

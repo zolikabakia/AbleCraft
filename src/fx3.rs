@@ -354,6 +354,11 @@ impl GrainDelay {
         Self { p: Params::new(&GD_INFO), sr: 48000.0, bars: Bars::default(), tempo: 120.0, r: [Ring::new(16), Ring::new(16)], grains: [Grain::default(); 6], next: 0.0, rng: Rng(0x2545_F491) }
     }
 }
+/// How long the Grain Delay's line is, in seconds, and the longest synced time read from it: the most
+/// Spray and a few samples less (one that still fitted was halved - #1885).
+const GD_LINE: f64 = 26.0;
+const GD_LONGEST: f64 = GD_LINE - 0.505;
+
 impl Plugin for GrainDelay {
     plugin_basics!(GD_INFO);
     /// Its longest time and spray: no repeat is lost to the engine resting it (#203).
@@ -363,7 +368,7 @@ impl Plugin for GrainDelay {
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
         // (the longest synced time - 8 beats at 20 BPM, 24 s - and the spray behind it)
-        let len = (sr * 26.0) as usize;
+        let len = (sr as f64 * GD_LINE) as usize;
         self.r = [Ring::new(len), Ring::new(len)];
     }
     fn reset(&mut self) {
@@ -380,7 +385,7 @@ impl Plugin for GrainDelay {
         if nc == 0 {
             return;
         }
-        let secs = if self.p.g(0) >= 0.5 { crate::fx::fits(self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo, 24.1) } else { self.p.g(2) as f64 * 0.001 };
+        let secs = if self.p.g(0) >= 0.5 { crate::fx::fits(self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo, GD_LONGEST) } else { self.p.g(2) as f64 * 0.001 };
         let base = (secs as f32 * self.sr).max(1.0);
         let spray = self.p.g(3) * 0.001 * self.sr;
         let every = self.sr / self.p.g(4).max(0.5);
@@ -927,12 +932,14 @@ mod tests {
     }
 
     /// In long bars at a slow tempo a synced time that doesn't fit is halved, so it stays on the beat: two
-    /// bars of 7/4 at 30 BPM, 28 seconds, came after 24.5 (#1797).
+    /// bars of 7/4 at 30 BPM, 28 seconds, came after 24.5 (#1797). One that fits, if only just, is left
+    /// as it is (#1885).
     #[test]
     fn long_bars_stay_on_the_beat() {
-        let t = Transport { playing: true, tempo: 30.0, numerator: 7, denominator: 4, ..Default::default() };
+        let slow = Transport { playing: true, tempo: 30.0, numerator: 7, denominator: 4, ..Default::default() };
         let sr = 8_000.0;
-        for id in ["tempo_echo", "grain_delay"] {
+        for (id, tempo, want) in ["tempo_echo", "grain_delay"].into_iter().flat_map(|id| [(id, 30.0, 14.0), (id, 34.5, 840.0 / 34.5)]) {
+            let t = Transport { tempo, ..slow };
             let mut p = crate::fx::create(id).unwrap();
             p.prepare(sr, 800, 2);
             let two = crate::fx::SYNC_NAMES.iter().position(|n| *n == "2 Bars").unwrap() as f32;
@@ -952,11 +959,11 @@ mod tests {
                 }
             }
             let first = first.unwrap_or(f32::NAN);
-            assert!((first - 14.0).abs() < 0.08, "{id}: {first} s");
+            assert!((first - want).abs() < 0.08, "{id} at {tempo} BPM: {first} s");
         }
         let mut s = StutterRepeat::new();
         s.prepare(sr, 800, 2);
-        s.set_transport(&t);
+        s.set_transport(&slow);
         for (grid, want) in [("1 Bar", 7.0), ("1/4", 2.0)] {
             let at = BR_GRIDS.iter().position(|n| *n == grid).unwrap();
             s.p.v[2] = at as f32;

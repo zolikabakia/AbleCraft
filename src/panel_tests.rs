@@ -338,6 +338,58 @@ fn drawing_over_a_note_doubles_nothing() {
     assert_eq!(got, [(60, 0.5), (62, 0.5), (60, 0.75), (60, 1.0), (60, 1.25), (60, 1.5), (60, 2.0), (60, 2.5), (62, 2.5)]);
 }
 
+/// A double-click in a step that has a note of that pitch adds none on top of it, wherever in the step it is
+/// (#1818); in an empty one, or on another row, it does.
+#[test]
+fn a_double_click_doubles_no_note() {
+    let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+    c.notes = vec![note(60, 1.0, 0.1), note(62, 0.5, 0.25)];
+    let (mut app, mut h) = editor(c);
+    let (n, above) = (h.rect_of(Id::new(("note", 0usize))).expect("the note"), h.rect_of(Id::new(("note", 1usize))).expect("the other"));
+    // (from beat 1 to the other's 0.5)
+    let beat = (n.left() - above.left()) * 2.0;
+    let twice = |app: &mut App, h: &mut Harness, at: egui::Pos2| {
+        edit(app, h, vec![Event::PointerMoved(at)]);
+        for down in [true, false, true, false] {
+            edit(app, h, vec![button(at, down)]);
+        }
+        // (the next pair is a double-click of its own)
+        for _ in 0..40 {
+            edit(app, h, vec![]);
+        }
+    };
+    let at = |b: f32, y: f32| pos2(n.left() + (b - 1.0) * beat, y);
+    twice(&mut app, &mut h, at(1.2, n.center().y));
+    assert_eq!(slot(&app).notes.len(), 2, "beside the short one, in its step");
+    twice(&mut app, &mut h, at(1.2, above.center().y));
+    twice(&mut app, &mut h, at(1.3, n.center().y));
+    let got: Vec<(u8, f64)> = slot(&app).notes.iter().map(|n| (n.pitch, n.start)).collect();
+    assert_eq!(got, [(60, 1.0), (62, 0.5), (62, 1.0), (60, 1.25)]);
+}
+
+/// Automation Mode is off when the only track whose lane showed is deleted - its menu row too - and one
+/// press shows the lanes; Undo brings the deleted one's back (#1810).
+#[test]
+fn a_deleted_tracks_lane_keeps_no_automation_mode() {
+    let mut app = app();
+    app.view = View::Arrange;
+    let uid = app.song.tracks[1].uid;
+    app.run_command(&egui::Context::default(), "view.automation_mode");
+    assert!(app.automation_mode() && app.song.tracks.iter().all(|t| app.auto_show.contains(&t.uid)));
+    app.run_command(&egui::Context::default(), "view.automation_mode");
+    assert!(!app.automation_mode());
+    app.auto_show.insert(uid);
+    assert!(app.automation_mode());
+    app.delete_track(TrackRef::Track(1));
+    app.finish_edit();
+    assert!(!app.automation_mode(), "no lane in sight");
+    app.undo();
+    assert!(app.automation_mode() && app.auto_show.contains(&uid), "its lane is back with it");
+    app.redo();
+    app.run_command(&egui::Context::default(), "view.automation_mode");
+    assert!(app.song.tracks.iter().all(|t| app.auto_show.contains(&t.uid)), "one press");
+}
+
 /// The MIDI Mappings window finds a controller plugged in since with its own button, the Set open (#1640).
 #[test]
 fn the_mappings_window_looks_again_itself() {

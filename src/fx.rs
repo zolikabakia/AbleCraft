@@ -870,8 +870,11 @@ impl Echo {
     }
 }
 
-/// The longest synced time of the Tempo Echo, in seconds (two bars of 4/4 at 20 BPM).
-const ECHO_LONGEST: f64 = 24.1;
+/// How long the Tempo Echo's line is, in seconds (two bars of 4/4 at 20 BPM are 24), and the longest
+/// synced time read from it: as much less as Wobble moves the read, 4 ms, and a few samples (one that
+/// still fitted was halved - #1885).
+const ECHO_LINE: f64 = 24.5;
+const ECHO_LONGEST: f64 = ECHO_LINE - 0.005;
 
 /// A synced time of `secs` seconds as long as fits in `most`: halved until it does, so it stays on the
 /// beat. (Cut short, two bars of 7/4 at 30 BPM came three and a half seconds early - #1797.)
@@ -903,7 +906,7 @@ impl Plugin for Echo {
         self.sr = sr.max(8000.0);
         // (long enough for the longest synced time - 8 beats - at the slowest tempo, 20 BPM,
         // plus the wobble: a 2-bar echo below about 107 BPM was cut short)
-        let len = (self.sr * 24.5) as usize;
+        let len = (self.sr as f64 * ECHO_LINE) as usize;
         self.buf = [vec![0.0; len], vec![0.0; len]];
         self.w = 0;
         self.cur = [0.0; 2];
