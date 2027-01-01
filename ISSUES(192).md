@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(188).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(192).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 1683 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 146 | Nothing to verify yet |
-| Numbered findings | 1871 | 1683 fully verified (89 %) |
+| Open, not fixed (here) | 150 | Nothing to verify yet |
+| Numbered findings | 1875 | 1683 fully verified (89 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 89 Low findings
-and 0 Info: 146 open, 2 fixed in part and 40 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings
+and 0 Info: 150 open, 2 fixed in part and 40 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -292,7 +292,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1752 | Audio engine | Medium | A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works | Open | 2027-01-01 06:19 |  |  |
 | 1753 | Audio engine | Medium | Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait | Open | 2027-01-01 06:19 |  |  |
 | 1754 | Audio engine | Medium | A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros | Open | 2027-01-01 06:19 |  |  |
-| 1756 | Audio engine | Medium | Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(188).md forbids ('The audio thread never allocates') | Open | 2027-01-01 06:19 |  |  |
+| 1756 | Audio engine | Medium | Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates') | Open | 2027-01-01 06:19 |  |  |
 | 1759 | Security and network | Medium | An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement | Open | 2027-01-01 06:19 |  |  |
 | 1760 | Security and network | Medium | An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else | Open | 2027-01-01 06:19 |  |  |
 | 1762 | Security and network | Medium | One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good | Open | 2027-01-01 06:19 |  |  |
@@ -460,6 +460,10 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1811 | Code quality | Low | The demo Set's 'Chords' clip has a note outside the Set's own scale | Open | 2027-01-01 06:38 |  |  |
 | 1812 | Code quality | Low | A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do | Open | 2027-01-01 06:38 |  |  |
 | 1834 | Code quality | Low | The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is | Open | 2027-01-01 06:45 |  |  |
+| 1872 | Code quality | Low | a_take_begun_while_playing_keeps_what_was_played (lines 716-730) repeats the Set-up of takes_land_where_they_were_played (lines 571-586): the rec-1506 TestDir, an empty Song at 120 BPM, app.path, driver_comp_ms/record_quant at 0, the MIDI, audio and other tracks, arming, monitor, delay_ms and the spectral_blur device | Open | 2027-01-01 06:55 |  |  |
+| 1873 | Code quality | Low | The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914 | Open | 2027-01-01 06:55 |  |  |
+| 1874 | Code quality | Low | answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit() | Open | 2027-01-01 06:55 |  |  |
+| 1875 | Code quality | Low | Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames | Open | 2027-01-01 06:55 |  |  |
 | 1860 | Tools and check scripts | Medium | An export that fails can pass the Linux check | Open | 2027-01-01 06:51 |  |  |
 | 1861 | Tools and check scripts | Medium | A hang counts as a pass in the check that an unwritable picture fails | Open | 2027-01-01 06:51 |  |  |
 | 1862 | Tools and check scripts | Low | On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters | Open | 2027-01-01 06:51 |  |  |
@@ -481,4 +485,4 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Build and release](review/build-and-release.md) (27)
 - [CI](review/ci.md) (5)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (7)
-- [Code quality](review/code-quality.md) (5)
+- [Code quality](review/code-quality.md) (9)

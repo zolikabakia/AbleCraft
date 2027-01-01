@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(188).md`](../ISSUES(188).md).
+progress and the Work list of every finding are in [`ISSUES(192).md`](../ISSUES(192).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -141,7 +141,7 @@ count a busy lock as an input underrun.
 
 **Fix:** Let the macro's value be the base the modulator moves around, for example by applying the macros before the modulators run and having `modulate` read the value in force for a macro-mapped control.
 
-### - [ ] 1756. Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(188).md forbids ('The audio thread never allocates') (Medium)
+### - [ ] 1756. Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates') (Medium)
 
 - **Status:** Open
 - **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)

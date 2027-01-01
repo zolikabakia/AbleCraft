@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(188).md`](../ISSUES(188).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(192).md`](../ISSUES(192).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 06:51 UTC: every finding of `ISSUES(188).md` in its group.
+As of 2027-01-01 06:55 UTC: every finding of `ISSUES(192).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -198,7 +198,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
 - #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
 - #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
-- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(188).md forbids ('The audio thread never allocates')
+- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates')
 
 ## 67. Delay Compensation for keys and cue (4 Medium)
 
@@ -272,7 +272,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1752 (Medium): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
 
-## 90. Copies and stranded comments (5 Low)
+## 90. Copies and stranded comments (9 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
@@ -281,6 +281,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1811 (Low): The demo Set's 'Chords' clip has a note outside the Set's own scale
 - #1812 (Low): A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do
 - #1834 (Low): The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is
+- #1872 (Low): a_take_begun_while_playing_keeps_what_was_played (lines 716-730) repeats the Set-up of takes_land_where_they_were_played (lines 571-586): the rec-1506 TestDir, an empty Song at 120 BPM, app.path, driver_comp_ms/record_quant at 0, the MIDI, audio and other tracks, arming, monitor, delay_ms and the spectral_blur device
+- #1873 (Low): The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914
+- #1874 (Low): answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit()
+- #1875 (Low): Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames
 
 ## 73. Tool arguments (2 Medium, 1 Low)
 
