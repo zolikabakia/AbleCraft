@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 45 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 154 | Nothing to verify yet |
+| Open, not fixed (here) | 144 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2026-12-31 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 154 open, 1 fixed in part and 45 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 144 open, 1 fixed in part and 55 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -278,21 +278,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 | # | Category | Priority | Finding | Status | Found | Fixed | Verified |
 |---|---|---|---|---|---|---|---|
-| 1586 | Audio engine | High | "Main mix and each track" writes a silent file, with no warning, for a track set to Ext | Open | 2026-12-31 20:32 |  |  |
+| 1586 | Audio engine | High | "Main mix and each track" writes a silent file, with no warning, for a track set to Ext | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 21 | Audio engine | Medium | The output waits on a lock shared with the input callback | Fixed, not yet verified | 2026-12-03 13:10 | 2026-12-08 15:20 |  |
 | 220 | Audio engine | Medium | After the output device changes rate, recording runs at the wrong speed again | Fixed, not yet verified | 2026-12-04 06:00 | 2026-12-04 07:33 |  |
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1506 | Audio engine | Medium | With a negative Track Delay in the Set, the metronome runs ahead of the music | Fixed, not yet verified | 2026-12-31 08:20 | 2026-12-31 23:38 |  |
-| 1580 | Audio engine | Medium | A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame | Open | 2026-12-31 20:32 |  |  |
-| 1581 | Audio engine | Medium | Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch | Open | 2026-12-31 20:32 |  |  |
-| 1582 | Audio engine | Medium | MIDI Humanize can silence a looping sustained note shortly after it restarts | Open | 2026-12-31 20:32 |  |  |
+| 1580 | Audio engine | Medium | A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
+| 1581 | Audio engine | Medium | Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
+| 1582 | Audio engine | Medium | MIDI Humanize can silence a looping sustained note shortly after it restarts | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1583 | Audio engine | Medium | Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait | Fixed, not yet verified | 2026-12-31 20:32 | 2026-12-31 23:38 |  |
-| 1585 | Audio engine | Medium | Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track | Open | 2026-12-31 20:32 |  |  |
-| 1679 | Audio engine | Low | The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames | Open | 2026-12-31 20:32 |  |  |
-| 1680 | Audio engine | Low | CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track | Open | 2026-12-31 20:32 |  |  |
-| 1681 | Audio engine | Low | A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout | Open | 2026-12-31 20:32 |  |  |
+| 1585 | Audio engine | Medium | Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
+| 1679 | Audio engine | Low | The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
+| 1680 | Audio engine | Low | CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
+| 1681 | Audio engine | Low | A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1588 | Security and network | Medium | With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself | Open | 2026-12-31 20:32 |  |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 1684 | Security and network | Low | An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting | Open | 2026-12-31 20:32 |  |  |
@@ -450,8 +450,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1694 | Files | Low | On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from | Open | 2026-12-31 20:42 |  |  |
 | 1715 | Files | Low | Save a Copy says it worked although the copy names recordings that have no file | Open | 2026-12-31 20:49 |  |  |
 | 1716 | Files | Low | Export settings chosen for a stems export can be forgotten at the next start | Open | 2026-12-31 20:49 |  |  |
-| 1606 | Song model and editing | High | Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note | Open | 2026-12-31 20:49 |  |  |
-| 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Open | 2026-12-31 20:49 |  |  |
+| 1606 | Song model and editing | High | Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
+| 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
 | 1603 | Song model and editing | Medium | Span's Legato cuts a sounding note short at a switched-off note | Open | 2026-12-31 20:42 |  |  |
 | 1608 | Song model and editing | Medium | Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred | Open | 2026-12-31 20:49 |  |  |
 | 1609 | Song model and editing | Medium | Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch | Open | 2026-12-31 20:49 |  |  |

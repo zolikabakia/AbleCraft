@@ -44,6 +44,12 @@ impl TempoFollower {
         Self { sr, hop, seq: Vec::with_capacity(n), ac: Vec::with_capacity(n + 2), onsets: vec![0.0; n], pos: 0, filled: 0, acc: 0.0, count: 0, last_level: 0.0, since: 0, tempo: None, pending: None, activity: 0.0 }
     }
 
+    /// How much louder each hop it heard was than the one before (for tests).
+    #[cfg(test)]
+    pub(crate) fn heard(&self) -> &[f32] {
+        &self.onsets
+    }
+
     /// Hops per second.
     fn rate(&self) -> f32 {
         self.sr / self.hop as f32

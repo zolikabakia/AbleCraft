@@ -209,7 +209,7 @@ fn edit(s: &mut Song, d: &mut Dice, kinds: &[&'static str]) -> &'static str {
             let mut c = Clip::midi("Fuzz", CLIP_COLORS[0], 4.0);
             c.notes.push(Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             let start = (d.below(64) as f64) * 1.0;
-            s.tracks[i].arrangement.push(ArrClip { start, len: 1.0 + d.below(32) as f64, clip: c, offset: d.unit() * 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+            s.tracks[i].arrangement.push(ArrClip { start, len: 1.0 + d.below(32) as f64, clip: c, offset: d.unit() * 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
             "place a clip in the arrangement"
         }
         4 if nt > 0 => {

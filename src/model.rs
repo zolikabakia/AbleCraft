@@ -774,6 +774,10 @@ pub struct ArrClip {
     pub fade_in_from: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_out_to: f64,
+    /// A piece cut off a clip (`ArrClip::split`): the notes that sounded across the cut go on from its
+    /// start. One made shorter by its edge leaves them out, as ever.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chase: bool,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -783,7 +787,7 @@ fn is_zero(v: &f64) -> bool {
 impl ArrClip {
     /// `clip` placed at `start` for `len` beats, from its beginning, with no fades.
     pub fn new(start: f64, len: f64, clip: Clip) -> Self {
-        Self { start, len, clip, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 }
+        Self { start, len, clip, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false }
     }
 
     /// The clip as a Session slot plays what is placed here: from where this piece begins in it to
@@ -791,6 +795,8 @@ impl ArrClip {
     /// from played). A piece longer than one pass keeps the clip's loop; its fades stay behind,
     /// which a slot has none of.
     pub fn into_session_clip(self) -> Clip {
+        // (the notes held across the cut it begins with: notes of its own from there - #1607)
+        let held = self.held_notes();
         let mut c = self.clip;
         let (from, end) = (clip_pos(&c, self.offset), clip_end(&c));
         let to = from + self.len;
@@ -798,6 +804,12 @@ impl ArrClip {
             return c;
         }
         c.start_marker = from;
+        if to < end + 1e-9 || !c.looping {
+            for n in &held {
+                c.notes.retain(|o| (o.pitch, o.start) != (n.0.pitch, n.0.start));
+                c.notes.push(n.1);
+            }
+        }
         if to < end + 1e-9 {
             if c.looping {
                 (c.loop_start, c.length) = (from, to);
@@ -806,6 +818,23 @@ impl ArrClip {
             }
         }
         c
+    }
+
+    /// The notes that sound across the cut this piece begins with (`chase`): each as it is in the clip,
+    /// and what is left of it there, at its place in the clip. (Which pass of its loop that is in makes
+    /// no difference: no note sounds past the loop's end.)
+    pub fn held_notes(&self) -> Vec<(Note, Note)> {
+        let c = &self.clip;
+        let (at, end) = (clip_pos(c, self.offset), if c.looping { c.length.max(0.0625) } else { clip_end(c) });
+        if !self.chase || at >= end {
+            return vec![];
+        }
+        // (a pass of the loop begins at the loop's start, the first at the Start marker: what lies
+        // before that isn't playing)
+        let first = self.offset < end - clip_start(c);
+        let from = if c.looping && !first { c.loop_start.clamp(0.0, end - 0.0625) } else { clip_start(c) };
+        let sounds = |n: &&Note| n.start >= from - 1e-9 && n.start < at - 1e-9 && n.start + n.len.min(end - n.start) > at + 1e-9;
+        c.notes.iter().filter(sounds).map(|n| (*n, n.part(at - n.start, n.start + n.len.min(end - n.start) - at))).collect()
     }
 
     /// Cuts the clip at `at` (inside it) into two pieces that play exactly as the whole did. A
@@ -819,6 +848,7 @@ impl ArrClip {
         // (two clips now: the right piece is a new one)
         right.clip.id = new_clip_id();
         right.offset += at - s;
+        right.chase = true;
         right.start = at;
         right.len = e - at;
         // the fade-in: the left piece keeps it (its ramp may run past the cut); the right one
@@ -5336,7 +5366,7 @@ mod time_tests {
         s.locators = vec![Locator { beat: 40.0, name: "Drop".into() }];
         // (and a take lane's recording with its comped range in the range, #381)
         let ta = s.add_track(TrackKind::Audio, 0);
-        let take = ArrClip { start: 40.0, len: 4.0, clip: Clip::midi("take", [0, 0, 0], 4.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 };
+        let take = ArrClip { start: 40.0, len: 4.0, clip: Clip::midi("take", [0, 0, 0], 4.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false };
         s.tracks[ta].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![take], comped: vec![(40.0, 44.0)] }];
         let chunk = s.copy_time(32.0, 16.0);
         s.delete_time(32.0, 16.0);
@@ -5373,7 +5403,7 @@ mod time_tests {
         let a = s.add_track(TrackKind::Audio, 0);
         s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 128.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 });
         s.sig_changes.push(SigChange { beat: 64.0, num: 3, den: 4 });
-        let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 };
+        let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false };
         s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![clip], comped: vec![(40.0, 48.0)] }];
         s.delete_time(32.0, 32.0);
         assert_eq!(s.master.auto[0].points.last().map(|p| p.beat), Some(96.0), "the tempo ramp moves");
@@ -6794,7 +6824,7 @@ mod routing_tests {
         c.loop_start = 1e17;
         c.notes = vec![note(0.0, 1e12), note(1e300, 1.0)];
         s.tracks[t].slots[0] = Some(c.clone());
-        s.tracks[t].arrangement.push(ArrClip { start: 1e300, len: 1e300, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        s.tracks[t].arrangement.push(ArrClip { start: 1e300, len: 1e300, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
         assert!(s.sanitize());
         let c = s.tracks[t].slots[0].as_ref().unwrap();
         assert!(c.length <= MAX_BEATS && c.loop_start <= MAX_BEATS);
@@ -7829,7 +7859,7 @@ mod reload_tests {
         };
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Audio, 0);
-        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 }], comped: vec![] }];
+        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false }], comped: vec![] }];
         let m = s.add_track(TrackKind::Midi, 1);
         let mut kit = s.device("drum_kit").unwrap();
         kit.pads = vec![None; crate::fx::KIT_PADS];

@@ -185,17 +185,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1580 (Medium): A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame
-- #1582 (Medium): MIDI Humanize can silence a looping sustained note shortly after it restarts
-- #1607 (High): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
-- #1680 (Low): CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track
+- #1580 (Medium - fixed, not yet verified): A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame
+- #1582 (Medium - fixed, not yet verified): MIDI Humanize can silence a looping sustained note shortly after it restarts
+- #1607 (High - fixed, not yet verified): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
+- #1680 (Low - fixed, not yet verified): CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track
 
 ## 71. Per-block work and modulation (1 Medium, 1 Low)
 
 **Shared fix:** No allocation per block.
 
-- #1581 (Medium): Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch
-- #1681 (Low): A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout
+- #1581 (Medium - fixed, not yet verified): Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch
+- #1681 (Low - fixed, not yet verified): A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout
 
 ## 67. Delay Compensation for keys and cue (1 Medium)
 
@@ -209,20 +209,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1584 (Medium - fixed, not yet verified): Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait
 - #1589 (Medium): AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port
-- #1679 (Low): The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames
+- #1679 (Low - fixed, not yet verified): The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames
 
 ## 66. Session launch, stop and recording state (1 Medium)
 
 **Shared fix:** Launches, stops and Set changes finish what is running first.
 
-- #1585 (Medium): Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track
+- #1585 (Medium - fixed, not yet verified): Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track
 
 ## 65. Renders for freeze, bounce, export and consolidate (2 High, 1 Medium, 1 Low)
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1586 (High): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
-- #1606 (High): Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note
+- #1586 (High - fixed, not yet verified): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
+- #1606 (High - fixed, not yet verified): Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note
 - #1608 (Medium): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
 - #1716 (Low): Export settings chosen for a stems export can be forgotten at the next start
 

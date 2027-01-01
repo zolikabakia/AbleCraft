@@ -441,7 +441,7 @@ fn short_launch_steps_are_the_arrangements_beats() {
                     "a stop" => rt.stop_track(uid),
                     "a scene" => rt.launch_scene(0),
                     "a clip" => rt.launch(uid, 0),
-                    _ => rt.launch_held(uid, 0),
+                    _ => drop(rt.launch_held(uid, 0)),
                 }
                 let queued = rt.tracks[&uid].queued.expect("it waits").1;
                 assert!((queued - from - (want - at)).abs() < 1e-6, "{way}, step {quant} (loop: {looped}): from beat {at} it waits for {}, not {want}", at + queued - from);

@@ -76,6 +76,8 @@ fn heard_part(c: &ArrClip, at: f64, end: f64) -> ArrClip {
     let d = (at - p.start).max(0.0);
     p.start += d;
     p.offset += d;
+    // (its notes held across the start of the range sound on from there: they were left out - #1606)
+    p.chase |= d > 1e-9;
     p.len = ((c.start + c.len).min(end) - p.start).max(0.0);
     p
 }
@@ -118,6 +120,10 @@ pub fn arr_clip_notes(a: &ArrClip) -> Vec<Note> {
             out.push(m);
         }
     };
+    // what is held across the cut it begins with
+    for (_, n) in a.held_notes() {
+        put(&n, a.offset, n.len);
+    }
     // the first time through, from the start marker
     for n in &c.notes {
         let p = n.start;

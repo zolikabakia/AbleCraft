@@ -898,7 +898,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
                 // counted twice - #653)
                 let offset = 0.0f64;
                 let (fi, fo) = if clip.is_audio() { fades(cn, song.tempo, len) } else { (0.0, 0.0) };
-                t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0 });
+                t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
             }
         }
         // (a return can't be in a group here: only a regular track's link is kept - one kept for

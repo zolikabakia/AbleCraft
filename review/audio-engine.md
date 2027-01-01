@@ -86,28 +86,34 @@ Also found by the review of part 1 (`src/engine.rs:4947`): Pressing Record while
 
 **Fix:** Add the Set's Track Delay wait to `click_lag`, and to the line's reserved room.
 
-### - [ ] 1580. A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame (Medium)
+### - [x] 1580. A note can hang until Stop when two notes of the same pitch in a clip begin on the same frame (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. A held note whose end would fall on or before its own note-on is taken out instead (`end_held`, src/engine.rs). Used in all three places that shorten held notes: a new note of the same pitch (`emit_notes`), a launch and a stop; `chase_notes` too
+- **To verify:** `engine::held_tests::two_notes_on_one_frame_both_end` (doubled, pulled together by a groove, chased; Arrangement and slot), `engine::held_tests::a_launch_lets_go_of_a_note_begun_on_its_frame`
 
 `src/engine.rs:5883`: `emit_notes` ends the earlier copy at the new note's own offset. Events are sorted with note-offs first, so that note-off comes before the note-on it belongs to; `deliver_notes` drops it as unknown and the first note never ends. A note chased in at the block's start (`chase_notes`) has the same problem when another note of its pitch begins there. Example: A MIDI clip has two C3 notes at beats 1.0 and 1.06 and a Groove Pool groove with Quantize at 100 %, so both play at 1.0 (a MIDI file with doubled notes does the same). The block's events become off(A), on(A), on(B). off(A) finds no record and is skipped. Later only B gets a note-off, so A sounds on an instrument that tells notes apart by id until Stop is pressed.
 
 **Fix:** Never move a held note's end to or before its own note-on. Either skip or replace the earlier note when both start on one frame, or put its end at least one frame after its start, and do the same where a launch shortens held notes with `h.1.min(off)` (around line 4829).
 
-### - [ ] 1581. Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch (Medium)
+### - [x] 1581. Drawing a Transposition envelope on an unwarped audio clip makes the audio race, run backwards or jump instead of gliding in pitch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. `AudPos` keeps how much of the sound has gone by (`tape`) and adds to it at the pitch of each moment (`turn`, `wound`); begun in the middle, the Transposition envelope is added up to there (`wind_to`). Turning the clip's Transpose while it plays goes on from where it is, too. A steady pitch, and every warped clip, reads as before. Looked at the other readers of `clip_pitch`: the warped modes use it within a grain only
+- **To verify:** `engine::held_tests::a_gliding_pitch_reads_on_from_where_it_is` (up and down, 1 and 12 semitones, the envelope and the knob, from the start and from the middle, Arrangement and slot)
 
 `src/engine.rs:7817`: `warped_sample` reads at `out_secs * pitch`, that is, all the time played so far multiplied by the pitch of this moment. Each change of pitch therefore moves the read place by an amount that grows with the time already played. Turning the clip's Transpose while it plays jumps the same way. Example: An unwarped clip has played for 10 s when its envelope rises by 1 semitone over half a second. The read place moves from 10.0 s to about 11.1 s of audio in 0.5 s, so it plays at more than twice the speed during the ramp. A fall of 1 semitone over the same time reads almost standing still or backwards.
 
 **Fix:** Keep the read place in `AudPos` as a sum of `sample_secs * pitch` per sample, and work it out by integrating the envelope when playing begins somewhere new.
 
-### - [ ] 1582. MIDI Humanize can silence a looping sustained note shortly after it restarts (Medium)
+### - [x] 1582. MIDI Humanize can silence a looping sustained note shortly after it restarts (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. A note-on that finds its own earlier note-off still waiting sends that one first (`again_after_its_off`); notes put off in time all go through `put_note`: Humanize, Strum, Echo and Note Duration (both triggers). Note Repeat, Bounce and the Arpeggiator give each note they make an id of its own and weren't affected
+- **To verify:** `engine::held_tests::a_looped_note_sounds_on_behind_effects_that_move_it` (5 effects, 12 passes, Arrangement and slot)
 
 `src/engine.rs:2424`: Each note-on gets its own random delay, and the note-off keeps the delay of the note it ends. When a note runs up to its own next start, the new note-on can come out before the old note-off. A clip note has the same id on every pass, so that late note-off ends the new note. MIDI Strum with alternating direction (its place in the chord changes, line 2353) and MIDI Length set longer than the loop have the same fault. Example: A 1-bar looping clip holds one note for the whole bar, with Humanize Timing at 50 ms. The first pass is delayed by 40 ms and the second by 5 ms. At the loop's start the new note-on plays at +5 ms, and at +40 ms the first pass's note-off arrives with the same id and ends it. The rest of the bar is silent.
 
@@ -124,46 +130,56 @@ Also found by the review of part 1 (`src/engine.rs:4947`): Pressing Record while
 
 **Fix:** Read the mixer's lanes at the beat the buffer holds, by keeping back the beat by each stage's total wait (`Rt::passed` already remembers the places).
 
-### - [ ] 1585. Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track (Medium)
+### - [x] 1585. Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. `launch_held` says whether anything was launched and changes nothing for a deactivated clip; the button remembers the hold (`clip_hold`) only then
+- **To verify:** `app::cut_tests::a_deactivated_gate_clips_button_stops_nothing` (the button itself, Gate and Repeat, active and not)
 
 `src/engine.rs:3827`: `launch` refuses a deactivated clip, but `launch_held` carries on: it sets `repeat_held`, and `App::launch_clip_held` remembers the hold. Letting the button go then calls `stop_held`, which stops the track. Example: A track plays the clip in slot 1. The clip in slot 2 is in Gate mode and deactivated. Pressing its launch button starts nothing, as intended, but releasing the mouse queues a Stop and slot 1's clip stops at the next bar.
 
 **Fix:** Have `launch_held` return whether anything was launched, change nothing for a deactivated clip, and set `clip_hold` only when it did launch.
 
-### - [ ] 1586. "Main mix and each track" writes a silent file, with no warning, for a track set to Ext (High)
+### - [x] 1586. "Main mix and each track" writes a silent file, with no warning, for a track set to Ext (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. `stem_song` keeps the tracks whose Audio To leads into the track, as it does a group's members (muted ones stay muted), and sends the track - and the tracks its sound goes through - to Main when they are set to Ext. Out or Sends Only
+- **To verify:** `app::cut_tests::each_tracks_file_has_its_sound_wherever_it_goes` (a bus, a muted feeder, Ext. Out, Sends Only, a track through a bus to Ext. Out), `engine::routing_engine_tests::a_stem_follows_audio_to_another_track`
 
 `src/engine.rs:8746`: Out or Sends Only, and for a bus that other tracks feed by Audio To. `stem_song` keeps the track's own output, so an Ext. Out track plays into the sound card pairs that an export doesn't write, and a Sends Only track reaches only the muted returns. For a bus it mutes the tracks that feed it, though it keeps the members of a group. Example: Two drum tracks have Audio To set to an audio track "Drum Bus", and a bass track is set to Ext. Out. Exporting the main mix and each track says all files were exported, but the files for Drum Bus and the bass hold only silence. The same drums put in a group give a group file with their sound.
 
 **Fix:** Send the stem's own track to Main when its output is Ext. Out or Sends Only (`render_track` already clears the output), and keep the tracks whose Audio To leads into it, as for a group's members.
 
-### - [ ] 1679. The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames (Low)
+### - [x] 1679. The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. The engine remembers how many frames the last block put into `in_buf` (`Rt::in_n`) and gives the follower exactly those
+- **To verify:** `engine::held_tests::the_tempo_follower_hears_all_of_the_input` (buffers of 64, 100, 441, 480 and 1,024 frames)
 
 `src/engine.rs:4454`: `render_chunk` feeds it `n` samples of `in_buf`, but `in_buf` still holds the block before, whose length was different. After a short block it gets that block plus zeros, and after a long one the end is dropped. Example: With a 480-frame buffer (10 ms at 48 kHz) the blocks are seven of 64 and one of 32. The 32-frame block feeds only half of the 64 samples waiting, and the next one feeds 32 real samples and 32 zeros. Every 10 ms a piece of the input is lost and replaced by silence, which disturbs the levels the onset detection works from.
 
 **Fix:** Remember how many frames the last block put into `in_buf` and feed exactly those, or feed the follower after this block's input is read.
 
-### - [ ] 1680. CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track (Low)
+### - [x] 1680. CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. Both places in a rack's chain count the messages put in front (`in_front`), so they stay in order
+- **To verify:** `engine::held_tests::cc_control_in_a_chain_keeps_its_order` (a chain, and a MIDI effect rack in a chain)
 
 `src/engine.rs:7596`: Each message is put in with `cctl.insert(0, ..)`, so the last one made comes first; line 7590 does the same for a MIDI effect rack in a chain. On a track they are appended in order. Example: CC A and CC B of a CC Control are both set to controller 74, with values 20 and 100. On a track the instrument ends at 100, because B comes last. Grouped into an instrument rack the same devices end at 20. Pairs that depend on order, such as an RPN's 101 then 100, also arrive the wrong way round.
 
 **Fix:** Count the messages inserted and put each at that index, so they stay in order in front of the block's other messages.
 
-### - [ ] 1681. A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout (Low)
+### - [x] 1681. A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. A track's controller list has room for 512 messages, and a block takes at most 384 live ones; the rest wait for the next block, the notes after them too, so the order stays
+- **To verify:** `engine::held_tests::a_flood_of_controllers_asks_for_no_memory`
 
 `src/engine.rs:1387`: `TrackRt::new` gives a track's controller list (`ctl`) room for 64 messages, but `render_chunk` fills it with every message that `App::live_midi` queued since the last screen frame, plus CC Control's and the note expression's. `App::live_midi` puts no limit on how many it queues. Example: The window draws slowly for a moment while a controller's knobs and pitch wheel are moved, so more than 64 messages for one armed track are handed over in one screen frame. They all land in the next 64-frame block, the list grows past its room, and the audio callback allocates memory while it should be playing.
 

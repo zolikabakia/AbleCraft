@@ -1,0 +1,401 @@
+//! Tests of what an instrument is told (src/engine.rs), each note by its own id and to the frame: a
+//! note that begins ends, a held one sounds on over a cut, and controller messages keep their order.
+//! Here too: what an unwarped clip's audio is read at while its pitch moves.
+
+use super::*;
+use crate::model::{ArrClip, AutoLane, AutoPoint, AutoTarget, Chain};
+
+const SR: f32 = 48_000.0;
+/// Frames a beat at 120 BPM.
+const BEAT: f64 = 24_000.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Told {
+    On(u8, u32),
+    Off(u8, u32),
+    Msg([u8; 3]),
+}
+
+type Log = Arc<std::sync::Mutex<Vec<(usize, Told)>>>;
+
+/// A silent instrument that tells notes apart by their ids and writes down all it is told, with the
+/// frame.
+struct Clerk {
+    log: Log,
+    at: usize,
+}
+
+impl Clerk {
+    fn put(&self, offset: usize, t: Told) {
+        self.log.lock().unwrap().push((self.at + offset, t));
+    }
+}
+
+impl Plugin for Clerk {
+    stub_basics!(&crate::inst::DUO_INFO);
+    fn reset(&mut self) {}
+    fn process(&mut self, _: &mut [Vec<f32>], frames: usize) {
+        self.at += frames;
+    }
+    fn note_ids(&self) -> bool {
+        true
+    }
+    fn note_on_id(&mut self, offset: usize, note: u8, _: u8, id: u32) {
+        self.put(offset, Told::On(note, id));
+    }
+    fn note_off_id(&mut self, offset: usize, note: u8, id: u32) {
+        self.put(offset, Told::Off(note, id));
+    }
+    fn midi(&mut self, offset: usize, m: [u8; 3]) {
+        self.put(offset, Told::Msg(m));
+    }
+}
+
+/// A clerk in the place of the last device among `devs`, in its rack's first chain if it is one.
+fn clerk(devs: &mut [DevRt]) -> Log {
+    let d = devs.last_mut().unwrap();
+    if let Some(c) = d.chains.first_mut() {
+        return clerk(&mut c.devs);
+    }
+    let log = Log::new(std::sync::Mutex::new(Vec::with_capacity(10_000)));
+    d.plugin = Box::new(Clerk { log: log.clone(), at: 0 });
+    log
+}
+
+/// A note as it sounded: its pitch, and the beats it began and ended at (infinity: it hangs).
+pub(crate) type Sounded = (u8, f64, f64);
+
+fn sounded(log: &Log, from: f64) -> Vec<Sounded> {
+    let mut v: Vec<(u32, Sounded)> = vec![];
+    for (at, t) in log.lock().unwrap().iter() {
+        let beat = from + *at as f64 / BEAT;
+        match *t {
+            Told::On(p, id) => v.push((id, (p, beat, f64::INFINITY))),
+            Told::Off(p, id) => {
+                // (an instrument knows a note by its id: every one it has of that ends)
+                for n in v.iter_mut().filter(|n| n.0 == id && n.1.0 == p && n.1.2.is_infinite()) {
+                    n.1.2 = beat;
+                }
+            }
+            Told::Msg(_) => {}
+        }
+    }
+    v.into_iter().map(|n| n.1).collect()
+}
+
+/// Whether `pitch` sounds at `beat`.
+pub(crate) fn sounds(v: &[Sounded], pitch: u8, beat: f64) -> bool {
+    v.iter().any(|n| n.0 == pitch && n.1 <= beat && beat < n.2)
+}
+
+fn run(rt: &mut Rt, beats: f64) {
+    let mut left = (beats * BEAT) as usize;
+    while left > 0 {
+        let n = left.min(480);
+        rt.render(n);
+        left -= n;
+    }
+}
+
+/// The notes track `t` of `s` (at 120 BPM) gives its instrument: its arrangement from beat `from`, or
+/// its clip in `slot`, launched there - for `beats` beats; a launched clip is stopped then, and two
+/// more bars follow.
+pub(crate) fn played(s: &Song, t: usize, slot: Option<usize>, from: f64, beats: f64) -> Vec<Sounded> {
+    let uid = s.tracks[t].uid;
+    let mut rt = Rt::new_offline(s, SR);
+    let log = clerk(&mut rt.tracks.get_mut(&uid).unwrap().devs);
+    rt.locate(from);
+    match slot {
+        Some(slot) => rt.launch(uid, slot),
+        None => rt.play(),
+    }
+    run(&mut rt, beats);
+    if slot.is_some() {
+        rt.stop_track(uid);
+        run(&mut rt, 8.0);
+    }
+    sounded(&log, from)
+}
+
+fn clip(notes: &[(u8, f64, f64)], len: f64) -> Clip {
+    super::cycle14_tests::clip("c", notes, len)
+}
+
+fn set() -> Song {
+    super::cycle14_tests::set(1)
+}
+
+/// Two notes of a pitch that begin on the same frame - written twice, pulled together by a groove, or
+/// one going on where the other begins - both end: the first one's note-off came before its note-on,
+/// and it hung until Stop (#1580).
+#[test]
+fn two_notes_on_one_frame_both_end() {
+    let straight = crate::library::GrooveFile { format: "ablecraft-groove".into(), version: 1, name: "Straight".into(), grid: 0.25, length: 4.0, timing: vec![0.0; 16], velocity: vec![1.0; 16] };
+    for (what, notes, groove, from) in [
+        ("written twice", [(48, 1.0, 1.0), (48, 1.0, 2.0)], false, 0.0),
+        ("pulled together by a groove", [(48, 1.0, 1.0), (48, 1.06, 1.0)], true, 0.0),
+        ("one held, one begun where playing starts", [(48, 0.0, 3.0), (48, 1.5, 1.0)], false, 1.5),
+    ] {
+        for slot in [None, Some(0)] {
+            let mut s = set();
+            s.groove_pool.push(crate::model::PoolGroove { quantize: 1.0, ..crate::model::PoolGroove::new(straight.clone()) });
+            let mut c = clip(&notes, 4.0);
+            c.groove = groove.then_some(0);
+            if slot.is_some() {
+                c.start_marker = from;
+                s.tracks[0].slots[0] = Some(c);
+            } else {
+                s.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+            }
+            s.fix();
+            let v = played(&s, 0, slot, if slot.is_some() { 0.0 } else { from }, 6.0);
+            let at = if slot.is_some() { 0.0 } else { from };
+            assert!(v.iter().all(|n| n.2.is_finite()), "{what}, slot {slot:?}: {v:?}");
+            assert!(v.iter().any(|n| n.1 < at + 1.1) && v.iter().all(|n| n.2 > n.1), "{what}, slot {slot:?}: {v:?}");
+        }
+    }
+}
+
+/// A clip launched on the frame a note of the one before begins on lets that note go, at any tempo
+/// (#1580: where a launch shortens what is held).
+#[test]
+fn a_launch_lets_go_of_a_note_begun_on_its_frame() {
+    for tempo in [120.0, 117.3, 93.0, 140.7] {
+        let mut s = set();
+        s.tempo = tempo;
+        // (the loop comes round right where the other clip takes over)
+        let mut a = clip(&[(48, 0.0, 4.0), (50, 3.999_99, 1.0)], 4.0);
+        a.looping = true;
+        s.tracks[0].slots[0] = Some(a);
+        s.tracks[0].slots[1] = Some(clip(&[(60, 0.0, 1.0)], 4.0));
+        s.fix();
+        let uid = s.tracks[0].uid;
+        let mut rt = Rt::new_offline(&s, SR);
+        let log = clerk(&mut rt.tracks.get_mut(&uid).unwrap().devs);
+        rt.launch(uid, 0);
+        run(&mut rt, 5.0);
+        rt.launch(uid, 1);
+        run(&mut rt, 7.0);
+        rt.stop_track(uid);
+        run(&mut rt, 8.0);
+        let v = sounded(&log, 0.0);
+        assert!(v.iter().any(|n| n.0 == 48) && v.iter().any(|n| n.0 == 60), "at {tempo}: {v:?}");
+        assert!(v.iter().all(|n| n.2.is_finite()), "at {tempo}: {v:?}");
+    }
+}
+
+/// A note as long as its loop sounds through every pass behind the effects that move notes in time: the
+/// late note-off of the pass before ended the new note, which has the same id (#1582).
+#[test]
+fn a_looped_note_sounds_on_behind_effects_that_move_it() {
+    type Fx = (&'static str, &'static [(&'static str, f32)], &'static [(u8, f64, f64)]);
+    let held: &[(u8, f64, f64)] = &[(60, 0.0, 4.0), (64, 0.0, 4.0)];
+    // (from which pass: Key Up plays a note as it is let go, so the first one in the second)
+    let cases: [(Fx, usize); 5] = [
+        (("midi_humanize", &[("timing", 60.0), ("velocity", 0.0)], held), 0),
+        (("midi_strum", &[("spread", 60.0), ("dir", 2.0)], held), 0),
+        (("midi_length", &[("sync", 0.0), ("length", 2_200.0)], held), 0),
+        (("midi_length", &[("sync", 0.0), ("length", 2_200.0), ("trigger", 1.0)], held), 1),
+        (("midi_echo", &[("sync", 0.0), ("time_ms", 90.0)], held), 0),
+    ];
+    for ((kind, params, notes), from) in cases {
+        for slot in [None, Some(0)] {
+            let mut s = set();
+            let mut d = s.device(kind).unwrap();
+            for (id, v) in params {
+                d.set(id, *v);
+            }
+            s.tracks[0].devices.insert(0, d);
+            let mut c = clip(notes, 4.0);
+            c.looping = true;
+            if slot.is_some() {
+                s.tracks[0].slots[0] = Some(c);
+            } else {
+                s.tracks[0].arrangement = vec![ArrClip::new(0.0, 48.0, c)];
+            }
+            s.fix();
+            // (12 passes, and on until all is let go)
+            let v = played(&s, 0, slot, 0.0, if slot.is_some() { 48.0 } else { 54.0 });
+            for pass in from..12 {
+                for (pitch, beat) in [60, 64].into_iter().flat_map(|p| [0.3, 1.0, 2.0, 3.0, 3.9].map(|b| (p, b))) {
+                    assert!(sounds(&v, pitch, pass as f64 * 4.0 + beat), "{kind} {params:?}, slot {slot:?}: {pitch} is silent at beat {beat} of pass {pass}: {v:?}");
+                }
+            }
+            assert!(v.iter().all(|n| n.2.is_finite()), "{kind} {params:?}, slot {slot:?}: {v:?}");
+        }
+    }
+}
+
+/// CC Control in a rack's chain, and in a MIDI effect rack there, says its messages in the order it
+/// does on a track (#1680).
+#[test]
+fn cc_control_in_a_chain_keeps_its_order() {
+    let told = |how: &str| {
+        let mut s = set();
+        let mut cc = s.device("midi_cc").unwrap();
+        for (id, v) in [("cc_a", 74.0), ("val_a", 20.0), ("cc_b", 74.0), ("val_b", 100.0), ("modwheel", 5.0), ("bend", 50.0)] {
+            cc.set(id, v);
+        }
+        let synth = s.tracks[0].devices.pop().unwrap();
+        let rack = |s: &mut Song, devices: Vec<Device>| {
+            let mut r = s.device("rack").unwrap();
+            r.chains = vec![Chain { devices, ..Default::default() }];
+            r
+        };
+        s.tracks[0].devices = match how {
+            "a track" => vec![cc, synth],
+            "a rack" => vec![rack(&mut s, vec![cc, synth])],
+            _ => {
+                let inner = rack(&mut s, vec![cc]);
+                vec![rack(&mut s, vec![inner, synth])]
+            }
+        };
+        s.fix();
+        let uid = s.tracks[0].uid;
+        let mut rt = Rt::new_offline(&s, SR);
+        let log = clerk(&mut rt.tracks.get_mut(&uid).unwrap().devs);
+        rt.play();
+        rt.render(256);
+        let v: Vec<[u8; 3]> = log.lock().unwrap().iter().filter_map(|(_, t)| if let Told::Msg(m) = t { Some(*m) } else { None }).collect();
+        v
+    };
+    let track = told("a track");
+    let a = track.iter().position(|m| m[1..] == [74, 20]).expect("CC A");
+    assert!(track[a..].iter().any(|m| m[1..] == [74, 100]), "CC B comes after it: {track:?}");
+    assert_eq!(told("a rack"), track);
+    assert_eq!(told("a MIDI effect rack in a rack"), track);
+}
+
+/// A flood of controller messages asks for no memory on the audio thread; all of them come, in their
+/// order among the notes (#1681).
+#[test]
+fn a_flood_of_controllers_asks_for_no_memory() {
+    let mut s = set();
+    s.tracks[0].monitor = 0;
+    s.fix();
+    let uid = s.tracks[0].uid;
+    let mut rt = Rt::new_offline(&s, SR);
+    let log = clerk(&mut rt.tracks.get_mut(&uid).unwrap().devs);
+    // (its first blocks make room for themselves)
+    rt.render(1_024);
+    let flood: Vec<[u8; 3]> = (0..1_000).map(|k| [0xB0, 1 + (k / 128) as u8, (k % 128) as u8]).collect();
+    // (each message with the count of the live notes before it)
+    rt.live_midi.extend(flood.iter().map(|m| (uid, *m, false, 0)));
+    rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 100, id: 5 });
+    rt.live_midi.push((uid, [0xB0, 64, 127], false, 1));
+    rt.live.push(LiveEv { track: uid, on: false, pitch: 60, vel: 0, id: 5 });
+    rt.live_midi.push((uid, [0xB0, 64, 0], false, 2));
+    let (allocs, frees, ()) = crate::alloc_count::count(|| rt.render(1_024));
+    assert_eq!((allocs, frees), (0, 0));
+    let got: Vec<Told> = log.lock().unwrap().iter().map(|t| t.1).collect();
+    let want: Vec<Told> = flood.into_iter().map(Told::Msg).chain([Told::On(60, 5), Told::Msg([0xB0, 64, 127]), Told::Off(60, 5), Told::Msg([0xB0, 64, 0])]).collect();
+    assert!(got == want, "{} messages of {}, the last {:?}", got.len(), want.len(), &got[got.len().saturating_sub(5)..]);
+    assert!(rt.live.is_empty() && rt.live_midi.is_empty());
+}
+
+/// The Tempo Follower hears the input as it came, whatever the sound card's buffer: one that isn't a
+/// multiple of 64 frames lost a piece of it each time, and put silence in (#1679).
+#[test]
+fn the_tempo_follower_hears_all_of_the_input() {
+    let input: Vec<[f32; 2]> = (0..96_000usize).map(|i| if i % 24_000 < 3_000 { ((i * 7_919 % 1_000) as f32 / 1_000.0 - 0.5) * (1.0 - (i % 24_000) as f32 / 3_000.0) } else { 0.0 }).map(|v| [v, v]).collect();
+    for buffer in [64, 100, 441, 480, 1_024] {
+        let mut rt = Rt::new(&set(), SR);
+        rt.input_fifo = Some(Arc::new(InputRing::from_frames(&input)));
+        rt.set_follow(true);
+        let mut at = 0;
+        while at + buffer <= input.len() {
+            rt.render(buffer);
+            at += buffer;
+        }
+        // (it is fed the block before)
+        let fed = at - if buffer % CHUNK == 0 { CHUNK } else { buffer % CHUNK };
+        let mut want = crate::follow::TempoFollower::new(SR);
+        let mono: Vec<f32> = input[..fed].iter().map(|f| (f[0] + f[1]) * 0.5).collect();
+        want.feed(&mono, 120.0);
+        assert!(want.heard().iter().any(|v| *v > 1.0));
+        assert!(rt.follower.as_ref().unwrap().heard() == want.heard(), "a buffer of {buffer}");
+    }
+}
+
+/// Where an unwarped clip of 64 beats (32 s) with `lane` on its Transposition is in its audio, in
+/// seconds, block by block: played from beat `from`. At each block of `turn` its Transpose knob is set.
+fn places(lane: &[(f64, f32)], slot: bool, from: f64, beats: f64, turn: &[(usize, f32)]) -> Vec<f64> {
+    // (the sound says where it is)
+    let data = Arc::new(AudioData::new(SR, vec![(0..48_000 * 50).map(|i| i as f32 / (48_000.0 * 50.0)).collect()]));
+    let mut s = Song::empty();
+    s.tempo = 120.0;
+    let t = s.add_track(TrackKind::Audio, 0);
+    let mut c = Clip::midi("a", [0, 0, 0], 64.0);
+    c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(data) });
+    if !lane.is_empty() {
+        c.envelopes = vec![AutoLane { target: AutoTarget::Transpose, points: lane.iter().map(|&(beat, st)| AutoPoint { beat, value: (st + 48.0) / 96.0, curve: 0.0 }).collect(), unlinked: 0.0 }];
+    }
+    if slot {
+        c.start_marker = from;
+        s.tracks[t].slots[0] = Some(c);
+    } else {
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 64.0, c)];
+    }
+    s.fix();
+    let mut rt = Rt::new_offline(&s, SR);
+    if slot {
+        rt.launch(s.tracks[t].uid, 0);
+    } else {
+        rt.locate(from);
+        rt.play();
+    }
+    let mut v = vec![];
+    for block in 0..(beats * BEAT) as usize / 64 {
+        if let Some((_, st)) = turn.iter().find(|x| x.0 == block) {
+            let tr = &mut s.tracks[t];
+            tr.slots[0].as_mut().into_iter().chain(tr.arrangement.iter_mut().map(|a| &mut a.clip)).for_each(|c| c.transpose = *st);
+            rt.sync(&s);
+        }
+        rt.render(64);
+        v.push(rt.out[63 * 2] as f64 * 50.0);
+    }
+    v
+}
+
+/// An unwarped clip whose pitch moves - a Transposition envelope, its Transpose knob - glides like tape:
+/// it reads on from where it is, at the speed of the pitch. It raced ahead, or ran backwards, by all the
+/// time it had played so far (#1581). Begun in the middle it is where it would be by then.
+#[test]
+fn a_gliding_pitch_reads_on_from_where_it_is() {
+    let block = 64.0 / SR as f64;
+    // (the place in the sound is read back from its level, so to about a thousandth of the speed over
+    // 20 blocks)
+    let speeds = |v: &[f64]| -> (f64, f64) {
+        let s: Vec<f64> = v[40..].windows(21).map(|w| (w[20] - w[0]) / (20.0 * block)).collect();
+        (s.iter().copied().fold(f64::INFINITY, f64::min), s.iter().copied().fold(0.0, f64::max))
+    };
+    let of = |st: f64| 2f64.powf(st / 12.0);
+    for slot in [false, true] {
+        let still = places(&[], slot, 0.0, 24.0, &[]);
+        let (lo, hi) = speeds(&still);
+        let scale = hi;
+        assert!((lo / hi - 1.0).abs() < 0.01, "steady without an envelope: {lo} to {hi}");
+        for to in [1.0f32, -1.0, 12.0, -12.0] {
+            let lane = [(0.0, 0.0), (20.0, 0.0), (21.0, to)];
+            let v = places(&lane, slot, 0.0, 24.0, &[]);
+            let (lo, hi) = speeds(&v);
+            let (a, b) = (of(to.min(0.0) as f64), of(to.max(0.0) as f64));
+            assert!((lo / scale - a).abs() < 0.02 && (hi / scale - b).abs() < 0.02, "to {to}, slot {slot}: {} to {} times as fast, not {a} to {b}", lo / scale, hi / scale);
+            // begun on the way: where the one played from the start is by then
+            let from = 20.5;
+            let mid = places(&lane, slot, from, 3.0, &[]);
+            let skip = (from * BEAT) as usize / 64;
+            for k in [100, 400, 1_000] {
+                let (x, y) = (mid[k] / scale, v[skip + k] / scale);
+                assert!((x - y).abs() < 0.01, "to {to}, slot {slot}: begun in the middle it is at {x} s, not {y} s");
+            }
+            // the knob, turned after 10 s: on from there
+            let v = places(&[], slot, 0.0, 24.0, &[(7_500, to)]);
+            let (lo, hi) = speeds(&v);
+            assert!((lo / scale - a).abs() < 0.02 && (hi / scale - b).abs() < 0.02, "the knob to {to}, slot {slot}: {} to {}", lo / scale, hi / scale);
+        }
+        // a steady pitch is where it always was
+        let v = places(&[(0.0, 12.0)], slot, 8.0, 4.0, &[]);
+        assert!((v[1_000] / scale - (4.0 + 1_001.0 * block) * 2.0).abs() < 0.01, "{}", v[1_000] / scale);
+    }
+}

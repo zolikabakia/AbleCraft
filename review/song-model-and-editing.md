@@ -16,19 +16,23 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Take the starts only from notes that are not `off`; the clip panel's Legato button (src/clippanel.rs, about line 1020) builds its list the same way.
 
-### - [ ] 1606. Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note (High)
+### - [x] 1606. Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. `heard_part` marks a part that begins inside a clip (`ArrClip::chase`), and `arr_clip_notes` adds what is left of the notes held there (`ArrClip::held_notes`), in the pass of the loop playing there. Consolidate Time to New Scene goes the same way
+- **To verify:** `app::cut_tests::a_note_held_across_a_cut_sounds_on`
 
 `src/editops.rs:362`: `midi_range_clip` trims each clip with `heard_part`, and `arr_clip_notes` (line 113) then drops every note that started before the trimmed offset, although it was sounding there. `put_clip` also cuts the original at the range start, so nothing plays the remainder. Consolidate Time to New Scene uses the same function. Example: A pad clip at beats 0-8 has one note from 0 to 8. Select beats 4-8 and press Ctrl+J: before, the note sounds to beat 8. After, the left piece ends at 4 and the new 4-8 clip has no notes, so beats 4-8 are silent.
 
 **Fix:** When `at` falls inside a clip (not at the clip's own start), also take the notes already sounding at `at`, in the pass of the loop playing there, as `Note::part` from beat 0 of the new clip.
 
-### - [ ] 1607. Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' (High)
+### - [x] 1607. Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:49 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 00:24 UTC. The right piece of a split carries a mark (`ArrClip::chase`, saved only when set), and the engine starts the notes held across its start, as Chase MIDI Notes does. Every edit that cuts clips goes through `ArrClip::split`. A clip made shorter by its edge, and Sets saved before, play as they did. A piece pasted into a slot gets the rest of the held notes as notes of its own, unless it runs over its loop's end (there only the loop fits in a slot, as before)
+- **To verify:** `app::cut_tests::a_note_held_across_a_cut_sounds_on` (Split, Split twice, Insert Silence, Consolidate, Consolidate Time to New Scene, pasted into a slot; played once, looped, a loop inside the clip; from the start, from the cut and after it), `app::cut_tests::a_clip_cut_short_by_its_edge_begins_as_it_did`
 
 `src/model.rs:814`: The left piece ends the note at its edge. The right piece only has an offset past the note's start, and the engine's `emit_notes` never starts it, because `chase_notes` runs only when playback starts or jumps. It reaches every edit that uses `split_clips_at`, such as Split, Insert Silence, Paste Time and a clip dropped over another. Example: A clip at beats 0-8 holds one note from 0 to 8. Split it at beat 4 and play from 0: the note stops at beat 4. Start playback at beat 5 instead and Chase MIDI Notes makes the same note sound, so the clip plays differently depending on where playback starts.
 

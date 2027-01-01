@@ -1165,6 +1165,12 @@ impl BlockPlan {
     }
 }
 
+/// Room for a track's controller messages in one block, and how many of the live ones a block takes at
+/// the most - beside CC Control's and the expression's: a flood of them (a slow frame while a wheel
+/// moves) made the list grow on the audio thread (#1681).
+const CTL_ROOM: usize = 512;
+const LIVE_MIDI_MOST: usize = 384;
+
 /// The longest Track Delay either way (ms).
 pub const MAX_TRACK_DELAY_MS: f32 = 500.0;
 
@@ -1390,7 +1396,7 @@ impl TrackRt {
     fn new() -> Self {
         Self {
             cell: Arc::new(TrackCell::default()),
-            ctl: Vec::with_capacity(64),
+            ctl: Vec::with_capacity(CTL_ROOM),
             cc_msgs: Vec::with_capacity(16),
             devs: vec![],
             playing: None,
@@ -1848,6 +1854,8 @@ pub struct Rt {
     pub ext_out: Vec<f32>,
     /// While the arrangement position is below this beat, the click plays (count-in).
     pub count_in_end: Option<f64>,
+    /// how many frames of `in_buf` the last block filled
+    in_n: usize,
     /// what goes out to hardware when Delay Compensation's wait is over: the frame it is due at,
     /// and the message (`Out`)
     out_later: std::collections::VecDeque<(u64, crate::midi_out::OutMsg)>,
@@ -2213,6 +2221,19 @@ fn off_after_its_on(pending: &[(u64, Ev)], at: u64, off: &Ev) -> u64 {
     pending.iter().filter(|(_, e)| e.on && e.pitch == off.pitch && e.id == off.id).map(|(f, _)| *f).max().map_or(at, |on| at.max(on + 1))
 }
 
+/// When the note `on` may begin: at `at`, once the same note begun before it is over. That one's
+/// note-off, still waiting in `pending`, comes now: a clip's note has the same id on every pass, and a
+/// late note-off of the pass before ended the new note (#1582). One that hasn't even begun yet plays a
+/// frame first.
+fn again_after_its_off(pending: &mut [(u64, Ev)], at: u64, on: &Ev) -> u64 {
+    let same = |e: &Ev| (e.pitch, e.id) == (on.pitch, on.id);
+    let at = pending.iter().filter(|(_, e)| e.on && same(e)).map(|p| p.0 + 1).max().map_or(at, |t| t.max(at));
+    for p in pending.iter_mut().filter(|(f, e)| !e.on && same(e) && *f > at) {
+        p.0 = at;
+    }
+    at
+}
+
 /// Note Repeat's and the Arpeggiator's held keys: a key going down is added (and starts the
 /// steps when none run; with `retrig` it starts the pattern over), a key coming up is let go.
 fn hold_keys(st: &mut MidiFxState, incoming: &[Ev], frame0: u64, retrig: bool) {
@@ -2230,6 +2251,18 @@ fn hold_keys(st: &mut MidiFxState, incoming: &[Ev], frame0: u64, retrig: bool) {
         } else {
             st.held.retain(|h| h.0 != e.pitch);
         }
+    }
+}
+
+/// The note-on or note-off `e` played `late` frames after it came: into `out`, or waiting in `pending`.
+/// A note begins when the same one before it is over, and ends after it began.
+fn put_note(st: &mut MidiFxState, out: &mut Vec<Ev>, frame0: u64, late: u64, e: Ev) {
+    let now = frame0 + e.offset as u64;
+    let at = if e.on { again_after_its_off(&mut st.pending, now + late, &e) } else { off_after_its_on(&st.pending, now + late, &e) };
+    if at <= now {
+        out.push(e);
+    } else {
+        st.pending.push((at, e));
     }
 }
 
@@ -2280,6 +2313,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
             let on_release = g("trigger") >= 0.5;
             for e in incoming.iter() {
                 if !on_release && e.on {
+                    again_after_its_off(&mut st.pending, frame0 + e.offset as u64, e);
                     out.push(*e);
                     st.pending.push((frame0 + e.offset as u64 + len, Ev { on: false, vel: 0, ..*e }));
                 } else if on_release && e.on {
@@ -2288,6 +2322,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 } else if on_release
                     && let Some(k) = st.held.iter().position(|h| h.0 == e.pitch) {
                         let (pitch, vel) = st.held.remove(k);
+                        again_after_its_off(&mut st.pending, frame0 + e.offset as u64, e);
                         out.push(Ev { on: true, vel, pitch, ..*e });
                         st.pending.push((frame0 + e.offset as u64 + len, Ev { on: false, vel: 0, pitch, ..*e }));
                     }
@@ -2321,7 +2356,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                     // (each echo is a note of its own: the original's note-off doesn't cut it)
                     let x = Ev { pitch, vel: vel.clamp(0, 127) as u8, id: derived_id(e.id, k as u32), ..*e };
                     let at = frame0 + e.offset as u64 + step * k;
-                    let at = if x.on { at } else { off_after_its_on(&st.pending, at, &x) };
+                    let at = if x.on { again_after_its_off(&mut st.pending, at, &x) } else { off_after_its_on(&st.pending, at, &x) };
                     st.pending.push((at, x));
                 }
             }
@@ -2337,12 +2372,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 let e = incoming[i];
                 if !e.on {
                     let k = st.held.iter().position(|h| h.0 == e.pitch).map(|k| st.held.remove(k).1).unwrap_or(0) as u64;
-                    let at = off_after_its_on(&st.pending, frame0 + e.offset as u64 + k * spread, &e);
-                    if at <= frame0 + e.offset as u64 {
-                        out.push(e);
-                    } else {
-                        st.pending.push((at, e));
-                    }
+                    put_note(st, &mut out, frame0, k * spread, e);
                     i += 1;
                     continue;
                 }
@@ -2362,11 +2392,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                     x.vel = ((x.vel as f32) * (1.0 + tilt * k as f32 / last)).round().clamp(1.0, 127.0) as u8;
                     st.held.retain(|h| h.0 != x.pitch);
                     st.held.push((x.pitch, k.min(255) as u8));
-                    if k == 0 || spread == 0 {
-                        out.push(x);
-                    } else {
-                        st.pending.push((frame0 + x.offset as u64 + k as u64 * spread, x));
-                    }
+                    put_note(st, &mut out, frame0, k as u64 * spread, x);
                 }
             }
         }
@@ -2441,12 +2467,7 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 } else {
                     st.held.iter().position(|h| h.0 == e.pitch).map(|k| st.held.remove(k).1).unwrap_or(0)
                 };
-                let d = (ms as f64 * 0.001 * sr as f64) as u64;
-                if d == 0 {
-                    out.push(x);
-                } else {
-                    st.pending.push((frame0 + e.offset as u64 + d, x));
-                }
+                put_note(st, &mut out, frame0, (ms as f64 * 0.001 * sr as f64) as u64, x);
             }
         }
         "midi_chance" => {
@@ -3350,6 +3371,7 @@ impl Rt {
             ext_tmp: vec![vec![0.0; CHUNK]; 2],
             ext_out: Vec::new(),
             count_in_end: None,
+            in_n: 0,
             out_later: std::collections::VecDeque::with_capacity(LATER_ROOM),
             passed: std::collections::VecDeque::with_capacity(PASSED_ROOM),
             started_from: 0.0,
@@ -3817,10 +3839,16 @@ impl Rt {
     }
 
     pub fn launch(&mut self, uid: u64, slot: usize) {
+        self.launch_clip(uid, slot);
+    }
+
+    /// Launches the clip in `slot` of track `uid`, or stops the track from an empty slot. False when
+    /// the clip is deactivated: nothing happens then.
+    fn launch_clip(&mut self, uid: u64, slot: usize) -> bool {
         let clip = self.song.tracks.iter().find(|t| t.uid == uid).and_then(|t| t.slots.get(slot)).and_then(Option::as_ref);
         // a deactivated clip can't be launched
         if clip.is_some_and(|c| !c.active) {
-            return;
+            return false;
         }
         let quant = clip.and_then(|c| c.launch_quant).unwrap_or(self.song.quant);
         if self.toggles_off(uid, slot) {
@@ -3830,23 +3858,29 @@ impl Rt {
                 t.queue(Some(Pending::Stop), when);
                 t.arr_off = true;
             }
-            return;
+            return true;
         }
         let when = self.launch_step(quant);
         if let Some(t) = self.tracks.get_mut(&uid) {
             t.repeat_held = false;
             t.queue(Some(Pending::Launch(slot)), when);
         }
+        true
     }
 
-    pub fn launch_held(&mut self, uid: u64, slot: usize) {
-        self.launch(uid, slot);
+    /// `launch` by a button held down (`stop_held` as it is let go); false when nothing was launched,
+    /// so there is nothing to let go of either: what plays on the track plays on (#1585).
+    pub fn launch_held(&mut self, uid: u64, slot: usize) -> bool {
+        if !self.launch_clip(uid, slot) {
+            return false;
+        }
         let repeats = self.song.tracks.iter().find(|t| t.uid == uid)
             .and_then(|t| t.slots.get(slot)).and_then(Option::as_ref)
             .is_some_and(|c| c.launch_mode == LaunchMode::Repeat);
         if let Some(t) = self.tracks.get_mut(&uid) {
             t.repeat_held = repeats;
         }
+        true
     }
 
     pub fn stop_held(&mut self, uid: u64) {
@@ -4498,7 +4532,9 @@ impl Rt {
         // (the follower is made and let go by `set_follow`, on the screen's side, not here - #60)
         if self.follow && self.input_fifo.is_some()
             && let Some(f) = self.follower.as_mut() {
-            let m = n.min(CHUNK).min(self.in_buf[0].len());
+            // (as many frames as the last block had: this one's length took part of a longer one, and
+            // silence after a shorter one - #1679)
+            let m = self.in_n.min(CHUNK).min(self.in_buf[0].len());
             let mut mono = [0.0f32; CHUNK];
             for (i, v) in mono[..m].iter_mut().enumerate() {
                 *v = (self.in_buf[0][i] + self.in_buf.get(1).map_or(0.0, |c| c[i])) * 0.5;
@@ -4516,6 +4552,7 @@ impl Rt {
         // (Network Sync plays a touch faster or slower to stay in step with the other copies)
         let bpf = song.tempo * self.readout.nudge() * (1.0 + self.readout.trim()) / 60.0 / self.sr as f64;
         let playing = self.playing;
+        self.in_n = n;
         // this block's sound card input (silence when there is none or it runs short)
         for c in self.in_buf.iter_mut() {
             c.iter_mut().for_each(|v| *v = 0.0);
@@ -4773,6 +4810,10 @@ impl Rt {
             }};
         }
         let along = Along { song: &song, frame: frame0, last: Default::default() };
+        // the live controller messages this block takes, and the live notes: one a sample, and none
+        // from after a message that has to wait for the next block (#1681)
+        let midi_n = self.live_midi.iter().take(LIVE_MIDI_MOST).take_while(|e| e.3 < n).count();
+        let live_n = self.live_midi.get(midi_n).map_or(n, |e| e.3.min(n));
         for wave in waves.iter() {
         for &ti in wave.iter() {
             let t = &song.tracks[ti];
@@ -4824,11 +4865,11 @@ impl Rt {
             // pending launch/stop
             if let Some((p, at)) = tr.queued
                 && playing && at < c1 + 1e-12 {
-                    let off = (((at - c0) / bpf).max(0.0) as usize).min(n - 1) as f64 * bpf;
+                    let off = (((at - c0) / bpf).max(0.0) as usize).min(n - 1);
                     // (what plays now goes on up to there: it stopped with the block before, and up
                     // to 63 samples of silence clicked at every change - #1220)
                     // (its frames are those before `at`, as the new clip's are those from it on)
-                    let frames = (off / bpf) as usize..n;
+                    let frames = off..n;
                     let frames = frames.into_iter().find(|&i| c0 + i as f64 * bpf >= at).unwrap_or(n);
                     if frames > 0 {
                         let here = a0 + (at - c0);
@@ -4839,9 +4880,7 @@ impl Rt {
                             let clip = t.slots.get(slot).and_then(Option::as_ref);
                             let legato = clip.is_some_and(|c| c.legato);
                             if !legato {
-                                for h in tr.held.iter_mut() {
-                                    h.1 = h.1.min(off);
-                                }
+                                end_held(&mut tr.held, &mut tr.events, off, bpf, |_| true);
                             }
                             let len = clip.map(|c| c.length.max(0.0625)).unwrap_or(1.0);
                             let origin = if legato { at - at.rem_euclid(len) } else { at };
@@ -4849,9 +4888,7 @@ impl Rt {
                             tr.arr_off = true;
                         }
                         Pending::Stop => {
-                            for h in tr.held.iter_mut() {
-                                h.1 = h.1.min(off);
-                            }
+                            end_held(&mut tr.held, &mut tr.events, off, bpf, |_| true);
                             tr.playing = None;
                             tr.repeat_held = false;
                         }
@@ -4887,7 +4924,7 @@ impl Rt {
                 }
             }
             // (only the first `n`, one per sample: the rest wait for the next block - #646)
-            for (k, ev) in self.live.iter().enumerate().take(n).filter(|(_, e)| e.track == t.uid) {
+            for (k, ev) in self.live.iter().enumerate().take(live_n).filter(|(_, e)| e.track == t.uid) {
                 // (a live note's offset is its place in the queue - a sample apart each - so the
                 // keyboard's other messages keep their place among them, `deliver`)
                 let offset = live_offset(k, n);
@@ -5128,12 +5165,12 @@ impl Rt {
             // come first)
             // (the track's own list, filled again each block: a new one every block before - #20)
             let mut ctl = std::mem::take(&mut tr.ctl);
-            let live_midi = &self.live_midi;
+            let live_midi = &self.live_midi[..midi_n];
             let fill = |ctl: &mut Vec<Ctl>, per_note: bool, expr: &[[u8; 3]]| {
                 ctl.clear();
                 ctl.extend(cc_msgs.iter().chain(expr).map(|m| (0, *m)));
                 if keys_in {
-                    ctl.extend(live_midi.iter().filter(|(u, m, mpe, at)| *u == t.uid && *at < n && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
+                    ctl.extend(live_midi.iter().filter(|(u, m, mpe, _)| *u == t.uid && !(per_note && *mpe && per_note_msg(m))).map(|(_, m, _, at)| (live_offset(*at, n), *m)));
                 }
             };
             // the notes and the same messages out to the hardware synths (#1330: only CC Control's
@@ -5246,11 +5283,11 @@ impl Rt {
         // output ran - wait for the next block in their order, the keyboard's other messages with
         // them: piled onto the last sample, a tap's note-off sorted before its note-on and the
         // note hung - #646. Nothing is asked for: the rest moves down in place)
-        let done = self.live.len().min(n);
+        let done = self.live.len().min(live_n);
         self.live.drain(..done);
-        self.live_midi.retain(|e| e.3 >= n);
+        self.live_midi.drain(..midi_n);
         for e in self.live_midi.iter_mut() {
-            e.3 -= n;
+            e.3 = e.3.saturating_sub(live_n);
         }
         // (every track has taken its own; what is left was for tracks that are gone)
         self.live_note_expr.clear();
@@ -5980,13 +6017,7 @@ fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
             } else if t.kind == TrackKind::Audio {
                 mix_audio(clip, ps.origin, from, end, c0, bpf, n, (along, false), &mut tr.aud, &mut tr.buf);
             } else {
-                let old = tr.events.len();
-                emit_notes(clip, ps.origin, from, end, c0, c1, bpf, n, &mut tr.events, &mut tr.held);
-                if clip.launch_velocity != 0 {
-                    for e in tr.events[old..].iter_mut().filter(|e| e.on) {
-                        e.vel = launched_vel(e.vel, clip.launch_velocity);
-                    }
-                }
+                emit_notes(clip, ps.origin, from, end, c0, c1, bpf, n, clip.launch_velocity, &mut tr.events, &mut tr.held);
             }
         }
     } else if !tr.arr_off {
@@ -6002,17 +6033,40 @@ fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
             } else {
                 if chase {
                     // (up to where `emit_notes` starts)
-                    chase_notes(&ac.clip, origin, s, e, e0, bpf, &mut tr.events, &mut tr.held);
+                    chase_notes(&ac.clip, origin, s, e, (e0, 0), bpf, &mut tr.events, &mut tr.held);
                 }
-                emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, &mut tr.events, &mut tr.held);
+                // (a piece cut out of a clip: what sounded across the cut goes on in it - #1607)
+                if ac.chase && s >= e0 && s < a_lim && !(chase && s == e0) {
+                    let at = (((s - e0) / bpf) as usize).min(n - 1);
+                    chase_notes(&ac.clip, origin, s, e, (s, at), bpf, &mut tr.events, &mut tr.held);
+                }
+                emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, 0, &mut tr.events, &mut tr.held);
             }
         }
     }
 }
 
-/// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held.
+/// The sounding clip notes `which` picks end at frame `at` of this block. One that begins there or
+/// later doesn't begin at all: its note-off came before its own note-on, ended nothing, and the note
+/// hung until Stop (#1580).
+fn end_held(held: &mut Vec<(u8, f64, u32)>, ev: &mut Vec<Ev>, at: usize, bpf: f64, which: impl Fn(&(u8, f64, u32)) -> bool) {
+    held.retain_mut(|h| {
+        if !which(h) {
+            return true;
+        }
+        if let Some(k) = ev.iter().position(|e| e.on && e.offset >= at && (e.pitch, e.id) == (h.0, h.2)) {
+            ev.remove(k);
+            return false;
+        }
+        h.1 = h.1.min(at as f64 * bpf);
+        true
+    });
+}
+
+/// Note-ons of `clip` that start in `[t0, t1)` (clipped to the region), with note-offs held. `by`:
+/// the clip's launch Velocity.
 #[allow(clippy::too_many_arguments)]
-fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64, bpf: f64, n: usize, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
+fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64, bpf: f64, n: usize, by: i16, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
     // a clip that doesn't loop plays up to its End marker
     let l = if clip.looping { clip.length.max(0.0625) } else { crate::model::clip_end(clip) };
     // the first pass runs from the start marker to the loop end (or the clip's end)
@@ -6045,14 +6099,12 @@ fn emit_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, t1: f64
                 let off_g = (g + nt.len.min(l - nt.start).max(0.01)).min(reg_e);
                 let offset = (((g - t0) / bpf).max(0.0) as usize).min(n - 1);
                 // retrigger: end a sounding copy of the same pitch first
-                if let Some(h) = held.iter_mut().find(|h| h.0 == nt.pitch) {
-                    h.1 = h.1.min(offset as f64 * bpf);
-                }
+                end_held(held, ev, offset, bpf, |h| h.0 == nt.pitch);
                 // (a note that can't be followed to its end - 1,024 sounding at once - doesn't
                 // start: it would never stop)
                 if held.len() < 1024 {
                     let id = clip_note_id(clip.id, ni);
-                    ev.push(Ev { offset, on: true, pitch: nt.pitch, vel, id });
+                    ev.push(Ev { offset, on: true, pitch: nt.pitch, vel: launched_vel(vel, by), id });
                     held.push((nt.pitch, (off_g - t0).max((offset + 1) as f64 * bpf), id));
                 }
             }
@@ -7720,6 +7772,12 @@ fn takes_note_expr(d: &DevRt) -> bool {
     d.on && d.instrument && (d.plugin.per_note_expression() || d.chains.iter().any(|c| c.devs.iter().any(takes_note_expr)))
 }
 
+/// Message `m` after the `said` ones in front of the others in `ctl`.
+fn in_front(ctl: &mut Vec<Ctl>, said: &mut usize, m: [u8; 3]) {
+    ctl.insert(*said, (0, m));
+    *said += 1;
+}
+
 /// A rack plays: its macros move the controls they are mapped to, then each chain plays the
 /// notes (an instrument rack, from silence) or the sound coming in (an effect rack) through
 /// its devices, and the chains are mixed with their volume and pan (mute and solo as on a
@@ -7797,6 +7855,9 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         let mut cexpr = std::mem::take(&mut ch.expr);
         cexpr.clear();
         cexpr.extend_from_slice(notes.expr);
+        // (what the chain's own MIDI effects say comes in front, in the order it is said: each was put
+        // before the last - #1680)
+        let mut said = 0;
         for dv in ch.devs.iter_mut() {
             take_owed(&mut dv.owed, &mut evs);
             if !dv.on {
@@ -7807,13 +7868,13 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
             // it, as one on a track does - it was played as an audio rack: its chains changed
             // only their own copies, and its empty sum wrote over the chain's sound (#802)
             if midi_only_rack(dv) {
-                apply_midi_rack(dv, &mut evs, &mut |m| cctl.insert(0, (0, m)), song, sr, frame0, n);
+                apply_midi_rack(dv, &mut evs, &mut |m| in_front(&mut cctl, &mut said, m), song, sr, frame0, n);
                 mpe_control(dv, &mut cctl, &mut cexpr);
                 continue;
             }
             if crate::fx::is_midi_fx(&dv.kind) {
                 transport_to(dv, transport);
-                run_midi_fx(dv, &mut evs, &mut |m| cctl.insert(0, (0, m)), song, sr, frame0, n);
+                run_midi_fx(dv, &mut evs, &mut |m| in_front(&mut cctl, &mut said, m), song, sr, frame0, n);
                 mpe_control(dv, &mut cctl, &mut cexpr);
                 continue;
             }
@@ -7888,9 +7949,9 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
 }
 
 /// Chase MIDI Notes: the notes of `clip` that started before `t0` and still sound at `t0`
-/// start now (at the block's first frame) and end where they would have ended.
+/// start there (at the block's frame `at`) and end where they would have ended.
 #[allow(clippy::too_many_arguments)]
-fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bpf: f64, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
+fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, (t0, at): (f64, usize), bpf: f64, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
     if t0 < reg_s || t0 >= reg_e {
         return;
     }
@@ -7912,12 +7973,14 @@ fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bpf: f
         let off_g = (g + nt.len.min(l - nt.start).max(0.01)).min(reg_e);
         // (one ending now, as the playhead moved off it, doesn't hold the pitch: the long note it
         // moved into stayed silent - #1215)
-        if g < t0 && off_g > t0 && !held.iter().any(|h| h.0 == nt.pitch && h.1 > 0.0)
+        let from = at as f64 * bpf;
+        if g < t0 && off_g > t0 && !held.iter().any(|h| h.0 == nt.pitch && h.1 > from + bpf)
             && held.len() < 1024
             && let Some(vel) = note_now(nt, g) {
                 let id = clip_note_id(clip.id, ni);
-                ev.push(Ev { offset: 0, on: true, pitch: nt.pitch, vel, id });
-                held.push((nt.pitch, (off_g - t0).max(bpf), id));
+                end_held(held, ev, at, bpf, |h| h.0 == nt.pitch);
+                ev.push(Ev { offset: at, on: true, pitch: nt.pitch, vel, id });
+                held.push((nt.pitch, from + (off_g - t0).max(bpf), id));
             }
     }
 }
@@ -7974,9 +8037,46 @@ struct AudPos {
     grain: f64,
     at: f64,
     before: f64,
+    /// Not warped, it plays like tape: the seconds of its sound that went by until `turned` seconds
+    /// in, where its speed last changed, and the speed since
+    tape: f64,
+    turned: f64,
+    speed: f64,
 }
 
+/// How many steps a Transposition envelope is added up in at the most when a clip begins to play in the
+/// middle of it (`AudPos::wind_to`).
+const WIND_STEPS: f64 = 2_048.0;
+
 impl AudPos {
+    /// The sound it is at (seconds), at `speed` since it last changed.
+    fn wound(&self, speed: f64) -> f64 {
+        self.tape + (self.secs - self.turned) * speed
+    }
+
+    /// It begins here, `el` beats after its clip did, at `speed`: where its Transposition envelope has
+    /// brought it by now. It was the time gone by at the speed of the moment, so a pitch that rose ran
+    /// ahead through the sound, and one that fell ran back (#1581).
+    fn wind_to(&mut self, clip: &Clip, el: f64, speed: f64) {
+        (self.tape, self.turned, self.speed) = (0.0, 0.0, speed);
+        let moves = clip.envelopes.iter().any(|l| l.target == AutoTarget::Transpose && l.points.len() > 1);
+        if grain_len(clip) == 0.0 && !clip.warp && moves && self.local > 0.0 {
+            let steps = (self.local * 64.0).ceil().clamp(16.0, WIND_STEPS);
+            let step = self.local / steps;
+            let sum: f64 = (0..steps as usize).map(|k| (k as f64 + 0.5) * step).map(|b| crate::model::clip_pitch(clip, b, (el - self.local + b).max(0.0))).sum();
+            (self.tape, self.turned) = (self.secs * sum / steps, self.secs);
+        }
+    }
+
+    /// It goes on at `speed`, the last sample being `secs` long.
+    fn turn(&mut self, speed: f64, secs: f64) {
+        if speed != self.speed {
+            let at = self.secs - secs;
+            self.tape += (at - self.turned) * self.speed;
+            (self.turned, self.speed) = (at, speed);
+        }
+    }
+
     /// `local` beats and `secs` seconds in, at `tempo` until now.
     fn begin(&mut self, clip: &Clip, local: f64, secs: f64, tempo: f64) {
         (self.local, self.secs) = (local, secs);
@@ -8034,7 +8134,7 @@ fn warped_sample(clip: &Clip, ch: &[f32], sr: f64, pos: &AudPos, tempo: f64, pit
     let out_secs = pos.secs;
     if !clip.warp || clip.warp_bpm <= 0.0 {
         // unwarped: transposing plays it faster or slower, like tape; a sample offset jumps
-        return sample_lerp(ch, (out_secs * pitch + jump * 60.0 / tempo.max(1.0)) * sr);
+        return sample_lerp(ch, (pos.wound(pitch) + jump * 60.0 / tempo.max(1.0)) * sr);
     }
     let rate = tempo / clip.warp_bpm;
     let grain = grain_len(clip);
@@ -8120,14 +8220,16 @@ fn mix_audio_faded(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bp
         // (a sample on from the last one, or somewhere else: its start, a new pass of its loop,
         // the playhead moved, the clip edited, or stopped and started again there)
         let frame = along.frame + i as u64;
+        let pitch = if has_pitch { crate::model::clip_pitch(clip, local, t - origin) } else { 1.0 };
         if frame == pos.frame && (local - pos.next).abs() < 1e-6 {
             pos.go_on(clip, local, sample_secs, tempo);
+            pos.turn(pitch, sample_secs);
         } else {
             let secs = if arranged { secs_into(clip, t - origin, local, t, along) } else { local * 60.0 / tempo.max(1.0) };
             pos.begin(clip, local, secs, tempo);
+            pos.wind_to(clip, t - origin, pitch);
         }
         (pos.next, pos.frame) = (local + bpf, frame + 1);
-        let pitch = if has_pitch { crate::model::clip_pitch(clip, local, t - origin) } else { 1.0 };
         let jump = if has_offset { crate::model::clip_offset(clip, local, t - origin) } else { 0.0 };
         let fg = if fades == (0.0, 0.0) { 1.0 } else { fade_gain(t, reg_s, reg_e, fades, levels) };
         for (c, out) in buf.iter_mut().enumerate().take(2) {
@@ -8968,21 +9070,35 @@ pub fn stem_song(song: &Song, ti: usize) -> Song {
     let mut s = song.clone();
     let Some(uid) = song.tracks.get(ti).map(|t| t.uid) else { return s };
     let anc = song.ancestors(ti);
+    let plan = crate::model::routing_plan(song);
+    // (the tracks that play into it, whether it is their group or their Audio To: a bus of those was
+    // a silent file - #1586)
+    let into = |k: usize| std::iter::successors(plan.audio_to[k], |&k| plan.audio_to[k]).take(song.tracks.len()).any(|k| k == ti);
     for k in 0..s.tracks.len() {
-        let keep = k == ti || anc.contains(&s.tracks[k].uid) || song.ancestors(k).contains(&uid);
+        let inside = k != ti && (song.ancestors(k).contains(&uid) || into(k));
+        let keep = k == ti || anc.contains(&s.tracks[k].uid) || inside;
         let o = &mut s.tracks[k];
-        o.mute = !keep || (song.ancestors(k).contains(&uid) && o.mute);
+        o.mute = !keep || (inside && o.mute);
         o.solo = false;
         o.arm = false;
     }
     // the tracks its sound goes through by Audio To (not only groups): heard too, as its sound
     // passes through them - but not their own clips or input. Muted, they made the stem silence
     // (#707).
-    let plan = crate::model::routing_plan(song);
+    // (where it leaves for the sound card's outputs, or for the returns alone, it goes to Main: neither
+    // is in the file - #1586)
+    let to_main = |o: &mut Track| {
+        if o.output == EXT_OUT || o.output == "Sends Only" {
+            o.output.clear();
+            o.group = None;
+        }
+    };
+    to_main(&mut s.tracks[ti]);
     let mut at = plan.audio_to.get(ti).copied().flatten();
     for _ in 0..s.tracks.len() {
         let Some(k) = at else { break };
         let o = &mut s.tracks[k];
+        to_main(o);
         if o.mute {
             o.mute = false;
             o.arrangement.clear();
@@ -10131,7 +10247,7 @@ mod routing_engine_tests {
         let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
         let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
         c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
-        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
         // (the lane's slowest: a quarter of the loop's tempo, so the overshoot the cut leaves is
         // more than two frames' worth at the new tempo about half the time)
         s.master.auto.push(crate::model::tempo_lane(&[(0.0, 233.0, 0.0), (4.0, 233.0, 0.0), (4.0, 60.0, 0.0), (64.0, 60.0, 0.0)]));
@@ -10159,7 +10275,7 @@ mod routing_engine_tests {
         let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
         let mut c = Clip::midi("hats", [0, 0, 0], 16.0);
         c.notes = (0..64).map(|k| crate::model::Note { pitch: 42, start: k as f64 * 0.25, len: 0.1, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
-        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
         s.loop_on = true;
         s.loop_start = 0.0;
         s.loop_len = 16.0;
@@ -11403,7 +11519,7 @@ mod routing_engine_tests {
             let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
             let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
             c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
-            s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+            s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
             s.loop_on = true;
             s.loop_start = 0.0;
             s.loop_len = 4.0;
@@ -12749,14 +12865,14 @@ mod chase_tests {
     fn a_long_note_sounds_when_playback_starts_inside_it() {
         let clip = long_note_clip();
         let (mut ev, mut held) = (vec![], vec![]);
-        chase_notes(&clip, 0.0, 0.0, 4.0, 1.5, 0.001, &mut ev, &mut held);
+        chase_notes(&clip, 0.0, 0.0, 4.0, (1.5, 0), 0.001, &mut ev, &mut held);
         assert_eq!(ev.len(), 1, "the sounding note is chased");
         assert!(ev[0].on && ev[0].pitch == 60 && ev[0].offset == 0);
         // it ends where it would have: 2.5 beats later
         assert_eq!(held[0].1, 2.5);
         // starting exactly on the note is left to the normal note start
         let (mut ev, mut held) = (vec![], vec![]);
-        chase_notes(&clip, 0.0, 0.0, 4.0, 0.0, 0.001, &mut ev, &mut held);
+        chase_notes(&clip, 0.0, 0.0, 4.0, (0.0, 0), 0.001, &mut ev, &mut held);
         assert!(ev.is_empty());
     }
 }
@@ -12773,7 +12889,7 @@ mod export_range_tests {
         s.tracks[m].devices.push(synth);
         let mut c = Clip::midi("Pad", [0, 0, 0], 16.0);
         c.notes.push(Note { pitch: 60, start: 0.0, len: 16.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
-        s.tracks[m].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0 });
+        s.tracks[m].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
         s.loop_start = 8.0;
         s.loop_len = 4.0;
         s.fix();
@@ -16115,6 +16231,9 @@ mod pan_law_tests {
 #[cfg(test)]
 #[path = "note_tests.rs"]
 mod note_tests;
+#[cfg(test)]
+#[path = "held_tests.rs"]
+pub(crate) mod held_tests;
 #[cfg(test)]
 #[path = "playback_tests.rs"]
 mod playback_tests;

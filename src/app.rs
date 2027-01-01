@@ -2808,8 +2808,11 @@ impl App {
 
     pub fn launch_clip_held(&mut self, t: usize, s: usize) {
         if let Some(uid) = self.song.tracks.get(t).map(|t| t.uid) {
-            self.engine.lock().launch_held(uid, s);
-            self.clip_hold = Some(uid);
+            // (nothing launched - a deactivated clip - is nothing to let go of: that stopped the
+            // clip playing there - #1585)
+            if self.engine.lock().launch_held(uid, s) {
+                self.clip_hold = Some(uid);
+            }
         }
     }
 
@@ -9769,6 +9772,9 @@ mod bars_tests;
 #[cfg(test)]
 #[path = "picks_tests.rs"]
 mod picks_tests;
+#[cfg(test)]
+#[path = "cut_tests.rs"]
+mod cut_tests;
 #[cfg(test)]
 #[path = "limits_tests.rs"]
 mod limits_tests;
