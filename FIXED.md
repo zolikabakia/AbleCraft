@@ -1,7 +1,7 @@
 # AbleCraft: fixed and verified
 
 Every review finding whose fix is in and has been shown to work, with how it was shown. The
-findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(200).md`](ISSUES(200).md);
+findings still open, fixed in part or fixed but not yet verified are in [`ISSUES(206).md`](ISSUES(206).md);
 the rules for both lists are there, under "How findings are tracked".
 
 A finding moves here only once a test, a CI run or a try-out shows its fix works (or, for a
@@ -9,7 +9,7 @@ comment or text change, a reading of the diff shows it, said so in its row). Its
 the same, and its full write-up stays in git history under `review/`. A finding that comes back
 is added to `ISSUES(N).md` under a new number that names the old one.
 
-On 2026-12-31 this list holds 1530 findings: 81 High, 771 Medium, 676 Low and 2 Info.
+On 2027-01-01 this list holds 1530 findings: 81 High, 771 Medium, 676 Low and 2 Info.
 
 **Verified** is when the fix was shown to work; where no date was written down, it is the time
 of the commit that took the finding off the open list (named after it).

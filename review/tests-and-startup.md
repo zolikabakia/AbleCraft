@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
+progress and the Work list of every finding are in [`ISSUES(206).md`](../ISSUES(206).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -159,3 +159,30 @@ result is returned or logged, and buffered log lines can be lost.
 `src/fx_sweep.rs:301`: The resting level `still` is then infinity, so `most > still * 4.0 + 1.0` is never true. Example: A change makes a filter blow up at a setting without being moved: `still` is infinity, no run is reported and the test stays green.
 
 **Fix:** Also fail when `still` or `most` is not finite.
+
+### - [ ] 1733. Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+
+`src/scriptview.rs:1228`: Example: Script tests pinned to one core with 4 test threads and nothing else on it: failed in 1 of 9 runs, with running: true in the answer.
+
+**Fix:** In the tests, run finish(&mut app) and read script_output before checking the result.
+
+### - [ ] 1734. The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+
+`src/scriptview.rs:977`: Example: One core shared with 3 to 10 busy loops: slices of 318, 407 and 433 ms failed the first (1 of 6 runs, then every run); 234 ms failed the second in 3 of 3 runs.
+
+**Fix:** Measure the thread's processor time, or take the fastest of several slices.
+
+### - [ ] 1735. Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+
+`src/scriptview.rs:1243`: Example: One core shared with 10 busy loops and 16 test threads: 'The script ran out of time (it may run 10 s)'.
+
+**Fix:** Give these tests a longer limit or a shorter loop.

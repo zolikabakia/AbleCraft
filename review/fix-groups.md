@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(200).md`](../ISSUES(200).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(206).md`](../ISSUES(206).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2026-12-31 21:12 UTC: every finding of `ISSUES(200).md` in its group.
+As of 2027-01-01 02:21 UTC: every finding of `ISSUES(206).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -116,7 +116,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (2 Medium, 2 Low)
+## 76. Plug-in hosting (3 Medium, 2 Low)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
@@ -124,6 +124,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1587 (Medium - fixed, not yet verified): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
 - #1685 (Low - fixed, not yet verified): Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good
 - #1714 (Low - fixed, not yet verified): A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does
+- #1736 (Medium): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
 
 ## 89. Release publishing (4 Low)
 
@@ -226,13 +227,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1608 (Medium - fixed, not yet verified): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
 - #1716 (Low - fixed, not yet verified): Export settings chosen for a stems export can be forgotten at the next start
 
-## 74. Network Sync and assistant connection (1 Medium, 2 Low)
+## 74. Network Sync and assistant connection (1 Medium, 3 Low)
 
 **Shared fix:** Compare positions in a unit both sides share.
 
 - #1588 (Medium - fixed, not yet verified): With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself
 - #1684 (Low - fixed, not yet verified): An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting
 - #1691 (Low - fixed, not yet verified): A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: "
+- #1732 (Low): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
 
 ## 104. Export from the command line (1 Medium, 2 Low)
 
@@ -324,7 +326,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1697 (Low - fixed, not yet verified): Pump clicks at the start of each step on a held sound
 - #1698 (Low - fixed, not yet verified): Stutter Repeat sounds gritty when Pitch is turned down
 
-## 99. Commands act on what is shown and picked (5 Medium, 5 Low)
+## 99. Commands act on what is shown and picked (5 Medium, 6 Low)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
@@ -338,6 +340,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1717 (Low - fixed, not yet verified): Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place
 - #1720 (Low - fixed, not yet verified): Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked
 - #1725 (Low - fixed, not yet verified): After dragging a clip's edge, Paste can go to a different track from the clip just worked on
+- #1731 (Low): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
 
 ## 83. Song model checks and references (2 Medium, 2 Low)
 
@@ -424,3 +427,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
 
 - #1690 (Low - fixed, not yet verified): Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done
+
+## 95. Tests that fail by chance or only on GitHub (3 Low)
+
+**Shared fix:** A test depends on nothing but what it sets itself.
+
+- #1733 (Low): Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice
+- #1734 (Low): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
+- #1735 (Low): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock

@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
+progress and the Work list of every finding are in [`ISSUES(206).md`](../ISSUES(206).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -726,3 +726,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/arrange.rs:856`: The edge drag selects the clip but not its track, unlike a click on the clip. Example: Copy a clip with track 1 selected, drag the right edge of a clip on track 4, then press Ctrl+V. The clip on track 4 is highlighted, but the paste lands on track 1.
 
 **Fix:** Also call `sel.set_track(TrackRef::Track(ti))` there.
+
+### - [ ] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+
+`src/arrange.rs:402`: Alt pressed while a trackpad scroll coasts now stops the scroll dead, and Shift turns it sideways: the wheel events keep the modifiers the scroll began with, but the Arrangement also reads the live Alt and Shift keys. docs/TRY-OUTS.md CL 3 promises that it goes on scrolling and does not change direction, so that try-out will fail for two of its three keys (Ctrl is right). The piano roll (src/detail.rs), widgets::sideways and grainview read the live Shift the same way (by reading). Example: Harness probe: trackpad scroll, then ten Momentum events of 10 points each. No key: y 340 to 440. Ctrl: the same, no zoom. Alt: y stays 340 and no height changes. Shift: y stays 340, x 20 to 25.6. By reading, before the update Alt changed the track's height here and Shift already turned it sideways.
+
+**Fix:** Take Alt and Shift from the wheel events' own modifiers, as CraftLibs' changelog says, or correct the CL 3 row.

@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(200).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(206).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 194 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 5 | Nothing to verify yet |
-| Numbered findings | 1730 | 1530 fully verified (88 %) |
+| Open, not fixed (here) | 11 | Nothing to verify yet |
+| Numbered findings | 1736 | 1530 fully verified (88 %) |
 
 Separately:
 
@@ -266,7 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 5 open, 1 fixed in part and 194 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 68 Medium and 129 Low findings
+and 0 Info: 11 open, 1 fixed in part and 194 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -290,6 +291,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1582 | Audio engine | Medium | MIDI Humanize can silence a looping sustained note shortly after it restarts | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1583 | Audio engine | Medium | Volume, pan and send automation is heard early whenever Delay Compensation makes the tracks wait | Fixed, not yet verified | 2026-12-31 20:32 | 2026-12-31 23:38 |  |
 | 1585 | Audio engine | Medium | Clicking the launch button of a deactivated Gate or Repeat clip stops the clip that is playing on that track | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
+| 1736 | Audio engine | Medium | A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened | Open | 2027-01-01 02:21 |  |  |
 | 1679 | Audio engine | Low | The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1680 | Audio engine | Low | CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1681 | Audio engine | Low | A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
@@ -303,6 +305,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1689 | Security and network | Low | `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25 | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
 | 1690 | Security and network | Low | Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
 | 1691 | Security and network | Low | A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: " | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1732 | Security and network | Low | The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested | Open | 2026-12-31 22:59 |  |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 1584 | MIDI | Medium | Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait | Fixed, not yet verified | 2026-12-31 20:32 | 2026-12-31 23:38 |  |
 | 1589 | MIDI | Medium | AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
@@ -375,6 +378,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1723 | Interface | Low | Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
 | 1724 | Interface | Low | A picked track's name plate in the Arrangement stays light blue in every theme | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
 | 1725 | Interface | Low | After dragging a clip's edge, Paste can go to a different track from the clip just worked on | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1731 | Interface | Low | Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) | Open | 2026-12-31 22:59 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1601 | Instruments and effects | Medium | A ringing drum hit is cut dead with a click when Decay is turned or automated down | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
 | 1602 | Instruments and effects | Medium | The Auto Filter's Comb type can crackle or sound gritty while its frequency moves | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
@@ -404,6 +408,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1661 | Tests and startup | Low | The stress report's table of edits counts edits that did nothing | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
 | 1662 | Tests and startup | Low | On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 04:13 |  |
 | 1709 | Tests and startup | Low | The filter-burst test passes a filter that gives infinity or NaN even at rest | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 04:13 |  |
+| 1733 | Tests and startup | Low | Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice | Open | 2026-12-31 22:59 |  |  |
+| 1734 | Tests and startup | Low | The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock | Open | 2026-12-31 22:59 |  |  |
+| 1735 | Tests and startup | Low | Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock | Open | 2026-12-31 22:59 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -481,14 +488,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (15)
-- [Security and network](review/security-and-network.md) (10)
+- [Audio engine](review/audio-engine.md) (16)
+- [Security and network](review/security-and-network.md) (11)
 - [MIDI](review/midi.md) (9)
-- [Interface](review/interface.md) (63)
+- [Interface](review/interface.md) (64)
 - [Files](review/files.md) (16)
 - [Instruments and effects](review/instruments-and-effects.md) (15)
 - [Song model and editing](review/song-model-and-editing.md) (11)
-- [Tests and startup](review/tests-and-startup.md) (14)
+- [Tests and startup](review/tests-and-startup.md) (17)
 - [Build and release](review/build-and-release.md) (24)
 - [CI](review/ci.md) (6)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (7)

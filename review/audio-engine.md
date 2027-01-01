@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
+progress and the Work list of every finding are in [`ISSUES(206).md`](../ISSUES(206).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -184,3 +184,12 @@ Also found by the review of part 1 (`src/engine.rs:4947`): Pressing Record while
 `src/engine.rs:1387`: `TrackRt::new` gives a track's controller list (`ctl`) room for 64 messages, but `render_chunk` fills it with every message that `App::live_midi` queued since the last screen frame, plus CC Control's and the note expression's. `App::live_midi` puts no limit on how many it queues. Example: The window draws slowly for a moment while a controller's knobs and pitch wheel are moved, so more than 64 messages for one armed track are handed over in one screen frame. They all land in the next 64-frame block, the list grows past its room, and the audio callback allocates memory while it should be playing.
 
 **Fix:** Give the list the 512 places that a rack chain's list has (line 6550), and pass on no more than fit in one block.
+
+### - [ ] 1736. A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 02:21 UTC, commit `24f7a6c8f` (The person's question about plug-ins and Delay Compensation)
+
+`vendor/soundcraft-clap-host/src/plugin.rs:265`: The host reads the plug-in's latency only in `prepare`, when it activates it. (1) `src/engine.rs:6880` calls `prepare` before `load_state` (6886), so a saved patch that changes the latency is counted with the latency of the plug-in's defaults; a patch given later (`patch_no`, Undo, Reset to Defaults) likewise. (2) When a plug-in changes its latency while loaded, it asks for a restart (`request_restart`) and reports `latency.changed` while it is activated again. `src/ffi/host.rs:79` and `:126` only set `restart` and `latency_changed`, and nothing ever reads either, so the restart never happens. A change of its ports asked for the same way is missed too. VST3 is right for latency (`latency_changed` is read in `process`), but `restart_requested`, set for every other kind of restart, is never read there either. Found by reading, not tried with a real plug-in. Example: A CLAP look-ahead limiter on the drum track reports 0 samples by default and 480 with look-ahead on. Switch look-ahead on: the plug-in asks for a restart, AbleCraft ignores it, and depending on the plug-in either its look-ahead doesn't start or the drums play 10 ms behind the other tracks. Save and reopen the Set: the delay is read before the saved state is loaded, so it still counts as 0, and an export has the same fault.
+
+**Fix:** Give a hosted plug-in its saved state before it is activated, or activate it again after `load_state`; and act on a pending restart off the audio thread: stop processing, deactivate, activate, read the latency and ports, and hand it back at a sync, with the delay lines' room reserved as for any latency that rises (#586, #592). Keep its sounding notes and its state. Check whether VST3's other restart flags (I/O, reload, parameter titles) need the same. Test it with the stand-in plug-in: a latency that comes with its state, and one that changes with a control and asks for a restart.

@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
+progress and the Work list of every finding are in [`ISSUES(206).md`](../ISSUES(206).md).
 
 ### - [x] 1651. The Device Reference on GitHub is out of date, though its first lines say it always matches the program (Low)
 

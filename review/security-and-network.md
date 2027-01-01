@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(200).md).
+progress and the Work list of every finding are in [`ISSUES(206).md`](../ISSUES(206).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the sources apart: the fallback (four SipHash outputs with random keys) is also 64 hex digits and different every call; `new_token` (src/mcp_live.rs:514) does use `getrandom::fill` at `f7375684`. Confirmable by reading only, unless the random source is made injectable.
@@ -117,3 +117,12 @@ practice, but it is not a cryptographic generator.
 `src/mcp_live.rs:438`: The note tools accept up to 100,000 notes a call, which is several MB of JSON, so the allowed size can't be reached. Example: An assistant writes a dense clip of about 30,000 notes with `set_clip_notes`, within the stated note limit. The JSON is over 1 MiB, the call fails with "AbleCraft answered 413: ", and nothing tells the assistant to split the notes over smaller calls.
 
 **Fix:** Name the limit in the 413 answer and make it fit the note limit, or lower the note limit to match.
+
+### - [ ] 1732. The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested (Low)
+
+- **Status:** Open
+- **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
+
+`src/mcp_live.rs:329`: The assistant server now accepts Host and Origin names it refused before: any 127.x.x.x and the long spelling of ::1. The commit names the 127.x.x.x part, not the IPv6 one, and no test holds either. Every such request still needs the token, and the server still listens on 127.0.0.1 only, so I found no way in through it. Example: Raw requests with the right token, old program against one built from 24f7a6c8f: Host 127.0.0.2, 127.0.0.2:PORT, 127.255.255.254:PORT, [0:0:0:0:0:0:0:1]:PORT and Origin http://127.0.0.2:PORT, http://127.9.9.9, http://[0:0:0:0:0:0:0:1] gave 403 before and 200 now. The other 89 cases answered the same.
+
+**Fix:** Check for the three old names before calling host_matches_loopback, or keep it and hold the wider set in only_this_computer_names_pass.
