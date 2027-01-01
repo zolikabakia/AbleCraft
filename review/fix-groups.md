@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(119).md`](../ISSUES(119).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(140).md`](../ISSUES(140).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 06:31 UTC: every finding of `ISSUES(119).md` in its group.
+As of 2027-01-01 06:38 UTC: every finding of `ISSUES(140).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -154,11 +154,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1775 (Medium): Automation that can't be carried over from a Live Set disappears without being listed
 - #1784 (Low): Opening a Live Set can overstate how many samples are missing
 
-## 91. Recording keeps the take (1 Medium)
+## 91. Recording keeps the take (2 High, 1 Medium)
 
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1738 (Medium): An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506)
+- #1813 (High): Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once
+- #1815 (High): A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard
 
 ## 68. Notes and controllers in the engine (1 High, 2 Medium)
 
@@ -175,16 +177,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
 - #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
 - #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
-- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(119).md forbids ('The audio thread never allocates')
+- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(140).md forbids ('The audio thread never allocates')
 
-## 67. Delay Compensation for keys and cue (2 Medium)
+## 67. Delay Compensation for keys and cue (4 Medium)
 
 **Shared fix:** Work the lags out for every path, kit returns too.
 
 - #1740 (Medium): Older than these fixes: a return's send to a later return is taken after the return's own Delay Compensation wait, and the later return waits again, so that sound comes late by the slowest return's hold-up
 - #1753 (Medium): Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait
+- #1816 (Medium): With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass
+- #1822 (Medium): While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet
 
-## 74. Network Sync and assistant connection (1 Medium, 3 Low)
+## 74. Network Sync and assistant connection (2 Medium, 3 Low)
 
 **Shared fix:** Compare positions in a unit both sides share.
 
@@ -192,6 +196,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1762 (Medium): One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good
 - #1763 (Low): A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off
 - #1766 (Low): `ablecraft --mcp` still refuses requests that the running app takes since #1691
+- #1820 (Medium): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
 
 ## 104. Export from the command line (1 Medium, 1 Low)
 
@@ -200,11 +205,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1747 (Low): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
 - #1782 (Medium): --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed
 
-## 99. Commands act on what is shown and picked (1 Low)
+## 99. Commands act on what is shown and picked (1 Medium, 2 Low)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1731 (Low): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
+- #1810 (Low): Automation Mode can stay switched on with no automation lane showing
+- #1817 (Medium): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
 
 ## 100. Panels: readable, scrolling and only edits count (1 Low)
 
@@ -233,12 +240,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1752 (Medium): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
 
-## 90. Copies and stranded comments (2 Low)
+## 90. Copies and stranded comments (4 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
 - #1757 (Low): The description of `publish` stands on the wrong function
 - #1802 (Low): A few comments and lines no longer match the code and can mislead the next person
+- #1811 (Low): The demo Set's 'Chords' clip has a note outside the Set's own scale
+- #1812 (Low): A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do
 
 ## 73. Tool arguments (2 Medium, 1 Low)
 
@@ -312,9 +321,41 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1797 (Medium): In long bars at a slow tempo, bar-synced times are cut short and fall out of time
 
-## 85. Note, envelope and marker editing (2 Medium)
+## 85. Note, envelope and marker editing (3 Medium, 1 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1798 (Medium): Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short
 - #1799 (Medium): Generate > Stacks writes wrong chords when the Set's scale does not have seven notes
+- #1818 (Low): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
+- #1819 (Medium): Dragging a note's left edge earlier can run it over the note before it on the same pitch
+
+## 80. Audio to notes, grooves and tempo lanes (2 Medium)
+
+**Shared fix:** Use the clip as it is heard.
+
+- #1803 (Medium): A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot
+- #1807 (Medium): The tempo in a sample's file name is missed when a dot comes right before the number
+
+## 84. Selection, clipboard and paste (5 Medium)
+
+**Shared fix:** Act on exactly what is picked, in the view on screen.
+
+- #1804 (Medium): A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted
+- #1805 (Medium): A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted
+- #1806 (Medium): A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted
+- #1808 (Medium): Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click
+- #1809 (Medium): Paste Time can put a take's recording on the wrong take lane after a take lane was deleted
+
+## 65. Renders for freeze, bounce, export and consolidate (1 Medium)
+
+**Shared fix:** A render sounds as the clip or track plays, and says when it fails.
+
+- #1814 (Medium): After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope
+
+## 92. Clips and views drawn (2 Medium)
+
+**Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
+
+- #1821 (Medium): A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window
+- #1823 (Medium): A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down

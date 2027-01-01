@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(119).md).
+progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(140).md).
 
 ### - [x] 1356. On Windows, opening a Set from Explorer while the program runs may leave its window behind the others (Low)
 
@@ -189,3 +189,12 @@ progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(
 `src/als.rs:33`: `missing_samples` gets an entry for every clip, zone or pad that uses a missing file, and `parse_als_with` dedups only `skipped_devices`. `load_preset_device` dedups neither list, so a preset can also name the same device several times. Example: One missing loop.wav used by 40 clips gives '40 sample(s) not found (first: loop.wav)', although one file is missing.
 
 **Fix:** Keep each missing path once, and sort and dedup both lists in both functions.
+
+### - [ ] 1807. The tempo in a sample's file name is missed when a dot comes right before the number (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/model.rs:2532`: `bpm_before` collects digits and dots together, so 'Loop.128bpm' reads as '.128', which parses as 0.128 and is rejected as out of range. Example: Drop 'Drum.Loop.128bpm.wav' into a Set at 120 BPM. `bpm_from_name` returns None, so the clip is warped as if it were 120 BPM and gets the wrong length and plays out of time. 'Kit 01.128bpm' fails the same way (1.128). Warped Multi Sampler zones use the same function.
+
+**Fix:** Trim leading dots, and if the whole run is not a valid tempo, try the part after its last dot. Keep '120.5bpm' working.

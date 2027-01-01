@@ -1,7 +1,7 @@
 # Code review findings: Song model and editing
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(119).md).
+progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(140).md).
 
 The undo history is capped (`prefs.undo_limit`, 10–2000), so it cannot grow without limit.
 
@@ -45,3 +45,57 @@ No finding in this category is open or waiting to be verified (every one is in `
 `src/transform.rs:538`: The patterns (I-IV-V-I and so on) and the stacked thirds count steps of a seven-note scale, but are applied to whatever scale is set. Example: Scale set to Chromatic in C, Pattern I-IV-V-I, 3 voices: degrees 0, 3, 4 with steps of 2 give C-D-E, D#-F-G and E-F#-G# clusters instead of C, F and G chords, while the label still says I-IV-V-I.
 
 **Fix:** For other scales build the chords from the matching major or minor degrees, or say in the status line that the tool needs a seven-note scale.
+
+### - [ ] 1803. A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/model.rs:857`: `into_session_clip` carries the piece's `offset` over as the Start marker, but an unlinked envelope runs on the time since launch (`beat_in_clip`), so the offset is lost for it. Example: A clip has an unlinked 8-beat filter envelope. Split it at beat 6 and copy the right piece into a Session slot. In the Arrangement the piece starts at envelope beat 6; in the slot it starts at envelope beat 0, so the filter moves differently from what was copied.
+
+**Fix:** For each envelope with `unlinked > 0`, rotate its points by `offset % unlinked`, adding the value at the new start and at the wrap and keeping bends with `piece_curve`.
+
+### - [ ] 1804. A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/model.rs:4386`: `remove_return` renumbers the Send lanes inside the Set only, and the delete path in `app.rs` does not touch the clipboard. #1458 fixed this for Copy Time (`TimeChunk::sends_to`), not for a copied clip (`Clipboard::Clip` and `Clipboard::Arr`). Example: A Set has returns A, B and C. Copy a clip whose envelope drives Send B (index 1), delete return A, then paste. Index 1 is now the old return C, so the envelope sends the clip to C. With only A and B, the envelope is silently dropped instead of following B.
+
+**Fix:** Keep the returns' ids with the copied clip and remap its Send envelopes on paste, as `sends_to` does. Check a copied track's `sends` and lanes for the same gap.
+
+### - [ ] 1805. A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/model.rs:6631`: Inputs and outputs are kept as tags such as '2-Audio', and `retag_routes` updates them on the Set's own tracks only, not on the track on the clipboard (`Clipboard::Track` and `Clipboard::Tracks`). Example: The tracks are '1 Audio', '2 Audio' and '3 Audio', and track 3 has Audio From '2-Audio'. Copy track 3, select track 1 and insert an audio track. The old track 2 is now '3 Audio' and the original's input follows it to '3-Audio'. Paste at the end: the copy still says '2-Audio', which is now the new empty track, so it records and monitors silence.
+
+**Fix:** Retag the clipboard's tracks in `repair_edit` too, or keep the routed tracks' ids with the copy and write the tags afresh on paste.
+
+### - [ ] 1806. A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/model.rs:4365`: `remap_scene_rows` updates clips in Session slots only, so clips in the Arrangement and on the clipboard keep the old row number, and that number counts again once they are in a slot. Example: Create Follow Action Chain on rows 2-4 gives the last clip a Jump to row 2. Copy that clip, insert a scene above the chain, then paste it into a slot. The chain now starts at row 3, but the pasted clip still jumps to row 2, which is another clip or an empty slot, where nothing is launched.
+
+**Fix:** Also remap the Arrangement and take-lane clips (a frozen track's original too) and the clip on the clipboard.
+
+### - [ ] 1808. Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/editops.rs:854`: `arr_target` uses the time selection or the one focused clip (`shown_clip`) and never looks at `sel.multi()`, although Delete takes all picked clips and docs/09-audio-tools.md says 'selected clips become one'. Example: Click a clip at beats 0-4, Ctrl+click the next one at beats 4-8 on the same track, and press Ctrl+J. Only the second clip is consolidated and the status says 'Consolidated 1 track', so the two clips are still separate.
+
+**Fix:** When several clips are picked, use the time from the first one's start to the last one's end on each picked clip's track.
+
+### - [ ] 1809. Paste Time can put a take's recording on the wrong take lane after a take lane was deleted (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/model.rs:5254`: `TimeChunk::takes` holds the lanes by position only, and `paste_time` puts piece `k` on whatever lane is at `k` now. Example: A track has lanes 'Take 1' and 'Take 2'. Copy Time over both, delete the 'Take 1' lane, then Paste Time. The recording from Take 1 lands on the lane named 'Take 2', and the one from Take 2 goes to a new lane named 'Take 3'.
+
+**Fix:** Keep each lane's name (or an id) with the copied piece, paste onto the lane that matches, and make a new lane with that name when none does.

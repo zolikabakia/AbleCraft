@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(119).md).
+progress and the Work list of every finding are in [`ISSUES(140).md`](../ISSUES(140).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -137,3 +137,111 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/plugins.rs:400`: When name, format and folder name are shared, the version is used without checking that it differs, and the id is used only when there is no version. Example: Two different VST3 plug-ins both called 'Comp', version 1.0.0, sit in the system and the per-user folder, both named 'VST3'. Both show as 'Comp (VST3, v1.0.0)', and the person can't tell which one they are adding.
 
 **Fix:** Use the version only when no other entry in that group has it, else fall back to the id part.
+
+### - [ ] 1810. Automation Mode can stay switched on with no automation lane showing (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/actions.rs:67`: `automation_mode` only asks whether `auto_show` is empty, and deleting a track leaves its id in there. Example: Show the automation lane of one track, then delete that track. The Automation Mode button and the View menu still show it as on although no lane is visible. Pressing A then seems to do nothing, as it only clears the leftover id, and a second press is needed to show the lanes.
+
+**Fix:** Count only ids of tracks that are in the Set, in `automation_mode` and in `toggle_automation_mode`; keep the id itself so Undo still brings the lane back.
+
+### - [ ] 1813. Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once (High)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/app.rs:7846`: Since #1618, `audio_input_tick` ends the take on the engine's own `playing`, but `place_slot_take` (line 8015) still asks the screen's copy `self.rv.playing`, which is a frame old. Its `launch_clip` then restarts the stopped transport. Example: Arm an audio track, record into an empty slot, then press Space. In that frame `read_engine` has set rv.playing = true, `handle_keys` stops the engine, and `audio_input_tick` sees playing == false and calls `finish_slot_take`. `place_slot_take` sees rv.playing == true and calls `launch_clip`, whose `start_if_stopped` calls `play()`. The song plays on with the new clip instead of stopping. `finish_recording` avoids this by setting rv.playing = false itself. The on-screen Stop button is not affected, because it is drawn after the tick.
+
+**Fix:** Have `place_slot_take` read `self.engine.lock().playing` (or pass it in), and extend `a_slot_take_outlasts_a_late_screen` to record real frames and check that the transport stays stopped.
+
+### - [ ] 1814. After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/app.rs:6237`: Since #1608, `freeze_track` keeps AutoTarget::Pan through `heard_envelopes`. That also writes the track's current pan into every gap and every clip without the envelope, and the rendered clip's envelope overrides the knob and the lane. Example: A track has ten Arrangement clips and one of them has a Pan envelope. Freeze it, or Flatten it for good, then turn Pan or draw Pan automation. The single rendered clip carries a Pan envelope from beat 0 to the end, and the engine takes the clip envelope first, so nothing is heard to change, even in bars where no clip had an envelope. Before the change the knob worked. Sends have done the same since #1049.
+
+**Fix:** Keep the pan envelope only over the parts that had one (for example one rendered clip per stretch), or write those parts into the track's Pan lane.
+
+### - [ ] 1815. A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard (High)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/app.rs:4961`: Since #1613, `replace_song` clears `unsaved_takes`, but the clipboard outlives the Set and still holds a clip naming that unwritten file. `write_unsaved_takes` (line 5508) has the same gap: when a take lands in another folder it renames the path in the Set and its undo steps, not in the clipboard. Example: The disk is full, so a take stays only in memory. Copy its clip, choose File > New without saving, then paste and save. Nothing warns, because `unsaved_takes` is empty, but the clip names a file that was never written, so it is missing when the Set is reopened. Likewise in one Set: cut the clip, let the retry every 30 seconds write the take to AbleCraft's own folder, then paste. The pasted clip names the old path.
+
+**Fix:** Keep the takes the clipboard names when another Set opens, and rename the clipboard's paths too.
+
+### - [ ] 1816. With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/ride.rs:167`: Since #1578 `ride_frame` carries the move over the loop only when the place heard wraps. The engine wraps earlier by the whole wait and reads the lane, which still has its old values at the loop's start. Example: Plug-ins add 200 ms of delay, the loop is bars 1 to 4, and a fader is pulled down in bar 3 and held. When the engine wraps to bar 1, the lane there is still the one from before the move, so about 200 ms of sound is rendered at the old, louder level. Only then does `ride_frame` see the heard place wrap and write the held value. Before the change this gap was about one screen frame.
+
+**Fix:** Carry the value to the loop's start as soon as the engine's own beat wraps, or have the engine hold the control's value while a move goes on.
+
+### - [ ] 1817. Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/app.rs:4129`: `hot_swap_with` finds the device with `Song::chain_place`, which looks only at the tracks' own chains. Inside a rack it is not found, so Hot-Swap ends silently and `add_item` goes on to `place_device`. This is what #1717 fixed for moved tracks. Example: Press Q on a synth, group it (title menu > Group), then double-click another synth preset in the browser. `chain_place` returns None and `hot_swap_with` returns false. `Track::put_device` then removes every instrument on the track, the rack holding the synth included, along with its automation. For an effect, the preset is added at the end of the chain and the device being swapped stays.
+
+**Fix:** End Hot-Swap when its device is grouped, or swap it inside the rack; if the device isn't in a chain, say so and add nothing.
+
+### - [ ] 1818. Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/detail.rs:2179`: The new note starts at the step's beginning, wherever in the step the click was, and nothing checks for a note there. #1719 added `note_in_step` for Draw Mode only. Example: With a 1/4 grid, a C3 note 1/16 long starts on beat 1. Double-click the empty part of that step on the C3 row. A 1/4 C3 is added at beat 1 over the short one: two notes of one pitch start together, the note plays doubled, and deleting one leaves the other.
+
+**Fix:** Use the same check here and add nothing when the step already has a note of that pitch.
+
+### - [ ] 1819. Dragging a note's left edge earlier can run it over the note before it on the same pitch (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/detail.rs:2628`: `Drag::NoteResize` stops a right edge at the next note of that pitch, but `Drag::NoteStart` only keeps the start above 0 and before the note's own end. Example: Two C3 notes lie at beats 0-1 and 2-3. Drag the second note's left edge to beat 0. It now covers 0-3 on top of the first note, so the same pitch is triggered twice at once and the overlap is hard to see. Dragging the first note's right edge the other way is stopped at beat 2.
+
+**Fix:** Also stop the new start at the end of the nearest earlier note of the same pitch.
+
+### - [ ] 1820. With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/app.rs:2812`: `session_record` launches the clip, which already starts the transport and lines it up with the session. It then sees the old `self.rv.playing` and calls `self.play()`, which puts `rt.beat` back to the insert marker without moving the clock. Example: Another copy is playing, half a bar into its bar. Press Session Record here while stopped. `Rt::play` moves both beat and clock back by the wait so the bars meet. `App::play` then sets beat = start_marker, and the second `Rt::play` does nothing because it is already playing. The Arrangement and its automation run ahead of the session clips and the other copy by that wait until the next stop.
+
+**Fix:** Ask the engine's own `playing` after the launch, or drop the second `play()`.
+
+### - [ ] 1821. A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/arrange.rs:674`: `pointer_beat` falls back to 0.0 when `hover_pos()` is None, and egui clears that on PointerGone even with the button held. `AutoPoint` is guarded against this; ArrMove, LocatorMove, LoopMove, TimeSel, RangeMove and a fade already moving are not. Example: On a system that reports the pointer leaving during a drag (X11 is the likely one), drag a clip at bar 20 out past the window's edge. In that frame pointer_beat = 0, so the clip goes to beat 0 with its automation. If the button is let go before another move event arrives, it lands there and `land_arr_clip` cuts away what was at the start of the song.
+
+**Fix:** Use `interact_pos()` (kept after PointerGone), or skip the frame when there is no position. Check on Linux and macOS which systems send the leave event during a drag.
+
+### - [ ] 1822. While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/app.rs:6171`: Since #1578 `locator_beat` sets locators at the place heard (`rv.heard()`), but `jump_locator` still measures from the transport's own place, which is ahead by the wait. Example: Plug-ins add 200 ms of delay, the tempo is 120 BPM and a locator is at beat 16. At the moment beat 15.8 is heard, the transport is at 16.2. Next Locator jumps to the one after beat 16, and Previous Locator jumps forward to beat 16 as heard.
+
+**Fix:** Use `self.rv.heard().0` in `jump_locator` while playing.
+
+### - [ ] 1823. A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/arrange.rs:1823`: #1558 fixed this for time selections and automation with `press_origin()`, but not here. The note editor's selection rectangle (src/detail.rs:2141) and the piano keys' note selection (src/detail.rs:2293, whose comment says "from its first key") have the same mistake. Example: Press on a take at bar 5 and flick quickly to bar 9. If the pointer is already at bar 7 in the frame where egui reports the drag, only bars 7 to 9 are comped into the track, and bars 5 to 7 keep the old take. In the note editor, the same flick draws a selection rectangle that misses the notes near the press.
+
+**Fix:** Start each from `press_origin()`, falling back to `interact_pointer_pos()`.
