@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 /// The largest request body accepted: room for the most notes one call may hold (100,000, about 100
 /// characters each; at 1 MiB the note limit couldn't be reached - #1691).
-const MAX_BODY: usize = 16 << 20;
+pub(crate) const MAX_BODY: usize = 16 << 20;
 /// Most messages in one batch.
 const MAX_BATCH: usize = 100;
 /// The largest request head (request line and headers) accepted.
@@ -81,6 +81,8 @@ pub fn command_level(id: &str) -> Option<u8> {
         | "view.console" | "view.headers_left" | "options.follow" | "view.script"
         // (and the Info View and History panel switches: #649)
         | "view.info" | "view.history_panel"
+        // (windows of AbleCraft's own over the person's work, as Settings says: #1764)
+        | "view.help_view" | "navigate.help_view" | "view.undo_history"
     ) {
         return None;
     }
@@ -645,14 +647,25 @@ const BRIDGE_HOLD: Duration = Duration::from_millis(250);
 /// another, so each finds what the one before did; while one waits - a long export, `wait_for_change` -
 /// the next are passed on beside it: they weren't read until it was answered, and a ping got none
 /// (#1684).
-fn bridge(lines: impl BufRead, out: impl Write + Send, app: impl Fn() -> Option<(u16, String)> + Sync) {
+fn bridge(mut lines: impl BufRead, out: impl Write + Send, app: impl Fn() -> Option<(u16, String)> + Sync) {
     let (out, link, app) = (Mutex::new(out), Mutex::new(Link::default()), &app);
     let (out, link) = (&out, &link);
     let open = |l: &Mutex<Link>| l.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let waiting = &AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        for line in lines.lines() {
-            let Ok(line) = line else { break };
+        let mut raw = vec![];
+        while {
+            raw.clear();
+            lines.read_until(b'\n', &mut raw).is_ok_and(|n| n > 0)
+        } {
+            // (one that isn't text is answered as such, and the next one read: it ended the bridge - #1762)
+            let Ok(line) = String::from_utf8(std::mem::take(&mut raw)) else {
+                let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = writeln!(out, "{}", rpc_error(&Value::Null, -32700, "the message isn't UTF-8 text"));
+                let _ = out.flush();
+                continue;
+            };
+            let line = line.trim_end_matches(['\r', '\n']).to_string();
             if line.trim().is_empty() {
                 continue;
             }
@@ -698,8 +711,8 @@ fn bridge(lines: impl BufRead, out: impl Write + Send, app: impl Fn() -> Option<
                 }
                 Err(e) => {
                     waiting.fetch_sub(1, Ordering::AcqRel);
-                    if let Some(id) = serde_json::from_str::<Value>(&call).ok().and_then(|m| m.get("id").cloned()) {
-                        let _ = writeln!(out.lock().unwrap_or_else(|e| e.into_inner()), "{}", rpc_error(&id, -32000, &format!("the bridge couldn't start a thread: {e}")));
+                    if let Some(a) = no_answer(&call, &format!("the bridge couldn't start a thread: {e}")) {
+                        let _ = writeln!(out.lock().unwrap_or_else(|e| e.into_inner()), "{a}");
                     }
                 }
             }
@@ -707,12 +720,25 @@ fn bridge(lines: impl BufRead, out: impl Write + Send, app: impl Fn() -> Option<
     });
 }
 
+/// The bridge's own answer to `line`, which AbleCraft gave none to: `why`, for each request of a batch
+/// (which got no answer at all - #1763); none for a notification.
+fn no_answer(line: &str, why: &str) -> Option<String> {
+    let msg = serde_json::from_str::<Value>(line).ok()?;
+    let error = |m: &Value| m.get("id").map(|id| rpc_error(id, -32000, why));
+    match msg.as_array() {
+        Some(batch) => {
+            let all: Vec<Value> = batch.iter().filter_map(error).collect();
+            (!all.is_empty()).then(|| Value::Array(all).to_string())
+        }
+        None => error(&msg).map(|a| a.to_string()),
+    }
+}
+
 /// One line of the bridge's, passed on to AbleCraft within `link`'s session: what to answer, if
 /// anything.
 fn pass_on(line: &str, app: Option<(u16, String)>, link: &mut Link) -> Option<String> {
-    let id = serde_json::from_str::<Value>(line).ok().and_then(|v| v.get("id").cloned());
     let Some((port, token)) = app else {
-        return id.map(|id| rpc_error(&id, -32000, "MCP is off in AbleCraft: turn it on in Settings > MCP").to_string());
+        return no_answer(line, "MCP is off in AbleCraft: turn it on in Settings > MCP");
     };
     let mut r = post_in(port, &token, line, link);
     if matches!(r, Ok((404, _))) && link.session.is_some() {
@@ -724,8 +750,8 @@ fn pass_on(line: &str, app: Option<(u16, String)>, link: &mut Link) -> Option<St
     match r {
         Ok((_, body)) if is_rpc(&body) => Some(body),
         Ok((202, _)) => None,
-        Ok((code, body)) => id.map(|id| rpc_error(&id, -32000, &format!("AbleCraft answered {code}: {body}")).to_string()),
-        Err(e) => id.map(|id| rpc_error(&id, -32000, &format!("{e} (is AbleCraft running with MCP on?)")).to_string()),
+        Ok((code, body)) => no_answer(line, &format!("AbleCraft answered {code}: {body}")),
+        Err(e) => no_answer(line, &format!("{e} (is AbleCraft running with MCP on?)")),
     }
 }
 
@@ -954,6 +980,10 @@ fn undo_note(msg: &Value) -> &'static str {
     }
     if calls.iter().any(|(n, _)| matches!(n.as_str(), "new_set" | "load_demo" | "open_set")) {
         return "It replaces your Set: Ctrl+Z brings yours back, but unsaved and no longer tied to its file (save it with File > Save As).";
+    }
+    // (after an undo, Ctrl+Z takes one more of the person's own steps - #1765)
+    if calls.last().is_some_and(|(n, _)| n == "undo") || (command("edit.undo") && calls.last().is_some_and(|(n, _)| n == "run_command")) {
+        return "It undoes the last change: Edit > Redo brings that back.";
     }
     "It can be undone with Ctrl+Z."
 }
@@ -1508,7 +1538,8 @@ impl App {
                 match (track, scene, clip) {
                     (Some(t), Some(sc), _) => {
                         self.sel.set_track(crate::model::TrackRef::Track(t));
-                        self.sel.set_clip(self.song.tracks[t].slots.get(sc).and_then(|c| c.as_ref()).map(|_| crate::app::ClipSel::Slot(t, sc)));
+                        // (an empty slot too, as a click picks it: what came next went to another one - #1760)
+                        self.sel.set_clip(Some(crate::app::ClipSel::Slot(t, sc)));
                     }
                     (Some(t), None, Some(k)) => {
                         self.sel.set_track(crate::model::TrackRef::Track(t));
@@ -1949,7 +1980,7 @@ impl App {
         // the selection by fixed identity, to find it again after the call moved clips about
         let sel_before = self.selection_keys();
         let sv = self.mcp.studio.get_or_insert_with(|| {
-            let info = Info { name: "ablecraft", title: "AbleCraft", version: crate::VERSION, max_line: 8 << 20 };
+            let info = Info { name: "ablecraft", title: "AbleCraft", version: crate::VERSION, max_line: MAX_BODY };
             Server::new(info, crate::mcp::Studio::live(dir)).with_options(Options { tool_errors_as_results: true, ..Default::default() })
         });
         // the open Set goes in for the call and comes back out (edited or not)
@@ -2138,7 +2169,7 @@ impl App {
                     changed = true;
                 }
             });
-            ui.label(RichText::new("Assistants never quit AbleCraft, open its dialogs or other programs, or choose where files go: they save and export only inside AbleCraft's MCP folder.").color(dim).size(10.5));
+            ui.label(RichText::new("Assistants never quit AbleCraft, open its dialogs (but for the question to save your changes before a new Set) or other programs, or choose where files go: they save and export only inside AbleCraft's MCP folder.").color(dim).size(10.5));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label("Status");
@@ -2307,6 +2338,83 @@ mod tests {
         app
     }
 
+    /// An empty Session slot selected is the one what comes next goes to, as after a click on it (#1760).
+    #[test]
+    fn an_empty_slot_can_be_selected() {
+        let mut app = assisted();
+        while app.song.scenes.len() < 5 {
+            app.song.scenes.push(crate::model::Scene::new("s"));
+        }
+        app.song.fix();
+        app.finish_edit();
+        let ok = |app: &mut App, name: &str, args: Value| {
+            let (bad, said) = tool(app, name, args);
+            assert!(!bad, "{said}");
+        };
+        ok(&mut app, "select", json!({"track": 0, "scene": 0, "view": "session"}));
+        ok(&mut app, "run_command", json!({"id": "edit.copy"}));
+        ok(&mut app, "select", json!({"track": 0, "scene": 3}));
+        assert_eq!(app.sel.clip(), Some(crate::app::ClipSel::Slot(0, 3)));
+        ok(&mut app, "run_command", json!({"id": "edit.paste"}));
+        let names = |app: &App| app.song.tracks[0].slots.iter().map(|c| c.as_ref().map_or("", |c| c.name.as_str()).to_string()).collect::<Vec<_>>();
+        assert_eq!(names(&app)[..5], ["session", "", "", "session", ""]);
+        ok(&mut app, "select", json!({"track": 0, "scene": 2}));
+        tool(&mut app, "run_command", json!({"id": "edit.duplicate"}));
+        assert_eq!(app.song.tracks.len(), 1, "no track copied");
+    }
+
+    /// Notes that start past their clip's end are named in the answer, in a scene, in the Arrangement
+    /// and written into a clip there is; those inside it aren't (#1761).
+    #[test]
+    fn notes_past_the_clips_end_are_named() {
+        let mut app = assisted();
+        let notes: Vec<Value> = (0..32).map(|k| json!({"pitch": 60, "start": k})).collect();
+        for (name, args, late) in [
+            ("add_clip", json!({"track": 0, "bar": 20, "notes": notes}), 16),
+            ("add_clip", json!({"track": 0, "bar": 0, "notes": notes}), 16),
+            ("add_clip", json!({"track": 0, "scene": 1, "notes": notes, "bars": 7}), 4),
+            ("add_clip", json!({"track": 0, "scene": 1, "notes": notes, "bars": 8}), 0),
+            ("set_clip_notes", json!({"track": 0, "scene": 0, "notes": notes}), 28),
+            ("set_clip_notes", json!({"track": 0, "scene": 0, "notes": [{"pitch": 62, "start": 1}], "mode": "add"}), 0),
+            ("set_clip_notes", json!({"track": 0, "scene": 0, "notes": notes, "bars": 8}), 0),
+        ] {
+            let (bad, said) = tool(&mut app, name, args.clone());
+            assert!(!bad, "{said}");
+            assert_eq!(said.contains("aren't heard"), late > 0, "{args}: {said}");
+            assert!(late == 0 || said.contains(&format!(" {late} of them start after the clip's end")), "{args}: {said}");
+        }
+    }
+
+    /// AbleCraft's own windows aren't opened by an assistant at any level, and aren't offered (#1764).
+    #[test]
+    fn assistants_open_no_windows() {
+        let mut app = assisted();
+        for id in ["view.help_view", "navigate.help_view", "view.undo_history"] {
+            let (bad, said) = tool(&mut app, "run_command", json!({"id": id}));
+            assert!(bad && !app.any_dialog_open(), "{id}: {said}");
+            assert!(!tool(&mut app, "list_commands", json!({})).1.contains(id), "{id}");
+        }
+        // (nor by any other action that may run, beside File's)
+        for c in crate::commands::COMMANDS.iter().filter(|c| command_level(c.id).is_some() && !c.id.starts_with("file.")) {
+            let mut app = assisted();
+            tool(&mut app, "run_command", json!({"id": c.id}));
+            assert!(!app.any_dialog_open(), "{}", c.id);
+        }
+    }
+
+    /// The Allow window says how to take an undo back: Ctrl+Z takes one more step (#1765).
+    #[test]
+    fn taking_an_undo_back_is_redo() {
+        let call = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let undone = [call("undo", json!({})), call("run_command", json!({"id": "edit.undo"})), json!([call("add_track", json!({})), call("undo", json!({}))])];
+        for m in undone {
+            assert!(undo_note(&m).contains("Redo") && !undo_note(&m).contains("Ctrl+Z"), "{m}: {}", undo_note(&m));
+        }
+        for m in [call("redo", json!({})), call("run_command", json!({"id": "edit.redo"})), call("add_track", json!({}))] {
+            assert!(undo_note(&m).contains("Ctrl+Z"), "{m}: {}", undo_note(&m));
+        }
+    }
+
     /// A number below 0 where one counts from 0 is refused by every tool: taken as not given, it
     /// changed the first device, unmapped the modulator, or put the clip somewhere else (#1517).
     #[test]
@@ -2321,6 +2429,9 @@ mod tests {
             ("map_modulator", json!({"track": 0, "modulator": -1, "device": 1, "control": "decay"})),
             ("reset_device", json!({"track": 0, "device": -1})),
             ("add_clip", json!({"track": 0, "scene": -1, "bar": 4})),
+            // (put at the start, over the clip there - #1759)
+            ("add_clip", json!({"track": 0, "bar": -2, "bars": 4, "notes": [{"pitch": 60, "start": 0}]})),
+            ("add_clip", json!({"track": 0, "bar": -0.25})),
             ("add_clip", json!({"track": 0, "scene": -1})),
             ("set_clip", json!({"track": 0, "scene": -1, "clip": 0, "name": "X"})),
             ("set_clip", json!({"track": 0, "scene": 0, "clip": -1, "name": "X"})),
@@ -2658,6 +2769,31 @@ mod tests {
         String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
+    /// A line that isn't UTF-8 gets an error and the next ones are answered (#1762); each request of a
+    /// batch gets one where AbleCraft can't be reached and with MCP off (#1763).
+    #[test]
+    fn the_bridge_answers_what_it_cannot_pass_on() {
+        let ping = |id: u64| json!({"jsonrpc": "2.0", "id": id, "method": "ping"});
+        let batch = json!([ping(3), {"jsonrpc": "2.0", "method": "notifications/initialized"}, ping(4)]);
+        let quiet = json!([{"jsonrpc": "2.0", "method": "notifications/initialized"}]);
+        let mut text = format!("{}\r\n", ping(1)).into_bytes();
+        text.extend(b"{\"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"Gr\xfc\xdfe\"}\n\n");
+        text.extend(format!("{batch}\n{quiet}\n{}", ping(2)).bytes());
+        // (a port nobody listens on any more)
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        for (app, why) in [(Some((port, "token".to_string())), "is AbleCraft running"), (None, "MCP is off")] {
+            let mut out: Vec<u8> = vec![];
+            bridge(std::io::Cursor::new(text.clone()), &mut out, || app.clone());
+            let got: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+            let single = |id: u64| got.iter().any(|a| a["id"] == id && a["error"]["message"].as_str().unwrap().contains(why));
+            assert!(got.len() == 4 && single(1) && single(2), "{got:?}");
+            assert!(got.iter().any(|a| a["id"].is_null() && a["error"]["code"] == -32700), "{got:?}");
+            let all = got.iter().find_map(|a| a.as_array()).expect("the batch's answers");
+            assert_eq!(all.iter().map(|a| a["id"].as_u64().unwrap()).collect::<Vec<_>>(), [3, 4]);
+            assert!(all.iter().all(|a| a["error"]["message"].as_str().unwrap().contains(why)), "{all:?}");
+        }
+    }
+
     /// The stdio bridge passes calls on while one waits for its answer: a ping sent during a long export
     /// is answered first, and the export when it is done (#1684). Calls answered at once keep their order.
     #[test]
@@ -2788,9 +2924,10 @@ mod tests {
         let lv = |id| command_level(id).unwrap_or(9);
         assert!(lv("view.toggle_main_view") < lv("edit.duplicate") && lv("edit.duplicate") < lv("file.new"));
         let offered = crate::commands::COMMANDS.iter().filter(|c| command_level(c.id).is_some()).count();
-        // (three quarters or more: the floor was four fifths until #604 held back three more
-        // commands that change saved settings - each held back on purpose, as listed above)
-        assert!(offered * 4 >= crate::commands::COMMANDS.len() * 3, "most actions are offered ({offered})");
+        // (seven in ten or more: the floor was four fifths until #604 held back three more commands that
+        // change saved settings, and three quarters until #1764 the three that open a window - each held
+        // back on purpose, as listed above)
+        assert!(offered * 10 >= crate::commands::COMMANDS.len() * 7, "most actions are offered ({offered})");
         for c in crate::commands::COMMANDS {
             if c.label.ends_with("...") {
                 assert_eq!(command_level(c.id), None, "{} opens a dialog", c.id);

@@ -61,11 +61,15 @@ pub fn tool_level(name: &str) -> Option<u8> {
 
 /// Runs the server on standard input and output until the client closes it.
 pub fn serve(dir: PathBuf) -> std::io::Result<()> {
-    let info = Info { name: "ablecraft", title: "AbleCraft", version: crate::VERSION, max_line: 8 << 20 };
+    serve_lines(dir, std::io::stdin().lock(), std::io::stdout())
+}
+
+/// `serve`, reading from `lines` and answering to `out`. A line may be as long as what the open AbleCraft
+/// takes: the notes a call may have at most fill more than half of it (#1766).
+fn serve_lines(dir: PathBuf, lines: impl std::io::BufRead, out: impl std::io::Write) -> std::io::Result<()> {
+    let info = Info { name: "ablecraft", title: "AbleCraft", version: crate::VERSION, max_line: crate::mcp_live::MAX_BODY };
     let options = Options { tool_errors_as_results: true, ..Default::default() };
-    let mut server = Server::new(info, Studio::new(dir)).with_options(options);
-    let stdin = std::io::stdin();
-    server.serve(stdin.lock(), std::io::stdout())
+    Server::new(info, Studio::new(dir)).with_options(options).serve(lines, out)
 }
 
 /// Every tool's listing, the running app's included.
@@ -86,6 +90,15 @@ pub fn checked_args(name: &str, args: &Value) -> Result<Value, String> {
     }
     craft_mcp_server::check_arguments(&DEFS, name, &a)?;
     Ok(a)
+}
+
+/// What an answer says of the `notes` written past the end of their clip `c`, which are never heard (#1761).
+fn past_the_end(notes: &[crate::model::Note], c: &Clip) -> String {
+    let end = if c.looping { c.length } else { crate::model::clip_end(c) };
+    match notes.iter().filter(|n| n.start >= end).count() {
+        0 => String::new(),
+        k => format!(" {k} of them start after the clip's end, beat {end}, and aren't heard: give bars, its length, to have them played."),
+    }
 }
 
 /// Setting `k` of `args`, a number that counts from 0 (a track, device, scene or clip), if one is
@@ -536,6 +549,10 @@ impl Studio {
                 if let Some(b) = at_bar.filter(|b| *b > MAX_BAR) {
                     return Err(format!("bar {b} is too far: the Arrangement goes up to bar {MAX_BAR}"));
                 }
+                // (turned into 0, it replaced what is at the start - #1759)
+                if let Some(b) = at_bar.filter(|b| *b < 0.0) {
+                    return Err(format!("bar is {b}: it counts from 0"));
+                }
                 let length_bars = finite("length_bars")?;
                 let cname = given_name(a)?.unwrap_or_else(|| "Clip".into());
                 let notes = parse_notes(a)?;
@@ -549,10 +566,11 @@ impl Studio {
                 }
                 self.edit(|s| {
                     // (in the Arrangement, bars as they are there)
-                    let long = |bars: f64| at_bar.filter(|_| scene.is_none()).map_or(bars * s.bar_len(), |b| s.bar_beat(b.max(0.0) + bars) - s.bar_beat(b.max(0.0)));
+                    let long = |bars: f64| at_bar.filter(|_| scene.is_none()).map_or(bars * s.bar_len(), |b| s.bar_beat(b + bars) - s.bar_beat(b));
                     let mut c = Clip::midi(&cname, s.tracks[ti].color, long(bars));
                     c.notes = notes;
                     let count = c.notes.len();
+                    let past = past_the_end(&c.notes, &c);
                     match (scene, at_bar) {
                         (Some(sc), _) => {
                             while s.scenes.len() <= sc && s.scenes.len() < 256 {
@@ -562,10 +580,9 @@ impl Studio {
                             // (what was there is named, as in the Arrangement - #1687)
                             let was = s.tracks[ti].slots.get_mut(sc).ok_or("too many scenes")?.replace(c);
                             let was = was.map(|c| format!("; it replaced the clip {} there", c.name)).unwrap_or_default();
-                            Ok(format!("Put {cname} ({count} notes) in scene {sc} of track {ti}{was}."))
+                            Ok(format!("Put {cname} ({count} notes) in scene {sc} of track {ti}{was}.{past}"))
                         }
                         (None, Some(b)) => {
-                            let b = b.max(0.0);
                             let start = s.bar_beat(b);
                             // (it ends by the Arrangement's last bar)
                             let len = long(length_bars.unwrap_or(bars).clamp(0.25, (MAX_BAR + 1.0 - b).max(0.25)));
@@ -581,9 +598,9 @@ impl Studio {
                                 also.push(format!("shortened or split {cut} clip{} it overlapped", if cut == 1 { "" } else { "s" }));
                             }
                             if !also.is_empty() {
-                                return Ok(format!("Placed {cname} ({count} notes) on track {ti} at bar {b}; {}.", also.join(", ")));
+                                return Ok(format!("Placed {cname} ({count} notes) on track {ti} at bar {b}; {}.{past}", also.join(", ")));
                             }
-                            Ok(format!("Placed {cname} ({count} notes) on track {ti} at bar {b}."))
+                            Ok(format!("Placed {cname} ({count} notes) on track {ti} at bar {b}.{past}"))
                         }
                         _ => Err("give a scene (Session View) or a bar (Arrangement)".into()),
                     }
@@ -823,12 +840,14 @@ impl Studio {
                     if c.notes.len() + count > MAX_CALL_NOTES {
                         return Err(format!("{} would hold {} notes: at most {MAX_CALL_NOTES} in a clip", c.name, c.notes.len() + count));
                     }
+                    let said_of = new.clone();
                     c.notes.extend(new);
                     c.notes.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));
                     if let Some(l) = long {
                         crate::model::set_clip_len(c, l);
                     }
                     let mut said = format!("{} {count} notes in {} ({} in all).", if add { "Added" } else { "Wrote" }, c.name, c.notes.len());
+                    said.push_str(&past_the_end(&said_of, c));
                     // (an Arrangement clip given bars plays them there too: its place in the
                     // Arrangement kept its old length, so notes past it were never heard - #740;
                     // what it then covers is cleared or cut, as add_clip does)
@@ -959,6 +978,19 @@ impl Tools for Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ablecraft --mcp` takes a call as long as the open AbleCraft does (#1766).
+    #[test]
+    fn a_long_call_is_taken() {
+        let dir = crate::test_dir::TestDir::new("mcp-1766");
+        for (size, taken) in [(9usize << 20, true), (17 << 20, false)] {
+            let line = json!({"jsonrpc": "2.0", "id": 7, "method": "ping", "params": {"x": "y".repeat(size)}}).to_string();
+            let mut out = vec![];
+            serve_lines(dir.to_path_buf(), std::io::Cursor::new(format!("{line}\n")), &mut out).unwrap();
+            let a: Value = serde_json::from_str(String::from_utf8(out).unwrap().lines().next().unwrap()).unwrap();
+            assert_eq!(a["id"] == 7 && a["result"].is_object(), taken, "{size}: {a}");
+        }
+    }
 
     fn rpc(server: &mut Server<Studio>, id: u64, method: &str, params: Value) -> Value {
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();

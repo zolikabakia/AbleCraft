@@ -129,10 +129,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Name each with what it belongs to, as #1646 did for the others.
 
-### - [ ] 1767. Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart (Low)
+### - [x] 1767. Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. Each plug-in of one name is told apart by the first of folder, version, short id, whole id and path that only it has
+- **To verify:** `plugins::label_tests::same_named_plug_ins_can_be_told_apart`
 
 `src/plugins.rs:400`: When name, format and folder name are shared, the version is used without checking that it differs, and the id is used only when there is no version. Example: Two different VST3 plug-ins both called 'Comp', version 1.0.0, sit in the system and the per-user folder, both named 'VST3'. Both show as 'Comp (VST3, v1.0.0)', and the person can't tell which one they are adding.
 
@@ -268,19 +270,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Let only notes that are on block a moved note that is on, and drop the switched-off one instead.
 
-### - [ ] 1837. A script that doesn't compile now shows its error in the dim colour instead of red (Low)
+### - [x] 1837. A script that doesn't compile now shows its error in the dim colour instead of red (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. A "Not run" line is red
+- **To verify:** `scripteditor::tests::a_refused_run_is_red_until_the_next_one`
 
 `src/scripteditor.rs:327`: The status line is red only while `note` is none, but `script_go` (line 508) sets `note` to "Not run: ..." for every start error, compile errors included. Example: Type `local x =` and press Run. `script_start` stores the error, `script_go` then sets the note, and the red condition fails, so the message looks like ordinary status text.
 
 **Fix:** Set the note only when `script_start` left no `result`, or draw a "Not run" note in red.
 
-### - [ ] 1838. The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked (Low)
+### - [x] 1838. The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. Every script that starts takes the last run's line away, whoever started it
+- **To verify:** `scripteditor::tests::a_refused_run_is_red_until_the_next_one`
 
 `src/scriptview.rs:273`: `script_start` clears `error` and `result` but not `note`, and the status line shows the note before the result. Example: The person presses Run and it is refused, which leaves a note. An assistant then runs the same script over MCP (line 756) without changing the text. It succeeds, but the window still shows the old refusal.
 

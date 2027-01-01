@@ -407,7 +407,8 @@ fn script_line(text: &str) -> (Option<usize>, String) {
     // the line a place at the start of what is left names, and the text after it
     let place = |text: &str| -> Option<(usize, usize)> {
         ["script:", "[string \"script\"]:"].iter().find_map(|tag| {
-            let from = text.find(tag)? + tag.len();
+            // (at its start: a place in the script's own words isn't where it stopped - #1768)
+            let from = text.starts_with(tag).then_some(tag.len())?;
             let digits = text[from..].bytes().take_while(u8::is_ascii_digit).count();
             let n = text[from..from + digits].parse::<usize>().ok()?;
             text[from + digits..].starts_with(':').then_some((n, from + digits + 1))
@@ -837,6 +838,14 @@ mod tests {
                 other => panic!("{code}: {other:?}"),
             }
         }
+        // (a place in the script's own words isn't where it stopped, and nothing of them is lost - #1768)
+        let code = "\n\n\nerror('could not use the result of script:3: no clips')";
+        match run_with(code, Limits::default(), |_, _| Ok(Value::Null)).1 {
+            Step::Failed(err) => assert_eq!((err.line, err.message.as_str()), (Some(4), "could not use the result of script:3: no clips")),
+            other => panic!("{other:?}"),
+        }
+        let code = "local ok, e = pcall(function() error('first') end)\nerror(e, 0)";
+        assert!(matches!(run_with(code, Limits::default(), |_, _| Ok(Value::Null)).1, Step::Failed(err) if err.line == Some(1) && err.message == "first"));
         // (the innermost place is still the line named)
         assert_eq!(script_line("script:3: script:9: x"), (Some(9), "x".into()));
         assert_eq!(script_line("[string \"script\"]:12: bad"), (Some(12), "bad".into()));

@@ -125,7 +125,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1736 (Medium): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
-- #1767 (Low): Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart
+- #1767 (Low - fixed, not yet verified): Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart
 
 ## 89. Release publishing (3 Low)
 
@@ -214,9 +214,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Compare positions in a unit both sides share.
 
 - #1732 (Low): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
-- #1762 (Medium): One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good
-- #1763 (Low): A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off
-- #1766 (Low): `ablecraft --mcp` still refuses requests that the running app takes since #1691
+- #1762 (Medium - fixed, not yet verified): One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good
+- #1763 (Low - fixed, not yet verified): A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off
+- #1766 (Low - fixed, not yet verified): `ablecraft --mcp` still refuses requests that the running app takes since #1691
 - #1820 (Medium): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
 
 ## 104. Export from the command line (1 Medium, 2 Low)
@@ -290,24 +290,24 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument check on every path, nested values too.
 
-- #1759 (Medium): An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement
-- #1760 (Medium): An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else
-- #1761 (Low): Notes written past a clip's end are counted as written but never play, and the answer doesn't say so
+- #1759 (Medium - fixed, not yet verified): An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement
+- #1760 (Medium - fixed, not yet verified): An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else
+- #1761 (Low - fixed, not yet verified): Notes written past a clip's end are counted as written but never play, and the answer doesn't say so
 
 ## 103. Assistant and script requests (1 Medium, 1 Low)
 
 **Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
 
-- #1764 (Medium): Settings > MCP promises that assistants never open AbleCraft's dialogs, but at 'Play & navigate' they can
-- #1765 (Low): The Allow window tells the person the wrong way to take back an assistant's undo
+- #1764 (Medium - fixed, not yet verified): Settings > MCP promises that assistants never open AbleCraft's dialogs, but at 'Play & navigate' they can
+- #1765 (Low - fixed, not yet verified): The Allow window tells the person the wrong way to take back an assistant's undo
 
 ## 86. Script editor (5 Low)
 
 **Shared fix:** The editor keeps the text safe and shows what matters.
 
-- #1768 (Low): A script's error can be shown cut short and with the wrong line marked
-- #1837 (Low): A script that doesn't compile now shows its error in the dim colour instead of red
-- #1838 (Low): The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked
+- #1768 (Low - fixed, not yet verified): A script's error can be shown cut short and with the wrong line marked
+- #1837 (Low - fixed, not yet verified): A script that doesn't compile now shows its error in the dim colour instead of red
+- #1838 (Low - fixed, not yet verified): The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked
 - #1840 (Low): A script just opened can be shown as failed, or as done, because of the script that was running before it
 - #1841 (Low): After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text
 

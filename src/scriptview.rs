@@ -285,6 +285,9 @@ impl App {
     /// Starts the script in the editor: `trial` lists what it would change and changes nothing.
     /// `by`: who ran it (the person, or an assistant over MCP).
     pub fn script_start(&mut self, trial: bool, by: Author) -> Result<(), String> {
+        // (what the window said of an earlier run, or of one that didn't start: an assistant's run that
+        // worked left it there - #1838)
+        self.script.note = None;
         if self.script.run.is_some() {
             return Err("a script is running: wait for it, or Stop it".into());
         }

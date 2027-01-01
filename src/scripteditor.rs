@@ -324,7 +324,7 @@ impl App {
             Some(r) => r.status(),
             None => self.script.note.clone().or_else(|| self.script.result.clone()).unwrap_or_else(|| "Luau. app.<action>{...} runs AbleCraft's actions; print(...) writes below.".into()),
         };
-        let col = if self.script.error.is_some() && self.script.run.is_none() && self.script.note.is_none() { crate::theme::ink(crate::widgets::RED, ui.visuals().panel_fill) } else { crate::widgets::DIM() };
+        let col = if self.script.run.is_none() && (self.script.note.as_ref().is_some_and(|n| n.starts_with("Not run")) || self.script.error.is_some() && self.script.note.is_none()) { crate::theme::ink(crate::widgets::RED, ui.visuals().panel_fill) } else { crate::widgets::DIM() };
         ui.add(egui::Label::new(RichText::new(status).color(col).size(11.0)).truncate());
         // an assistant's version beside the person's
         if let Some(p) = self.script.doc.proposal.clone() {
@@ -503,7 +503,6 @@ impl App {
 
     /// The person's run; why it can't begin is said in the window and the status line (#1635).
     fn script_go(&mut self, trial: bool) {
-        self.script.note = None;
         if let Err(e) = self.script_start(trial, Author::Person) {
             self.script.note = Some(format!("Not run: {e}"));
             self.status = e;
@@ -603,6 +602,42 @@ mod tests {
             assert!(app.script.run.is_some() && app.script.note.is_none(), "{what}: {:?}", app.script.note);
         }
         std::fs::remove_file(&file).unwrap();
+    }
+
+    /// A run that can't begin is said in red, a script that doesn't compile as one held up (#1837); a
+    /// saved script's note isn't; and an assistant's run that works takes what was said away (#1838).
+    #[test]
+    fn a_refused_run_is_red_until_the_next_one() {
+        let mut app = app_with_set();
+        let line = |app: &mut App, starts: &str| {
+            let mut h = crate::testui::Harness::new(900.0, 600.0);
+            for _ in 0..2 {
+                h.frame(vec![], &mut |ui: &mut egui::Ui| app.script_panel(ui));
+            }
+            let red = crate::theme::ink(crate::widgets::RED, h.ctx.global_style().visuals.panel_fill);
+            h.inks.iter().find(|t| t.0.starts_with(starts)).map(|t| t.1 == red)
+        };
+        app.prefs.show_script = true;
+        app.script.doc.replace("local x =");
+        app.script_act(Act { run: true, ..Default::default() });
+        assert!(app.script.error.is_some());
+        assert_eq!(line(&mut app, "Not run: "), Some(true), "{:?}", app.script.note);
+        app.script.doc.replace("print('hello')");
+        app.pointer_down = true;
+        app.drag = Some(crate::arrange::Drag::LoopStart);
+        app.script_act(Act { run: true, ..Default::default() });
+        (app.pointer_down, app.drag) = (false, None);
+        assert_eq!(line(&mut app, "Not run: "), Some(true), "held up: {:?}", app.script.note);
+        // the assistant runs it
+        app.script_start(false, Author::Assistant).unwrap();
+        for _ in 0..1_000 {
+            app.script_slice();
+        }
+        assert_eq!(line(&mut app, "Not run: "), None);
+        let result = app.script.result.clone().expect("how it went");
+        assert_eq!(line(&mut app, &result), Some(false));
+        app.script.note = Some("Saved as hello".into());
+        assert_eq!(line(&mut app, "Saved as"), Some(false));
     }
 
     /// Another script put in the editor leaves no result of the one before standing (#1636).

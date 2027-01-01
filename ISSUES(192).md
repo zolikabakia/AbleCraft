@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1683 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 148 | Nothing to verify yet |
+| Open, not fixed (here) | 136 | Nothing to verify yet |
 | Numbered findings | 1875 | 1683 fully verified (89 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 148 open, 2 fixed in part and 42 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 136 open, 2 fixed in part and 54 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -292,17 +292,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1753 | Audio engine | Medium | Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait | Open | 2027-01-01 06:19 |  |  |
 | 1754 | Audio engine | Medium | A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros | Open | 2027-01-01 06:19 |  |  |
 | 1756 | Audio engine | Medium | Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates') | Open | 2027-01-01 06:19 |  |  |
-| 1759 | Security and network | Medium | An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement | Open | 2027-01-01 06:19 |  |  |
-| 1760 | Security and network | Medium | An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else | Open | 2027-01-01 06:19 |  |  |
-| 1762 | Security and network | Medium | One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good | Open | 2027-01-01 06:19 |  |  |
-| 1764 | Security and network | Medium | Settings > MCP promises that assistants never open AbleCraft's dialogs, but at 'Play & navigate' they can | Open | 2027-01-01 06:19 |  |  |
+| 1759 | Security and network | Medium | An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1760 | Security and network | Medium | An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1762 | Security and network | Medium | One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1764 | Security and network | Medium | Settings > MCP promises that assistants never open AbleCraft's dialogs, but at 'Play & navigate' they can | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 1732 | Security and network | Low | The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested | Open | 2026-12-31 22:59 |  |  |
-| 1761 | Security and network | Low | Notes written past a clip's end are counted as written but never play, and the answer doesn't say so | Open | 2027-01-01 06:19 |  |  |
-| 1763 | Security and network | Low | A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off | Open | 2027-01-01 06:19 |  |  |
-| 1765 | Security and network | Low | The Allow window tells the person the wrong way to take back an assistant's undo | Open | 2027-01-01 06:19 |  |  |
-| 1766 | Security and network | Low | `ablecraft --mcp` still refuses requests that the running app takes since #1691 | Open | 2027-01-01 06:19 |  |  |
-| 1768 | Security and network | Low | A script's error can be shown cut short and with the wrong line marked | Open | 2027-01-01 06:19 |  |  |
+| 1761 | Security and network | Low | Notes written past a clip's end are counted as written but never play, and the answer doesn't say so | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1763 | Security and network | Low | A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1765 | Security and network | Low | The Allow window tells the person the wrong way to take back an assistant's undo | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1766 | Security and network | Low | `ablecraft --mcp` still refuses requests that the running app takes since #1691 | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1768 | Security and network | Low | A script's error can be shown cut short and with the wrong line marked | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 1750 | MIDI | Medium | A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait | Open | 2027-01-01 06:19 |  |  |
 | 1755 | MIDI | Medium | Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size | Open | 2027-01-01 06:19 |  |  |
@@ -335,11 +335,11 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 1731 | Interface | Low | Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) | Open | 2026-12-31 22:59 |  |  |
 | 1746 | Interface | Low | Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697) | Open | 2027-01-01 06:11 |  |  |
-| 1767 | Interface | Low | Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart | Open | 2027-01-01 06:19 |  |  |
+| 1767 | Interface | Low | Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 1810 | Interface | Low | Automation Mode can stay switched on with no automation lane showing | Open | 2027-01-01 06:38 |  |  |
 | 1818 | Interface | Low | Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step | Open | 2027-01-01 06:38 |  |  |
-| 1837 | Interface | Low | A script that doesn't compile now shows its error in the dim colour instead of red | Open | 2027-01-01 06:51 |  |  |
-| 1838 | Interface | Low | The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked | Open | 2027-01-01 06:51 |  |  |
+| 1837 | Interface | Low | A script that doesn't compile now shows its error in the dim colour instead of red | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 08:14 |  |
+| 1838 | Interface | Low | The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 08:14 |  |
 | 1840 | Interface | Low | A script just opened can be shown as failed, or as done, because of the script that was running before it | Open | 2027-01-01 06:51 |  |  |
 | 1841 | Interface | Low | After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text | Open | 2027-01-01 06:51 |  |  |
 | 1843 | Interface | Low | Invert can leave two notes stacked on the same pitch and start | Open | 2027-01-01 06:51 |  |  |

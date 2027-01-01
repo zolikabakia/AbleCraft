@@ -394,14 +394,18 @@ pub fn plugin_labels(list: &[PluginEntry]) -> Vec<String> {
             if same_fmt < 2 {
                 return format!("{} ({})", e.name, e.format);
             }
-            let f = folder(e);
-            let tail = if !f.is_empty() && same.iter().filter(|o| o.format == e.format && folder(o) == f).count() < 2 {
-                f
-            } else if !e.version.is_empty() {
-                format!("v{}", e.version)
-            } else {
-                e.id.rsplit(':').next().unwrap_or("").chars().take(8).collect()
+            // (the first thing that tells it from the others; where two differ in none, its whole path)
+            let by: [&dyn Fn(&PluginEntry) -> String; 4] = [
+                &folder,
+                &|e| if e.version.is_empty() { String::new() } else { format!("v{}", e.version) },
+                &|e| e.id.rsplit(':').next().unwrap_or("").chars().take(8).collect(),
+                &|e| e.id.rsplit(':').next().unwrap_or("").to_string(),
+            ];
+            let alone = |by: &dyn Fn(&PluginEntry) -> String| {
+                let mine = by(e);
+                (!mine.is_empty() && same.iter().filter(|o| o.format == e.format && by(o) == mine).count() < 2).then_some(mine)
             };
+            let tail = by.iter().find_map(|by| alone(by)).unwrap_or_else(|| e.path.clone());
             format!("{} ({}, {tail})", e.name, e.format)
         })
         .collect()
@@ -1447,6 +1451,17 @@ mod label_tests {
 
     #[test]
     fn same_named_plug_ins_can_be_told_apart() {
+        // (two of one version in folders of one name: by their ids, in full where those begin alike; and
+        // one plug-in there twice by where it is - #1767)
+        let (a, b) = ("C:/Common/VST3/Comp.vst3", "C:/Users/me/VST3/Comp.vst3");
+        for (x, y) in [("vst3:AAAAAAAA11", "vst3:BBBBBBBB11"), ("vst3:AAAAAAAA11", "vst3:AAAAAAAA22"), ("vst3:A", "vst3:A")] {
+            let labels = plugin_labels(&[e(x, "Comp", "VST3", a), e(y, "Comp", "VST3", b), e("vst3:C", "Comp", "VST3", "D:/Mine/Comp.vst3")]);
+            assert!(labels[0] != labels[1] && labels[2] == "Comp (VST3, Mine)", "{labels:?}");
+            assert!(x != y || labels[0].contains(a), "{labels:?}");
+        }
+        let mut newer = e("vst3:B", "Comp", "VST3", b);
+        newer.version = "2.0".into();
+        assert_eq!(plugin_labels(&[e("vst3:A", "Comp", "VST3", a), newer]), ["Comp (VST3, v1.2)", "Comp (VST3, v2.0)"]);
         let list = vec![
             e("vst3:A", "Doom Comp", "VST3", "C:/Common/VST3/Doom Comp.vst3"),
             e("clap:a", "Doom Comp", "CLAP", "C:/Common/CLAP/Doom Comp.clap"),
