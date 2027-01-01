@@ -189,19 +189,23 @@ progress and the Work list of every finding are in [`ISSUES(192).md`](../ISSUES(
 
 **Fix:** Have craft-sf2 hand over both values, then use them in the zones or name them in the load's notes.
 
-### - [ ] 1782. --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed (Medium)
+### - [x] 1782. --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 09:07 UTC. With a pad soloed, the pads that are not soloed are left out of what an export misses, and in a rack with a chain soloed its other chains; a kit's chains and returns go by their mutes only, as the engine plays them. `in_mix` in `missing.rs` is the one place that decides it.
+- **To verify:** `an_export_misses_nothing_that_is_muted`
 
 `src/missing.rs:89`: `in_mix` leaves out muted chains and pads only, while the engine also silences every chain that isn't soloed when one is (`silent(any_solo)`), and pads likewise. This is the rack and pad counterpart of #1747, whose fix covers only tracks. Example: An instrument rack with chain A soloed and chain B holding a plug-in that isn't installed: --export reports the plug-in as missing and fails, although the exported file would sound the same without it.
 
 **Fix:** When any chain or pad in a device is soloed, also drop those that aren't.
 
-### - [ ] 1783. If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed (Low)
+### - [x] 1783. If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 09:07 UTC. A connection that can't be taken is passed over after a pause of 100 ms, and the first is written in the log, so a broken listener no longer keeps a core busy. Looked at the MCP and remote listeners: they have their own pauses.
+- **To verify:** `a_connection_that_fails_is_passed_over_slowly`
 
 `src/single.rs:679`: `listener.incoming()` never ends, and `.flatten()` throws each error away and asks again at once, with no pause and nothing logged. Example: On Linux or macOS the process reaches its open-file limit (a big Set with many plug-ins) while a launch is waiting: accept returns EMFILE at once, every time, and the ablecraft-single thread spins at 100 % while audio is playing.
 

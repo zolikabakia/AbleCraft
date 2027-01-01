@@ -205,7 +205,7 @@ impl Analysis {
 
 /// The pitch of `y` (at `sr`) in a window from `at`: YIN's cumulative mean normalised
 /// difference, its first dip below the threshold (between samples by a parabola).
-fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) -> Option<f32> {
+fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) -> Option<(f32, f32)> {
     if at + w + tau_hi >= y.len() {
         return None;
     }
@@ -245,7 +245,7 @@ fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) ->
     let (a, b, c) = (cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]);
     let den = a - 2.0 * b + c;
     let shift = if den.abs() > 1e-9 { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
-    Some(sr / (tau as f32 + shift))
+    Some((sr / (tau as f32 + shift), b))
 }
 
 /// Analyses a sound (mono, at `sr`): its cycles, pitch curve, amp curve and attack.
@@ -257,15 +257,37 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
         return a;
     }
     // ---- the pitch track, on a copy brought down to about 12 kHz (50 Hz to 1 kHz)
+    let slower = |dec: usize| -> Vec<f32> { x.chunks(dec).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect() };
     let dec = ((sr / 12_000.0).round() as usize).max(1);
-    let y: Vec<f32> = x.chunks(dec).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect();
+    let y = slower(dec);
     let sr_d = sr / dec as f32;
+    // (and higher ones, to 4 kHz, on a finer copy; lower ones, from 25 Hz, over a longer stretch: a bass
+    // on E1 was cut as if it were near 110 Hz, and a bell at 2 kHz two waves at a time - #1787)
+    let fine = ((sr / 48_000.0).round() as usize).max(1);
+    let (yf, sr_f) = (slower(fine), sr / fine as f32);
+    let pitch = |at: usize, (w, lo, hi): (usize, usize, usize)| -> Option<f32> {
+        let mid = yin(&y, at, w, lo, hi, sr_d);
+        let high = yin(&yf, at * dec / fine, 512, (sr_f / 4_000.0) as usize, (sr_f / 900.0) as usize, sr_f);
+        if let Some((f, off)) = high.filter(|(f, _)| *f > 1_000.0) {
+            // (as good a fit as the longest wave found: a loud overtone of a lower note fits worse)
+            if mid.is_none_or(|(_, m)| off <= m * 1.5 + 0.005) {
+                return Some(f);
+            }
+        }
+        if mid.is_none_or(|(_, m)| m > 0.1)
+            && let Some((f, off)) = yin(&y, at, 512, (sr_d / 52.0) as usize, (sr_d / 25.0) as usize, sr_d)
+            && mid.is_none_or(|(_, m)| off < m * 0.5)
+        {
+            return Some(f);
+        }
+        mid.map(|m| m.0)
+    };
     let (tau_lo, tau_hi) = ((sr_d / 1000.0) as usize, (sr_d / 50.0) as usize);
     let (hop, w) = (128usize, 256usize);
     let mut track: Vec<(f32, Option<f32>)> = vec![];
     let mut at = 0;
     while at + w + tau_hi < y.len() {
-        track.push(((at + w / 2) as f32 / sr_d, yin(&y, at, w, tau_lo, tau_hi, sr_d)));
+        track.push(((at + w / 2) as f32 / sr_d, pitch(at, (w, tau_lo, tau_hi))));
         at += hop;
     }
     let voiced: Vec<f32> = track.iter().filter_map(|t| t.1).collect();
@@ -418,6 +440,7 @@ static CB_PARAMS: [ParamInfo; 13] = [
 pub static CB_INFO: PluginInfo = PluginInfo { id: "cycle_blend", name: "Cycle Blend", short_name: "Blend", category: Category::Instrument, params: &CB_PARAMS, is_instrument: true, audiosuite: false };
 
 const VOICES: usize = 16;
+const ALL_VOICES: usize = VOICES + crate::inst::TAKEN;
 /// Notes that may wait for one block (past them, new notes are dropped).
 const CB_NOTES: usize = 1024;
 
@@ -441,6 +464,16 @@ struct Voice {
     tick: u8,
     /// samples since the note began (real time: the attack's fade runs on it, not on Speed)
     age: u32,
+    /// see `crate::inst::Voiced`
+    cut: f32,
+}
+impl crate::inst::Voiced for Voice {
+    fn sounding(&self) -> bool {
+        self.on && self.cut >= 0.0
+    }
+    fn cut(&mut self) -> &mut f32 {
+        &mut self.cut
+    }
 }
 
 pub struct CycleBlend {
@@ -453,7 +486,7 @@ pub struct CycleBlend {
     /// Playing live (not rendering offline): a new source is analysed on a thread of its own
     live: bool,
     target: usize,
-    v: [Voice; VOICES],
+    v: [Voice; ALL_VOICES],
     events: Vec<crate::inst::NoteEv>,
     /// pitch bend in semitones, the wheel's place (-1..1), its range (RPN 0) and the RPN picked
     bend: f32,
@@ -469,7 +502,7 @@ pub struct CycleBlend {
 
 impl CycleBlend {
     pub fn new() -> Self {
-        Self { ages: Default::default(), p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], pending: [None, None], live: false, target: 0, v: [Voice::default(); VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
+        Self { ages: Default::default(), p: Params::new(&CB_INFO), sr: 48_000.0, src: [None, None], pending: [None, None], live: false, target: 0, v: [Voice::default(); ALL_VOICES], events: Vec::with_capacity(crate::inst::queue_room(CB_NOTES)), bend: 0.0, bend_norm: 0.0, bend_range: 2.0, rpn: 0, pedal: false, pedal_held: Vec::with_capacity(128) }
     }
     fn g(&self, id: &str) -> f32 {
         self.p.get(id).unwrap_or(0.0)
@@ -549,7 +582,7 @@ impl CycleBlend {
         } else {
             // (a free voice, else the one started longest ago: every held voice sits at
             // 1.0, so the quietest was always slot 0 - #833)
-            let slot = self.ages.pick(self.v.iter().map(|v| v.on));
+            let slot = self.ages.take(&mut self.v, VOICES).0;
             self.v[slot] = Voice { on: true, held: true, note, vel: vel as f32 / 127.0, env: 1.0, ratio: 1.0, amp: 1.0, ..Voice::default() };
         }
     }
@@ -564,7 +597,7 @@ impl Plugin for CycleBlend {
             "zone_clear" => {
                 self.src = [None, None];
                 self.pending = [None, None];
-                self.v = [Voice::default(); VOICES];
+                self.v = [Voice::default(); ALL_VOICES];
                 true
             }
             "target_zone" => {
@@ -596,7 +629,7 @@ impl Plugin for CycleBlend {
             Some(s) => Some(analysis_of(&s)),
             None => None,
         };
-        self.v = [Voice::default(); VOICES];
+        self.v = [Voice::default(); ALL_VOICES];
         true
     }
     fn set_offline(&mut self, offline: bool) {
@@ -608,7 +641,7 @@ impl Plugin for CycleBlend {
     fn reset(&mut self) {
         // (the pedal up and nothing waiting, as the others - #1704)
         self.all_notes_off();
-        self.v = [Voice::default(); VOICES];
+        self.v = [Voice::default(); ALL_VOICES];
     }
     // (the queue is bounded, with room made up front: past 1,024 waiting, new notes are dropped;
     // note-offs still go in, up to 2,048, so a flood can't leave a note hanging)
@@ -739,13 +772,25 @@ impl Plugin for CycleBlend {
             let (t0, t1) = (a.times[0] as f64, *a.times.last().unwrap_or(&0.0) as f64);
             (if looped && t1 > t0 { t0 + (tt - t0).rem_euclid(t1 - t0) } else { tt.clamp(t0, t1) }) as f32
         };
+        // (looped, the last of it goes over into how it starts, so it comes round without a step in the
+        // wave, the loudness or the pitch: 40 ms at the speed played, a quarter of a short one - #1791)
+        let seam = |a: &Analysis, t: f64| -> f32 {
+            let (t0, t1) = (a.times[0] as f64, *a.times.last().unwrap_or(&0.0) as f64);
+            if !looped || t1 <= t0 {
+                return 0.0;
+            }
+            let len = t1 - t0;
+            let over = (0.04 * speed.max(0.01) as f64).min(len / 4.0);
+            (1.0 - (len - (start as f64 + t - t0).rem_euclid(len)) / over).clamp(0.0, 1.0) as f32
+        };
+        let gone = crate::inst::fading_step(sr);
         for i in 0..n {
             while k < evs.len() && evs[k].0 <= i {
                 self.key(evs[k].1, evs[k].2);
                 k += 1;
             }
             let mut out = 0.0;
-            for v in self.v.iter_mut().filter(|v| v.on) {
+            for v in self.v.iter_mut().filter(|v| crate::inst::Voiced::sounding(*v)) {
                 // (in the Set's tuning, as every instrument)
                 let f_note = 440.0 * 2f32.powf((v.note as f32 + soundcraft_dsp::tune_cents(v.note) / 100.0 + bend - 69.0) / 12.0);
                 // the pitch and amp curves, every 16 samples
@@ -753,14 +798,16 @@ impl Plugin for CycleBlend {
                     v.ratio = match &p_src {
                         Some(a) if a.cycles() > 1 => {
                             let (ci, f) = locate(a, &mut v.cur[(pitch_from - 1).min(1)], time(a, v.t));
-                            (curve(&a.pitch, ci, f) / a.median.max(1.0)).max(0.01).powf(depth)
+                            let (p, over) = (curve(&a.pitch, ci, f), seam(a, v.t));
+                            ((p + (curve(&a.pitch, 0, 0.0) - p) * over) / a.median.max(1.0)).max(0.01).powf(depth)
                         }
                         _ => 1.0,
                     };
                     v.amp = match &a_src {
                         Some(a) if a.cycles() > 1 => {
                             let (ci, f) = locate(a, &mut v.cur[(amp_from - 1).min(1)], time(a, v.t));
-                            curve(&a.amp, ci, f)
+                            let p = curve(&a.amp, ci, f);
+                            p + (curve(&a.amp, 0, 0.0) - p) * seam(a, v.t)
                         }
                         _ => 1.0,
                     };
@@ -770,10 +817,15 @@ impl Plugin for CycleBlend {
                 // (how many harmonics fit under half the sample rate at the pitch played)
                 let room = 0.5 / (f_note * v.ratio * isr).max(1e-9);
                 let (ci, f) = locate(&main, &mut v.cur[main_i], time(&main, v.t));
-                let mut s = shape(&main, ci, f, v.ph, room) * main.rms_max;
+                let wave = |a: &Analysis, ci: usize, f: f32| {
+                    let s = shape(a, ci, f, v.ph, room);
+                    let over = seam(a, v.t);
+                    (if over > 0.0 { s + (shape(a, 0, 0.0, v.ph, room) - s) * over } else { s }) * a.rms_max
+                };
+                let mut s = wave(&main, ci, f);
                 if let Some(o) = &other {
                     let (oc, of) = locate(o, &mut v.cur[1], time(o, v.t));
-                    s = s * (1.0 - blend) + shape(o, oc, of, v.ph, room) * o.rms_max * blend;
+                    s = s * (1.0 - blend) + wave(o, oc, of) * blend;
                 }
                 let mut y = s * v.amp;
                 // the attack: the source's own start, in tune with the note, fading into the cycles
@@ -796,7 +848,7 @@ impl Plugin for CycleBlend {
                     }
                 v.age = v.age.saturating_add(1);
                 let velg = 1.0 - sens + sens * v.vel;
-                out += y * v.env * velg;
+                out += y * v.env * velg * crate::inst::fading(&mut v.cut, gone);
                 v.ph = crate::inst::fr(v.ph + f_note * v.ratio * isr);
                 v.t += (speed * isr) as f64;
                 if !v.held {
@@ -828,6 +880,66 @@ impl Plugin for CycleBlend {
 mod tests {
     use super::*;
     use crate::dsp_common::test_util::crossings;
+    /// Low and high sounds are cut into their own cycles: a bass below 50 Hz was cut as if near 110 Hz, and
+    /// a bell above 1 kHz two waves or more at a time (#1787). A note with a loud high overtone stays
+    /// itself.
+    #[test]
+    fn low_and_high_sounds_are_cut_into_their_cycles() {
+        for sr in [44_100.0f32, 48_000.0, 96_000.0] {
+            let made = |parts: &[(f32, f32)]| -> Vec<f32> { (0..(sr * 1.5) as usize).map(|i| parts.iter().map(|(hz, a)| (i as f64 * *hz as f64 / sr as f64 * std::f64::consts::TAU).sin() as f32 * a).sum()).collect() };
+            let bass = |f: f32| made(&[(f, 0.4), (f * 2.0, 0.2), (f * 3.0, 0.1)]);
+            for (what, x, f) in [
+                ("E1", bass(41.2), 41.2),
+                ("30 Hz", bass(30.0), 30.0),
+                ("a low sine", made(&[(36.7, 0.5)]), 36.7),
+                ("a 2 kHz bell", made(&[(2_000.0, 0.5)]), 2_000.0),
+                ("2.3 kHz", made(&[(2_310.0, 0.4), (4_620.0, 0.1)]), 2_310.0),
+                ("3.7 kHz", made(&[(3_700.0, 0.5)]), 3_700.0),
+                ("150 Hz", bass(150.0), 150.0),
+                ("150 Hz and its tenth", made(&[(150.0, 0.3), (1_500.0, 0.1)]), 150.0),
+                ("600 Hz and its second", made(&[(600.0, 0.15), (1_200.0, 0.3)]), 600.0),
+                ("60 Hz", bass(60.0), 60.0),
+            ] {
+                let a = analyse(&x, sr);
+                assert!((a.median / f - 1.0).abs() < 0.01, "{what} at {sr}: taken for {} Hz", a.median);
+            }
+        }
+    }
+
+    /// Held with At the End on Loop, a decaying sound comes round without a click: its level went from
+    /// almost nothing to its loudest between two samples (#1791).
+    #[test]
+    fn a_looped_note_comes_round_without_a_click() {
+        let sr = 48_000.0f32;
+        let x: Vec<f32> = (0..36_000).map(|i| { let t = i as f32 / sr; (t * 220.0 * std::f32::consts::TAU).sin() * 0.8 * (-t * 5.0).exp() }).collect();
+        let src: Arc<dyn SampleSource> = Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: sr, channels: vec![x] });
+        let play = |end: f32| {
+            let mut c = CycleBlend::new();
+            c.prepare(sr, 512, 2);
+            c.set_offline(true);
+            c.set_param("target_zone", 0.0);
+            c.set_sample(Some(src.clone()));
+            for (k, v) in [("end", end), ("amp_from", 1.0), ("attack_from", 0.0)] {
+                assert!(c.set_param(k, v), "{k}");
+            }
+            c.note_on(0, 45, 127);
+            let mut out = vec![];
+            for _ in 0..300 {
+                let mut io = vec![vec![0.0f32; 512]; 2];
+                c.process(&mut io, 512);
+                out.extend_from_slice(&io[0]);
+            }
+            out
+        };
+        let (held, looped) = (play(0.0), play(1.0));
+        let step = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        // (the note from its loudest on, before it comes round, moves as fast as it ever does)
+        let plain = step(&held[..20_000]);
+        assert!(step(&looped[2_400..]) < plain * 1.15, "{} against {plain}", step(&looped[2_400..]));
+        let loud = |x: &[f32]| crate::dsp_common::test_util::largest(x);
+        assert!(loud(&looped[100_000..]) > loud(&held[..20_000]) * 0.6 && loud(&held[100_000..]) < loud(&held[..20_000]) * 0.2, "it goes round");
+    }
+
 
     const SR: f32 = 48_000.0;
 

@@ -1833,6 +1833,18 @@ mod cli_tests {
                 check(&s, muted, &format!("{} muted {muted}", d.kind));
             }
         }
+        // (or the others soloed - #1782)
+        rack.chains[0].mute = false;
+        kit.pad_mix[36].mute = false;
+        rack.chains.push(model::Chain::default());
+        for (other, own) in [(true, false), (true, true), (false, false)] {
+            (rack.chains[1].solo, kit.pad_mix[38].solo) = (other, other);
+            (rack.chains[0].solo, kit.pad_mix[36].solo) = (own, own);
+            for d in [&rack, &kit] {
+                s.tracks[t].devices = vec![d.clone()];
+                check(&s, other && !own, &format!("{}: another soloed {other}, itself {own}", d.kind));
+            }
+        }
         // outside the loop
         let mut s = base();
         s.tracks[0].arrangement = vec![clip()];

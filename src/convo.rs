@@ -415,6 +415,23 @@ impl Convolver {
     }
 }
 
+/// A response without what the running rate can't hold, for one recorded at a higher one (`from`, `to`): read
+/// a sample here and there, what lies above folded back into what is heard (#1796). None at the running
+/// rate or below it.
+fn below(d: &[f32], from: f32, to: f32) -> Option<Vec<f32>> {
+    if from <= to * 1.000_001 {
+        return None;
+    }
+    // (twelve poles, flat to 0.42 of the running rate; what isn't a number would spread)
+    let mut out: Vec<f32> = d.iter().map(|x| if x.is_finite() { *x } else { 0.0 }).collect();
+    for k in 0..6 {
+        let q = 0.5 / ((2 * k + 1) as f32 * std::f32::consts::PI / 24.0).cos();
+        let mut f = Biquad::design(FilterType::LowPass, 0.42 * to, q, 0.0, from);
+        out.iter_mut().for_each(|x| *x = f.process_sample(*x));
+    }
+    Some(out)
+}
+
 /// The impulse response for `key` (decay, predelay, low cut, high cut, sample rate, a file?),
 /// per channel (two): the loaded file's (read at its own rate, stepped to the running one), else
 /// the made room; then the predelay and the tone controls.
@@ -428,6 +445,8 @@ fn response_of(key: Key, src: Option<&Arc<dyn SampleSource>>) -> Vec<Vec<f32>> {
             (0..s.num_channels().clamp(1, 2))
                 .map(|c| {
                     let d = s.channel(c).unwrap_or(&[]);
+                    let kept = below(d, s.sample_rate(), sr);
+                    let d = kept.as_deref().unwrap_or(d);
                     (0..frames)
                         .map(|i| {
                             // (in f64: seconds in, an f32 has little of the fraction left - #1703)
@@ -513,11 +532,14 @@ pub fn made_room(decay: f32, sr: f32) -> Vec<Vec<f32>> {
         .map(|c| {
             let mut v = vec![0.0f32; len];
             let k = -6.9078 / (decay.max(0.05) * sr);
+            // (as dark at every rate: the smoothing of a sample at 48 kHz, over as long - #1789)
+            let per = 48_000.0 / sr;
             let mut lp = 0.0f32;
             for (i, x) in v.iter_mut().enumerate() {
                 let t = i as f32 / len as f32;
                 // darker as it dies: the smoothing grows with time
                 let a = 0.15 + 0.8 * t;
+                let a = if per == 1.0 { a } else { a.powf(per) };
                 lp = lp * a + rnd() * (1.0 - a);
                 *x = lp * (k * i as f32).exp();
             }
@@ -989,6 +1011,42 @@ mod builder_panic_tests {
         c.set_param("lowcut", 300.0);
         wait(&mut c, &mut io, "Low Cut moved after the failure is built", &|c| c.building.is_none() && c.built == c.key());
         assert!(!c.lanes.is_empty(), "a response in use");
+    }
+
+    /// A response recorded at a higher rate is brought down without what the running rate can't hold: a
+    /// tone at 30 kHz came out at 18 kHz, and one at 42 kHz at 6 kHz (#1796). What it can hold is as loud
+    /// as it was.
+    #[test]
+    fn a_response_at_a_higher_rate_folds_nothing_back() {
+        use crate::dsp_common::test_util::part_at;
+        let (from, to) = (96_000.0f32, 48_000.0);
+        let tones = |hz: &[f32]| -> Arc<dyn SampleSource> {
+            let x = (0..48_000).map(|i| hz.iter().map(|f| (i as f64 * *f as f64 / from as f64 * std::f64::consts::TAU).sin() as f32 * 0.2).sum()).collect();
+            Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: from, channels: vec![x] })
+        };
+        let y = &response_of((1.0, 0.0, 20.0, 20_000.0, to, true), Some(&tones(&[1_000.0, 15_000.0, 30_000.0, 42_000.0])))[0];
+        let y = &y[2_000..22_000];
+        let low = part_at(y, 1_000.0, to);
+        for (hz, most) in [(18_000.0, 0.02), (6_000.0, 0.002)] {
+            assert!(part_at(y, hz, to) < low * most, "{hz} Hz: {} against {low}", part_at(y, hz, to));
+        }
+        assert!(part_at(y, 15_000.0, to) > low * 0.6, "{}", part_at(y, 15_000.0, to));
+    }
+
+    /// The made room darkens alike at every sample rate (#1789): at 96 kHz twice as much of its end was
+    /// above 4 kHz.
+    #[test]
+    fn a_made_room_is_as_dark_at_every_rate() {
+        let bright = |sr: f32| {
+            let v = &made_room(1.0, sr)[0][(sr * 0.3) as usize..(sr * 0.6) as usize];
+            let mut f = Biquad::design(FilterType::HighPass, 4_000.0, 0.707, 0.0, sr);
+            let high: f32 = v.iter().map(|x| f.process_sample(*x).powi(2)).sum();
+            (high / v.iter().map(|x| x * x).sum::<f32>()).sqrt()
+        };
+        let want = bright(48_000.0);
+        for sr in [44_100.0, 96_000.0, 192_000.0] {
+            assert!((bright(sr) / want - 1.0).abs() < 0.12, "{sr}: {} against {want}", bright(sr));
+        }
     }
 
     /// A long response read at another rate is as clean at its end as at its start: its places in the

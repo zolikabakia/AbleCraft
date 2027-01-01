@@ -31,19 +31,23 @@ No finding in this category is open or waiting to be verified (every one is in `
 
 **Fix:** Give the piece the offset its parent began sounding at (or keep the first offset when the parent has no `chase`) and take only notes begun from there; Consolidate goes the same way through `heard_part`.
 
-### - [ ] 1798. Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short (Medium)
+### - [x] 1798. Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 09:07 UTC. A note the Seed generator lays over a running one of the same pitch ends that one first.
+- **To verify:** `generated_notes_fit_together`
 
 `src/transform.rs:523`: A note may last two steps while the next step picks a pitch without looking at what still sounds. Example: Seed with Range 1 and Density 100 %: every note has the same pitch and about half are two steps long, so many overlap the next one. In the editor they lie on top of each other, and an instrument that matches note-offs by pitch ends the later note early.
 
 **Fix:** When a pitch is chosen again, end the earlier note of that pitch where the new one starts. Check how the engine pairs the overlapping note-offs, since that was not tested.
 
-### - [ ] 1799. Generate > Stacks writes wrong chords when the Set's scale does not have seven notes (Medium)
+### - [x] 1799. Generate > Stacks writes wrong chords when the Set's scale does not have seven notes (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 09:07 UTC. Stacks builds on the key's major or minor scale when the Set's has other than seven notes, and says so.
+- **To verify:** `generated_notes_fit_together`
 
 `src/transform.rs:538`: The patterns (I-IV-V-I and so on) and the stacked thirds count steps of a seven-note scale, but are applied to whatever scale is set. Example: Scale set to Chromatic in C, Pattern I-IV-V-I, 3 voices: degrees 0, 3, 4 with steps of 2 give C-D-E, D#-F-G and E-F#-G# clusters instead of C, F and G chords, while the label still says I-IV-V-I.
 

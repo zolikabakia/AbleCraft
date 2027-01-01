@@ -32,7 +32,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
-- #1785 (Low): On Linux a changed AbleCraft icon never reaches people who already have an older one
+- #1785 (Low - fixed, not yet verified): On Linux a changed AbleCraft icon never reaches people who already have an older one
 - #1825 (Low): A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again
 - #1858 (Medium): The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15
 - #1859 (Medium): An install into a new folder that stops half way is forgotten, and a later update makes a second copy
@@ -224,7 +224,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
 - #1747 (Low): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
-- #1782 (Medium): --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed
+- #1782 (Medium - fixed, not yet verified): --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed
 - #1824 (Low): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
 
 ## 99. Commands act on what is shown and picked (1 Medium, 3 Low)
@@ -318,7 +318,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1776 (Medium - fixed, not yet verified): A Drum Kit's macro mappings are lost by Save Kit and Load Kit, and loading another kit leaves the old kit's mappings moving the new pads
 - #1777 (Medium - fixed, not yet verified): Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder
 - #1778 (Medium - fixed, not yet verified): A big sample folder added to Places is listed only in part, and nothing says so
-- #1783 (Low): If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed
+- #1783 (Low - fixed, not yet verified): If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed
 - #1852 (Low): Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened
 
 ## 78. SFZ and SoundFont playback rules (3 Medium)
@@ -333,42 +333,42 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Release and level followers behave as their settings say.
 
-- #1786 (Medium): In Grain Cloud, reversed grains at Position 0 % play the end of the sample instead of its start
-- #1788 (Medium): Turning up Grain Delay's Frequency from a low value can leave a hole in the delayed sound for up to about a second
-- #1790 (Medium): Switching the Auto Filter back to its Comb type plays a moment of old sound
-- #1791 (Medium): With At the End on Loop, a held Cycle Blend note can click each time its curves come round
-- #1792 (Medium): With every voice in use, a new note cuts the oldest one off dead, which can click
-- #1793 (Medium): Key pressure (polyphonic aftertouch) from a keyboard does nothing on the granular instruments
+- #1786 (Medium - fixed, not yet verified): In Grain Cloud, reversed grains at Position 0 % play the end of the sample instead of its start
+- #1788 (Medium - fixed, not yet verified): Turning up Grain Delay's Frequency from a low value can leave a hole in the delayed sound for up to about a second
+- #1790 (Medium - fixed, not yet verified): Switching the Auto Filter back to its Comb type plays a moment of old sound
+- #1791 (Medium - fixed, not yet verified): With At the End on Loop, a held Cycle Blend note can click each time its curves come round
+- #1792 (Medium - fixed, not yet verified): With every voice in use, a new note cuts the oldest one off dead, which can click
+- #1793 (Medium - fixed, not yet verified): Key pressure (polyphonic aftertouch) from a keyboard does nothing on the granular instruments
 - #1801 (Low): Resetting the Saturating Limiter leaves a little of the old sound in its Color filters
 
 ## 81. Filters, gain and tuning in devices (4 Medium, 1 Low)
 
 **Shared fix:** Account for loop delay and gain.
 
-- #1787 (Medium): Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled
-- #1794 (Medium): At high sample rates the Frequency Shifter no longer shifts bass cleanly: a second copy, shifted the other way, is heard with it
-- #1795 (Medium): High notes on the FM Synth can carry harsh, out-of-tune tones
-- #1796 (Medium): An impulse response recorded at a higher sample rate than the Set can sound harsher than the file
+- #1787 (Medium - fixed, not yet verified): Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled
+- #1794 (Medium - fixed, not yet verified): At high sample rates the Frequency Shifter no longer shifts bass cleanly: a second copy, shifted the other way, is heard with it
+- #1795 (Medium - fixed, not yet verified): High notes on the FM Synth can carry harsh, out-of-tune tones
+- #1796 (Medium - fixed, not yet verified): An impulse response recorded at a higher sample rate than the Set can sound harsher than the file
 - #1800 (Low): Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings
 
 ## 97. Effects: held sound, tails and stereo (1 Medium)
 
 **Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
 
-- #1789 (Medium): Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples
+- #1789 (Medium - fixed, not yet verified): Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples
 
 ## 98. Musical time in devices and the window kept free (1 Medium)
 
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
-- #1797 (Medium): In long bars at a slow tempo, bar-synced times are cut short and fall out of time
+- #1797 (Medium - fixed, not yet verified): In long bars at a slow tempo, bar-synced times are cut short and fall out of time
 
 ## 85. Note, envelope and marker editing (4 Medium, 3 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
-- #1798 (Medium): Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short
-- #1799 (Medium): Generate > Stacks writes wrong chords when the Set's scale does not have seven notes
+- #1798 (Medium - fixed, not yet verified): Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short
+- #1799 (Medium - fixed, not yet verified): Generate > Stacks writes wrong chords when the Set's scale does not have seven notes
 - #1818 (Low): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1819 (Medium): Dragging a note's left edge earlier can run it over the note before it on the same pitch
 - #1836 (Medium - fixed, not yet verified): Fit to Scale can delete a note you hear because a switched-off note is in its way

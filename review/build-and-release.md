@@ -254,10 +254,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
 
-### - [ ] 1785. On Linux a changed AbleCraft icon never reaches people who already have an older one (Low)
+### - [x] 1785. On Linux a changed AbleCraft icon never reaches people who already have an older one (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 09:07 UTC. The icon is compared with the one this version brings and written again when it differs, as the other files are.
+- **To verify:** `the_file_type_is_registered_once_and_kept_up_to_date`
 
 `src/desktop.rs:168`: `register` says it writes files that are 'missing or out of date', but for the icon it checks only `!icon.exists()`, while the MIME file is compared by content. Example: A release ships a new icon: after the update the app menu still shows the old one until the person deletes ~/.local/share/icons/hicolor/256x256/apps/ablecraft.png.
 

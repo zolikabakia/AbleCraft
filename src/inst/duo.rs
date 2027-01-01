@@ -98,7 +98,10 @@ struct DuoVoice {
     /// the filter's divisor, worked out with its tuning (no division every sample)
     d: f32,
     tick: u8,
+    /// see `Voiced`
+    cut: f32,
 }
+voiced!(DuoVoice, |v: &DuoVoice| v.env.active());
 
 /// One sample of the polyBLEP correction around a jump at phase 0 (`dt` the phase step).
 #[inline]
@@ -150,8 +153,8 @@ pub struct DuoSynth {
 
 impl DuoSynth {
     pub fn new() -> Self {
-        let voice = DuoVoice { note: 0, id: 0, ex: None, vel: 0.0, env: Adsr::default(), m_up: false, m_lvl: 0.0, a: Eng::new(), b: Eng::new(), s1: 0.0, s2: 0.0, g: 0.1, d: 1.0, tick: 0 };
-        Self { ages: Ages::default(), p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; MAX_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: crate::dsp_common::Rng(0x1357_9bdf), prng: crate::dsp_common::Rng(0x2468_ace1) }
+        let voice = DuoVoice { note: 0, id: 0, ex: None, vel: 0.0, env: Adsr::default(), m_up: false, m_lvl: 0.0, a: Eng::new(), b: Eng::new(), s1: 0.0, s2: 0.0, g: 0.1, d: 1.0, tick: 0, cut: 0.0 };
+        Self { ages: Ages::default(), p: Params::new(&DUO_INFO), sr: 48000.0, v: vec![voice; ALL_VOICES], ev: Events::new(), lfo_ph: 0.0, lfo_hold: 0.0, nexpr: Vec::with_capacity(128), rng: crate::dsp_common::Rng(0x1357_9bdf), prng: crate::dsp_common::Rng(0x2468_ace1) }
     }
 }
 
@@ -382,6 +385,7 @@ impl Plugin for DuoSynth {
         }
         let mut rng = self.rng;
         let mut prng = self.prng;
+        let gone = fading_step(sr);
         let (mut lfo_ph, mut lfo_hold) = (self.lfo_ph, self.lfo_hold);
         run_block_id(
             &mut self.v,
@@ -389,7 +393,7 @@ impl Plugin for DuoSynth {
             io,
             frames,
             |v, note, vel, id| {
-                let i = self.ages.pick(v.iter().map(|x| x.env.active()));
+                let i = self.ages.take(v, MAX_VOICES).0;
                 let x = &mut v[i];
                 x.note = note;
                 x.id = id;
@@ -438,7 +442,7 @@ impl Plugin for DuoSynth {
                 }
                 let lfo = lfo_value(lfo_shape, lfo_ph, lfo_hold);
                 let mut out = 0.0;
-                for x in v.iter_mut().filter(|x| x.env.active()) {
+                for x in v.iter_mut().filter(|x| x.sounding()) {
                     let e = x.env.next(&ak);
                     // the mod envelope: up, then down
                     if x.m_up {
@@ -483,7 +487,7 @@ impl Plugin for DuoSynth {
                     x.s1 = bp + v1;
                     x.s2 = lp + v2;
                     let amp = (1.0 + m[5]).clamp(0.0, 2.0);
-                    out += lp * e * amp * (0.35 + 0.65 * x.vel);
+                    out += lp * e * amp * (0.35 + 0.65 * x.vel) * fading(&mut x.cut, gone);
                 }
                 let o = out * level * 0.5;
                 (o, o)

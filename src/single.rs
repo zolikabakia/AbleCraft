@@ -667,6 +667,22 @@ fn cancel_read(copy: &Stream) {
     let _ = copy;
 }
 
+/// The connections of `incoming`. One that can't be taken is passed over after a `pause` (and the first
+/// said in the log): with too many files open each try failed at once, and the thread took a whole
+/// processor core until AbleCraft was closed (#1783).
+fn taken<T>(incoming: impl Iterator<Item = std::io::Result<T>>, pause: impl Fn()) -> impl Iterator<Item = T> {
+    let mut said = false;
+    incoming.filter_map(move |c| {
+        c.map_err(|e| {
+            if !std::mem::replace(&mut said, true) {
+                log::warn!("a launch couldn't hand over its files: {e}");
+            }
+            pause();
+        })
+        .ok()
+    })
+}
+
 fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -676,7 +692,7 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
     // (and every reader not yet finished, with a second handle to its connection: the read of
     // one stalled past HANDOVER_WAIT is ended through it)
     let mut readers: Vec<(std::time::Instant, Arc<AtomicBool>, Stream)> = vec![];
-    for conn in listener.incoming().flatten() {
+    for conn in taken(listener.incoming(), || std::thread::sleep(std::time::Duration::from_millis(100))) {
         // (each launch is read on a short thread of its own, at most HANDOVER_MAX bytes: one that
         // never finishes or sends without end can't hold up the next ones or fill the memory)
         slots.retain(|(since, done)| !done.load(Ordering::Acquire) && since.elapsed() < HANDOVER_WAIT);
@@ -786,6 +802,16 @@ fn wait_for(intake: &FileIntake) -> Vec<craft_platform::open::Intake> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Connections that can't be taken are passed over one at a time, with a pause after each: with too
+    /// many files open the thread asked again at once, for ever (#1783).
+    #[test]
+    fn a_connection_that_fails_is_passed_over_slowly() {
+        let paused = std::cell::Cell::new(0);
+        let full = || Err(std::io::Error::other("too many open files"));
+        let got: Vec<u8> = taken([Ok(1), full(), full(), Ok(2), full(), Ok(3)].into_iter(), || paused.set(paused.get() + 1)).collect();
+        assert_eq!((got, paused.get()), (vec![1, 2, 3], 3));
+    }
 
     /// Taken by the tests whose connections set `FRONT` (a launch with no Set, or a connection
     /// closed with nothing said) or that read it: the flag is one for the whole process.

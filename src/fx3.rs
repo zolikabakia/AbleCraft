@@ -369,6 +369,7 @@ impl Plugin for GrainDelay {
     fn reset(&mut self) {
         self.r.iter_mut().for_each(Ring::clear);
         self.grains = [Grain::default(); 6];
+        self.next = 0.0;
     }
     fn set_transport(&mut self, t: &Transport) {
         self.tempo = t.tempo.max(1.0);
@@ -379,11 +380,14 @@ impl Plugin for GrainDelay {
         if nc == 0 {
             return;
         }
-        let secs = if self.p.g(0) >= 0.5 { self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo } else { self.p.g(2) as f64 * 0.001 };
+        let secs = if self.p.g(0) >= 0.5 { crate::fx::fits(self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo, 24.1) } else { self.p.g(2) as f64 * 0.001 };
         let base = (secs as f32 * self.sr).max(1.0);
         let spray = self.p.g(3) * 0.001 * self.sr;
         let every = self.sr / self.p.g(4).max(0.5);
         let glen = every * 2.0;
+        // (turned up, the next grain comes as soon as the new Frequency says: until the slow one's turn
+        // came, for up to a second, only the old long grains sounded - #1788)
+        self.next = self.next.min(every);
         let (pitch, rnd) = (self.p.g(5), self.p.g(6) / 100.0);
         let fb = self.p.g(7) / 100.0;
         let wet = self.p.g(8) / 100.0;
@@ -709,7 +713,10 @@ impl StutterRepeat {
     fn lengths(&self) -> (usize, usize) {
         let samples = |beats: f64| (beats * 60.0 / self.tempo * self.sr as f64) as usize;
         let grid = self.bars.step(BR_GRID_B[self.p.g(2) as usize % 6]).0;
-        (samples(grid).clamp(16, self.buf[0].len().max(16)), samples(self.p.g(4).round().max(1.0) as f64 * 0.25))
+        // (a bar longer than it can catch: half of it, so the repeats stay on the beat - #1797)
+        let most = self.buf[0].len().max(16);
+        let grid = crate::fx::fits(grid * 60.0 / self.tempo, (most as f64 + 1.0) / self.sr as f64) * self.tempo / 60.0;
+        (samples(grid).clamp(16, most), samples(self.p.g(4).round().max(1.0) as f64 * 0.25))
     }
     /// An Interval's line: with Chance, a slice is caught from here and repeated. (Lines no further
     /// apart than the slice is long would each throw away the one being caught, so nothing was ever
@@ -893,6 +900,71 @@ impl Plugin for StutterRepeat {
 mod tests {
     use super::*;
     use crate::dsp_common::test_util::run_once;
+    /// Frequency turned up is heard at once: the next grain waited for the slow one's turn, and there was a
+    /// hole in the delayed sound (#1788).
+    #[test]
+    fn grains_come_at_once_when_frequency_rises() {
+        let mut d = GrainDelay::new();
+        d.prepare(48_000.0, 512, 2);
+        for (k, v) in [("sync", 0.0), ("time", 50.0), ("frequency", 1.0), ("spray", 0.0), ("random", 0.0), ("feedback", 0.0), ("mix", 100.0)] {
+            assert!(d.set_param(k, v), "{k}");
+        }
+        let x = crate::dsp_common::test_util::sine(220.0, 48_000.0, 512 * 400);
+        let mut out = vec![];
+        for (k, b) in x.chunks(512).enumerate() {
+            if k == 190 {
+                d.set_param("frequency", 110.0);
+                d.set_param("pitch", 12.0);
+            }
+            let mut io = vec![b.to_vec(), b.to_vec()];
+            d.process(&mut io, 512);
+            out.extend_from_slice(&io[0]);
+        }
+        // (the new grains are an octave up, so they can be told from the old ones)
+        let up = |a: usize| crate::dsp_common::test_util::part_at(&out[a * 512..(a + 16) * 512], 440.0, 48_000.0);
+        let (steady, soon) = (up(380), up(196));
+        assert!(steady > 0.1 && soon > steady * 0.3, "{soon} against {steady}");
+    }
+
+    /// In long bars at a slow tempo a synced time that doesn't fit is halved, so it stays on the beat: two
+    /// bars of 7/4 at 30 BPM, 28 seconds, came after 24.5 (#1797).
+    #[test]
+    fn long_bars_stay_on_the_beat() {
+        let t = Transport { playing: true, tempo: 30.0, numerator: 7, denominator: 4, ..Default::default() };
+        let sr = 8_000.0;
+        for id in ["tempo_echo", "grain_delay"] {
+            let mut p = crate::fx::create(id).unwrap();
+            p.prepare(sr, 800, 2);
+            let two = crate::fx::SYNC_NAMES.iter().position(|n| *n == "2 Bars").unwrap() as f32;
+            for (k, v) in [("sync", 1.0), ("sync_l", two), ("sync_r", two), ("sync_rate", two), ("feedback", 0.0), ("mix", 100.0), ("spray", 0.0), ("random", 0.0), ("frequency", 20.0), ("mod", 0.0)] {
+                p.set_param(k, v);
+            }
+            let mut first = None;
+            for b in 0..300usize {
+                p.set_transport(&t);
+                let mut io = vec![vec![0.0f32; 800]; 2];
+                if b == 0 {
+                    (0..400).for_each(|i| (io[0][i], io[1][i]) = ((i as f32 * 0.5).sin(), (i as f32 * 0.5).sin()));
+                }
+                p.process(&mut io, 800);
+                if first.is_none() && b > 0 {
+                    first = io[0].iter().position(|v| v.abs() > 0.05).map(|i| (b * 800 + i) as f32 / sr);
+                }
+            }
+            let first = first.unwrap_or(f32::NAN);
+            assert!((first - 14.0).abs() < 0.08, "{id}: {first} s");
+        }
+        let mut s = StutterRepeat::new();
+        s.prepare(sr, 800, 2);
+        s.set_transport(&t);
+        for (grid, want) in [("1 Bar", 7.0), ("1/4", 2.0)] {
+            let at = BR_GRIDS.iter().position(|n| *n == grid).unwrap();
+            s.p.v[2] = at as f32;
+            let got = s.lengths().0 as f32 / sr;
+            assert!((got - want).abs() < 0.01, "{grid}: {got}");
+        }
+    }
+
 
     #[test]
     fn time_align_moves_the_sound_later() {

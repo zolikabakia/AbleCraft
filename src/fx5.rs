@@ -100,23 +100,45 @@ static FS_PARAMS: [ParamInfo; 4] = [
 ];
 pub static FS_INFO: PluginInfo = PluginInfo { id: "freq_shifter", name: "Frequency Shifter", short_name: "FreqShift", category: Category::Modulation, params: &FS_PARAMS, is_instrument: false, audiosuite: false };
 
-/// Two chains of all-pass filters whose outputs stay a quarter-turn apart across the audible
-/// range (a well-known published design), so the sound can be turned like a wheel: every
-/// frequency moves by the same number of Hz (not in tune, unlike a pitch shift).
-const HILBERT_A: [f32; 4] = [0.692_387_8, 0.936_065_4, 0.988_229_5, 0.998_748_8];
-const HILBERT_B: [f32; 4] = [0.402_192_1, 0.856_171_1, 0.972_290_95, 0.995_288_5];
+/// The coefficients of two chains of all-pass filters whose outputs stay a quarter-turn apart from
+/// 20 Hz to as near the top at the rate `sr` (the elliptic half-band design, as in the published ones),
+/// so the sound can be turned like a wheel: every frequency moves by the same number of Hz (not in tune,
+/// unlike a pitch shift). Worked out for the rate: fixed ones, made for 44.1 kHz, let a copy of a bass
+/// shifted the other way through at a higher one (#1794).
+fn quarter_turn(sr: f32) -> [[f64; 6]; 2] {
+    use std::f64::consts::PI;
+    const N: usize = 12;
+    let band = (20.0 / sr.max(8_000.0) as f64).min(0.01);
+    let k = ((1.0 - band * 2.0) * PI / 4.0).tan().powi(2);
+    let root = (1.0 - k * k).powf(0.25);
+    let e = 0.5 * (1.0 - root) / (1.0 + root);
+    let e4 = e.powi(4);
+    let q = e * (1.0 + e4 * (2.0 + e4 * (15.0 + 150.0 * e4)));
+    let order = (2 * N + 1) as f64;
+    let mut out = [[0.0; 6]; 2];
+    for i in 0..N {
+        let c = (i + 1) as f64 * PI / order;
+        let sign = |m: i32| if m % 2 == 0 { 1.0 } else { -1.0 };
+        let top: f64 = (0..12).map(|m| sign(m) * q.powi(m * (m + 1)) * ((2 * m + 1) as f64 * c).sin()).sum::<f64>() * q.powf(0.25);
+        let under: f64 = 0.5 + (1..12).map(|m| sign(m) * q.powi(m * m) * ((2 * m) as f64 * c).cos()).sum::<f64>();
+        let w = (top / under).powi(2);
+        let x = ((1.0 - w * k) * (1.0 - w / k)).sqrt() / (1.0 + w);
+        out[1 - i % 2][i / 2] = (1.0 - x) / (1.0 + x);
+    }
+    out
+}
 
+/// (in f64: at high rates the poles stand so near the edge that an f32 can't tell them apart)
 #[derive(Clone, Copy, Default)]
 struct Ap2 {
-    x1: f32,
-    x2: f32,
-    y1: f32,
-    y2: f32,
+    x1: f64,
+    x2: f64,
+    y1: f64,
+    y2: f64,
 }
 impl Ap2 {
-    fn run(&mut self, a: f32, x: f32) -> f32 {
-        let a2 = a * a;
-        let y = a2 * (x + self.y2) - self.x2;
+    fn run(&mut self, a: f64, x: f64) -> f64 {
+        let y = a * (x + self.y2) - self.x2;
         self.x2 = self.x1;
         self.x1 = x;
         self.y2 = self.y1;
@@ -125,26 +147,35 @@ impl Ap2 {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Hilbert {
-    a: [Ap2; 4],
-    b: [Ap2; 4],
-    b_prev: f32,
+    k: [[f64; 6]; 2],
+    a: [Ap2; 6],
+    b: [Ap2; 6],
+    a_prev: f64,
 }
 impl Hilbert {
+    pub fn new(sr: f32) -> Self {
+        Self { k: quarter_turn(sr), a: Default::default(), b: Default::default(), a_prev: 0.0 }
+    }
+    /// Silent again, at the same rate.
+    fn clear(&mut self) {
+        *self = Self { k: self.k, a: Default::default(), b: Default::default(), a_prev: 0.0 };
+    }
     /// The sound and its quarter-turned twin.
     pub fn run(&mut self, x: f32) -> (f32, f32) {
+        let x = x as f64;
         let mut ya = x;
-        for (s, k) in self.a.iter_mut().zip(HILBERT_A) {
+        for (s, k) in self.a.iter_mut().zip(self.k[0]) {
             ya = s.run(k, ya);
         }
         let mut yb = x;
-        for (s, k) in self.b.iter_mut().zip(HILBERT_B) {
+        for (s, k) in self.b.iter_mut().zip(self.k[1]) {
             yb = s.run(k, yb);
         }
-        let out_b = self.b_prev;
-        self.b_prev = yb;
-        (ya, out_b)
+        // (the one sample of wait belongs to this chain: on the other one the two stood a quarter-turn
+        // apart only in the bass, and a tone at 5 kHz came out shifted both ways, as loud)
+        (std::mem::replace(&mut self.a_prev, ya) as f32, yb as f32)
     }
 }
 
@@ -156,16 +187,17 @@ pub struct FreqShifter {
 }
 impl FreqShifter {
     pub fn new() -> Self {
-        Self { p: Params::new(&FS_INFO), sr: 48000.0, h: [Hilbert::default(); 2], phase: 0.0 }
+        Self { p: Params::new(&FS_INFO), sr: 48000.0, h: [Hilbert::new(48_000.0); 2], phase: 0.0 }
     }
 }
 impl Plugin for FreqShifter {
     plugin_basics!(FS_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        self.h = [Hilbert::new(sr); 2];
     }
     fn reset(&mut self) {
-        self.h = [Hilbert::default(); 2];
+        self.h.iter_mut().for_each(Hilbert::clear);
     }
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         self.run(io, frames, ctrl() == 1);
@@ -569,6 +601,25 @@ pub static MIDI_LATCH_INFO: PluginInfo = PluginInfo { id: "midi_latch", name: "L
 
 #[cfg(test)]
 mod tests {
+    /// The Frequency Shifter shifts one way only, from the bass to the top and at every sample rate: a copy
+    /// shifted the other way was heard with it, in the bass at high rates (#1794), and above 1 kHz at all of
+    /// them.
+    #[test]
+    fn the_frequency_shifter_shifts_one_way() {
+        use crate::dsp_common::test_util::{part_at, run_at, sine};
+        use soundcraft_dsp::Plugin;
+        for sr in [44_100.0f32, 48_000.0, 96_000.0, 192_000.0] {
+            for (hz, by) in [(30.0f32, 200.0f32), (41.0, 100.0), (400.0, -150.0), (1_000.0, 100.0), (5_000.0, 300.0), (12_000.0, -700.0), (17_000.0, 500.0)] {
+                let mut p = super::FreqShifter::new();
+                p.set_param("shift", by);
+                let n = sr as usize;
+                let y = run_at(&mut p, sr, &sine(hz, sr, n * 2));
+                let (to, other) = (part_at(&y[n..], (hz + by).abs(), sr), part_at(&y[n..], (hz - by).abs(), sr));
+                assert!((to - 0.5).abs() < 0.03 && other < to * 0.006, "{hz} Hz by {by} at {sr}: {to}, and {other} the other way");
+            }
+        }
+    }
+
     #[test]
     fn the_surround_panner_places_a_sound_around_the_room() {
         use super::{panner_gains, surround_gains};

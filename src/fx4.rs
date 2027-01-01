@@ -1059,6 +1059,8 @@ impl Plugin for DualReverb {
         // a remainder call)
         let lfo_inc = 0.4 / self.sr;
         let shim_len = self.sr * 0.1;
+        // (a quarter of a millisecond either way, at every rate - #1789)
+        let sway = modu * 12.0 * self.sr / 48_000.0;
         let settle = 1.0 / (0.02 * self.sr);
         for i in 0..n {
             let dry = [io[0][i], if nc > 1 { io[1][i] } else { io[0][i] }];
@@ -1083,7 +1085,7 @@ impl Plugin for DualReverb {
             let mut o = [0.0f32; 8];
             for j in 0..8 {
                 if self.still < 1.0 {
-                    let wob = crate::inst::sin_t(self.lfo + j as f32 / TAU) * modu * 12.0;
+                    let wob = crate::inst::sin_t(self.lfo + j as f32 / TAU) * sway;
                     o[j] = room.read(|(_, size)| self.lines[j].read(line(j, size) + wob + 2.0));
                 }
                 if self.still > 0.0 {

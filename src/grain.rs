@@ -312,6 +312,8 @@ enum Kind {
 }
 
 const MAX_VOICES: usize = 16;
+/// Those notes play on, and those a new note took, which fade out (`crate::inst::Ages::take`).
+const ALL_VOICES: usize = MAX_VOICES + crate::inst::TAKEN;
 const MAX_GRAINS: usize = 256;
 /// Notes that may wait for one block (past them, new notes are dropped).
 const GRAIN_NOTES: usize = 1024;
@@ -391,6 +393,16 @@ struct Voice {
     lfo_rnd: Option<f32>,
     /// what the block's settings came to for this voice
     set: Settings,
+    /// see `crate::inst::Voiced`
+    cut: f32,
+}
+impl crate::inst::Voiced for Voice {
+    fn sounding(&self) -> bool {
+        self.on && self.cut >= 0.0
+    }
+    fn cut(&mut self) -> &mut f32 {
+        &mut self.cut
+    }
 }
 
 impl Voice {
@@ -453,7 +465,7 @@ pub struct Granular {
     tempo: f64,
     bars: crate::fx::Bars,
     sample: Option<Arc<dyn SampleSource>>,
-    voices: [Voice; MAX_VOICES],
+    voices: [Voice; ALL_VOICES],
     grains: Vec<Grain>,
     rng: crate::dsp_common::Rng,
     filt: [Biquad; 2],
@@ -487,7 +499,7 @@ pub struct Granular {
     mods: Vec<[u16; 8]>,
     /// each voice's own filter (Grain Studio) and what it was set for
     vfilt: Vec<[Biquad; 4]>,
-    vfkey: [(f32, f32, u8); MAX_VOICES],
+    vfkey: [(f32, f32, u8); ALL_VOICES],
     /// Grain Stream's window controls for this block (tilt, flatness, spike), read once
     win: (f32, f32, f32),
     /// which voice a new note takes (#833)
@@ -535,7 +547,7 @@ impl Granular {
             bars: Default::default(),
             tempo: 120.0,
             sample: None,
-            voices: [Voice::default(); MAX_VOICES],
+            voices: [Voice::default(); ALL_VOICES],
             grains: vec![Grain::default(); MAX_GRAINS],
             rng: crate::dsp_common::Rng(0x1234_5678),
             filt: [bq(), bq()],
@@ -556,8 +568,8 @@ impl Granular {
             view: Vec::with_capacity(VIEW_MAX * 2),
             ix,
             mods,
-            vfilt: (0..MAX_VOICES).map(|_| [bq(), bq(), bq(), bq()]).collect(),
-            vfkey: [(-1.0, -1.0, 255); MAX_VOICES],
+            vfilt: (0..ALL_VOICES).map(|_| [bq(), bq(), bq(), bq()]).collect(),
+            vfkey: [(-1.0, -1.0, 255); ALL_VOICES],
             win: (0.0, 0.0, 0.0),
         }
     }
@@ -641,11 +653,22 @@ impl Granular {
         }
         // (a free voice, else the one started longest ago: the quietest was a voice just started
         // in its attack, so a chord's notes took each other's voices - #833)
-        let k = self.ages.pick(self.voices[..max].iter().map(|v| v.on));
+        let (k, gone) = self.ages.take(&mut self.voices, max);
         let r = self.rand() * 2.0 - 1.0;
         let restart = self.on("lfo_restart");
-        // (the grains of the note it played go with it: they would sound on at the old pitch
-        // with the new note's level - #515)
+        // (the grains of the note it played go with it, to where it fades out: they would sound on at the
+        // old pitch with the new note's level - #515)
+        if let Some(to) = gone {
+            for g in self.grains.iter_mut().filter(|g| g.on) {
+                if g.voice == to {
+                    g.on = false;
+                } else if g.voice == k {
+                    g.voice = to;
+                }
+            }
+            self.vfilt.swap(k, to);
+            self.vfkey.swap(k, to);
+        }
         for g in self.grains.iter_mut().filter(|g| g.on && g.voice == k) {
             g.on = false;
         }
@@ -731,7 +754,7 @@ impl Granular {
         let freeze = kind == Kind::Cloud && self.on("freeze");
         let share = self.grain_share() as f32;
         let glide = if self.kind == Kind::Studio { (-(bs as f32) / (self.g("glide") * 0.001).max(1e-4)).exp() } else { 0.0 };
-        for vi in 0..MAX_VOICES {
+        for vi in 0..ALL_VOICES {
             if !self.voices[vi].on {
                 continue;
             }
@@ -864,7 +887,7 @@ impl Granular {
     /// sounding, so a chord's later notes get theirs (#849: the first note took the whole pool
     /// at a high Density and long Grain Size, and the third was silent).
     fn grain_share(&self) -> usize {
-        let sounding = self.voices.iter().filter(|v| v.on).count().max(1);
+        let sounding = self.voices[..MAX_VOICES].iter().filter(|v| v.on).count().max(1);
         (MAX_GRAINS / sounding).max(1)
     }
 
@@ -877,14 +900,9 @@ impl Granular {
         let (rs, re) = self.region(frames);
         let rl = re - rs;
         let v = self.voices[vi];
-        let mut st = v.set;
+        let st = v.set;
         let mut size = st.size;
-        // (Position at the very end, and nothing scanned: the last grain's worth of the sample. Its end
-        // is where it comes round to its start, and that was played - #1705)
-        if st.pos == re {
-            let last = st.size as f64 * ssr * 2f64.powf(st.semis as f64 / 12.0);
-            st.pos = (re - last.max(1.0)).max(rs);
-        }
+        let at_end = st.pos == re;
         // where: Position (and Scan), scattered by Spray
         let r = self.rand();
         let offset = match kind {
@@ -917,7 +935,6 @@ impl Granular {
                 _ => {}
             }
         }
-        let pos = rs + (at - rs).rem_euclid(rl);
         // pitch: the note, a little Pitch Spray, Spread, the odd octave jump or reversed grain
         let mut semis = st.semis;
         match kind {
@@ -931,6 +948,22 @@ impl Granular {
         let mut step = 2f64.powf(semis as f64 / 12.0) * ssr / self.sr as f64;
         if kind == Kind::Cloud && self.rand() * 100.0 < self.g("reverse") {
             step = -step;
+        }
+        // (Position at the very end, and nothing scanned: the last grain's worth of the sample. Its end
+        // is where it comes round to its start, and that was played - #1705. One read backwards starts
+        // there)
+        if at_end && step > 0.0 {
+            let last = st.size as f64 * ssr * 2f64.powf(st.semis as f64 / 12.0);
+            at += (re - last.max(1.0)).max(rs) - re;
+        } else if at_end {
+            at -= 1.0;
+        }
+        let mut pos = rs + (at - rs).rem_euclid(rl);
+        // (and with no room before it, a grain further in: it came round to the end, and a Position of
+        // 0 % played how the sample ends - #1786)
+        let long = size as f64 * self.sr as f64 * -step;
+        if step < 0.0 && pos - rs < long {
+            pos = (rs + long).min(re - 1.0).max(rs);
         }
         // where in the stereo field
         let pan = (self.rand() * 2.0 - 1.0) * st.pan;
@@ -1032,7 +1065,7 @@ impl Plugin for Granular {
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr.max(1.0);
         self.fkey = (-1.0, -1.0);
-        self.vfkey = [(-1.0, -1.0, 255); MAX_VOICES];
+        self.vfkey = [(-1.0, -1.0, 255); ALL_VOICES];
     }
     fn reset(&mut self) {
         self.all_notes_off();
@@ -1102,6 +1135,12 @@ impl Plugin for Granular {
             }
             0xB0 if msg[1] == 74 => self.slide = msg[2] as f32 / 127.0,
             0xD0 => self.press = msg[1] as f32 / 127.0,
+            // (and a key's own, for the notes it plays - #1793)
+            0xA0 => {
+                for v in self.voices.iter_mut().filter(|v| v.on && v.held && v.note == msg[1]) {
+                    v.press = (msg[2] & 0x7F) as f32 / 127.0;
+                }
+            }
             // the sustain pedal: up lets go of what it held. Reset All Controllers lifts it, with
             // bend, slide and pressure back to rest (#1365)
             0xB0 if msg[1] == 64 || msg[1] == 121 => {
@@ -1111,6 +1150,7 @@ impl Plugin for Granular {
                     self.bend = 0.0;
                     self.slide = 0.0;
                     self.press = 0.0;
+                    self.voices.iter_mut().for_each(|v| v.press = 0.0);
                 }
                 if !self.pedal {
                     while let Some((n, id)) = self.pedal_held.pop() {
@@ -1217,6 +1257,7 @@ impl Plugin for Granular {
             Kind::Studio => 1.0,
             _ => db_to_gain(self.g("level")),
         };
+        let gone = crate::inst::fading_step(self.sr);
         let mut ei = 0;
         let mut start = 0;
         // blocks of up to 64 frames: settings are worked out per block, grains per frame
@@ -1237,7 +1278,7 @@ impl Plugin for Granular {
                 let ty = if self.on("filter") { self.g("flt_type").round() as u8 } else { 0 };
                 let q = 0.6 + self.g("res") / 100.0 * 8.0;
                 let sr = self.sr;
-                for vi in 0..MAX_VOICES {
+                for vi in 0..ALL_VOICES {
                     if !self.voices[vi].on {
                         continue;
                     }
@@ -1261,7 +1302,7 @@ impl Plugin for Granular {
             let studio_ty = if self.kind == Kind::Studio && self.on("filter") { self.g("flt_type").round() as u8 } else { 0 };
             for i in start..end {
                 // voices: their envelopes, Scan, and grains coming due
-                for vi in 0..MAX_VOICES {
+                for vi in 0..ALL_VOICES {
                     if !self.voices[vi].on {
                         continue;
                     }
@@ -1269,7 +1310,7 @@ impl Plugin for Granular {
                     let speed = v.set.scan_speed;
                     v.env.tick(e1.0, e1.1, e1.2, e1.3);
                     v.env2.tick(e2.0, e2.1, e2.2, e2.3);
-                    if v.env.stage == 0 {
+                    if v.env.stage == 0 || v.cut < 0.0 {
                         v.on = false;
                         continue;
                     }
@@ -1285,7 +1326,7 @@ impl Plugin for Granular {
                     }
                 }
                 // grains, summed per voice
-                let mut acc = [[0.0f32; 2]; MAX_VOICES];
+                let mut acc = [[0.0f32; 2]; ALL_VOICES];
                 for gi in 0..self.grains.len() {
                     let g = self.grains[gi];
                     if !g.on {
@@ -1312,7 +1353,7 @@ impl Plugin for Granular {
                 }
                 let (mut l, mut r) = (0.0f32, 0.0f32);
                 let share = self.grain_share() as f32;
-                for vi in 0..MAX_VOICES {
+                for vi in 0..ALL_VOICES {
                     let v = &mut self.voices[vi];
                     if !v.on && acc[vi] == [0.0, 0.0] {
                         continue;
@@ -1320,7 +1361,8 @@ impl Plugin for Granular {
                     // overlapping grains add up: keep the level steady as rate and size change
                     // (as many as overlap, up to the voice's share of the pool - #849)
                     let overlap = v.overlap_to((v.set.rate * v.set.size).min(share).max(1.0), self.sr).sqrt();
-                    let (mut a, mut b) = (acc[vi][0] / overlap, acc[vi][1] / overlap);
+                    let left = crate::inst::fading(&mut v.cut, gone);
+                    let (mut a, mut b) = (acc[vi][0] / overlap * left, acc[vi][1] / overlap * left);
                     if self.kind == Kind::Studio {
                         let f = &mut self.vfilt[vi];
                         a = f[0].process_sample(a);
@@ -1374,6 +1416,63 @@ impl Plugin for Granular {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reversed grain plays what a forward one does where it has no room before it: Grain Cloud at 0 %
+    /// with Reverse at 100 % played the sample's end. At 100 % it starts at the very end (#1786).
+    #[test]
+    fn reversed_grains_stay_where_position_is() {
+        for (position, loud) in [(0.0, 0..9_600), (100.0, 88_000..96_000)] {
+            let ch: Vec<f32> = (0..96_000).map(|i| if loud.contains(&i) { (i as f32 * 0.1).sin() * 0.6 } else { 0.0 }).collect();
+            for reverse in [0.0, 100.0] {
+                let mut g = Granular::cloud();
+                g.prepare(48_000.0, 512, 2);
+                g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch.clone()] })));
+                for (k, v) in [("position", position), ("reverse", reverse), ("spray", 0.0), ("octaves", 0.0), ("scan", 0.0), ("size", 100.0), ("pitch_spray", 0.0)] {
+                    assert!(g.set_param(k, v), "{k}");
+                }
+                g.note_on(0, 60, 100);
+                let mut out = vec![];
+                for _ in 0..60 {
+                    let mut io = vec![vec![0.0f32; 512]; 2];
+                    g.process(&mut io, 512);
+                    out.extend_from_slice(&io[0]);
+                }
+                let level = crate::dsp_common::test_util::rms(&out[15_000..]);
+                assert!(level > 0.05, "position {position}, reverse {reverse}: {level}");
+            }
+        }
+    }
+
+    /// A key pressed harder on a keyboard that says which one (polyphonic aftertouch) moves that note, as
+    /// channel pressure moves them all: it was passed over (#1793).
+    #[test]
+    fn key_pressure_moves_its_own_note() {
+        let pressed = |msgs: &[[u8; 3]]| {
+            let mut g = Granular::studio();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            assert!(g.set_param(mod_id("cutoff", "press").as_str(), 100.0));
+            g.set_param("filter", 1.0);
+            g.set_param("cutoff", 300.0);
+            g.note_on(0, 60, 100);
+            g.note_on(0, 67, 100);
+            let mut io = vec![vec![0.0f32; 512]; 2];
+            g.process(&mut io, 512);
+            for m in msgs {
+                g.midi(0, *m);
+            }
+            g.process(&mut io, 512);
+            let cut = |n: u8| g.voices.iter().find(|v| v.on && v.note == n).unwrap().set.cutoff;
+            [cut(60), cut(67)]
+        };
+        let rest = pressed(&[]);
+        let one = pressed(&[[0xA0, 60, 127]]);
+        assert!(one[0] > rest[0] * 2.0 && one[1] == rest[1], "{rest:?}, {one:?}");
+        let all = pressed(&[[0xD0, 127, 0]]);
+        assert_eq!(all[0], one[0]);
+        assert_eq!(pressed(&[[0xA0, 60, 127], [0xA0, 60, 0]]), rest);
+        assert_eq!(pressed(&[[0xA0, 60, 127], [0xB0, 121, 0]]), rest);
+    }
 
     fn tone() -> Arc<dyn SampleSource> {
         let ch: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.04).sin() * 0.6).collect();

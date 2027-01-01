@@ -626,7 +626,8 @@ pub static ERODE_INFO: PluginInfo = PluginInfo { id: "erode", name: "Erode", sho
 pub struct Erode {
     p: Params,
     sr: f32,
-    buf: [[f32; 64]; 2],
+    /// the last 1.3 ms of each side (64 samples at 48 kHz)
+    buf: [Vec<f32>; 2],
     w: usize,
     phase: f32,
     noise: [Noise; 2],
@@ -634,16 +635,19 @@ pub struct Erode {
 }
 impl Erode {
     pub fn new() -> Self {
-        Self { p: Params::new(&ERODE_INFO), sr: 48000.0, buf: [[0.0; 64]; 2], w: 0, phase: 0.0, noise: [Noise(0x1234_5678), Noise(0x8765_4321)], band: bq(BP, 1000.0, 1.0, 0.0, 48000.0) }
+        Self { p: Params::new(&ERODE_INFO), sr: 48000.0, buf: [vec![0.0; 64], vec![0.0; 64]], w: 0, phase: 0.0, noise: [Noise(0x1234_5678), Noise(0x8765_4321)], band: bq(BP, 1000.0, 1.0, 0.0, 48000.0) }
     }
 }
 impl Plugin for Erode {
     plugin_basics!(ERODE_INFO);
     fn prepare(&mut self, sr: f32, _m: usize, _c: usize) {
         self.sr = sr;
+        let len = (64.0 * sr / 48_000.0).ceil().max(64.0) as usize;
+        self.buf = [vec![0.0; len], vec![0.0; len]];
+        self.w = 0;
     }
     fn reset(&mut self) {
-        self.buf = [[0.0; 64]; 2];
+        self.buf.iter_mut().for_each(|b| b.fill(0.0));
         for b in self.band.iter_mut() {
             b.reset();
         }
@@ -654,7 +658,10 @@ impl Plugin for Erode {
         let f = self.p.g(1);
         set2(&mut self.band, BP, f, (1.0 / self.p.g(2)).clamp(0.1, 10.0), 0.0, self.sr);
         // a very short delay whose time is shaken by noise or a sine: a rough, digital wobble
+        // (as long at every sample rate, and with Hi-Quality on: it shook half as far at twice the
+        // rate - #1789)
         let depth = self.p.g(3) / 100.0 * 12.0;
+        let (per, len) = (self.sr / 48_000.0, self.buf[0].len());
         for i in 0..n {
             self.phase = crate::inst::fr(self.phase + f / self.sr);
             let sine = (self.phase * std::f32::consts::TAU).sin();
@@ -667,14 +674,14 @@ impl Plugin for Erode {
                     _ => self.band[c].process_sample(n0) * 3.0,
                 };
                 self.buf[c][self.w] = io[c][i];
-                let d = (2.0 + depth * (1.0 + m.clamp(-1.0, 1.0))).min(60.0);
-                let rd = self.w as f32 - d + 64.0;
-                let i0 = rd.floor() as usize % 64;
+                let d = (2.0 + depth * (1.0 + m.clamp(-1.0, 1.0))) * per;
+                let rd = self.w as f32 - d.max(1.0) + len as f32;
+                let i0 = rd.floor() as usize % len;
                 let fr = rd.fract();
-                let y = self.buf[c][i0] * (1.0 - fr) + self.buf[c][(i0 + 1) % 64] * fr;
+                let y = self.buf[c][i0] * (1.0 - fr) + self.buf[c][(i0 + 1) % len] * fr;
                 io[c][i] = if depth <= 0.0 { io[c][i] } else { y };
             }
-            self.w = (self.w + 1) % 64;
+            self.w = (self.w + 1) % len;
         }
     }
 }
@@ -934,5 +941,39 @@ mod offset_tests {
         let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         let step = crate::dsp_common::test_util::largest(out.windows(2).skip(1).map(|w| w[1] - w[0]));
         assert!(peak > 0.01 && step < 0.2 * peak, "largest step {step} of a peak {peak}");
+    }
+}
+
+/// Amounts that were counted in samples are as far at every sample rate (#1789).
+#[cfg(test)]
+mod rate_tests {
+    use crate::dsp_common::test_util::{rms, run_at, sine};
+
+    /// How much `set` changes a tone of `hz` through `id` at `sr`, as a part of it.
+    fn change(id: &str, hz: f32, sr: f32, still: &[(&str, f32)], set: &[(&str, f32)]) -> f32 {
+        let run = |more: &[(&str, f32)]| {
+            let mut p = crate::fx::create(id).unwrap();
+            for (k, v) in still.iter().chain(more) {
+                assert!(p.set_param(k, *v), "{k}");
+            }
+            run_at(&mut *p, sr, &sine(hz, sr, (sr * 1.5) as usize)).split_off((sr * 0.5) as usize)
+        };
+        let (a, b) = (run(&[]), run(set));
+        rms(&a.iter().zip(&b).map(|(a, b)| a - b).collect::<Vec<_>>()) / rms(&a)
+    }
+
+    #[test]
+    fn a_wobble_is_as_wide_at_every_rate() {
+        for (id, hz, still, set) in [
+            ("erode", 300.0, &[("mode", 2.0), ("freq", 120.0)][..], &[("amount", 100.0)][..]),
+            ("dual_reverb", 150.0, &[("modulation", 0.0), ("mix", 100.0), ("early", 0.0)][..], &[("modulation", 100.0)][..]),
+        ] {
+            let want = change(id, hz, 48_000.0, still, set);
+            assert!(want > 0.05, "{id}: {want}");
+            for sr in [44_100.0, 96_000.0, 192_000.0] {
+                let got = change(id, hz, sr, still, set);
+                assert!((got / want - 1.0).abs() < 0.2, "{id} at {sr}: {got} against {want}");
+            }
+        }
     }
 }

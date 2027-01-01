@@ -77,8 +77,10 @@ pub fn in_mix(song: &Song, part: Option<(f64, f64)>) -> Song {
     fn heard(ds: &mut Vec<Device>) {
         ds.retain(|d| d.on);
         for d in ds {
+            // (with one soloed, those that aren't are as silent as the muted ones - #1782)
             if d.kind == "drum_kit" {
-                let muted: Vec<usize> = d.pad_mix.iter().enumerate().filter(|(_, m)| m.mute).map(|(i, _)| i).collect();
+                let solo = d.pad_mix.iter().any(|m| m.solo);
+                let muted: Vec<usize> = (0..d.pads.len().max(d.pad_mix.len())).filter(|&i| d.pad_mix.get(i).map_or(solo, |m| m.mute || solo && !m.solo)).collect();
                 for &i in &muted {
                     if let Some(p) = d.pads.get_mut(i) {
                         *p = None;
@@ -86,7 +88,8 @@ pub fn in_mix(song: &Song, part: Option<(f64, f64)>) -> Song {
                 }
                 d.chains.retain(|c| !muted.iter().any(|i| c.key_lo as usize == i + crate::fx::KIT_BASE_NOTE as usize));
             }
-            d.chains.retain(|c| !c.mute);
+            let solo = d.kind == "rack" && d.chains.iter().any(|c| c.solo);
+            d.chains.retain(|c| !c.mute && (c.solo || !solo));
             d.kit_returns.retain(|c| !c.mute);
             for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
                 heard(&mut c.devices);

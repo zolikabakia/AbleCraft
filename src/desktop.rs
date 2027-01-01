@@ -165,7 +165,8 @@ pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
         ch.desktop = true;
     }
     let icon = data.join("icons").join("hicolor").join("256x256").join("apps").join("ablecraft.png");
-    if !icon.exists() {
+    // (by its content, as the file type: a new icon never reached those who had the old one - #1785)
+    if std::fs::read(&icon).ok().as_deref() != Some(ICON_256) {
         std::fs::create_dir_all(icon.parent().unwrap_or(data))?;
         put(&icon, ICON_256)?;
         ch.icon = true;
@@ -272,6 +273,11 @@ mod tests {
         assert_eq!(entry_program(&entry).as_deref(), Some(exe.as_path()));
         assert_eq!(entry.matches("Exec=").count(), 1);
         assert_eq!(register(&dir, &exe).unwrap(), Changed::default(), "nothing to do the second time");
+        // (an older AbleCraft's icon is replaced - #1785)
+        let icon = dir.join("icons/hicolor/256x256/apps/ablecraft.png");
+        std::fs::write(&icon, b"an older icon").unwrap();
+        assert_eq!(register(&dir, &exe).unwrap(), Changed { icon: true, ..Changed::default() });
+        assert_eq!(std::fs::read(&icon).unwrap(), ICON_256);
         // the AppImage moved: the entry follows it
         let moved = dir.join("Apps").join("AbleCraft.AppImage");
         std::fs::create_dir_all(moved.parent().unwrap()).unwrap();

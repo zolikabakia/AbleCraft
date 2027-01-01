@@ -366,6 +366,8 @@ struct AutoFilter {
     /// a sidechain signal for the next block, and whether one was given
     key: Vec<Vec<f32>>,
     key_on: bool,
+    /// the Type that played last
+    last_ty: Option<usize>,
     /// each channel's filter tuning at the end of the last stretch: the next glides from it
     /// sample by sample (a state-variable filter stays stable and smooth however fast it moves)
     g_last: [f32; 2],
@@ -373,7 +375,7 @@ struct AutoFilter {
 
 impl AutoFilter {
     fn new() -> Self {
-        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, swept: Default::default(), dj: [None; 2], svf: [[[0.0; 2]; 2]; 2], comb: [vec![], vec![]], comb_pos: [0; 2], comb_d: [0.0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, g_last: [0.0; 2] }
+        Self { p: Params::new(&AUTO_FILTER_INFO), sr: 48000.0, swept: Default::default(), dj: [None; 2], svf: [[[0.0; 2]; 2]; 2], comb: [vec![], vec![]], comb_pos: [0; 2], comb_d: [0.0; 2], hold: [0.0; 2], hold_ph: [0.0; 2], phase: 0.0, env: 0.0, rnd: 0.0, rng: 12345, cycle: i64::MIN, tempo: 120.0, bars: Bars::default(), beats: 0.0, playing: false, dry: vec![], key: vec![], key_on: false, last_ty: None, g_last: [0.0; 2] }
     }
 }
 
@@ -440,6 +442,9 @@ impl Plugin for AutoFilter {
         }
 
         let ty = self.p.g(0) as usize;
+        if self.last_ty != Some(ty) {
+            self.begin_type(ty);
+        }
         let morph_on = ty == 4;
         let res = self.p.g(2);
         let morph = (self.p.g(12) / 100.0).clamp(0.0, 1.0);
@@ -605,6 +610,25 @@ impl Plugin for AutoFilter {
 }
 
 impl AutoFilter {
+    /// Type `ty` begins with nothing in it: what it held when another was chosen sounded again, a chord
+    /// of some bars ago out of the Comb's line (#1790). (The low-, high-, band-pass, notch and Morph are
+    /// one filter, which goes on from one to the next.)
+    fn begin_type(&mut self, ty: usize) {
+        let same = self.last_ty.is_some_and(|l| l < 5 && ty < 5);
+        self.last_ty = Some(ty);
+        match ty {
+            _ if same => {}
+            0..=4 => (self.svf, self.g_last) = ([[[0.0; 2]; 2]; 2], [0.0; 2]),
+            6 => {
+                self.comb.iter_mut().for_each(|l| l.fill(0.0));
+                self.comb_d = [0.0; 2];
+            }
+            // (the first sample that comes is the first it holds)
+            7 => (self.hold, self.hold_ph) = ([0.0; 2], [1.0; 2]),
+            _ => (self.swept, self.dj) = Default::default(),
+        }
+    }
+
     /// The Random LFO's next value.
     fn draw(&mut self) {
         self.rng = self.rng.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -846,13 +870,27 @@ impl Echo {
     }
 }
 
+/// The longest synced time of the Tempo Echo, in seconds (two bars of 4/4 at 20 BPM).
+const ECHO_LONGEST: f64 = 24.1;
+
+/// A synced time of `secs` seconds as long as fits in `most`: halved until it does, so it stays on the
+/// beat. (Cut short, two bars of 7/4 at 30 BPM came three and a half seconds early - #1797.)
+pub(crate) fn fits(mut secs: f64, most: f64) -> f64 {
+    while secs > most {
+        secs /= 2.0;
+    }
+    secs
+}
+
 /// The Echo's left and right times in ms from its settings `p` at `tempo` with bars like `bars`
-/// (synced: its beat choices; linked: the left time on both sides).
+/// (synced: its beat choices, each as long as its line holds: `fits`; linked: the left time on both
+/// sides).
 pub fn echo_times(p: &[f32], tempo: f64, bars: Bars) -> (f32, f32) {
     if p[0] >= 0.5 {
         let b = |i: f32| bars.sync(i).0;
-        let l = (b(p[1]) * 60000.0 / tempo) as f32;
-        let r = if p[5] >= 0.5 { l } else { (b(p[2]) * 60000.0 / tempo) as f32 };
+        let ms = |i: f32| (fits(b(i) * 60.0 / tempo, ECHO_LONGEST) * 1000.0) as f32;
+        let l = ms(p[1]);
+        let r = if p[5] >= 0.5 { l } else { ms(p[2]) };
         (l, r)
     } else {
         (p[3], if p[5] >= 0.5 { p[3] } else { p[4] })
@@ -2668,5 +2706,39 @@ mod measured_sound_tests {
         assert!(closed < -30.0, "Cutoff at 100 Hz: the sides are {closed} dB down");
         let soft = db(side(18_000.0, 1), open);
         assert!(soft < -6.0, "velocity 1: the sides are {soft} dB down");
+    }
+}
+
+#[cfg(test)]
+mod type_tests {
+    use crate::dsp_common::test_util::{largest, sine};
+    use soundcraft_dsp::Plugin;
+
+    /// Switched to another Type and back, the Auto Filter starts with nothing in it: a chord of some bars
+    /// ago rang out of the Comb again, and the Resampling type held its last value (#1790).
+    #[test]
+    fn a_filter_type_begins_empty() {
+        for (ty, name) in [(6.0, "Comb"), (7.0, "Resampling"), (5.0, "DJ"), (8.0, "Notch + Low-pass"), (9.0, "Vowel"), (0.0, "Low-pass")] {
+            let mut p = crate::fx::create("auto_filter").unwrap();
+            p.prepare(48_000.0, 512, 2);
+            for (k, v) in [("type", ty), ("freq", 900.0), ("res", 95.0), ("mix", 100.0)] {
+                assert!(p.set_param(k, v), "{k}");
+            }
+            let play = |p: &mut dyn Plugin, x: &[f32]| {
+                let mut out = vec![];
+                for b in x.chunks(512) {
+                    let mut io = vec![b.to_vec(), b.to_vec()];
+                    p.process(&mut io, b.len());
+                    out.extend_from_slice(&io[0]);
+                }
+                largest(&out)
+            };
+            assert!(play(&mut *p, &sine(200.0, 48_000.0, 512 * 20 + 61)) > 0.003, "{name}");
+            p.set_param("type", if ty == 0.0 { 6.0 } else { 0.0 });
+            play(&mut *p, &vec![0.0; 48_000]);
+            p.set_param("type", ty);
+            let left = play(&mut *p, &vec![0.0; 4_800]);
+            assert!(left < 1e-6, "{name}: {left} out of silence");
+        }
     }
 }

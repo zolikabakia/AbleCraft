@@ -515,12 +515,18 @@ fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         return "No scale pitches in that range".into();
     }
     clear_for_new(c, tgt);
+    let kept = c.notes.len();
     let mut n = 0;
     let mut t = 0.0;
     while t < gen_end(c, step) - 1e-9 && c.notes.len() < MAX_GEN_NOTES {
         if r.next() < density {
             let pitch = pool[((r.next() * pool.len() as f64) as usize).min(pool.len() - 1)];
             let len = step * (1.0 + (r.next() * 2.0).floor());
+            // (the same note again: the one before ends here, or the two lay on each other and its
+            // note-off ended this one - #1798)
+            if let Some(before) = c.notes[kept..].iter_mut().rev().find(|n| n.pitch == pitch && n.start + n.len > t) {
+                before.len = t - before.start;
+            }
             c.notes.push(Note { pitch, start: t, len: len.min(clip_end(c) - t).max(0.03), vel: (70.0 + r.next() * 50.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
             n += 1;
         }
@@ -544,7 +550,15 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
     // chords were built on whatever note that was - in C with Lowest G3, I-IV-V-I came out
     // V-I-ii-V, #848)
     let root = (low.clamp(0, 127)..=127).find(|p| p % 12 == ctx.root as i32 % 12).unwrap_or(low);
-    let ladder = scale_pitches(ctx, root, 24);
+    // (the patterns and the thirds count the steps of a scale of seven notes: of any other they made
+    // clusters. Those are built on the major or minor scale it is nearest to, by its third - #1799)
+    let notes = (0..12).filter(|k| (ctx.in_scale)(((root + k) % 12 + 60) as u8)).count();
+    let third = |k: i32| (ctx.in_scale)(((root + k) % 12 + 60) as u8);
+    let minor = third(3) && !third(4);
+    let (key, seven): (_, &[i32]) = if minor { ("minor", &[0, 2, 3, 5, 7, 8, 10]) } else { ("major", &[0, 2, 4, 5, 7, 9, 11]) };
+    let near = |p: u8| seven.contains(&(p as i32 - root).rem_euclid(12));
+    let plain = Ctx { in_scale: &near, ..*ctx };
+    let ladder = scale_pitches(if notes == 7 { ctx } else { &plain }, root, 24);
     if ladder.len() < 12 {
         return "Not enough scale pitches above that note".into();
     }
@@ -563,7 +577,8 @@ fn stacks(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
         t += step;
         k += 1;
     }
-    format!("Generated {n} chord notes")
+    let of = if notes == 7 { String::new() } else { format!(", of the {key} scale: the Set's has {notes} notes, and these chords need seven") };
+    format!("Generated {n} chord notes{of}")
 }
 
 const STRUM_P: &[Param] = &[p("Spread", 5, 250, 40, Fmt::Num), p("Direction", 0, 1, 0, Fmt::Choice(&["Up", "Down"]))];
@@ -608,6 +623,44 @@ pub const GENERATORS: &[Tool] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seed's notes of one pitch never lie on each other (#1798), and Stacks' chords are the ones its
+    /// pattern names in every scale: on twelve or five notes they were clusters (#1799).
+    #[test]
+    fn generated_notes_fit_together() {
+        let tool = |name: &str| GENERATORS.iter().find(|t| t.name == name).unwrap();
+        let bar = 4.0;
+        for range in [1, 2, 5] {
+            let mut c = clip(&[]);
+            c.length = 16.0;
+            (tool("Seed").run)(&mut c, &[], &[1, 100, 60, range, 7], &Ctx { in_scale: &major, root: 0, bar });
+            assert!(c.notes.len() > 40, "{}", c.notes.len());
+            for (k, n) in c.notes.iter().enumerate() {
+                assert!(n.len > 0.02 && !c.notes[k + 1..].iter().any(|m| m.pitch == n.pitch && m.start < n.start + n.len - 1e-9), "range {range}: {n:?}");
+            }
+            assert!(range == 1 || c.notes.iter().any(|n| n.len > 0.3), "the others keep their two steps");
+        }
+        let chords = |in_scale: &dyn Fn(u8) -> bool, root: u8| {
+            let mut c = clip(&[]);
+            c.length = 16.0;
+            let said = (tool("Stacks").run)(&mut c, &[], &[3, 3, 60, 0], &Ctx { in_scale, root, bar });
+            let at = |b: f64| c.notes.iter().filter(|n| n.start == b).map(|n| n.pitch).collect::<Vec<_>>();
+            ([at(0.0), at(4.0), at(8.0)], said)
+        };
+        let (plain, said) = chords(&major, 0);
+        assert_eq!(plain, [[60, 64, 67], [65, 69, 72], [67, 71, 74]]);
+        assert!(!said.contains("seven"), "{said}");
+        let penta = |p: u8| [0, 2, 4, 7, 9].contains(&(p % 12));
+        for scale in [&(|_: u8| true) as &dyn Fn(u8) -> bool, &penta] {
+            let (got, said) = chords(scale, 0);
+            assert_eq!(got, plain);
+            assert!(said.contains("major") && said.contains("seven"), "{said}");
+        }
+        // (A minor pentatonic: A minor, D minor, E minor)
+        let (got, said) = chords(&|p| [9, 0, 2, 4, 7].contains(&(p % 12)), 9);
+        assert_eq!(got, [[69, 72, 76], [74, 77, 81], [76, 79, 83]]);
+        assert!(said.contains("minor"), "{said}");
+    }
 
     fn clip(notes: &[(u8, f64, f64)]) -> Clip {
         let mut c = Clip::midi("t", [0, 0, 0], 4.0);

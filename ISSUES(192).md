@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1683 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 87 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 104 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 104 | Nothing to verify yet |
+| Open, not fixed (here) | 87 | Nothing to verify yet |
 | Numbered findings | 1875 | 1683 fully verified (89 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 104 open, 1 fixed in part and 87 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 87 open, 1 fixed in part and 104 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -356,18 +356,18 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1856 | Interface | Low | When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" | Open | 2027-01-01 06:51 |  |  |
 | 1857 | Interface | Low | In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control | Open | 2027-01-01 06:51 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1786 | Instruments and effects | Medium | In Grain Cloud, reversed grains at Position 0 % play the end of the sample instead of its start | Open | 2027-01-01 06:31 |  |  |
-| 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Open | 2027-01-01 06:31 |  |  |
-| 1788 | Instruments and effects | Medium | Turning up Grain Delay's Frequency from a low value can leave a hole in the delayed sound for up to about a second | Open | 2027-01-01 06:31 |  |  |
-| 1789 | Instruments and effects | Medium | Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples | Open | 2027-01-01 06:31 |  |  |
-| 1790 | Instruments and effects | Medium | Switching the Auto Filter back to its Comb type plays a moment of old sound | Open | 2027-01-01 06:31 |  |  |
-| 1791 | Instruments and effects | Medium | With At the End on Loop, a held Cycle Blend note can click each time its curves come round | Open | 2027-01-01 06:31 |  |  |
-| 1792 | Instruments and effects | Medium | With every voice in use, a new note cuts the oldest one off dead, which can click | Open | 2027-01-01 06:31 |  |  |
-| 1793 | Instruments and effects | Medium | Key pressure (polyphonic aftertouch) from a keyboard does nothing on the granular instruments | Open | 2027-01-01 06:31 |  |  |
-| 1794 | Instruments and effects | Medium | At high sample rates the Frequency Shifter no longer shifts bass cleanly: a second copy, shifted the other way, is heard with it | Open | 2027-01-01 06:31 |  |  |
-| 1795 | Instruments and effects | Medium | High notes on the FM Synth can carry harsh, out-of-tune tones | Open | 2027-01-01 06:31 |  |  |
-| 1796 | Instruments and effects | Medium | An impulse response recorded at a higher sample rate than the Set can sound harsher than the file | Open | 2027-01-01 06:31 |  |  |
-| 1797 | Instruments and effects | Medium | In long bars at a slow tempo, bar-synced times are cut short and fall out of time | Open | 2027-01-01 06:31 |  |  |
+| 1786 | Instruments and effects | Medium | In Grain Cloud, reversed grains at Position 0 % play the end of the sample instead of its start | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1788 | Instruments and effects | Medium | Turning up Grain Delay's Frequency from a low value can leave a hole in the delayed sound for up to about a second | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1789 | Instruments and effects | Medium | Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1790 | Instruments and effects | Medium | Switching the Auto Filter back to its Comb type plays a moment of old sound | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1791 | Instruments and effects | Medium | With At the End on Loop, a held Cycle Blend note can click each time its curves come round | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1792 | Instruments and effects | Medium | With every voice in use, a new note cuts the oldest one off dead, which can click | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1793 | Instruments and effects | Medium | Key pressure (polyphonic aftertouch) from a keyboard does nothing on the granular instruments | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1794 | Instruments and effects | Medium | At high sample rates the Frequency Shifter no longer shifts bass cleanly: a second copy, shifted the other way, is heard with it | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1795 | Instruments and effects | Medium | High notes on the FM Synth can carry harsh, out-of-tune tones | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1796 | Instruments and effects | Medium | An impulse response recorded at a higher sample rate than the Set can sound harsher than the file | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1797 | Instruments and effects | Medium | In long bars at a slow tempo, bar-synced times are cut short and fall out of time | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
 | 1800 | Instruments and effects | Low | Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings | Open | 2027-01-01 06:31 |  |  |
 | 1801 | Instruments and effects | Low | Resetting the Saturating Limiter leaves a little of the old sound in its Color filters | Open | 2027-01-01 06:31 |  |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
@@ -414,7 +414,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1785 | Build and release | Low | On Linux a changed AbleCraft icon never reaches people who already have an older one | Open | 2027-01-01 06:31 |  |  |
+| 1785 | Build and release | Low | On Linux a changed AbleCraft icon never reaches people who already have an older one | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
 | 1825 | Build and release | Low | A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again | Open | 2027-01-01 06:45 |  |  |
 | 1868 | Build and release | Low | One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release | Open | 2027-01-01 06:51 |  |  |
 | 1869 | Build and release | Low | A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away | Open | 2027-01-01 06:51 |  |  |
@@ -437,17 +437,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1779 | Files | Medium | SFZ instruments that put a #define or #include on a line with something else load with parts missing | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
 | 1780 | Files | Medium | SFZ instruments that balance their layers with `amplitude`, `group_volume`, `master_volume` or `global_volume` play with the wrong levels | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
 | 1781 | Files | Medium | SoundFont zones that are meant to keep one pitch over several keys, or to cut each other off, load without either and without a note. craft-sf2 ignores scaleTuning and exclusiveClass, so its regions don't carry them; `load_up_to` can't tell, and this comment lists only the filter, LFOs and modulation envelope as left out | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
-| 1782 | Files | Medium | --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed | Open | 2027-01-01 06:31 |  |  |
+| 1782 | Files | Medium | --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
 | 1807 | Files | Medium | The tempo in a sample's file name is missed when a dot comes right before the number | Open | 2027-01-01 06:38 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1747 | Files | Low | --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences | Open | 2027-01-01 06:11 |  |  |
-| 1783 | Files | Low | If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed | Open | 2027-01-01 06:31 |  |  |
+| 1783 | Files | Low | If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
 | 1784 | Files | Low | Opening a Live Set can overstate how many samples are missing | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
 | 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 08:14 |  |
 | 1737 | Song model and editing | Medium | Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 08:14 |  |
-| 1798 | Song model and editing | Medium | Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short | Open | 2027-01-01 06:31 |  |  |
-| 1799 | Song model and editing | Medium | Generate > Stacks writes wrong chords when the Set's scale does not have seven notes | Open | 2027-01-01 06:31 |  |  |
+| 1798 | Song model and editing | Medium | Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1799 | Song model and editing | Medium | Generate > Stacks writes wrong chords when the Set's scale does not have seven notes | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
 | 1803 | Song model and editing | Medium | A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot | Open | 2027-01-01 06:38 |  |  |
 | 1804 | Song model and editing | Medium | A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted | Open | 2027-01-01 06:38 |  |  |
 | 1805 | Song model and editing | Medium | A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted | Open | 2027-01-01 06:38 |  |  |
