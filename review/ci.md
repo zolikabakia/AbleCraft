@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(206).md`](../ISSUES(206).md).
+progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -51,25 +51,3 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/review.yml:100`: The delete run has its own concurrency group, so it doesn't stop a review of that branch still running, and that review then reopens or creates the issue without checking that the branch exists. Example: Someone pushes to a branch and deletes it a minute later. close-branch-list closes the issue within seconds. The review job, still in clippy, finishes minutes later and runs `gh issue reopen` (or `gh issue create`), so a list for a branch that no longer exists stays open for good.
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
-
-### - [x] 1675. A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
-- **Fixed:** 2027-01-01 04:13 UTC. Every job of both workflows has `timeout-minutes`: 90 for the builds, 120 for the tests, 60 for the review, 30 for the release, 10 for closing a list.
-- **To verify:** `packaging_tests::every_job_has_a_time_limit`
-
-`.github/workflows/build.yml:164`: None of build.yml's jobs sets `timeout-minutes`, while the same tests in review.yml stop after 60 minutes; review.yml's `review` job has none either. Example: A test deadlocks only on macos-15-intel. The `tests` job runs for 6 hours before GitHub ends it. The `release` job needs it, so that commit's failure is only known, and its runner only freed, hours later.
-
-**Fix:** Give each job a `timeout-minutes` somewhat above its normal time.
-
-### - [x] 1676. The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2026-12-31 21:03 UTC, commit `5d937348` (Cycle 19 medium review)
-- **Fixed:** 2027-01-01 04:13 UTC. The branch goes through `quote()` in both links.
-- **To verify:** `packaging_tests::a_clippy_that_failed_outside_the_code_is_not_called_clean` (its last part: branch `fix/#1400 100%`)
-
-`.github/review-report.py:105`: The file name goes through `quote()`, but the branch is put into the address as it is. review.yml does escape `%` and `#` for the same names. Example: A push to the branch `fix/#1400` writes links such as `https://github.com/<repo>/blob/fix/#1400/FIXED.md`. The browser takes everything after `#` as an anchor, so both links in that branch's issue lead to a page that isn't there.
-
-**Fix:** Use `quote(branch or 'main')` in both links (it keeps `/`).
