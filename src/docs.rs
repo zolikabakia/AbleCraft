@@ -171,21 +171,23 @@ pub fn write_reference(dir: &std::path::Path) -> Result<std::path::PathBuf, Stri
 }
 
 /// The chapters whose text contains every word of `query` (any letter case), as (index,
-/// the first matching line).
-pub fn search(query: &str) -> Vec<(usize, String)> {
+/// the first matching line); the Device Reference `reference` too, after the last of them (#1633).
+pub fn search(query: &str, reference: &str) -> Vec<(usize, String)> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return vec![];
     }
     CHAPTERS
         .iter()
+        .map(|c| c.text)
+        .chain([reference])
         .enumerate()
-        .filter_map(|(k, c)| {
-            let low = c.text.to_lowercase();
+        .filter_map(|(k, text)| {
+            let low = text.to_lowercase();
             if !words.iter().all(|w| low.contains(w.as_str())) {
                 return None;
             }
-            let line = c.text.lines().find(|l| words.iter().any(|w| l.to_lowercase().contains(w.as_str()))).unwrap_or("").trim().trim_start_matches('#').trim().to_string();
+            let line = text.lines().find(|l| words.iter().any(|w| l.to_lowercase().contains(w.as_str()))).unwrap_or("").trim().trim_start_matches('#').trim().to_string();
             Some((k, line))
         })
         .collect()
@@ -324,8 +326,8 @@ mod tests {
             assert!(r.contains(&format!("### {}\n", i.name)), "{} is missing", i.name);
         }
         assert!(r.contains("| Decay |"));
-        assert!(!search("convolution impulse").is_empty());
-        assert!(search("zzzz-not-a-word").is_empty());
+        assert!(!search("convolution impulse", "").is_empty());
+        assert!(search("zzzz-not-a-word", "").is_empty());
         // a wrapped paragraph and a wrapped list item read as one line each
         let j = join_wrapped("First line
 second line

@@ -119,10 +119,10 @@ impl MidiIn {
 
     /// Opens the inputs again (Rescan MIDI Inputs): the old connections are closed first - on
     /// Windows a port opens only once, so opening while they are held skipped every one - and
-    /// `ABLECRAFT_NO_MIDI` keeps them shut, as at start.
+    /// `ABLECRAFT_NO_MIDI` keeps them shut, as at start (and a test leaves the person's alone).
     pub fn reopen(slot: &mut Option<Self>) {
         *slot = None;
-        if std::env::var_os("ABLECRAFT_NO_MIDI").is_none() {
+        if std::env::var_os("ABLECRAFT_NO_MIDI").is_none() && !cfg!(test) {
             *slot = Some(Self::open());
         }
     }

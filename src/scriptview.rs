@@ -1027,7 +1027,7 @@ pub(crate) mod tests {
         app.song.tracks[0].arrangement.push(ArrClip::new(8.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
         app.changed();
         app.finish_edit();
-        app.capture_buf = vec![(None, 60, true, 100, 0.0), (None, 60, false, 0, 0.5)];
+        app.capture_buf = vec![(None, 60, true, 100, 0.0, 0), (None, 60, false, 0, 0.5, 0)];
         app.set_position(3.0);
         // (a clip copied in another Set, with the groove it was made with)
         app.clip_pool = vec![crate::model::PoolGroove::new(crate::model::swing_groove("Theirs", 0.25, 66.0))];

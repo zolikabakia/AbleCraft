@@ -208,6 +208,32 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// The whole notches the wheel has turned over `area` this frame, up counted above 0: from the wheel's
+/// own events (a line is a notch, 40 points of a touchpad one, a page four), the rest carried to the
+/// next frame under `id`. The smoothed scroll spreads a notch over several frames, under the threshold
+/// it was held to in each (#929); counted as a notch an event, a short swipe raced to the end (#1645).
+pub fn wheel_notches(ui: &Ui, id: egui::Id, area: Rect) -> i32 {
+    // (a menu or a window lying over it takes the wheel itself - #1297)
+    if !ui.rect_contains_pointer(area) {
+        return 0;
+    }
+    let turned: f32 = ui.input(|i| {
+        i.events.iter().map(|e| match e {
+            egui::Event::MouseWheel { unit, delta, .. } => match unit {
+                egui::MouseWheelUnit::Point => delta.y / 40.0,
+                egui::MouseWheelUnit::Line => delta.y,
+                egui::MouseWheelUnit::Page => delta.y * 4.0,
+            },
+            _ => 0.0,
+        }).sum()
+    });
+    let sum = ui.ctx().data(|m| m.get_temp::<f32>(id)).unwrap_or(0.0) + turned;
+    // (20 steps of 6 points are three notches, not a hair under)
+    let whole = (sum + sum.signum() * 1e-3).trunc();
+    ui.ctx().data_mut(|m| m.insert_temp(id, sum - whole));
+    whole as i32
+}
+
 /// A list longer than its space (a rack's chains, a sampler's zones): the item it starts at,
 /// kept under `id`. The wheel over `area` scrolls it a row a notch, a newly selected item
 /// (`sel`) is brought into view, and it never scrolls past its end (#790).
@@ -215,14 +241,7 @@ pub fn list_first(ui: &Ui, id: egui::Id, area: Rect, total: usize, shown: usize,
     let (mut first, last_sel): (usize, Option<usize>) = ui.ctx().data(|d| d.get_temp(id)).unwrap_or((0, None));
     let shown = shown.max(1);
     if total > shown {
-        // (a menu or a window lying over the list takes the wheel itself - #1297)
-        let over = ui.rect_contains_pointer(area);
-        let wheel: f32 = if over { ui.input(|i| i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum()) } else { 0.0 };
-        if wheel > 0.0 {
-            first = first.saturating_sub(1);
-        } else if wheel < 0.0 {
-            first += 1;
-        }
+        first = first.saturating_add_signed(-wheel_notches(ui, id.with("wheel"), area) as isize).min(total - shown);
         if let Some(s) = sel.filter(|s| last_sel != Some(*s)) {
             if s < first {
                 first = s;

@@ -733,7 +733,7 @@ impl App {
         p.rect_filled(head, 0.0, fill);
         p.rect_stroke(head, 0.0, Stroke::new(1.0, shade(base, 0.55)), StrokeKind::Inside);
         p.with_clip_rect(head.intersect(clip)).text(pos2(head.left() + 4.0, head.center().y), Align2::LEFT_CENTER, &name, small(), crate::theme::on_fill(fill));
-        let hresp = crate::craftpress::press_sense(ui, Id::new(("chainhead", uid, k)), head.intersect(clip), "Chain", Sense::CLICK);
+        let hresp = crate::craftpress::press_sense(ui, Id::new(("chainhead", uid, k)), head.intersect(clip), &name, Sense::CLICK);
         self.hint(&hresp, &name, "A chain of this track's instrument, shown by the Chain Mixer. Its strip below sets the chain's volume, pan, on/off and Solo.");
         // (chains hold no clips: their part of the grid is plain)
         if g.stop_top > g.slots_top {
@@ -1360,7 +1360,7 @@ impl App {
             TEXT()
         };
         let tri = Rect::from_min_size(r.min + vec2(4.0, 0.0), vec2(18.0, r.height()));
-        let tresp = crate::craftpress::press_sense(ui, Id::new(("scenego", s)), tri.intersect(vis), "Launch scene", Sense::CLICK);
+        let tresp = crate::craftpress::press_sense(ui, Id::new(("scenego", s)), tri.intersect(vis), &format!("Launch scene {}", sc.name), Sense::CLICK);
         play_triangle(p, tri.center(), 9.0, if tresp.hovered() { GREEN } else if picked { crate::theme::on_fill(SLOT_SEL()) } else { crate::theme::g(80) });
         let num = format!("{}", s + 1);
         p.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &num, small(), tc);
@@ -1378,7 +1378,7 @@ impl App {
         if tresp.on_hover_text("Launch scene").clicked() {
             self.launch_scene(s);
         }
-        let resp = crate::craftpress::press_sense(ui, Id::new(("scene", s)), Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), "Scene", Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("scene", s)), Rect::from_min_max(pos2(tri.right(), r.top()), r.max).intersect(vis), &format!("Scene {name}"), Sense::CLICK);
         if resp.clicked() || resp.secondary_clicked() {
             self.pick_scene(s);
         }
@@ -2471,7 +2471,7 @@ impl App {
                         }
                         let on = nt.xfade == k;
                         let on_col = if k == 1 { SEL() } else { MAIN_ORANGE() };
-                        let resp = strip_btn(ui, p, Id::new(("xfade", t.uid, k)), if k == 0 { "Crossfade A" } else { "Crossfade B" }, xr, on, on_col, |p, c, col| {
+                        let resp = strip_btn(ui, p, Id::new(("xfade", t.uid, k)), if k == 1 { "Crossfade A" } else { "Crossfade B" }, xr, on, on_col, |p, c, col| {
                             p.text(c, Align2::CENTER_CENTER, l, tiny(), col);
                         });
                         if resp.clicked() {

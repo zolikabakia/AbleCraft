@@ -102,6 +102,49 @@ fn pval(d: &Device, id: &str) -> f32 {
     info.and_then(|i| i.params.iter().position(|p| p.id == id).map(|k| d.params.get(k).copied().unwrap_or(i.params[k].default))).unwrap_or(0.0)
 }
 
+/// The level a dynamics device makes of a steady `i` dB, its makeup left out: with the Compressor's
+/// Expand and Limit and the gate's Range as they are set (#1648).
+pub(crate) fn dynamics_out(d: &Device, i: f32) -> f32 {
+    let on = |id: &str| pval(d, id) >= 0.5;
+    let (over, ratio) = (i - pval(d, "threshold"), pval(d, "ratio").max(1.0));
+    let under = (-over).max(0.0) * (ratio - 1.0);
+    match d.kind.as_str() {
+        "expander_gate" => i - under.min(pval(d, "range")),
+        "maximizer" => (if over > 0.0 { over / 100.0 } else { over }).min(pval(d, "ceiling")),
+        // (the part above its Freq)
+        "de_esser" => i - over.clamp(0.0, pval(d, "range").max(0.0)),
+        _ if on("expand") && !on("limiter") => i - under.min(60.0),
+        _ => {
+            let (ratio, knee) = (if on("limiter") { 1000.0 } else { ratio }, pval(d, "knee"));
+            if knee > 0.0 && over.abs() < knee * 0.5 {
+                i + (1.0 / ratio - 1.0) * (over + knee * 0.5).powi(2) / (2.0 * knee)
+            } else {
+                i - over.max(0.0) * (1.0 - 1.0 / ratio)
+            }
+        }
+    }
+}
+
+/// When the Tempo Echo or the delay repeats on the left and on the right, and how loud: each side by
+/// its own time, or with Ping Pong the left's repeat through the right's line and back - L, L+R, 2L+R
+/// ... (#1649: twice the left's time was counted, whatever the right's was). Up to `span`.
+pub(crate) fn echo_taps(l: f32, r: f32, feedback: f32, ping_pong: bool, span: f32) -> [Vec<(f32, f32)>; 2] {
+    let mut out = [vec![], vec![]];
+    for first in 0..if ping_pong { 1 } else { 2usize } {
+        let (mut side, mut at, mut amp) = (first, 0.0, 1.0);
+        for _ in 0..40 {
+            at += [l, r][side];
+            if at > span || amp < 0.02 {
+                break;
+            }
+            out[side].push((at, amp));
+            amp *= feedback;
+            side = if ping_pong { 1 - side } else { side };
+        }
+    }
+    out
+}
+
 fn pidx(d: &Device, id: &str) -> Option<usize> {
     d.info()?.params.iter().position(|p| p.id == id)
 }
@@ -389,25 +432,10 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let to_pt = |i: f32, o: f32| pos2(tr.left() + (i - lo) / -lo * tr.width(), tr.bottom() - (o - lo) / -lo * tr.height());
             p.line_segment([to_pt(lo, lo), to_pt(0.0, 0.0)], Stroke::new(1.0, crate::theme::g(55)));
             let th = pval(d, "threshold");
-            let ratio = if d.kind == "maximizer" { 100.0 } else { pval(d, "ratio").max(1.0) };
-            let knee = if d.kind == "compressor" { pval(d, "knee") } else { 0.0 };
-            let ceiling = if d.kind == "maximizer" { pval(d, "ceiling") } else { 0.0 };
             let pts: Vec<Pos2> = (0..=60)
                 .map(|k| {
                     let i = lo + k as f32;
-                    let o = if d.kind == "expander_gate" {
-                        if i < th { th + (i - th) * ratio.min(20.0) } else { i }
-                    } else {
-                        let over = i - th;
-                        let o = if knee > 0.0 && over.abs() < knee * 0.5 {
-                            i + (1.0 / ratio - 1.0) * (over + knee * 0.5).powi(2) / (2.0 * knee)
-                        } else if over > 0.0 {
-                            th + over / ratio
-                        } else {
-                            i
-                        };
-                        if d.kind == "maximizer" { (o - th).min(ceiling) } else { o }
-                    };
+                    let o = dynamics_out(d, i);
                     to_pt(i, o.max(lo))
                 })
                 .collect();
@@ -482,20 +510,12 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             };
             let span = (tl.max(trr) * 6.0).max(200.0);
             let half = inner.height() * 0.5;
-            for (row, t) in [(0, tl), (1, trr)] {
+            for (row, taps) in echo_taps(tl, trr, fb, pp, span).iter().enumerate() {
                 let base = inner.top() + half * (row as f32 + 1.0) - 3.0;
                 p.text(pos2(inner.left() + 2.0, base - half * 0.5), Align2::LEFT_CENTER, if row == 0 { "L" } else { "R" }, tiny(), DIM());
-                let mut amp = 1.0f32;
-                let mut k = 1;
-                loop {
-                    let at = if pp { if row == 0 { (2 * k - 1) as f32 * tl } else { 2.0 * k as f32 * tl } } else { k as f32 * t };
-                    if at > span || amp < 0.02 || k > 40 {
-                        break;
-                    }
+                for (at, amp) in taps {
                     let x = inner.left() + 12.0 + at / span * (inner.width() - 14.0);
                     p.line_segment([pos2(x, base), pos2(x, base - amp * (half - 8.0))], Stroke::new(2.0, col));
-                    amp *= fb;
-                    k += 1;
                 }
                 p.line_segment([pos2(inner.left() + 12.0, base), pos2(inner.right(), base)], Stroke::new(1.0, crate::theme::g(60)));
             }
@@ -633,7 +653,8 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 "ring_mod" => pval(d, "mod_depth") / 100.0,
                 _ => pval(d, "depth") / 100.0,
             };
-            let shape = if d.kind == "auto_pan" { pval(d, "waveform") as usize } else { 0 };
+            // (the Auto Pan's waveforms are numbered its own way - #1627)
+            let wave = |ph: f32| if d.kind == "auto_pan" { crate::fx::auto_pan_wave(pval(d, "waveform") as usize, ph) } else { crate::fx::lfo_value(0, ph, 0.0) };
             let cycles = 2.0;
             // the cursor moves only while sound passes through, and stays where it stopped
             // (it ran on the clock before, so the pan kept sweeping after playback stopped)
@@ -648,7 +669,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             let pts: Vec<Pos2> = (0..inner.width() as usize)
                 .map(|k| {
                     let ph = k as f32 / inner.width() * cycles;
-                    let v = crate::fx::lfo_value(shape.min(3), ph, 0.0);
+                    let v = wave(ph);
                     pos2(inner.left() + k as f32, inner.center().y - v * depth * inner.height() * 0.42)
                 })
                 .collect();
@@ -719,7 +740,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
             for (i, (name, note)) in PADS.iter().enumerate() {
                 let rr = (rows - 1 - i / cols) as f32;
                 let pr = Rect::from_min_size(pos2(inner.left() + (i % cols) as f32 * pw, inner.top() + rr * ph), vec2(pw, ph)).shrink(1.5);
-                let resp = crate::craftpress::press_sense(ui, Id::new(("pad", d.uid, i)), pr, "Pad", Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("pad", d.uid, i)), pr, name, Sense::CLICK);
                 let down = resp.is_pointer_button_down_on();
                 p.rect_filled(pr, crate::theme::rr(2.0), if down { ACCENT() } else if resp.hovered() { PANEL3() } else { PANEL2() });
                 p.text(pr.center() - vec2(0.0, 4.0), Align2::CENTER_CENTER, *name, tiny(), if down { crate::theme::btn_text(ACCENT()) } else { TEXT() });

@@ -19,14 +19,15 @@ pub const SLICE_KEY: u8 = 36;
 
 /// Slice mode: zone `z` cut into slices - at its hits, or every `beats` (at the tempo the file
 /// name gives, else `tempo`) - each a zone over the same sound, one key each from C1 up, at
-/// its own pitch, played once; the zone's level, pan, tuning and velocities carry over.
-pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> Vec<Zone> {
-    let Some(data) = z.sample.data.as_ref() else { return vec![] };
+/// its own pitch, played once; the zone's level, pan, tuning and velocities carry over. With them,
+/// how many slices had no key left.
+pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> (Vec<Zone>, usize) {
+    let Some(data) = z.sample.data.as_ref() else { return (vec![], 0) };
     let frames = data.frames();
     let s0 = z.start.min(frames);
     let e0 = if z.end == 0 || z.end > frames { frames } else { z.end };
     if e0 <= s0 + 64 {
-        return vec![];
+        return (vec![], 0);
     }
     let mut cuts: Vec<usize> = if beats <= 0.0 {
         crate::editops::onset_frames(data.ch(), data.sr, s0, e0)
@@ -40,14 +41,17 @@ pub fn slice_zone(z: &Zone, beats: f64, tempo: f64) -> Vec<Zone> {
         cuts.insert(0, s0);
     }
     cuts.dedup();
-    cuts.truncate((128 - SLICE_KEY) as usize);
-    let n = cuts.len();
-    (0..n)
+    // (the last one that has a key ends at the next cut like the others: it played all the rest - #1630)
+    let n = cuts.len().min((128 - SLICE_KEY) as usize);
+    let left = cuts.len() - n;
+    cuts.push(e0);
+    let parts = (0..n)
         .map(|i| {
             let key = SLICE_KEY + i as u8;
-            Zone { key_lo: key, key_hi: key, root: key, start: cuts[i], end: if i + 1 < n { cuts[i + 1] } else { e0 }, looped: false, warp: false, beats: 0.0, loop_start: 0, ..z.clone() }
+            Zone { key_lo: key, key_hi: key, root: key, start: cuts[i], end: cuts[i + 1], looped: false, warp: false, beats: 0.0, loop_start: 0, ..z.clone() }
         })
-        .collect()
+        .collect();
+    (parts, left)
 }
 
 /// The key a sample's file name names ("Piano C4 soft.wav" -> 60), if any.
@@ -225,11 +229,12 @@ impl App {
         // is left alone - #860)
         if let Some(beats) = slice
             && let Some(z) = nd.zones.get(sel) {
-            let parts = slice_zone(z, beats, tempo);
+            let (parts, left) = slice_zone(z, beats, tempo);
             if parts.len() > 1 {
                 let n = parts.len();
                 nd.zones.splice(sel..=sel, parts);
-                self.status = format!("Sliced into {n} zones, on {} to {}", note_name(SLICE_KEY), note_name(SLICE_KEY + n as u8 - 1));
+                let rest = if left > 0 { format!("; the last {left} slices had no key left and are not there (try longer slices)") } else { String::new() };
+                self.status = format!("Sliced into {n} zones, on {} to {}{rest}", note_name(SLICE_KEY), note_name(SLICE_KEY + n as u8 - 1));
                 *changed = true;
             } else {
                 self.status = "Nothing to slice there: no hits found (try 1/16 or 1/8)".into();
@@ -339,6 +344,8 @@ impl App {
                     self.hint(&resp, if k == 0 { "Source A" } else { "Source B" }, "The sound cut into its cycles: the cyan line is its pitch curve (around its middle pitch), the orange its amp curve, the shaded start its attack. The knobs choose which source gives the cycles, the pitch, the loudness and the attack.");
                     }
                 }
+                // (a source whose file wasn't found names it, as a kit's pad does - #1632)
+                None if zone.as_ref().is_some_and(|z| !z.sample.path.is_empty()) => crate::missing::draw_missing_audio(&p, r, &zone.as_ref().map(|z| z.sample.path.clone()).unwrap_or_default()),
                 None => {
                     p.text(r.center(), Align2::CENTER_CENTER, format!("Drop a sample for source {}", if k == 0 { "A" } else { "B" }), tiny(), DIM());
                 }
@@ -392,13 +399,14 @@ mod tests {
         let data = std::sync::Arc::new(AudioData::new(sr as f32, vec![ch]));
         let z = Zone { gain_db: -3.0, ..Zone::whole(AudioRef { path: "Beat 120bpm.wav".into(), data: Some(data) }, 60) };
         // every 1/4: four slices, half a second each, on C1 up, at their own pitch, once
-        let q = slice_zone(&z, 1.0, 100.0);
+        let (q, left) = slice_zone(&z, 1.0, 100.0);
+        assert_eq!(left, 0);
         assert_eq!(q.len(), 4);
         assert_eq!((q[0].key_lo, q[0].root, q[3].key_hi), (36, 36, 39));
         assert_eq!((q[1].start, q[1].end, q[3].end), (sr / 2, sr, 2 * sr));
         assert!(q.iter().all(|s| !s.looped && s.gain_db == -3.0));
         // at the hits: the four clicks
-        let h = slice_zone(&z, 0.0, 120.0);
+        let (h, _) = slice_zone(&z, 0.0, 120.0);
         assert_eq!(h.len(), 4, "{:?}", h.iter().map(|s| s.start).collect::<Vec<_>>());
         assert!(h.iter().enumerate().all(|(i, s)| s.start.abs_diff(i * sr / 2) < 600));
         // warping: four beats from the name

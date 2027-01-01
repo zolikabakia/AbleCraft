@@ -91,7 +91,7 @@ fn hex(c: egui::Color32) -> String {
 
 /// The theme file of the AbleCraft theme shown now.
 pub fn craft_theme_json() -> String {
-    use crate::widgets::{ACCENT, BTN, DIM, FIELD, LINE, PANEL, PANEL3, SEL, SELROW, TEXT, WIN};
+    use crate::widgets::{ACCENT, BTN, DIM, FIELD, LINE, PANEL, PANEL3, SELROW, TEXT, WIN};
     let dark = crate::theme::is_dark();
     let (b, s) = crate::theme::adjust_now();
     let id = format!("ablecraft.live.{}.{:08x}.{:08x}", crate::theme::current(), b.to_bits(), s.to_bits());
@@ -112,7 +112,8 @@ pub fn craft_theme_json() -> String {
         ("state.hover", PANEL3()),
         ("state.pressed", crate::theme::lerp(PANEL3(), TEXT(), 0.15)),
         ("state.selected", SELROW()),
-        ("state.selected_hover", SEL()),
+        // (a small step from the picked colour: its text has to read on it too - #1620)
+        ("state.selected_hover", crate::theme::lerp(SELROW(), PANEL3(), 0.3)),
         ("surface.background", WIN()),
         ("surface.panel", PANEL()),
         ("surface.raised", WIN()),
@@ -179,7 +180,8 @@ fn craft_theme_in(cache: &std::sync::Mutex<ThemeCache>, now: ThemeKey) -> Option
 #[cfg(test)]
 mod tests {
     /// Every AbleCraft theme (its own look and the Craft suite's schemes), at the Look trims'
-    /// extremes too, makes a craft theme file that craft-theme accepts.
+    /// extremes too, makes a craft theme file that craft-theme accepts - and the picked choice of a
+    /// segmented control reads with the pointer on it about as well as without: it vanished (#1620).
     #[test]
     fn every_theme_makes_a_craft_theme() {
         let before = crate::theme::current();
@@ -191,6 +193,19 @@ mod tests {
                 crate::theme::set_adjust(b, s);
                 if let Err(e) = craft_theme::format::parse(super::craft_theme_json().as_bytes()) {
                     bad.push(format!("{} ({b}, {s}): {e:?}", crate::theme::full_name(i)));
+                }
+                let json: serde_json::Value = serde_json::from_str(&super::craft_theme_json()).unwrap();
+                let find = |k: &str| {
+                    fn in_value<'a>(v: &'a serde_json::Value, k: &str) -> Option<&'a str> {
+                        v.as_object()?.iter().find_map(|(n, x)| if n == k { x.as_str() } else { in_value(x, k) })
+                    }
+                    let c = in_value(&json, k).unwrap_or_else(|| panic!("no {k}"));
+                    egui::Color32::from_hex(c).unwrap()
+                };
+                let read = |ground: &str| crate::theme::contrast(find("text.on_selected"), find(ground));
+                let (still, over) = (read("state.selected"), read("state.selected_hover"));
+                if over < still.min(4.5) * 0.85 {
+                    bad.push(format!("{} ({b}, {s}): {over} with the pointer on it, {still} without", crate::theme::full_name(i)));
                 }
             }
         }

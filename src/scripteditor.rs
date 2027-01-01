@@ -215,6 +215,8 @@ impl App {
         self.script.saved_name = saved.then(|| name.to_string());
         self.script.name = name.to_string();
         self.script.error = None;
+        // (nor what the script before came to: a new one stood there as failed - #1636)
+        self.script.result = None;
         self.script.note = None;
     }
 
@@ -452,7 +454,9 @@ impl App {
         }
         let mut wants = act.example.map(Ask::Example).or(act.open.map(|n| Ask::Open(n, false))).or(act.run_saved.map(|n| Ask::Open(n, true)));
         if act.save {
-            wants = Some(Ask::SaveOver(self.script.name.clone()));
+            // (by the name it is saved under: as typed, the question named a script that isn't there -
+            // #1637; a name that can't be one goes on as it is, and the save says so)
+            wants = Some(Ask::SaveOver(save_name(&scripts_dir(), &self.script.name).unwrap_or_else(|| self.script.name.clone())));
         }
         if act.use_beside {
             wants = Some(Ask::Beside);
@@ -481,10 +485,7 @@ impl App {
             None => {}
         }
         if act.run || act.trial {
-            self.script.note = None;
-            if let Err(e) = self.script_start(act.trial, Author::Person) {
-                self.status = e;
-            }
+            self.script_go(act.trial);
         }
         if act.clear {
             self.script.output.clear();
@@ -500,6 +501,15 @@ impl App {
         }
     }
 
+    /// The person's run; why it can't begin is said in the window and the status line (#1635).
+    fn script_go(&mut self, trial: bool) {
+        self.script.note = None;
+        if let Err(e) = self.script_start(trial, Author::Person) {
+            self.script.note = Some(format!("Not run: {e}"));
+            self.status = e;
+        }
+    }
+
     fn script_do(&mut self, w: Ask) {
         match w {
             Ask::Example(i) => {
@@ -510,7 +520,7 @@ impl App {
                 Ok(code) => {
                     self.script_put(&code, &name, true);
                     if run {
-                        let _ = self.script_start(false, Author::Person);
+                        self.script_go(false);
                     }
                 }
                 Err(e) => self.script.note = Some(e),
@@ -571,6 +581,65 @@ mod tests {
         assert_eq!(app.script.doc.text, EXAMPLES[1].1);
         app.script_keep_draft(&path);
         assert!(!path.exists());
+    }
+
+    /// A Run that can't begin - a drag still held - says why in the window, for the text there, a try
+    /// and a saved script alike; the next that begins takes the line away (#1635).
+    #[test]
+    fn a_run_that_cannot_begin_says_why() {
+        std::fs::create_dir_all(scripts_dir()).unwrap();
+        let file = scripts_dir().join("held-1635.luau");
+        std::fs::write(&file, "print('hello')").unwrap();
+        for (what, act) in [("Run", Act { run: true, ..Default::default() }), ("a saved script", Act { run_saved: Some("held-1635".into()), ..Default::default() })] {
+            let mut app = app_with_set();
+            app.pointer_down = true;
+            app.drag = Some(crate::arrange::Drag::LoopStart);
+            app.script_act(act);
+            let note = app.script.note.clone().unwrap_or_default();
+            assert!(app.script.run.is_none() && note.starts_with("Not run: ") && note.len() > 20, "{what}: {note:?} {}", app.status);
+            assert!(note.ends_with(&app.status), "{what}: {}", app.status);
+            (app.pointer_down, app.drag) = (false, None);
+            app.script_act(Act { run: true, ..Default::default() });
+            assert!(app.script.run.is_some() && app.script.note.is_none(), "{what}: {:?}", app.script.note);
+        }
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    /// Another script put in the editor leaves no result of the one before standing (#1636).
+    #[test]
+    fn a_new_script_has_no_result_yet() {
+        let mut app = app_with_set();
+        app.script.doc.replace("error('no')");
+        app.script_start(false, Author::Person).unwrap();
+        for _ in 0..2_000 {
+            app.script_slice();
+            if app.script.run.is_none() {
+                break;
+            }
+        }
+        assert!(app.script.result.is_some() && app.script.error.is_some(), "it failed");
+        app.script_act(Act { example: Some(0), ..Default::default() });
+        app.script_act(Act { answer: Some(true), ..Default::default() });
+        assert_eq!(app.script.doc.text, EXAMPLES[0].1);
+        assert!(app.script.result.is_none() && app.script.error.is_none());
+    }
+
+    /// The question before a script is saved over names the file it replaces, however the name was
+    /// typed (#1637).
+    #[test]
+    fn saving_over_names_the_script_there() {
+        std::fs::create_dir_all(scripts_dir()).unwrap();
+        let file = scripts_dir().join("over 1637.luau");
+        std::fs::write(&file, "-- there").unwrap();
+        let mut app = app_with_set();
+        app.script.doc.person_edit("-- new".into());
+        app.script.name = "over (1637)".into();
+        app.script_act(Act { save: true, ..Default::default() });
+        assert_eq!(app.script.ask, Some(Ask::SaveOver("over 1637".into())));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "-- there", "asked first");
+        app.script_act(Act { answer: Some(true), ..Default::default() });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "-- new");
+        std::fs::remove_file(&file).unwrap();
     }
 
     /// In every theme: the code's words, what a script prints, its error and the question before

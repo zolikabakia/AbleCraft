@@ -64,6 +64,8 @@ pub struct Harness {
     /// Every filled rectangle painted on the last frame, and every line.
     pub rects: Vec<(Rect, egui::Color32)>,
     pub lines: Vec<([egui::Pos2; 2], egui::Color32)>,
+    /// Every line of more points painted on the last frame.
+    pub paths: Vec<Vec<egui::Pos2>>,
     /// How many shapes the last frame drew.
     pub shapes: usize,
     /// The labels of the widgets shown as picked (selected or toggled on) on the last frame.
@@ -79,7 +81,7 @@ impl Harness {
         // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
         // components - src/craftdrag.rs - which take no press without it)
         crate::craftui::install(&ctx);
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), cut: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), cut: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), paths: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -97,6 +99,7 @@ impl Harness {
         self.inks.clear();
         self.rects.clear();
         self.lines.clear();
+        self.paths.clear();
         self.picked.clear();
         self.shapes = out.shapes.len();
         for c in &out.shapes {
@@ -127,6 +130,7 @@ impl Harness {
             }
             egui::Shape::Rect(r) => self.rects.push((r.rect, r.fill)),
             egui::Shape::LineSegment { points, stroke } => self.lines.push((*points, stroke.color)),
+            egui::Shape::Path(p) if !p.closed => self.paths.push(p.points.clone()),
             egui::Shape::Vec(v) => v.iter().for_each(|s| self.take_shape(s)),
             _ => {}
         }

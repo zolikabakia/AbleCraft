@@ -40,7 +40,32 @@ pub fn idle(d: &Device, id: &str) -> Option<&'static str> {
         }
         // Offset and Shape belong to the Vibrato mode
         "chorus" if matches!(id, "offset" | "shape") && !is("mode", 2.0) => Some("Only in the Vibrato mode."),
-        "compressor" if id == "sc_hpf_freq" && !on("sc_hpf_on") => Some("SC HPF is off."),
+        "compressor" => match id {
+            "sc_hpf_freq" if !on("sc_hpf_on") => Some("SC HPF is off."),
+            "ratio" if on("limiter") => Some("Limit is on: nothing gets past the threshold."),
+            "expand" if on("limiter") => Some("Limit is on: loud parts are held, quiet ones left alone."),
+            "knee" if on("expand") && !on("limiter") => Some("Expand has no knee."),
+            _ => None,
+        },
+        "stereo_utility" if id == "bass_freq" && !on("bass_mono") => Some("Bass Mono is off."),
+        // ---- MIDI effects
+        "midi_echo" => match id {
+            "rate" if !on("sync") => Some("Sync is off: the time comes from Time (ms)."),
+            "time_ms" if on("sync") => Some("Sync is on: the time comes from Time, in beats."),
+            _ => None,
+        },
+        "midi_length" => match id {
+            "rate" if !on("sync") => Some("Sync is off: the length comes from Length."),
+            "length" if on("sync") => Some("Sync is on: the length comes from Sync Length."),
+            _ => None,
+        },
+        "midi_scale" if matches!(id, "root" | "scale") && !on("own") => Some("Own Scale is off: the Set's scale is used."),
+        // (modes: 2 is Gate, 3 Fixed)
+        "midi_velocity" => match id {
+            "fixed" if !is("mode", 3.0) => Some("Only in the Fixed mode."),
+            "lo" | "hi" | "in_lo" | "in_hi" | "drive" if is("mode", 3.0) => Some("The Fixed mode plays every note at one velocity."),
+            _ => None,
+        },
         "auto_filter" => match id {
             // (the filter types: 4 is Morph, 9 Vowel, where it picks the vowel - #1560)
             "morph" if !is("type", 4.0) && !is("type", 9.0) => Some("Only with the Morph and Vowel filter types."),
@@ -110,7 +135,12 @@ mod tests {
             ("grain_delay", &["time", "sync_rate", "sync"]),
             ("filter_delay", &["l_on", "l_time", "l_steps", "l_sync", "m_time", "r_time"]),
             ("chorus", &["offset", "shape", "mode"]),
-            ("compressor", &["sc_hpf_freq", "sc_hpf_on"]),
+            ("compressor", &["sc_hpf_freq", "sc_hpf_on", "ratio", "limiter", "expand", "knee"]),
+            ("stereo_utility", &["bass_freq", "bass_mono"]),
+            ("midi_echo", &["rate", "time_ms", "sync"]),
+            ("midi_length", &["rate", "length", "sync"]),
+            ("midi_scale", &["root", "scale", "own"]),
+            ("midi_velocity", &["fixed", "lo", "hi", "in_lo", "in_hi", "drive", "mode"]),
             ("auto_filter", &["morph", "type", "lfo_rate", "lfo_sync", "lfo_sync_rate", "env_release", "env", "lfo_amount", "lfo_shape", "phase"]),
             ("mod_lfo", &["rate", "sync", "sync_rate"]),
             ("auto_pan", &["threshold", "attack", "release", "retrigger", "trigger", "source", "rate", "waveform", "link_tempo"]),
@@ -127,5 +157,35 @@ mod tests {
         let mut s = crate::model::Song::empty();
         let d = s.device("tempo_echo").unwrap();
         assert!(idle(&d, "time_l").is_some() && idle(&d, "sync_l").is_none());
+        // which controls do nothing as the others are set, and that they do with them set otherwise (#1647)
+        type Set = &'static [(&'static str, f32)];
+        let cases: &[(&str, Set, &[&str], &[&str])] = &[
+            ("compressor", &[], &["sc_hpf_freq"], &["ratio", "expand", "knee"]),
+            ("compressor", &[("limiter", 1.0), ("expand", 1.0)], &["ratio", "expand"], &["knee"]),
+            ("compressor", &[("expand", 1.0), ("sc_hpf_on", 1.0)], &["knee"], &["ratio", "expand", "sc_hpf_freq"]),
+            ("stereo_utility", &[("bass_mono", 0.0)], &["bass_freq"], &["bass_mono"]),
+            ("stereo_utility", &[("bass_mono", 1.0)], &[], &["bass_freq"]),
+            ("midi_echo", &[("sync", 0.0)], &["rate"], &["time_ms"]),
+            ("midi_echo", &[("sync", 1.0)], &["time_ms"], &["rate"]),
+            ("midi_length", &[("sync", 0.0)], &["rate"], &["length"]),
+            ("midi_length", &[("sync", 1.0)], &["length"], &["rate"]),
+            ("midi_scale", &[("own", 0.0)], &["root", "scale"], &["own"]),
+            ("midi_scale", &[("own", 1.0)], &[], &["root", "scale"]),
+            ("midi_velocity", &[("mode", 0.0)], &["fixed"], &["lo", "hi", "in_lo", "in_hi", "drive"]),
+            ("midi_velocity", &[("mode", 2.0)], &["fixed"], &["lo", "hi", "in_lo", "in_hi", "drive"]),
+            ("midi_velocity", &[("mode", 3.0)], &["lo", "hi", "in_lo", "in_hi", "drive"], &["fixed"]),
+        ];
+        for (kind, set, off, on) in cases {
+            let mut d = s.device(kind).unwrap();
+            for (id, v) in *set {
+                d.set(id, *v);
+            }
+            for id in *off {
+                assert!(idle(&d, id).is_some(), "{kind} {set:?}: {id} does nothing");
+            }
+            for id in *on {
+                assert!(idle(&d, id).is_none(), "{kind} {set:?}: {id} works: {:?}", idle(&d, id));
+            }
+        }
     }
 }

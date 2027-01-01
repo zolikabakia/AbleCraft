@@ -62,13 +62,18 @@ impl App {
         let mut drop_row: Option<usize> = None;
         let mut edits: Vec<(usize, f32, f32)> = vec![];
         let title = if midi { "MIDI Mappings" } else { "Key Mappings" };
+        let mut rescan = false;
         // (Close leaves the mapping mode)
         let mut open = true;
         let place = crate::craftdlg::Place::At(Align2::LEFT_BOTTOM, ctx.content_rect().left_bottom() + vec2(12.0, -40.0));
         let win = crate::craftdlg::tool_window(ctx, "mappings", title, &mut open, [480.0, 360.0], place, |ui| {
             if midi {
-                let txt = if ports.is_empty() { "No MIDI input found. Connect a keyboard or controller and restart AbleCraft.".to_string() } else { format!("MIDI in: {}", ports.join(", ")) };
+                let txt = if ports.is_empty() { "No MIDI input found. Connect a keyboard or controller, then click Rescan MIDI Inputs.".to_string() } else { format!("MIDI in: {}", ports.join(", ")) };
                 ui.label(egui::RichText::new(txt).small().color(crate::theme::g(160)));
+                // (here too: it asked for a restart, closing the Set - #1640)
+                if ports.is_empty() && crate::craftdlg::button(ui, "Rescan MIDI Inputs") {
+                    rescan = true;
+                }
             }
             if rows.is_empty() {
                 ui.label(if midi { "Click a blue control, then move a knob or hit a pad on your controller." } else { "Click an orange control, then press a key." });
@@ -100,6 +105,9 @@ impl App {
                 }
             });
         });
+        if rescan {
+            self.rescan_midi();
+        }
         // the orange overlay keeps out from under this window
         self.km_win_rect = win;
         if !open {
@@ -262,7 +270,8 @@ impl App {
             .ok()
             .map(|d| {
                 let m = d.as_secs() / 60;
-                if m < 60 { format!("{m} minutes ago") } else if m < 60 * 48 { format!("{} hours ago", m / 60) } else { format!("{} days ago", m / 1440) }
+                let (n, unit) = if m < 60 { (m, "minute") } else if m < 60 * 48 { (m / 60, "hour") } else { (m / 1440, "day") };
+                format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
             })
             .unwrap_or_default();
         
@@ -560,8 +569,7 @@ impl App {
                             }
                             ui.add_space(6.0);
                             if crate::craftdlg::button(ui, "Rescan MIDI Inputs") {
-                                crate::midi_in::MidiIn::reopen(&mut self.midi_in);
-                                self.midi_rescanned();
+                                self.rescan_midi();
                             }
                             // MPE: each note on its own channel (2-16) with its own bend, slide
                             // and pressure - only from a controller that plays that way
@@ -705,6 +713,11 @@ impl App {
                                     crate::library::ensure_user_library();
                                     app.prefs.save();
                                 });
+                            }
+                            // (the folder picked is opened at the next start: this run's copies stay together in
+                            // the one it began with - #1639)
+                            if let Some(store) = self.recovery.as_ref().filter(|s| s.dir() != crate::prefs::autosave_dir()) {
+                                ui.label(egui::RichText::new(format!("The new Autosaves folder is used from the next start of AbleCraft; until then autosaves go to {}.", store.dir().display())).color(crate::missing::missing_ink(ui.visuals().panel_fill)).size(10.5));
                             }
                             ui.label(egui::RichText::new("A new Core Library folder gets AbleCraft's sounds made in it the next time AbleCraft starts; the files already in the old one stay there.").color(DIM()).size(10.5));
                             // Undo

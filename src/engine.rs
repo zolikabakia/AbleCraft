@@ -2999,9 +2999,10 @@ fn modulate(tr: &mut TrackRt, di: usize, t: &Track, n: usize, sr: f32, tempo: f6
             *sum = Some(sum.unwrap_or(0.0) + m);
             continue;
         }
-        let Some(td) = t.devices.iter().find(|d| d.uid == tuid) else { continue };
+        // (inside the track's racks too: put in one, a device was no longer moved - #1615)
+        let Some(td) = t.device_deep(tuid) else { continue };
         let Some(pi) = td.info().and_then(|i| i.params.get(tp as usize)) else { continue };
-        if let Some(dr) = tr.devs.iter_mut().find(|d| d.uid == tuid) {
+        if let Some(dr) = find_dev_mut(&mut tr.devs, tuid) {
             // around the control's value in force: its automation this block, else its setting;
             // modulators on one control add up (#1069: each started from the setting, so a drawn
             // sweep wasn't heard and only the last modulator counted)

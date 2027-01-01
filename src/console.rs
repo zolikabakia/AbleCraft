@@ -26,13 +26,18 @@ struct Ring {
 static RING: Mutex<Ring> = Mutex::new(Ring { lines: VecDeque::new(), added: 0 });
 
 /// Adds a line (the logger calls this for every record it keeps).
+///
+/// A record of several lines is a row for each: the window counts every row one line high, and a
+/// script's error drew ten over the rows around it (#1693).
 pub fn push(level: log::Level, text: String) {
     let mut r = RING.lock().unwrap_or_else(PoisonError::into_inner);
-    if r.lines.len() >= KEEP {
-        r.lines.pop_front();
+    for text in text.split('\n') {
+        if r.lines.len() >= KEEP {
+            r.lines.pop_front();
+        }
+        r.lines.push_back(Line { level, text: text.trim_end_matches('\r').to_string() });
+        r.added += 1;
     }
-    r.lines.push_back(Line { level, text });
-    r.added += 1;
 }
 
 /// How many lines were ever added (cheap: the window redraws its copy only when it moves).
@@ -328,6 +333,13 @@ mod tests {
         assert_eq!(shown(&lines, Show::Warnings, "").len(), 2);
         assert_eq!(shown(&lines, Show::Errors, "").iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), vec!["audio device lost"]);
         assert_eq!(shown(&lines, Show::All, "SURGE").len(), 1);
+        // (a record of three lines is three rows, each one line high - #1693)
+        let before = added();
+        push(log::Level::Error, "script: first\r\nsecond\nthird".into());
+        assert_eq!(added(), before + 3);
+        let three: Vec<String> = super::lines().iter().rev().take(3).rev().map(|l| l.text.clone()).collect();
+        assert!(super::lines().iter().all(|l| !l.text.contains(['\n', '\r'])));
+        assert_eq!(three, ["script: first", "second", "third"]);
         let before = added();
         for i in 0..KEEP + 10 {
             push(log::Level::Debug, format!("line {i}"));

@@ -311,7 +311,12 @@ fn typed_parts(s: &str, off: f64) -> Option<[f64; 3]> {
     Some([0, 1, 2].map(|i| parts.get(i).copied().unwrap_or(off)))
 }
 
-/// A toggle drawn as a small button: orange when on.
+/// How many beats of clip `c` the Clip Overview shows: all it plays - a clip that plays once can end
+/// past its loop's length, and was cut off there (#1628).
+fn overview_len(c: &crate::model::Clip) -> f64 {
+    c.length.max(crate::model::clip_end(c)).max(0.25)
+}
+
 impl App {
     /// Where the Clip Overview's playhead is through the selected session clip `c` while it
     /// plays (0..1 of its length): where the clip panel puts it (`clip_playhead`), its loop and
@@ -322,8 +327,9 @@ impl App {
         if !self.rv.playing {
             return None;
         }
-        let at = self.clip_playhead(sel, c.length)?;
-        Some((at / c.length.max(0.25)).clamp(0.0, 1.0) as f32)
+        let len = overview_len(c);
+        let at = self.clip_playhead(sel, len)?;
+        Some((at / len).clamp(0.0, 1.0) as f32)
     }
     /// The right-click menu the control bar's buttons share, as in the original: the two
     /// mapping modes (assign the button to a MIDI control or a computer key).
@@ -342,6 +348,7 @@ impl App {
     }
 }
 
+/// A toggle drawn as a small button: orange when on.
 fn toggle_rect(ui: &mut egui::Ui, p: &egui::Painter, id: &str, r: Rect, on: bool) -> (egui::Response, Color32) {
     let resp = crate::craftpress::press(ui, Id::new(id), r, cb_name(id), crate::craftpress::Kind::Button, Some(on), false);
     let col = craft_tile(p, r, on, resp.hovered());
@@ -1153,16 +1160,12 @@ impl App {
             // (the clip itself, not a copy of it with all its notes every frame)
             if let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)) {
                 let inner = xr.shrink2(vec2(4.0, 4.0));
-                let len = c.length.max(0.25) as f32;
+                let len = overview_len(c) as f32;
                 if c.is_audio() {
-                    if let Some(data) = c.audio.as_ref().and_then(|a| a.data.as_ref()) {
-                        let n = data.peaks.len().max(1);
-                        for x in 0..inner.width() as usize {
-                            // (audio with no frames has no peaks: drawn flat, not a crash - #529)
-                            let (lo, hi) = data.peaks.get((x * n / inner.width().max(1.0) as usize).min(n - 1)).copied().unwrap_or((0.0, 0.0));
-                            let xx = inner.left() + x as f32;
-                            mp.line_segment([pos2(xx, inner.center().y - hi * inner.height() * 0.5), pos2(xx, inner.center().y - lo * inner.height() * 0.5)], Stroke::new(1.0, crate::theme::g(120)));
-                        }
+                    // (from its start to its end, as the playhead goes: the whole file was drawn there,
+                    // however little of it the clip plays - #1626)
+                    if c.audio.as_ref().is_some_and(|a| a.data.is_some()) {
+                        crate::arrange::draw_clip_body(&mp, inner, c, len as f64, self.song.tempo, crate::theme::g(120));
                     }
                 } else if !c.notes.is_empty() {
                     let lo = c.notes.iter().map(|n| n.pitch).min().unwrap_or(60) as f32;

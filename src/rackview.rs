@@ -161,7 +161,7 @@ impl App {
             p.rect_filled(row, crate::theme::rr(2.0), if sel { crate::theme::g(66) } else { crate::theme::g(42) });
             let name_w = if mode == 0 { row.width() - 146.0 } else { 70.0 };
             let nr = Rect::from_min_size(row.min, vec2(name_w, row.height()));
-            let resp = crate::craftpress::press_sense(ui, Id::new(("rk_ch", d.uid, ci)), nr, "Chain", Sense::click());
+            let resp = crate::craftpress::press_sense(ui, Id::new(("rk_ch", d.uid, ci)), nr, &ch.name, Sense::click());
             p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 6.0, nr.center().y), Align2::LEFT_CENTER, &ch.name, small(), if ch.mute { DIM() } else { TEXT() });
             if resp.clicked()
                 && let Some(k) = chain_k {
@@ -329,7 +329,7 @@ impl App {
         }
         if let Some(ci) = extract_chain.and_then(|ci| chain_in(d, nd, ci))
             && let Some(c) = nd.chains.get(ci).cloned()
-            && self.extract_chain(c)
+            && self.extract_chain(c, nd.macro_maps.iter().filter(|m| m.chain == ci).map(|m| m.mac + 1).collect())
         {
             // (the chain leaves the rack only when the new track was made)
             nd.remove_chain(ci);
@@ -366,7 +366,7 @@ impl App {
             // the macro numbers, above the variations
             for mac in 0..8u8 {
                 let b = Rect::from_min_size(pos2(chains_r.left() + 2.0 + mac as f32 * 22.0, vy - 19.0), vec2(20.0, 15.0));
-                let r = crate::craftpress::press_sense(ui, Id::new(("rk_mapmac", d.uid, mac)), b, "Macro", Sense::click());
+                let r = crate::craftpress::press_sense(ui, Id::new(("rk_mapmac", d.uid, mac)), b, &format!("Macro {}", mac + 1), Sense::click());
                 let on = picked == Some(mac);
                 let f = if on { ACCENT() } else if r.hovered() { crate::theme::g(70) } else { crate::theme::g(44) };
                 p.rect_filled(b, crate::theme::rr(2.0), f);
@@ -411,7 +411,7 @@ impl App {
         let widths: Vec<f32> = d.macro_vars.iter().map(|(name, _)| (name.len() as f32 * 5.5 + 10.0).min(90.0)).collect();
         for (k, b) in list_row(ui, Id::new(("rk_var_scroll", d.uid)), var_r, &widths, None) {
             let name = &d.macro_vars[k].0;
-            let r = crate::craftpress::press_sense(ui, Id::new(("rk_var", d.uid, k)), b, "Variation", Sense::click());
+            let r = crate::craftpress::press_sense(ui, Id::new(("rk_var", d.uid, k)), b, name, Sense::click());
             p.rect_filled(b, crate::theme::rr(3.0), if r.hovered() { crate::theme::g(76) } else { crate::theme::g(56) });
             p.with_clip_rect(b).text(b.center(), Align2::CENTER_CENTER, name, tiny(), TEXT());
             if r.clicked() {
@@ -531,7 +531,7 @@ impl App {
             let dot = pos2(tr.left() + 8.0, tr.center().y);
             p.circle_filled(dot, 4.0, if dv.on { ACCENT() } else { crate::theme::g(80) });
             self.map_spot(Rect::from_center_size(dot, vec2(12.0, 12.0)), crate::model::MapTarget::DeviceOn(dv.uid));
-            let onr = crate::craftpress::press_sense(ui, Id::new(("rk_on", d.uid, ci, di)), Rect::from_center_size(dot, vec2(12.0, 12.0)), "Device On", Sense::click());
+            let onr = crate::craftpress::press_sense(ui, Id::new(("rk_on", d.uid, ci, di)), Rect::from_center_size(dot, vec2(12.0, 12.0)), &format!("{name} On"), Sense::click());
             if onr.clicked()
                 && let Some((a, b)) = dev_place(nd, dv.uid) {
                     nd.chains[a].devices[b].on = !dv.on;
@@ -541,7 +541,7 @@ impl App {
             let gone = crate::plugins::is_hosted(&dv.kind) && dv.info().is_none();
             let ncol = if gone { crate::missing::missing_ink(if sel { crate::theme::g(70) } else { crate::theme::g(44) }) } else if dv.on { TEXT() } else { DIM() };
             p.with_clip_rect(tr.shrink(1.0)).text(pos2(tr.left() + 16.0, tr.center().y), Align2::LEFT_CENTER, &name, tiny(), ncol);
-            let resp = crate::craftpress::press_sense(ui, Id::new(("rk_dev", d.uid, ci, di)), Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), "Device", Sense::click());
+            let resp = crate::craftpress::press_sense(ui, Id::new(("rk_dev", d.uid, ci, di)), Rect::from_min_max(pos2(tr.left() + 14.0, tr.top()), tr.max), &name, Sense::click());
             if resp.clicked() {
                 nd.sel_in_chain = di;
                 self.show_in_device(d.uid, |x| x.sel_in_chain = di);
@@ -698,8 +698,10 @@ impl App {
     /// the chain's level and pan - a MIDI track when the chain plays or shapes notes (an
     /// instrument or MIDI effects), else an audio track. Whether it was made (then the chain
     /// leaves the rack); when not - a return or the Main track, or a chain with more than one
-    /// instrument - the person is told why, and the chain stays.
-    pub(crate) fn extract_chain(&mut self, c: crate::model::Chain) -> bool {
+    /// instrument - the person is told why, and the chain stays. The Arrangement's automation of its
+    /// devices goes with them; what can't - its zones, the macros (`macros`, from 1) and modulators
+    /// that moved it, envelopes in the track's clips - is named (#1621).
+    pub(crate) fn extract_chain(&mut self, c: crate::model::Chain, macros: std::collections::BTreeSet<u8>) -> bool {
         if c.devices.iter().filter(|x| x.is_instrument()).count() > 1 {
             // (one track plays one instrument: two in a row would leave only the last heard)
             self.notify("This chain holds more than one instrument: a track plays one, so it stays in the rack.");
@@ -713,8 +715,20 @@ impl App {
         // (placed as an inserted or pasted track is: after a group's members, inside the group
         // the rack's track is in - its sound went past the group's effects - #1177)
         let (at, group) = self.place_after(Some(ti));
+        let moved: Vec<u64> = c.devices.iter().flat_map(crate::model::device_uids_deep).collect();
+        let its = |l: &crate::model::AutoLane| matches!(l.target, crate::model::AutoTarget::Device { dev, .. } if moved.contains(&dev));
+        let from = &mut self.song.tracks[ti];
+        let (lanes, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut from.auto).into_iter().partition(its);
+        from.auto = stay;
+        let mut left: Vec<String> = macros.iter().map(|m| format!("Macro {m}")).collect();
+        left.extend(from.devices.iter().filter(|d| d.mod_targets().iter().any(|t| moved.contains(&t.0))).map(|d| d.display_name()));
+        if from.slots.iter().flatten().chain(from.arrangement.iter().map(|a| &a.clip)).any(|c| c.envelopes.iter().any(its)) {
+            left.push("the clips' envelopes".into());
+        }
+        crate::model::forget_devices(from, &moved);
         let at = self.song.add_track(kind, at);
         let t = &mut self.song.tracks[at];
+        t.auto = lanes;
         t.group = group;
         t.name = format!("{} {}", at + 1, c.name);
         t.devices = c.devices;
@@ -726,7 +740,8 @@ impl App {
         let zones = [("Key", c.key_lo > 0 || c.key_hi < 127), ("Velocity", c.vel_lo > 1 || c.vel_hi < 127), ("Chain", c.sel_lo > 0 || c.sel_hi < 127)];
         let lost: Vec<&str> = zones.iter().filter(|z| z.1).map(|z| z.0).collect();
         let lost = if lost.is_empty() { String::new() } else { format!(" A track has no zones: it plays without its {} zone{}.", lost.join(" and "), if lost.len() == 1 { "" } else { "s" }) };
-        self.notify(&format!("Chain \"{}\" is on a track of its own now.{lost}", c.name));
+        let left = if left.is_empty() { String::new() } else { format!(" No longer moving its devices: {}.", left.join(", ")) };
+        self.notify(&format!("Chain \"{}\" is on a track of its own now.{lost}{left}", c.name));
         true
     }
 }
@@ -809,11 +824,11 @@ mod extract_place_tests {
         let chain = |app: &mut App| Chain { name: "Wet".into(), devices: vec![app.song.device("chorus").unwrap()], ..Default::default() };
         app.sel.set_track(TrackRef::Track(1));
         let c = chain(&mut app);
-        assert!(app.extract_chain(c));
+        assert!(app.extract_chain(c, Default::default()));
         assert!(app.song.tracks[2].group == Some(g) && app.song.tracks[2].name.ends_with("Wet"), "in its track's group");
         app.sel.set_track(TrackRef::Track(0));
         let c = chain(&mut app);
-        assert!(app.extract_chain(c));
+        assert!(app.extract_chain(c, Default::default()));
         assert!(app.song.tracks[3].group.is_none() && app.song.tracks[3].name.ends_with("Wet"), "after the group's members");
     }
 }

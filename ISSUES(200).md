@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 107 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 160 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 92 | Nothing to verify yet |
+| Open, not fixed (here) | 39 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 92 open, 1 fixed in part and 107 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 39 open, 1 fixed in part and 160 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -317,64 +317,64 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
 | 1587 | Interface | Medium | The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:27 |  |
 | 1593 | Interface | Medium | Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
-| 1611 | Interface | Medium | Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen | Open | 2026-12-31 20:49 |  |  |
-| 1612 | Interface | Medium | Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation | Open | 2026-12-31 20:49 |  |  |
-| 1613 | Interface | Medium | Recordings that could not be written to disk in one Set stay pending after another Set is opened | Open | 2026-12-31 20:49 |  |  |
-| 1614 | Interface | Medium | Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection | Open | 2026-12-31 20:49 |  |  |
-| 1615 | Interface | Medium | Group on a device silently stops the modulation on it | Open | 2026-12-31 20:49 |  |  |
-| 1616 | Interface | Medium | A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off | Open | 2026-12-31 20:49 |  |  |
-| 1617 | Interface | Medium | Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does | Open | 2026-12-31 20:49 |  |  |
-| 1618 | Interface | Medium | Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot" | Open | 2026-12-31 20:49 |  |  |
-| 1619 | Interface | Medium | After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device | Open | 2026-12-31 20:49 |  |  |
-| 1620 | Interface | Medium | The picked choice of a segmented control becomes unreadable while the pointer is on it | Open | 2026-12-31 21:03 |  |  |
-| 1621 | Interface | Medium | Extract Chain silently loses the automation and macro control of the chain's devices | Open | 2026-12-31 21:03 |  |  |
-| 1622 | Interface | Medium | Edit > Duplicate is greyed out for things the command can duplicate | Open | 2026-12-31 21:03 |  |  |
-| 1623 | Interface | Medium | Places at the bottom of the browser's sidebar can't be reached when they don't fit | Open | 2026-12-31 21:03 |  |  |
-| 1624 | Interface | Medium | Added folders don't show up under Samples, though the Sound Libraries window says they do | Open | 2026-12-31 21:03 |  |  |
-| 1625 | Interface | Medium | Nudging a drum pad's Transpose can jump it by up to two octaves | Open | 2026-12-31 21:03 |  |  |
-| 1626 | Interface | Medium | The status bar's Clip Overview shows the wrong part of the sound for an audio clip that uses only part of its file | Open | 2026-12-31 21:03 |  |  |
-| 1627 | Interface | Medium | The Auto Pan's display draws the wrong wave for five of its seven Waveform choices | Open | 2026-12-31 21:03 |  |  |
+| 1611 | Interface | Medium | Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1612 | Interface | Medium | Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1613 | Interface | Medium | Recordings that could not be written to disk in one Set stay pending after another Set is opened | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1614 | Interface | Medium | Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1615 | Interface | Medium | Group on a device silently stops the modulation on it | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1616 | Interface | Medium | A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1617 | Interface | Medium | Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1618 | Interface | Medium | Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot" | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1619 | Interface | Medium | After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1620 | Interface | Medium | The picked choice of a segmented control becomes unreadable while the pointer is on it | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1621 | Interface | Medium | Extract Chain silently loses the automation and macro control of the chain's devices | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1622 | Interface | Medium | Edit > Duplicate is greyed out for things the command can duplicate | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1623 | Interface | Medium | Places at the bottom of the browser's sidebar can't be reached when they don't fit | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1624 | Interface | Medium | Added folders don't show up under Samples, though the Sound Libraries window says they do | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1625 | Interface | Medium | Nudging a drum pad's Transpose can jump it by up to two octaves | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1626 | Interface | Medium | The status bar's Clip Overview shows the wrong part of the sound for an audio clip that uses only part of its file | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1627 | Interface | Medium | The Auto Pan's display draws the wrong wave for five of its seven Waveform choices | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
 | 1578 | Interface | Low | Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only) | Fixed, not yet verified | 2026-12-31 13:24 | 2026-12-31 23:38 |  |
-| 1628 | Interface | Low | The Clip Overview cuts off a clip that plays past its loop length | Open | 2026-12-31 21:03 |  |  |
-| 1629 | Interface | Low | Hiding a filter group from the browser's menu leaves its picked tags active in the count | Open | 2026-12-31 21:03 |  |  |
-| 1630 | Interface | Low | Slicing a long sample merges everything after the 92nd slice into one, without saying so | Open | 2026-12-31 21:03 |  |  |
-| 1631 | Interface | Low | Dragging the S or E flag makes the region jump when Sample Start is above Sample End | Open | 2026-12-31 21:03 |  |  |
-| 1632 | Interface | Low | Cycle Blend doesn't say when a source's sample file is missing | Open | 2026-12-31 21:03 |  |  |
-| 1633 | Interface | Low | The manual's search never looks in the Device Reference | Open | 2026-12-31 21:03 |  |  |
-| 1634 | Interface | Low | Fit to Scale can leave two identical notes on top of each other | Open | 2026-12-31 21:03 |  |  |
-| 1635 | Interface | Low | Running a saved script from the list can do nothing without a word | Open | 2026-12-31 21:03 |  |  |
-| 1636 | Interface | Low | A newly opened script shows the previous script's result | Open | 2026-12-31 21:03 |  |  |
-| 1637 | Interface | Low | The question before replacing a saved script can name a script that doesn't exist | Open | 2026-12-31 21:03 |  |  |
-| 1638 | Interface | Low | Dragging a short looped clip's End down can make it longer | Open | 2026-12-31 21:03 |  |  |
-| 1639 | Interface | Low | Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so | Open | 2026-12-31 21:03 |  |  |
-| 1640 | Interface | Low | The MIDI Mappings window asks for a restart that isn't needed | Open | 2026-12-31 21:03 |  |  |
-| 1641 | Interface | Low | Locate Missing Samples reports success when nothing was missing | Open | 2026-12-31 21:03 |  |  |
-| 1642 | Interface | Low | Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`) | Open | 2026-12-31 21:03 |  |  |
-| 1643 | Interface | Low | The recovery question reads wrongly for one minute, hour or day | Open | 2026-12-31 21:03 |  |  |
-| 1644 | Interface | Low | On macOS the system menu bar never greys or ticks anything | Open | 2026-12-31 21:03 |  |  |
-| 1645 | Interface | Low | Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end | Open | 2026-12-31 21:03 |  |  |
-| 1646 | Interface | Low | Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad" | Open | 2026-12-31 21:03 |  |  |
-| 1647 | Interface | Low | Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View | Open | 2026-12-31 21:03 |  |  |
-| 1648 | Interface | Low | The dynamics display draws a curve the device doesn't follow in two cases | Open | 2026-12-31 21:03 |  |  |
-| 1649 | Interface | Low | The Tempo Echo's display puts Ping Pong repeats at the wrong times when the two sides differ | Open | 2026-12-31 21:03 |  |  |
-| 1650 | Interface | Low | The shortcuts shown for the three clip editors don't do what their menu entries do | Open | 2026-12-31 21:03 |  |  |
-| 1693 | Interface | Low | In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling | Open | 2026-12-31 20:32 |  |  |
-| 1702 | Interface | Low | The grain instruments can show grains playing outside the chosen part of the sample | Open | 2026-12-31 20:42 |  |  |
-| 1713 | Interface | Low | Capture MIDI loses a note when the same pitch is held on two channels or two keyboards | Open | 2026-12-31 20:49 |  |  |
-| 1714 | Interface | Low | A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does | Open | 2026-12-31 20:49 |  |  |
-| 1717 | Interface | Low | Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place | Open | 2026-12-31 20:49 |  |  |
-| 1718 | Interface | Low | A right-click in the velocity or chance lane changes the notes under it | Open | 2026-12-31 20:49 |  |  |
-| 1719 | Interface | Low | Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it | Open | 2026-12-31 20:49 |  |  |
-| 1720 | Interface | Low | Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked | Open | 2026-12-31 20:49 |  |  |
-| 1721 | Interface | Low | A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more | Open | 2026-12-31 20:49 |  |  |
-| 1722 | Interface | Low | On the Main track's automation lane the chooser lists Pan under "Devices" | Open | 2026-12-31 20:49 |  |  |
-| 1723 | Interface | Low | Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names | Open | 2026-12-31 20:49 |  |  |
-| 1724 | Interface | Low | A picked track's name plate in the Arrangement stays light blue in every theme | Open | 2026-12-31 20:49 |  |  |
-| 1725 | Interface | Low | After dragging a clip's edge, Paste can go to a different track from the clip just worked on | Open | 2026-12-31 20:49 |  |  |
+| 1628 | Interface | Low | The Clip Overview cuts off a clip that plays past its loop length | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1629 | Interface | Low | Hiding a filter group from the browser's menu leaves its picked tags active in the count | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1630 | Interface | Low | Slicing a long sample merges everything after the 92nd slice into one, without saying so | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1631 | Interface | Low | Dragging the S or E flag makes the region jump when Sample Start is above Sample End | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1632 | Interface | Low | Cycle Blend doesn't say when a source's sample file is missing | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1633 | Interface | Low | The manual's search never looks in the Device Reference | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1634 | Interface | Low | Fit to Scale can leave two identical notes on top of each other | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1635 | Interface | Low | Running a saved script from the list can do nothing without a word | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1636 | Interface | Low | A newly opened script shows the previous script's result | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1637 | Interface | Low | The question before replacing a saved script can name a script that doesn't exist | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1638 | Interface | Low | Dragging a short looped clip's End down can make it longer | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1639 | Interface | Low | Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1640 | Interface | Low | The MIDI Mappings window asks for a restart that isn't needed | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1641 | Interface | Low | Locate Missing Samples reports success when nothing was missing | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1642 | Interface | Low | Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`) | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1643 | Interface | Low | The recovery question reads wrongly for one minute, hour or day | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1644 | Interface | Low | On macOS the system menu bar never greys or ticks anything | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1645 | Interface | Low | Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1646 | Interface | Low | Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad" | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1647 | Interface | Low | Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1648 | Interface | Low | The dynamics display draws a curve the device doesn't follow in two cases | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1649 | Interface | Low | The Tempo Echo's display puts Ping Pong repeats at the wrong times when the two sides differ | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1650 | Interface | Low | The shortcuts shown for the three clip editors don't do what their menu entries do | Fixed, not yet verified | 2026-12-31 21:03 | 2027-01-01 03:32 |  |
+| 1693 | Interface | Low | In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 03:32 |  |
+| 1702 | Interface | Low | The grain instruments can show grains playing outside the chosen part of the sample | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 03:32 |  |
+| 1713 | Interface | Low | Capture MIDI loses a note when the same pitch is held on two channels or two keyboards | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1714 | Interface | Low | A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1717 | Interface | Low | Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1718 | Interface | Low | A right-click in the velocity or chance lane changes the notes under it | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1719 | Interface | Low | Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1720 | Interface | Low | Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1721 | Interface | Low | A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1722 | Interface | Low | On the Main track's automation lane the chooser lists Pan under "Devices" | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1723 | Interface | Low | Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1724 | Interface | Low | A picked track's name plate in the Arrangement stays light blue in every theme | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
+| 1725 | Interface | Low | After dragging a clip's edge, Paste can go to a different track from the clip just worked on | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 03:32 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1601 | Instruments and effects | Medium | A ringing drum hit is cut dead with a click when Decay is turned or automated down | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |
 | 1602 | Instruments and effects | Medium | The Auto Filter's Comb type can crackle or sound gritty while its frequency moves | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 02:22 |  |

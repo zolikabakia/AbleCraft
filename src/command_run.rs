@@ -245,9 +245,16 @@ impl App {
                 self.status = format!("Launch quantization: {name}");
                 self.changed();
             }
-            "view.clip_notes" => self.clip_tab = 0,
-            "view.clip_envelopes" => self.clip_tab = 1,
-            "view.clip_expression" => self.clip_tab = 2,
+            // (the Clip View opened on it: with the Device View up nothing was seen to happen - #1650)
+            "view.clip_notes" | "view.clip_envelopes" | "view.clip_expression" => {
+                self.clip_tab = match id {
+                    "view.clip_notes" => 0,
+                    "view.clip_envelopes" => 1,
+                    _ => 2,
+                };
+                self.show_detail = true;
+                self.detail = DetailMode::Clip;
+            }
             "options.follow" => {
                 self.prefs.follow = !self.prefs.follow;
                 self.status = format!("Follow {}", if self.prefs.follow { "on" } else { "off" });

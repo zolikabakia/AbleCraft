@@ -142,13 +142,33 @@ fn bar_label(t: &str) -> egui::RichText {
     egui::RichText::new(t).size(15.0)
 }
 
+/// An entry of the menu bar's menus as it shows now (`App::menus_say`).
+pub(crate) struct Said {
+    pub menu: &'static str,
+    pub label: String,
+    pub keys: String,
+    pub enabled: bool,
+    /// Ticked or not, for an entry that is switched on and off.
+    pub ticked: Option<bool>,
+}
+
+thread_local! {
+    /// The entries told so far while the menus are asked what they show (None: they are drawn).
+    static SAID: std::cell::RefCell<Option<Vec<Said>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Notes an entry instead of drawing it, when the menus are only asked what they show.
+fn said(label: &str, keys: &str, enabled: bool, ticked: Option<bool>) -> bool {
+    SAID.with_borrow_mut(|s| s.as_mut().map(|v| v.push(Said { menu: "", label: label.into(), keys: keys.into(), enabled, ticked })).is_some())
+}
+
 /// A menu entry with its shortcut on the right. Returns true when chosen.
 pub(crate) fn item(ui: &mut egui::Ui, label: &str, keys: &str, enabled: bool) -> bool {
-    entry(ui, false, label, keys, enabled)
+    !said(label, keys, enabled, None) && entry(ui, false, label, keys, enabled)
 }
 
 pub(crate) fn check(ui: &mut egui::Ui, on: bool, label: &str, keys: &str) -> bool {
-    entry(ui, on, label, keys, true)
+    !said(label, keys, true, Some(on)) && entry(ui, on, label, keys, true)
 }
 
 fn entry(ui: &mut egui::Ui, on: bool, label: &str, keys: &str, enabled: bool) -> bool {
@@ -174,6 +194,9 @@ fn entry(ui: &mut egui::Ui, on: bool, label: &str, keys: &str, enabled: bool) ->
 }
 
 fn sub(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    if SAID.with_borrow(|s| s.is_some()) {
+        return add(ui);
+    }
     let b = egui::Button::new(egui::RichText::new(format!("       {label}")).size(MENU_PT)).right_text("\u{203A}").min_size(vec2(300.0, 24.0));
     egui::containers::menu::SubMenuButton::from_button(b).config(egui::containers::menu::MenuConfig::new().style(light_menu)).ui(ui, add);
 }
@@ -275,10 +298,6 @@ impl App {
     // ------------------------------------------------------------ menus
 
     pub fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        let has_clip = self.shown_clip().and_then(|c| self.clip_ref(c)).is_some();
-        let midi_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| !c.is_audio()).unwrap_or(false);
-        let arr_clip = matches!(self.shown_clip(), Some(ClipSel::Arr(..)));
-        let track_sel = matches!(self.sel.track(), TrackRef::Track(_));
         let cfg = egui::containers::menu::MenuConfig::new().style(light_menu);
         let bar_style = |s: &mut egui::Style| {
             egui::containers::menu::menu_style(s);
@@ -291,15 +310,42 @@ impl App {
         // (where it is: a click on it doesn't take the note editor's focus - `menu_bar_rect`)
         self.menu_bar_rect = ui.max_rect();
         egui::MenuBar::new().config(cfg).style(bar_style).ui(ui, |ui| {
-            ui.menu_button(bar_label("File"), |ui| self.file_menu(ui, midi_clip));
-            ui.menu_button(bar_label("Edit"), |ui| self.edit_menu(ui, has_clip, midi_clip, arr_clip, track_sel));
-            ui.menu_button(bar_label("Create"), |ui| self.create_menu(ui));
-            ui.menu_button(bar_label("Playback"), |ui| self.playback_menu(ui));
-            ui.menu_button(bar_label("View"), |ui| self.view_menu(ui));
-            ui.menu_button(bar_label("Navigate"), |ui| self.navigate_menu(ui));
-            ui.menu_button(bar_label("Options"), |ui| self.options_menu(ui));
-            ui.menu_button(bar_label("Help"), |ui| self.help_menu(ui));
+            for menu in crate::menubar::MENUS {
+                ui.menu_button(bar_label(menu), |ui| self.menu_entries(ui, menu));
+            }
         });
+    }
+
+    /// The entries of the menu bar's menu `menu`.
+    fn menu_entries(&mut self, ui: &mut egui::Ui, menu: &str) {
+        let has_clip = self.shown_clip().and_then(|c| self.clip_ref(c)).is_some();
+        let midi_clip = self.sel.clip().and_then(|c| self.clip_ref(c)).map(|c| !c.is_audio()).unwrap_or(false);
+        let arr_clip = matches!(self.shown_clip(), Some(ClipSel::Arr(..)));
+        let track_sel = matches!(self.sel.track(), TrackRef::Track(_));
+        match menu {
+            "File" => self.file_menu(ui, midi_clip),
+            "Edit" => self.edit_menu(ui, has_clip, midi_clip, arr_clip, track_sel),
+            "Create" => self.create_menu(ui),
+            "Playback" => self.playback_menu(ui),
+            "View" => self.view_menu(ui),
+            "Navigate" => self.navigate_menu(ui),
+            "Options" => self.options_menu(ui),
+            _ => self.help_menu(ui),
+        }
+    }
+
+    /// What every menu of the bar shows now, nothing drawn: macOS' own menu bar greys, ticks and words
+    /// its items after it (#1644).
+    pub(crate) fn menus_say(&mut self, ctx: &egui::Context) -> Vec<Said> {
+        let away = Rect::from_min_size(pos2(-9000.0, -9000.0), vec2(400.0, 400.0));
+        let mut ui = egui::Ui::new(ctx.clone(), Id::new("menus_say"), egui::UiBuilder::new().max_rect(away).invisible());
+        let mut all = vec![];
+        for menu in crate::menubar::MENUS {
+            SAID.set(Some(vec![]));
+            self.menu_entries(&mut ui, menu);
+            all.extend(SAID.take().unwrap_or_default().into_iter().map(|s| Said { menu, ..s }));
+        }
+        all
     }
 
     fn file_menu(&mut self, ui: &mut egui::Ui, midi_clip: bool) {
@@ -413,11 +459,15 @@ impl App {
         if item(ui, "Paste", &crate::commands::keys("edit.paste"), self.clipboard.is_some()) {
             self.paste();
         }
-        if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), has_clip || track_sel) {
+        // (what the commands act on: a picked device or scene, on Main and the returns too, and a
+        // return track - #1622)
+        let picked = self.sel.device().is_some() || self.scene_in_hand().is_some();
+        let on_return = matches!(self.sel.track(), TrackRef::Return(_));
+        if item(ui, "Duplicate", &crate::commands::keys("edit.duplicate"), has_clip || track_sel || picked || on_return) {
             self.duplicate_selected();
         }
         let time_sel = self.view == crate::app::View::Arrange && self.arr_sel.is_some_and(|s| s.1 - s.0 > 1e-9);
-        if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel || time_sel || self.sel.device().is_some()) {
+        if item(ui, "Delete", &crate::commands::keys("edit.delete"), has_clip || track_sel || time_sel || picked || (on_return && self.tracks_picked())) {
             // (the notes being edited, else the Arrangement's time selection, as the Delete key -
             // #798)
             self.delete_selection();
@@ -741,11 +791,9 @@ impl App {
             self.show_detail = !self.show_detail;
         }
         ui.separator();
-        for (k, lab, keys) in [(0u8, "MIDI Note Editor", "Shift+Alt+1"), (1, "Envelope Editor", "Shift+Alt+2"), (2, "Expression Editor", "Shift+Alt+3")] {
-            if check(ui, self.clip_tab == k, lab, keys) {
-                self.clip_tab = k;
-                self.show_detail = true;
-                self.detail = DetailMode::Clip;
+        for (k, lab, id) in [(0u8, "MIDI Note Editor", "view.clip_notes"), (1, "Envelope Editor", "view.clip_envelopes"), (2, "Expression Editor", "view.clip_expression")] {
+            if check(ui, self.clip_tab == k, lab, &crate::commands::keys(id)) {
+                self.run_command(ui.ctx(), id);
             }
         }
         ui.separator();

@@ -394,7 +394,7 @@ impl App {
             for (k, (key, label, avail)) in secs.iter().enumerate() {
                 let br = Rect::from_min_size(pos2(r.left() + 2.0 + k as f32 * bw, y), vec2(bw - 2.0, 16.0));
                 let on = vis(ui, key);
-                let resp = crate::craftpress::press_sense(ui, Id::new(("clipsec_btn", *key)), br.intersect(r), "Clip Section", Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("clipsec_btn", *key)), br.intersect(r), label, Sense::CLICK);
                 let fill = if on && *avail { crate::theme::g(70) } else if resp.hovered() { crate::theme::g(52) } else { crate::theme::g(40) };
                 p.rect_filled(br, crate::theme::rr(2.0), fill);
                 p.with_clip_rect(br).text(br.center(), Align2::CENTER_CENTER, *label, FontId::proportional(10.5), if *avail { if on { TXT() } else { LBL() } } else { crate::theme::g(90) });
@@ -460,10 +460,12 @@ impl App {
             }, 6.0);
             if es != 0 {
                 let step = if ui.input(|i| i.modifiers.shift) { 1.0 } else { bar };
+                // (held at the shortest, or where it is when that is shorter: pulled down, a clip of
+                // half a beat grew to a whole one - #1638)
                 if nc.looping {
-                    nc.length = (nc.length + es as f64 * step).max(nc.loop_start + 0.25).max(bar * 0.25);
+                    nc.length = (nc.length + es as f64 * step).max((nc.loop_start + 0.25).max(bar * 0.25).min(nc.length));
                 } else {
-                    nc.end_marker = (end + es as f64 * step).max(st0 + 0.25);
+                    nc.end_marker = (end + es as f64 * step).max((st0 + 0.25).min(end));
                 }
                 *changed = true;
             }
@@ -902,11 +904,10 @@ impl App {
             }
             let fit = flat_btn(ui, Rect::from_min_size(pos2(rx, y), vec2(half, 16.0)), Id::new("cp_fit"), "Fit to Scale", false, true);
             if fit.clicked() {
-                let song = self.song.clone();
-                for &k in &tgt {
-                    nc.notes[k].pitch = song.snap_pitch(nc.notes[k].pitch as i32);
-                }
-                *changed = true;
+                let (moved, gone) = fit_to_scale(&mut nc.notes, &tgt, &self.song.key_scale());
+                self.sel.notes_mut().retain(|i| !gone.contains(i));
+                self.sel.notes_mut().iter_mut().for_each(|i| *i -= gone.iter().filter(|g| **g < *i).count());
+                *changed |= moved > 0;
             }
             self.hint(&fit, "Fit to Scale", "Moves the selected notes (or all) onto the Set's scale.");
             let inv = flat_btn(ui, Rect::from_min_size(pos2(rx, y + 20.0), vec2(half, 16.0)), Id::new("cp_inv"), "Invert", false, true);
@@ -1233,7 +1234,7 @@ impl App {
         for &(lab, on, key) in folds {
             let w = if lab == "Fold" { 40.0 } else { 44.0 };
             let br = Rect::from_min_size(pos2(x, cy - 9.0), vec2(w, 18.0));
-            let resp = crate::craftpress::press_sense(ui, Id::new(("ct_fold", key)), br, "Fold", Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("ct_fold", key)), br, if key == 1 { "Fold" } else { "Fold to Scale" }, Sense::CLICK);
             p.rect_filled(br, crate::theme::rr(2.0), if on { ACCENT() } else if resp.hovered() { crate::theme::g(64) } else { FLD() });
             p.text(br.center(), Align2::CENTER_CENTER, lab, FontId::proportional(12.0), if on { crate::theme::btn_text(ACCENT()) } else { TXT() });
             if resp.clicked() {
@@ -1269,7 +1270,7 @@ impl App {
         let tx0 = (r.center().x + r.width() * 0.25 - tw * 1.5).max(x + 140.0);
         for (k, t) in tabs.iter().enumerate() {
             let tr = Rect::from_min_size(pos2(tx0 + k as f32 * tw, r.top()), vec2(tw, r.height()));
-            let resp = crate::craftpress::press_sense(ui, Id::new(("ct_tab", k)), tr, "Tab", Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("ct_tab", k)), tr, t, Sense::CLICK);
             let on = self.clip_tab == k as u8;
             // the selected tab: the original's slate grey in dark looks, the accent in light ones
             // (the person's picture: dark text on the grey didn't read), its label picked to read
@@ -1469,6 +1470,35 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
     (made, kept)
 }
 
+/// Where a note is, for finding two on top of each other: its pitch and its start.
+fn note_place(n: &Note) -> (u8, i64) {
+    (n.pitch, (n.start * 1e6).round() as i64)
+}
+
+/// Moves the notes `tgt` (indexes into `notes`) onto the scale. One that lands on a note already at
+/// its start and pitch goes: two at once look like one and need deleting twice (#1634). Returns how
+/// many moved, and which went (their indexes before).
+pub(crate) fn fit_to_scale(notes: &mut Vec<Note>, tgt: &[usize], scale: &crate::model::KeyScale) -> (usize, std::collections::BTreeSet<usize>) {
+    let mut moved: std::collections::BTreeSet<usize> = Default::default();
+    for &k in tgt {
+        if let Some(n) = notes.get_mut(k) {
+            let p = scale.snap(n.pitch as i32);
+            if p != n.pitch {
+                n.pitch = p;
+                moved.insert(k);
+            }
+        }
+    }
+    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().enumerate().filter(|(k, _)| !moved.contains(k)).map(|(_, n)| note_place(n)).collect();
+    let gone: std::collections::BTreeSet<usize> = moved.iter().copied().filter(|&k| !there.insert(note_place(&notes[k]))).collect();
+    let mut k = 0;
+    notes.retain(|_| {
+        k += 1;
+        !gone.contains(&(k - 1))
+    });
+    (moved.len(), gone)
+}
+
 /// Add Interval: a copy of each of the notes `tgt` (indexes into `notes`), `iv` semitones
 /// above or below. A copy that would leave the note range, or land on a note already at that
 /// start and pitch, is left out: clamped, it doubled a note - two at once, the stacked one hard
@@ -1476,8 +1506,7 @@ fn arpeggiate(c: &mut Clip, tgt: &[usize], style: usize, steps: i32, dist: i32, 
 /// each looked up once - comparing each with every note froze the window on a clip of 100,000
 /// (#1299).
 fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
-    let place = |n: &Note| (n.pitch, (n.start * 1e6).round() as i64);
-    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().map(place).collect();
+    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().map(note_place).collect();
     let room = crate::transform::MAX_GEN_NOTES.saturating_sub(notes.len());
     let extra: Vec<Note> = tgt
         .iter()
@@ -1486,7 +1515,7 @@ fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
             let p = n.pitch as i32 + iv;
             (0..=127).contains(&p).then_some(Note { pitch: p.clamp(0, 127) as u8, ..*n })
         })
-        .filter(|n| there.insert(place(n)))
+        .filter(|n| there.insert(note_place(n)))
         .take(room)
         .collect();
     let added = extra.len();

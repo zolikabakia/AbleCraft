@@ -33,8 +33,9 @@ pub struct LiveNote {
     routes: Vec<u64>,
 }
 /// A key played, for Capture MIDI: where the song was then (None while stopped), the pitch, on or
-/// off, the velocity, and the steady clock in seconds (`App::idle_secs`).
-pub type Played = (Option<f64>, u8, bool, u8, f64);
+/// off, the velocity, the steady clock in seconds (`App::idle_secs`), and the live note's own id (0
+/// when it has none).
+pub type Played = (Option<f64>, u8, bool, u8, f64, u32);
 
 /// A note this pass recorded into a session clip: the track and slot, the note as it was written,
 /// and from when to when (engine clock) it was played.
@@ -424,6 +425,8 @@ pub struct App {
     /// The automation points under the dragged clips when the drag began: (track, lane, beat now,
     /// value, beat then) - every picked clip's track, not only the grabbed one's (#723).
     pub(crate) arr_move_auto: Vec<(usize, usize, f64, f32, f64)>,
+    /// Where the clip dragged was when they were noted: its track and its start.
+    pub(crate) arr_move_from: (usize, f64),
     /// The locator clicked last (its triangle lights up; Delete and Ctrl+R work on it).
     pub sel_locator: Option<usize>,
     pub saved_quant: f64,
@@ -729,7 +732,7 @@ pub struct App {
     pub prefs_tab: usize,
     pub show_shortcuts: bool,
     /// The system menu bar on macOS (craft-menu, src/menubar.rs); None elsewhere
-    pub native_menu: Option<craft_menu::NativeMenu>,
+    pub native_menu: Option<crate::menubar::SystemMenu>,
     /// File dialogs waiting to show or answer (craft-dialogs, src/filedlg.rs)
     pub dialogs: craft_dialogs::Dialogs<crate::filedlg::Then>,
     /// The control channel, when started with --control (craft-automation, src/control.rs)
@@ -839,7 +842,7 @@ pub struct App {
     pub pointer_up_frames: u32,
     /// Hot-swap on: the device (track, device uid) that the next device loaded from the
     /// browser replaces.
-    pub hot_swap: Option<(TrackRef, u64)>,
+    pub hot_swap: Option<u64>,
     pub prefs_dirty: bool,
     /// View > Console's own state (filter, search, its copy of the lines).
     pub console: crate::console::ConsoleState,
@@ -983,6 +986,7 @@ impl App {
             chase_notes: true,
             lock_envelopes: false,
             arr_move_auto: vec![],
+            arr_move_from: (0, 0.0),
             sel_locator: None,
             saved_quant: 4.0,
             show_overview: false,
@@ -2702,16 +2706,24 @@ impl App {
         let mut beats = self.capture_beats(buf.iter().map(|e| (e.0, e.4)).chain([(playing_at, self.idle_secs())]));
         let now = beats.pop().unwrap_or(0.0);
         let mut notes: Vec<(Note, Option<f64>)> = vec![];
-        let mut open: HashMap<u8, (f64, Option<f64>, u8)> = HashMap::new();
-        for ((t, p, on, v, _), s) in buf.iter().zip(beats) {
+        // (the notes down, by their own ids: by pitch, one pitch held on two channels or keyboards was
+        // one note, its first lost and its second's length wrong - #1713, as #676 in recording)
+        type Down = (f64, Option<f64>, u8);
+        let mut open: Vec<(u32, u8, Down)> = vec![];
+        for ((t, p, on, v, _, id), s) in buf.iter().zip(beats) {
+            let held = open.iter().position(|o| if *id != 0 { o.0 == *id } else { o.1 == *p });
             if *on {
-                open.insert(*p, (s, *t, *v));
-            } else if let Some((s0, t0, v0)) = open.remove(p) {
+                if let Some(k) = held {
+                    open.remove(k);
+                }
+                open.push((*id, *p, (s, *t, *v)));
+            } else if let Some(k) = held {
+                let (_, _, (s0, t0, v0)) = open.remove(k);
                 notes.push((Note { pitch: *p, start: s0, len: (s - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
             }
         }
         // (keys still held end here: a phrase ending on a held chord lost it - #1151)
-        for (p, (s0, t0, v0)) in open {
+        for (_, p, (s0, t0, v0)) in open {
             notes.push((Note { pitch: p, start: s0, len: (now - s0).max(0.05), vel: v0, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }, t0));
         }
         notes.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
@@ -2858,16 +2870,10 @@ impl App {
             self.notify("That is an audio clip");
             return;
         }
-        let mut n = 0;
-        for (i, note) in clip.notes.iter_mut().enumerate() {
-            if sel.is_empty() || sel.contains(&i) {
-                let p = ks.snap(note.pitch as i32);
-                if p != note.pitch {
-                    note.pitch = p;
-                    n += 1;
-                }
-            }
-        }
+        let to: Vec<usize> = if sel.is_empty() { (0..clip.notes.len()).collect() } else { sel.clone() };
+        let (n, gone) = crate::clippanel::fit_to_scale(&mut clip.notes, &to, &ks);
+        self.sel.notes_mut().retain(|i| !gone.contains(i));
+        self.sel.notes_mut().iter_mut().for_each(|i| *i -= gone.iter().filter(|g| **g < *i).count());
         // (an undo step and the unsaved mark only when a note moved)
         if n > 0 {
             self.changed();
@@ -3031,7 +3037,6 @@ impl App {
     }
 
     pub fn delete_track(&mut self, r: TrackRef) {
-        self.end_device_modes();
         match r {
             TrackRef::Track(i) if i < self.song.tracks.len() && self.song.tracks[i].is_group => {
                 // a group goes with everything inside it, as in the original
@@ -3053,6 +3058,12 @@ impl App {
             _ => return,
         }
         self.song.fix();
+        // (a mode whose device went with the track ends: a later device may get its id. One on
+        // another track goes on there - #1717)
+        let gone = |uid: u64| self.song.find_device(uid).is_none();
+        if [self.hot_swap, self.macro_map.map(|m| m.0), self.kit_fx_edit.map(|k| k.0), self.kit_fx_edit.map(|k| k.1)].into_iter().flatten().any(gone) {
+            self.end_device_modes();
+        }
         self.sel.set_clip(None);
         self.validate_selection();
         // (the person's own Delete Track selects the track that moved into its place, as
@@ -3091,7 +3102,8 @@ impl App {
     pub fn insert_scene(&mut self) {
         let at = match self.sel.clip() {
             Some(ClipSel::Slot(_, s)) => s + 1,
-            _ => self.song.scenes.len(),
+            // (after the picked scene, as its own menu puts one - #1720)
+            _ => self.picked_scene().map_or(self.song.scenes.len(), |s| s + 1),
         };
         self.insert_scene_at(at);
         self.changed();
@@ -4094,29 +4106,28 @@ impl App {
         let Some(d) = self.song.track(tr).and_then(|t| t.devices.get(di)) else { return };
         let loc = if d.is_instrument() {
             "Instruments"
-        } else if crate::fx::is_midi_fx(&d.kind) {
+        } else if d.role() == crate::model::DeviceRole::MidiEffect {
             "MIDI Effects"
         } else {
             "Audio Effects"
         };
-        self.hot_swap = Some((tr, d.uid));
+        self.hot_swap = Some(d.uid);
         self.browser_go(loc);
         self.show_browser = true;
-        self.sel.set_device(Some(di));
+        self.pick_device(di);
     }
 
     /// Hot-swap: replaces the device being swapped with `d`, in the same place. Returns false
     /// when hot-swap is off or its device is gone.
     fn hot_swap_with(&mut self, d: Device) -> bool {
-        let Some((tr, uid)) = self.hot_swap else { return false };
-        let Some(t) = self.song.track_mut(tr) else {
+        let Some(uid) = self.hot_swap else { return false };
+        // (wherever it is now: by its track's number, a track moved, added or deleted before it ended
+        // Hot-Swap, and the preset went on the selected track - #1717)
+        let Some((tr, i)) = self.song.chain_place(uid) else {
             self.hot_swap = None;
             return false;
         };
-        let Some(i) = t.devices.iter().position(|x| x.uid == uid) else {
-            self.hot_swap = None;
-            return false;
-        };
+        let Some(t) = self.song.track_mut(tr) else { return false };
         let (old, name) = (t.devices[i].display_name(), d.display_name());
         // (one of the same kind only - an instrument for an instrument, a MIDI effect for a
         // MIDI effect, an effect for an effect - so the chain keeps the interface's rules; and
@@ -4136,7 +4147,10 @@ impl App {
         t.devices[i] = d;
         crate::model::forget_devices(t, &gone);
         // hot-swap stays on for the new device, so presets can be tried one after another
-        self.hot_swap = Some((tr, new_uid));
+        self.hot_swap = Some(new_uid);
+        if self.sel.track() != tr {
+            self.sel.set_track(tr);
+        }
         self.sel.set_device(Some(i));
         self.status = format!("Swapped {old} for {name}");
         self.changed();
@@ -4150,7 +4164,7 @@ impl App {
     pub fn place_device(&mut self, d: Device, target: DropTarget) {
         let name = d.display_name();
         let midi_track = |s: &Song, i: usize| s.tracks.get(i).is_some_and(|t| t.kind == TrackKind::Midi);
-        let midi_fx = crate::fx::is_midi_fx(&d.kind);
+        let midi_fx = d.role() == crate::model::DeviceRole::MidiEffect;
         let r = if d.is_instrument() {
             match target {
                 DropTarget::Track(TrackRef::Track(i)) | DropTarget::Slot(i, _) | DropTarget::ArrLane(i, _) if midi_track(&self.song, i) => TrackRef::Track(i),
@@ -4577,6 +4591,12 @@ impl App {
         }
     }
 
+    /// Rescan MIDI Inputs: what is plugged in now, without a restart.
+    pub fn rescan_midi(&mut self) {
+        crate::midi_in::MidiIn::reopen(&mut self.midi_in);
+        self.midi_rescanned();
+    }
+
     /// MIDI inputs opened again (Rescan): port numbers may differ now, so the notes they had
     /// down are let go, and each port's MPE state starts again (on for the ports that announced
     /// MPE before).
@@ -4667,7 +4687,7 @@ impl App {
         // everything played is remembered for Capture MIDI, even when not recording
         // (and with a steady stamp: the two clocks mixed across a Play or Stop gave a held
         // note thousands of beats, or none - #678)
-        self.capture_buf.push((playing.then_some(beat), pitch, on, vel, self.idle_secs()));
+        self.capture_buf.push((playing.then_some(beat), pitch, on, vel, self.idle_secs(), id));
         if self.capture_buf.len() > 4000 {
             self.capture_buf.drain(..1000);
         }
@@ -4933,6 +4953,10 @@ impl App {
         self.auto_show.clear();
         self.peak_hold.clear();
         self.rides.clear();
+        // (takes of the Set before that couldn't be written yet: they kept this one asking to be
+        // saved - #1613)
+        self.unsaved_takes.clear();
+        self.take_note = None;
         self.song = s;
         self.route_snapshot = None;
         // (a Set from anywhere: unique ids, and every note and point checked once, as it comes in)
@@ -4983,7 +5007,7 @@ impl App {
     }
 
     /// Hot-swap, macro mapping and a kit pad's effects being edited end (another Set, an undo
-    /// step, a deleted track: the device ids they name may now be another device).
+    /// step, their track deleted: the device ids they name may now be another device).
     pub(crate) fn end_device_modes(&mut self) {
         self.hot_swap = None;
         self.macro_map = None;
@@ -6642,7 +6666,7 @@ impl App {
 
     /// The picked scene, when Delete and Duplicate mean it: the Session View is up and was
     /// clicked last (not a device).
-    fn scene_in_hand(&self) -> Option<usize> {
+    pub(crate) fn scene_in_hand(&self) -> Option<usize> {
         self.picked_scene().filter(|_| self.view == View::Session && self.main_focus)
     }
 
@@ -7034,12 +7058,21 @@ impl App {
             && !self.song.tracks.iter().any(|o| o.arm)
     }
 
+    /// Where the button was pressed this frame, if it was - not on the menu bar nor in an open menu (a
+    /// popup, above the views): what was being worked on stays so, for choosing Edit > Delete there
+    /// to act on it.
+    pub(crate) fn pressed_in_views(&self, ui: &egui::Ui) -> Option<egui::Pos2> {
+        let pp = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten())?;
+        let on_menu = self.menu_bar_rect.contains(pp) || ui.ctx().layer_id_at(pp).is_some_and(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip | egui::Order::Debug));
+        (!on_menu).then_some(pp)
+    }
+
     /// Remembers whether the last click landed in `area` (the Session or Arrangement view).
     pub fn note_focus(&mut self, ui: &egui::Ui, area: Rect) {
-        if ui.input(|i| i.pointer.any_pressed())
-            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
-                self.main_focus = area.contains(pp);
-            }
+        // (Edit > Duplicate took the track, not the scene picked before the menu was opened - #1622)
+        if let Some(pp) = self.pressed_in_views(ui) {
+            self.main_focus = area.contains(pp);
+        }
     }
 
     /// The arrow keys outside the note editor and the browser (which handle their own), in the
@@ -7068,7 +7101,8 @@ impl App {
                 let n = self.song.track(self.sel.track()).map(|t| t.devices.len()).unwrap_or(0);
                 if n > 0 {
                     let cur = self.sel.device().map(|d| d as i64).unwrap_or(if dx > 0 { -1 } else { n as i64 });
-                    self.sel.set_device(Some((cur + dx).clamp(0, n as i64 - 1) as usize));
+                    // (as a click on it: the clip kept its pick, and Delete took that - #1619)
+                    self.pick_device((cur + dx).clamp(0, n as i64 - 1) as usize);
                 }
                 return true;
             }
@@ -7133,7 +7167,7 @@ impl App {
                         Some((a, b, t0, t1)) => {
                             let na = lines.step(a, on);
                             self.arr_sel = Some((na, na + (b - a), t0, t1));
-                            self.set_position(na);
+                            self.move_insert_marker(na);
                         }
                         None if shift => {
                             // a selection grows from the insert marker
@@ -7307,10 +7341,15 @@ impl App {
 
     /// A control surface's action: its strips work the bank's eight tracks.
     pub fn surface_act(&mut self, a: crate::surface::Act) {
+        use crate::surface::Act;
         self.controller_starts();
-        let before = self.mix_now();
+        // (only a fader or a knob is a hand on the mixer: the move Undo took back was written into
+        // the lane as one - #1612)
+        let before = matches!(a, Act::Volume { .. } | Act::MasterVolume(_) | Act::Pan { .. } | Act::PanCentre(_)).then(|| self.mix_now());
         self.surface_act_on(a);
-        self.write_rides(&before);
+        if let Some(before) = before {
+            self.write_rides(&before);
+        }
         self.controller_done();
     }
 
@@ -7792,11 +7831,16 @@ impl App {
     /// runs; when recording stops their takes become audio clips in the arrangement.
     pub fn audio_input_tick(&mut self) {
         self.place_waiting_takes();
-        let slot_recs: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
+        // (the engine's own word: the screen's copy still said stopped when Play had only just
+        // started it for the take, which ended there - #1618)
+        let (playing, slot_recs): (bool, Vec<u64>) = {
+            let rt = self.engine.lock();
+            (rt.playing, rt.slot_rec.keys().copied().collect())
+        };
         // session slot takes end when the transport halts (or their track is disarmed)
         for uid in &slot_recs {
             let armed = self.song.tracks.iter().any(|t| t.uid == *uid && t.arm);
-            if !self.rv.playing || !armed {
+            if !playing || !armed {
                 self.finish_slot_take(*uid);
             }
         }
@@ -7828,7 +7872,7 @@ impl App {
         if !wants {
             self.input_failed = false;
         }
-        let rec = self.record && self.rv.playing && self.engine.input_open();
+        let rec = self.record && playing && self.engine.input_open();
         self.engine.lock().rec_on = rec;
         if std::mem::replace(&mut self.was_rec, rec) && !rec {
             self.place_running_takes();
@@ -9359,12 +9403,7 @@ impl eframe::App for App {
         // file dialogs (craft-dialogs, src/filedlg.rs): answers run, then a queued one shows
         self.file_dialogs_frame(&ctx, _frame);
         // macOS: the system menu bar's chosen items (src/menubar.rs)
-        if let Some(mut menu) = self.native_menu.take() {
-            for id in crate::menubar::commands_chosen(&mut menu, &ctx, self.any_dialog_open()) {
-                self.run_command(&ctx, &id);
-            }
-            self.native_menu = Some(menu);
-        }
+        self.system_menu_frame(&ctx);
         // (the browser sets this again while the pointer is over it)
         self.browser_hover = false;
         self.handle_midi();
@@ -9692,9 +9731,10 @@ impl eframe::App for App {
         if self.dirty {
             self.settle_edits();
         } else if !self.plugin_open_queue.is_empty() && self.frame_count > self.engine_synced_frame {
-            // the engine has the new plug-ins by now: open their windows (if they were kept)
+            // the engine has the new plug-ins by now: open their windows (if they were kept; those in
+            // a rack's chain or a kit too - #1714)
             for (uid, name) in std::mem::take(&mut self.plugin_open_queue) {
-                if self.song.all_tracks().any(|t| t.devices.iter().any(|d| d.uid == uid)) {
+                if self.song.find_device(uid).is_some() {
                     self.open_plugin_window(uid, &name);
                 }
             }
@@ -9823,6 +9863,12 @@ mod song_edit_tests;
 #[cfg(test)]
 #[path = "view_tests.rs"]
 mod view_tests;
+#[cfg(test)]
+#[path = "interface_tests.rs"]
+mod interface_tests;
+#[cfg(test)]
+#[path = "panel_tests.rs"]
+mod panel_tests;
 
 #[cfg(test)]
 #[path = "frozen_tests.rs"]
@@ -10421,7 +10467,7 @@ mod app_tests {
         // swapped out by hot-swap
         let su = app.song.tracks[t].devices.iter().find(|d| d.kind == "subtractive_synth").unwrap().uid;
         app.song.tracks[t].auto.push(lane(su));
-        app.hot_swap = Some((TrackRef::Track(t), su));
+        app.hot_swap = Some(su);
         let other = app.song.device("subtractive_synth").unwrap();
         assert!(app.hot_swap_with(other), "swapped");
         assert!(!aimed_at(&app, t, su), "the swapped-out synth's lane is gone");
@@ -10466,7 +10512,7 @@ mod app_tests {
             app.song.tempo = 120.0;
             let t = app.song.add_track(TrackKind::Midi, app.song.tracks.len());
             app.sel.set_track(TrackRef::Track(t));
-            app.capture_buf = vec![(on.0, 60, true, 100, on.1), (off.0, 60, false, 0, off.1)];
+            app.capture_buf = vec![(on.0, 60, true, 100, on.1, 0), (off.0, 60, false, 0, off.1, 0)];
             app.capture_midi();
             let c = app.song.tracks[t].slots.iter().flatten().next().expect("a captured clip");
             assert_eq!(c.notes.len(), 1);
@@ -12294,7 +12340,7 @@ mod app_tests {
         });
         run("Capture MIDI", &mut app, &|a| {
             pick(a);
-            a.capture_buf = vec![(None, 60, true, 100, 0.0), (None, 60, false, 0, 0.5)];
+            a.capture_buf = vec![(None, 60, true, 100, 0.0, 0), (None, 60, false, 0, 0.5, 0)];
             a.capture_midi();
         });
         run("Session Record", &mut app, &|a| {
@@ -12917,15 +12963,15 @@ mod app_tests {
         let tracks = app.song.tracks.len();
         app.sel.set_track(TrackRef::Return(0));
         let verb = dev(&mut app, "room_reverb");
-        assert!(!app.extract_chain(chain("Verb", vec![verb])));
+        assert!(!app.extract_chain(chain("Verb", vec![verb]), Default::default()));
         assert_eq!(app.song.tracks.len(), tracks);
         // from a track: MIDI effects make a MIDI track; two instruments stay in the rack
         app.sel.set_track(TrackRef::Track(0));
         let notes = vec![dev(&mut app, "midi_arp"), dev(&mut app, "midi_chord")];
-        assert!(app.extract_chain(chain("Notes", notes)));
+        assert!(app.extract_chain(chain("Notes", notes), Default::default()));
         assert_eq!(app.song.tracks[1].kind, TrackKind::Midi);
         let two = vec![dev(&mut app, "subtractive_synth"), dev(&mut app, "duo_synth")];
-        assert!(!app.extract_chain(chain("Two", two)));
+        assert!(!app.extract_chain(chain("Two", two), Default::default()));
         // a chain above the picked one deleted: the same chain stays picked
         let mut r = dev(&mut app, "rack");
         r.chains = vec![chain("A", vec![]), chain("B", vec![]), chain("C", vec![]), chain("D", vec![])];
@@ -13141,7 +13187,7 @@ mod app_tests {
         app.song.tracks[a].auto.push(crate::model::AutoLane { target: crate::model::AutoTarget::Device { dev: eu, param: 0 }, points: vec![], unlinked: 0.0 });
         app.finish_edit();
         // hot-swap the EQ for a synth: refused
-        app.hot_swap = Some((TrackRef::Track(a), eu));
+        app.hot_swap = Some(eu);
         let synth = app.song.device("subtractive_synth").unwrap();
         assert!(app.hot_swap_with(synth));
         assert_eq!(app.song.tracks[a].devices[1].uid, eu, "the EQ stays");
@@ -14299,13 +14345,13 @@ mod focus_tests {
     #[test]
     fn esc_as_the_runtimes_cancel_stops_an_open_and_leaves_hot_swap() {
         use crate::app::{App, OpeningSet};
-        use crate::model::{MapTarget, TrackRef};
+        use crate::model::MapTarget;
         let mut app = App::for_tests();
         let (_tx, rx) = std::sync::mpsc::channel();
         app.opening = Some(OpeningSet { path: "Big.ablecraft".into(), rx, set_gen: app.set_gen, edits: app.own_edits() });
         app.key_map_mode = true;
         app.map_sel = Some(MapTarget::Play);
-        app.hot_swap = Some((TrackRef::Track(0), 1));
+        app.hot_swap = Some(1);
         let mut ctx = Context::default();
         // a pass with no Escape key in egui's input, and the runtime's Cancel
         let cancel = |ctx: &mut Context, app: &mut App| {
@@ -15202,14 +15248,14 @@ mod picked_things_tests {
         app.sel.set_track(TrackRef::Track(0));
         app.song.tempo = 60.0;
         let now = app.idle_secs();
-        app.capture_buf = vec![(None, 60, true, 100, now - 3.0), (None, 60, false, 0, now - 2.0), (None, 64, true, 90, now - 1.0), (None, 67, true, 90, now - 1.0)];
+        app.capture_buf = vec![(None, 60, true, 100, now - 3.0, 0), (None, 60, false, 0, now - 2.0, 0), (None, 64, true, 90, now - 1.0, 0), (None, 67, true, 90, now - 1.0, 0)];
         app.capture_midi();
         let c = app.song.tracks[0].slots.iter().flatten().next().expect("a clip");
         let mut got: Vec<(u8, bool)> = c.notes.iter().map(|n| (n.pitch, (n.len - 1.0).abs() < 0.2)).collect();
         got.sort_unstable();
         assert_eq!(got, [(60, true), (64, true), (67, true)], "the held chord too, as long as it was held");
         // only a key-up left over: nothing to capture, and it isn't thrown away
-        app.capture_buf = vec![(None, 60, false, 0, now)];
+        app.capture_buf = vec![(None, 60, false, 0, now, 0)];
         app.capture_midi();
         assert_eq!(app.capture_buf.len(), 1);
     }

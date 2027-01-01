@@ -207,8 +207,7 @@ impl App {
         p.rect_filled(r, crate::theme::rr(3.0), PANEL2());
         p.rect_stroke(r, crate::theme::rr(3.0), Stroke::new(1.0, if selected { SEL() } else { MISSING_COL }), StrokeKind::Inside);
         if resp.clicked() {
-            self.sel.set_device(Some(di));
-            self.sel.set_clip(None);
+            self.pick_device(di);
         }
         // the title: its name, and a button to remove it
         let title = Rect::from_min_size(r.min, vec2(r.width(), 20.0));
@@ -219,12 +218,11 @@ impl App {
         p.with_clip_rect(name_r).text(pos2(title.left() + 8.0, title.center().y), Align2::LEFT_CENTER, &name, small(), TEXT());
         let tresp = ui.interact(name_r, Id::new(("dtitle", d.uid)), Sense::CLICK | Sense::DRAG);
         if tresp.clicked() {
-            self.sel.set_device(Some(di));
-            self.sel.set_clip(None);
+            self.pick_device(di);
         }
         if tresp.drag_started() {
             self.dev_drag = Some((tr, di));
-            self.sel.set_device(Some(di));
+            self.pick_device(di);
         }
         let xr = Rect::from_center_size(pos2(title.right() - 11.0, title.center().y), vec2(16.0, 16.0));
         let xresp = ui.interact(xr, Id::new(("dmissing_x", d.uid)), Sense::CLICK);

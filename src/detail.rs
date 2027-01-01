@@ -183,10 +183,9 @@ impl App {
 
     pub(crate) fn device_chain(&mut self, ui: &mut egui::Ui) {
         // a click here makes the arrow keys pick devices
-        if ui.input(|i| i.pointer.any_pressed())
-            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
-                self.dev_focus = ui.max_rect().contains(pp);
-            }
+        if let Some(pp) = self.pressed_in_views(ui) {
+            self.dev_focus = ui.max_rect().contains(pp);
+        }
         let tr = self.sel.track();
         let Some(t) = self.song.track(tr) else { return };
         let n = t.devices.len();
@@ -225,8 +224,6 @@ impl App {
                             }
                             // Group: the device goes into a new rack, in its one chain
                             2 if !crate::fx::chain_ok(&t.devices[di].kind) => {
-                                // (an External Audio Effect or Instrument works only on the track
-                                // itself: in a rack it would do nothing - #596)
                                 said = Some(format!("{} works only on the track itself: it stays out of racks.", t.devices[di].display_name()));
                             }
                             2 => {
@@ -577,7 +574,7 @@ impl App {
             // three round buttons on the right of the title, like the original's: hot-swap,
             // save preset, and the options menu (the same menu as right-clicking the title)
             let cy = title.center().y;
-            let swapping = self.hot_swap.is_some_and(|(htr, uid)| htr == tr && uid == d.uid);
+            let swapping = self.hot_swap == Some(d.uid);
             let mut act = DevAct::None;
             // Craft-style icon buttons: a small rounded tile, lit in the accent when on
             let mut round_btn = |idx: usize, key: &str, lit: bool, icon: &crate::icons::Def| -> egui::Response {
@@ -736,16 +733,24 @@ impl App {
                     }
                 }
                 if crate::fx::is_modulator(&nd.kind) {
-                    // Map: which control of which device on this track the modulator moves
-                    let tdevs: Vec<Device> = self.song.tracks.iter().chain(self.song.returns.iter()).chain(std::iter::once(&self.song.master)).find(|t| t.uid == track_uid).map(|t| t.devices.clone()).unwrap_or_default();
+                    // Map: which control of which device on this track the modulator moves - those
+                    // inside its racks too, each named with the rack it is in (one put in a rack
+                    // lost its mapping here - #1615)
+                    let mut tdevs: Vec<(u64, String, &'static [soundcraft_dsp::ParamInfo])> = vec![];
+                    for td in self.song.all_tracks().find(|t| t.uid == track_uid).iter().flat_map(|t| &t.devices) {
+                        td.each_named("", &mut |x, name| {
+                            if let Some(i) = x.info().filter(|_| !crate::fx::is_modulator(&x.kind)) {
+                                tdevs.push((x.uid, name.to_string(), i.params));
+                            }
+                        });
+                    }
                     // a target with the track's own id is its mixer (0 = volume, 1 = pan)
                     let name_of = |(du, k): (u64, u8)| -> Option<String> {
                         if du == track_uid {
                             return Some(if k == 0 { "Track Volume".into() } else { "Track Panning".into() });
                         }
-                        let td = tdevs.iter().find(|x| x.uid == du)?;
-                        let pn = td.info()?.params.get(k as usize)?.name;
-                        Some(format!("{}: {pn}", td.display_name()))
+                        let (_, name, params) = tdevs.iter().find(|x| x.0 == du)?;
+                        Some(format!("{name}: {}", params.get(k as usize)?.name))
                     };
                     let targets = nd.mod_targets();
                     let named: Vec<String> = targets.iter().filter_map(|t| name_of(*t)).collect();
@@ -773,14 +778,12 @@ impl App {
                                 }
                             }
                         });
-                        let me = nd.uid;
-                        for td in tdevs.iter().filter(|x| x.uid != me && !crate::fx::is_modulator(&x.kind)) {
-                            let Some(tinfo) = td.info() else { continue };
-                            ui.menu_button(td.display_name(), |ui| {
+                        for (uid, name, params) in &tdevs {
+                            ui.menu_button(name.as_str(), |ui| {
                                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                                    for (k, pi) in mappable_controls(tinfo.params) {
-                                        if ui.selectable_label(targets.contains(&(td.uid, k)), pi.name).clicked() {
-                                            nd.toggle_mod_target((td.uid, k));
+                                    for (k, pi) in mappable_controls(params) {
+                                        if ui.selectable_label(targets.contains(&(*uid, k)), pi.name).clicked() {
+                                            nd.toggle_mod_target((*uid, k));
                                             changed = true;
                                             ui.close();
                                         }
@@ -2187,7 +2190,9 @@ impl App {
             && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
                 let col = (x2b(pp.x) / g).floor() as i64;
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
-                if col >= 0 {
+                if col >= 0 && note_in_step(&clip.notes, pitch, col as f64 * g, g, None) {
+                    self.drag = Some(Drag::NoteDraw { cols: vec![(col, NO_NOTE)] });
+                } else if col >= 0 {
                     clip.notes.push(Note { pitch, start: col as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                     let idx = clip.notes.len() - 1;
                     self.sel.set_notes(vec![idx]);
@@ -2282,7 +2287,9 @@ impl App {
         }
         // pressing a key also selects every note of that pitch, like the original (Shift adds
         // them to the notes already selected)
-        if (kresp.drag_started() || quick_click)
+        // (a drag from its first key, a click from wherever it was let go: one whose press had sounded
+        // already selected nothing - #1617)
+        if (kresp.drag_started() || kresp.clicked())
             && let Some(pp) = kresp.interact_pointer_pos() {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let of_pitch: Vec<usize> = clip.notes.iter().enumerate().filter(|(_, n)| n.pitch == pitch).map(|(i, _)| i).collect();
@@ -2640,8 +2647,9 @@ impl App {
                     if col >= 0 {
                         if let Some(&(_, idx)) = cols.iter().find(|(c, _)| *c == col) {
                             // the step already has its note: it follows the pointer's row
+                            let taken = note_in_step(&clip.notes, pitch, col as f64 * g, g, Some(idx));
                             if let Some(n) = clip.notes.get_mut(idx)
-                                && n.pitch != pitch {
+                                && n.pitch != pitch && !taken {
                                     n.pitch = pitch;
                                     changed = true;
                                     if let Some(u) = uid {
@@ -2652,8 +2660,15 @@ impl App {
                             // one note for every step the pointer crossed since the last one
                             let last = cols.last().map(|c| c.0).unwrap_or(col);
                             let (a, b) = if col > last { (last + 1, col) } else { (col, last - 1) };
+                            let drawn = clip.notes.len();
                             for c in a..=b {
                                 if c < 0 || cols.iter().any(|(x, _)| *x == c) {
+                                    continue;
+                                }
+                                // (a note of that pitch is there already: a second one on top of it
+                                // played doubled, and deleting one left the other - #1719)
+                                if note_in_step(&clip.notes, pitch, c as f64 * g, g, None) {
+                                    cols.push((c, NO_NOTE));
                                     continue;
                                 }
                                 clip.notes.push(Note { pitch, start: c as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
@@ -2662,7 +2677,7 @@ impl App {
                                 self.sel.notes_mut().push(idx);
                                 changed = true;
                             }
-                            if let Some(u) = uid {
+                            if let Some(u) = uid.filter(|_| clip.notes.len() > drawn) {
                                 self.pr_hear(u, pitch, now_t);
                             }
                         }
@@ -2701,13 +2716,9 @@ impl App {
         // (Shift: shorter or longer by a grid step)
         // (a click on the menu bar or in an open menu - a popup, above the views - leaves it as
         // it was: choosing Edit > Delete there acts on what was being worked on)
-        if ui.input(|i| i.pointer.any_pressed())
-            && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
-                let on_menu = self.menu_bar_rect.contains(pp) || ui.ctx().layer_id_at(pp).is_some_and(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip | egui::Order::Debug));
-                if !on_menu {
-                    self.pr_focus = r.contains(pp);
-                }
-            }
+        if let Some(pp) = self.pressed_in_views(ui) {
+            self.pr_focus = r.contains(pp);
+        }
         if self.pr_focus && !self.sel.notes().is_empty() && self.drag.is_none() && !ui.ctx().text_edit_focused() {
             let (up, dn, lf, rt, sh, ctrl, alt) = ui.input(|i| {
                 (
@@ -2886,7 +2897,7 @@ impl App {
         let chance = self.pr_lane_chance;
         for (k, (lab, on)) in [("Vel", !chance), ("Chance", chance)].into_iter().enumerate() {
             let tr = Rect::from_min_size(pos2(r.left() + 2.0, vel_r.top() + 2.0 + k as f32 * 15.0), vec2(KEYS_W - 6.0, 14.0));
-            let tresp = crate::craftpress::press_sense(ui, Id::new(("pr_lane_tab", k)), tr, "Editor Lane", Sense::CLICK);
+            let tresp = crate::craftpress::press_sense(ui, Id::new(("pr_lane_tab", k)), tr, lab, Sense::CLICK);
             if on {
                 p.rect_filled(tr, crate::theme::rr(2.0), crate::theme::g(64));
             }
@@ -2913,7 +2924,9 @@ impl App {
             vp.circle_filled(pos2(x, y), 2.5, c);
         }
         let vresp = ui.interact(vel_r, Id::new("pr_vel"), Sense::CLICK | Sense::DRAG);
+        // (the main button: a right-click moved the notes under it - #1718)
         if vresp.is_pointer_button_down_on()
+            && ui.input(|i| i.pointer.primary_down())
             && let Some(pp) = vresp.interact_pointer_pos() {
                 let f = ((vel_r.bottom() - 3.0 - pp.y) / (vel_r.height() - 6.0)).clamp(0.0, 1.0);
                 let best = clip.notes.iter().enumerate().filter(|(_, n)| (b2x(n.start) - pp.x).abs() < 5.0).map(|(i, _)| i).collect::<Vec<_>>();
@@ -2944,6 +2957,14 @@ impl App {
         }
         changed
     }
+}
+
+/// A step painted over in Draw Mode that got no note of its own.
+const NO_NOTE: usize = usize::MAX;
+
+/// Whether a note of `pitch` (not the one at `but`) sounds within the step of `g` beats at `at`.
+fn note_in_step(notes: &[Note], pitch: u8, at: f64, g: f64, but: Option<usize>) -> bool {
+    notes.iter().enumerate().any(|(i, n)| Some(i) != but && n.pitch == pitch && n.start < at + g - 1e-6 && n.start + n.len > at + 1e-6)
 }
 
 /// The shortest a note can be made by dragging its edges (in beats); about what
@@ -3358,7 +3379,8 @@ fn device_menu(ui: &mut egui::Ui, d: &Device, moves: (bool, bool)) -> DevAct {
     if item(ui, "Delete", "Del", true) {
         act = DevAct::Delete;
     }
-    // (not an External Audio Effect or Instrument: in a rack it would do nothing - #596)
+    // (not an External Audio Effect or Instrument: in a rack it would do nothing - #596 -
+    // nor a modulator, which nothing runs there: #1615)
     if item(ui, "Group", &crate::commands::keys("edit.group"), !d.is_rack() && crate::fx::chain_ok(&d.kind)) {
         act = DevAct::Group;
     }

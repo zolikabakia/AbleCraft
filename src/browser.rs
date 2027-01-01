@@ -926,15 +926,20 @@ impl App {
                     r.size = Some(file_size(f));
                     rows.push(r);
                 }
-                // the Core Library's own samples are part of Samples too
-                if loc == "Samples" {
-                    for it in crate::library::core_index().iter().filter(|i| !i.is_kit) {
-                        let ty = if it.is_loop { "Loop" } else { "One Shot" };
-                        let mut r = row(None, it.name.clone(), BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &it.category), ("Creator", "AbleCraft")]);
-                        add_genre_key(&mut r, &it.name);
-                        r.size = Some(file_size(&it.path));
-                        rows.push(r);
+                // the Core Library's own samples are part of Samples too, and those in the folders
+                // the person added, as the Sound Libraries window says (#1624)
+                let core = crate::library::core_index().len();
+                let listed: HashSet<&std::path::PathBuf> = self.sample_files.iter().collect();
+                for (k, it) in self.all_lib_items().iter().enumerate() {
+                    if it.is_kit || listed.contains(&it.path) || !matches!(file_item(&it.path), Some(BrowserItem::Sample(_))) {
+                        continue;
                     }
+                    let ty = if it.is_loop { "Loop" } else { "One Shot" };
+                    let by = if k < core { "AbleCraft" } else { "You" };
+                    let mut r = row(None, it.name.clone(), BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &it.category), ("Creator", by)]);
+                    add_genre_key(&mut r, &it.name);
+                    r.size = Some(file_size(&it.path));
+                    rows.push(r);
                 }
                 if rows.is_empty() {
                     note = Some("No WAV files found. Choose a folder with File > Add Folder to Browser, or drag WAV files onto the window.");
@@ -1123,10 +1128,12 @@ impl App {
                     Some(dir) => {
                         for f in wav_files_cached(dir, 400) {
                             let name = f.strip_prefix(dir).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
-                            rows.push(row(None, name, BrowserItem::Sample(f), &[("Function", "Sample"), ("Format", "WAV"), ("Creator", "You")]));
+                            // (its own format: every file was called a WAV - #1642)
+                            let format = f.extension().map(|x| x.to_string_lossy().to_uppercase()).unwrap_or_default();
+                            rows.push(row(None, name, BrowserItem::Sample(f), &[("Function", "Sample"), ("Format", &format), ("Creator", "You")]));
                         }
                         if rows.is_empty() {
-                            note = Some("The Set's folder has no WAV files yet.");
+                            note = Some("The Set's folder has no audio files yet.");
                         }
                     }
                     None => note = Some("Save the Set to see its project folder here."),
@@ -1249,6 +1256,7 @@ impl App {
             }
             if ui.button("Hide All Filter Groups").clicked() {
                 self.prefs.hidden_tag_groups = TAG_GROUPS.iter().map(|s| s.to_string()).collect();
+                self.drop_hidden_tags();
                 self.prefs.save();
                 ui.close();
             }
@@ -1266,6 +1274,7 @@ impl App {
                     if !shown {
                         self.prefs.hidden_tag_groups.push(g.to_string());
                     }
+                    self.drop_hidden_tags();
                     self.prefs.save();
                 }
             }
@@ -1282,81 +1291,90 @@ impl App {
         // the line between the sidebar and the list (it belongs to the browser, like the
         // original's; only the lines in the gaps between panels are gone)
         p.line_segment([pos2(side.right() + 1.0, side.top()), pos2(side.right() + 1.0, side.bottom())], Stroke::new(2.0, DIVIDER()));
-        let sp = p.with_clip_rect(side);
-        let mut y = side.top() + 6.0;
         let mut go: Option<String> = None;
         let mut add_folder = false;
-        let mut entry = |app: &mut App, ui: &mut egui::Ui, y: &mut f32, key: String, label: &str, icon: &str, dim: bool| {
-            let r = Rect::from_min_size(pos2(side.left() + 1.0, *y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
-            let resp = crate::craftpress::press(ui, Id::new(("bside", &key)), r.intersect(side), label, crate::craftpress::Kind::ListItem, Some(app.browser_cat == key), false);
-            let sel = app.browser_cat == key;
-            let under = if sel { SEL_FILL() } else if resp.hovered() { crate::theme::g(64) } else { crate::theme::g(42) };
-            if sel || resp.hovered() {
-                sp.rect_filled(r, 0.0, under);
-            }
-            // every label reads on what it sits on (greyed places at 3:1)
-            let col = if sel {
-                crate::theme::btn_text(under)
-            } else if dim {
-                crate::theme::ink_dim(crate::theme::ink_dim(crate::theme::g(110), under), crate::theme::g(54))
-            } else {
-                crate::theme::ink(crate::theme::ink(ITEM_TXT(), under), crate::theme::g(54))
-            };
-            if icon == "fav" {
-                sp.rect_filled(Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(7.0, 7.0)), 0.0, Color32::from_rgb(255, 5, 5));
-            } else {
-                side_icon(&sp, icon, Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 13.0)), col);
-            }
-            sp.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(12.0), col);
-            if resp.clicked() {
-                go = Some(key);
-            }
-            *y += SIDE_ROW;
-            resp
-        };
-        let header = |y: &mut f32, t: &str| {
-            let hc = crate::theme::ink_dim(crate::theme::ink_dim(HEAD_TXT(), crate::theme::g(42)), crate::theme::g(54));
-            sp.text(pos2(side.left() + 7.0, *y + 9.0), Align2::LEFT_CENTER, t, FontId::proportional(11.5), hc);
-            *y += 22.0;
-        };
-        header(&mut y, "Collections");
-        let r = entry(self, ui, &mut y, "Favorites".into(), "Favorites", "fav", false);
-        self.hint(&r, "Favorites", "Items you marked with Add to Favorites (right-click any item).");
-        y += 22.0;
-        header(&mut y, "Library");
-        for name in LIBRARY {
-            let r = entry(self, ui, &mut y, name.into(), name, name, false);
-            self.hint(&r, name, "A Library section. Drag items onto tracks, or double-click to load onto the selected track.");
-        }
-        y += 22.0;
-        header(&mut y, "Places");
-        for name in PLACES {
-            let dim = matches!(name, "Cloud" | "Controller");
-            let label = if name == "Current Project" { "Current Proje" } else { name };
-            entry(self, ui, &mut y, format!("place:{name}"), label, name, dim);
-        }
-        for f in self.prefs.places.clone() {
-            let label = std::path::Path::new(&f).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or(f.clone());
-            let r = entry(self, ui, &mut y, format!("folder:{f}"), &label, "folder", false);
-            egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
-                if ui.button("Remove from Places").clicked() {
-                    self.prefs.places.retain(|x| *x != f);
-                    self.prefs.save();
-                    ui.close();
+        // (scrolled when the window is too low for it: the last places couldn't be reached - #1623)
+        let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(side));
+        egui::ScrollArea::vertical().id_salt("bside_scroll").auto_shrink([false, false]).show(&mut sui, |ui| {
+            let sp = ui.painter().with_clip_rect(side);
+            let first = ui.cursor().top();
+            let mut y = first + 6.0;
+            let mut entry = |app: &mut App, ui: &mut egui::Ui, y: &mut f32, key: String, label: &str, icon: &str, dim: bool| {
+                let r = Rect::from_min_size(pos2(side.left() + 1.0, *y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
+                let resp = crate::craftpress::press(ui, Id::new(("bside", &key)), r.intersect(side), label, crate::craftpress::Kind::ListItem, Some(app.browser_cat == key), false);
+                let sel = app.browser_cat == key;
+                let under = if sel { SEL_FILL() } else if resp.hovered() { crate::theme::g(64) } else { crate::theme::g(42) };
+                if sel || resp.hovered() {
+                    sp.rect_filled(r, 0.0, under);
                 }
-            });
-        }
-        let r = Rect::from_min_size(pos2(side.left() + 1.0, y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
-        let resp = crate::craftpress::press(ui, Id::new("baddfolder"), r.intersect(side), "Add Folder", crate::craftpress::Kind::Button, None, false);
-        if resp.hovered() {
-            sp.rect_filled(r, 0.0, crate::theme::g(64));
-        }
-        side_icon(&sp, "Add Folder...", Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 13.0)), ITEM_TXT());
-        sp.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, "Add Folder...", FontId::proportional(12.0), ITEM_TXT());
-        if resp.clicked() {
-            add_folder = true;
-        }
-        self.hint(&resp, "Add Folder", "Adds a folder of your own samples to Places.");
+                // every label reads on what it sits on (greyed places at 3:1)
+                let col = if sel {
+                    crate::theme::btn_text(under)
+                } else if dim {
+                    crate::theme::ink_dim(crate::theme::ink_dim(crate::theme::g(110), under), crate::theme::g(54))
+                } else {
+                    crate::theme::ink(crate::theme::ink(ITEM_TXT(), under), crate::theme::g(54))
+                };
+                if icon == "fav" {
+                    sp.rect_filled(Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(7.0, 7.0)), 0.0, Color32::from_rgb(255, 5, 5));
+                } else {
+                    side_icon(&sp, icon, Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 13.0)), col);
+                }
+                sp.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(12.0), col);
+                if resp.gained_focus() {
+                    ui.scroll_to_rect(r, None);
+                }
+                if resp.clicked() {
+                    go = Some(key);
+                }
+                *y += SIDE_ROW;
+                resp
+            };
+            let header = |y: &mut f32, t: &str| {
+                let hc = crate::theme::ink_dim(crate::theme::ink_dim(HEAD_TXT(), crate::theme::g(42)), crate::theme::g(54));
+                sp.text(pos2(side.left() + 7.0, *y + 9.0), Align2::LEFT_CENTER, t, FontId::proportional(11.5), hc);
+                *y += 22.0;
+            };
+            header(&mut y, "Collections");
+            let r = entry(self, ui, &mut y, "Favorites".into(), "Favorites", "fav", false);
+            self.hint(&r, "Favorites", "Items you marked with Add to Favorites (right-click any item).");
+            y += 22.0;
+            header(&mut y, "Library");
+            for name in LIBRARY {
+                let r = entry(self, ui, &mut y, name.into(), name, name, false);
+                self.hint(&r, name, "A Library section. Drag items onto tracks, or double-click to load onto the selected track.");
+            }
+            y += 22.0;
+            header(&mut y, "Places");
+            for name in PLACES {
+                let dim = matches!(name, "Cloud" | "Controller");
+                let label = if name == "Current Project" { "Current Proje" } else { name };
+                entry(self, ui, &mut y, format!("place:{name}"), label, name, dim);
+            }
+            for f in self.prefs.places.clone() {
+                let label = std::path::Path::new(&f).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or(f.clone());
+                let r = entry(self, ui, &mut y, format!("folder:{f}"), &label, "folder", false);
+                egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
+                    if ui.button("Remove from Places").clicked() {
+                        self.prefs.places.retain(|x| *x != f);
+                        self.prefs.save();
+                        ui.close();
+                    }
+                });
+            }
+            let r = Rect::from_min_size(pos2(side.left() + 1.0, y), vec2(side_w - 2.0, SIDE_ROW - 1.0));
+            let resp = crate::craftpress::press(ui, Id::new("baddfolder"), r.intersect(side), "Add Folder", crate::craftpress::Kind::Button, None, false);
+            if resp.hovered() {
+                sp.rect_filled(r, 0.0, crate::theme::g(64));
+            }
+            side_icon(&sp, "Add Folder...", Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(16.0, 13.0)), ITEM_TXT());
+            sp.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, "Add Folder...", FontId::proportional(12.0), ITEM_TXT());
+            if resp.clicked() {
+                add_folder = true;
+            }
+            self.hint(&resp, "Add Folder", "Adds a folder of your own samples to Places.");
+            ui.allocate_space(vec2(1.0, y + SIDE_ROW - first));
+        });
         if let Some(k) = go {
             self.browser_go(&k);
         }
@@ -1539,7 +1557,7 @@ impl App {
                 egui::Popup::context_menu(&hresp).style(crate::menus::dark_menu).show(|ui| {
                     if ui.button(format!("Hide \"{sec}\" Group")).clicked() {
                         self.prefs.hidden_tag_groups.push(sec.to_string());
-                        self.browser_tags.retain(|k| !k.starts_with(&format!("{sec}:")));
+                        self.drop_hidden_tags();
                         self.prefs.save();
                         ui.close();
                     }
@@ -2231,6 +2249,13 @@ impl App {
         }
     }
 
+    /// The picked tags of filter groups that are hidden go with them: kept, the Results bar counted a
+    /// filter that wasn't there, and showing the group again brought it back (#1629).
+    fn drop_hidden_tags(&mut self) {
+        let hidden = &self.prefs.hidden_tag_groups;
+        self.browser_tags.retain(|k| !hidden.iter().any(|g| k.starts_with(&format!("{g}:"))));
+    }
+
     /// File > Locate Missing Samples: the person picks the folder their samples are in (for a
     /// Set made with the original, its sound library on their own computer); it is added to
     /// Places and every sample the Set is missing is looked for there and loaded. Nothing is
@@ -2254,7 +2279,9 @@ impl App {
         if found > 0 {
             self.changed();
         }
-        self.notify(&if missing == 0 {
+        self.notify(&if found + missing == 0 {
+            "No samples are missing in this Set.".into()
+        } else if missing == 0 {
             format!("Found all {found} missing samples.")
         } else {
             format!("Found {found} samples; {missing} still missing (pick the folder that holds them, or a folder above it).")

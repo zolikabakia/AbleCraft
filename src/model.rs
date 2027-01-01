@@ -1570,12 +1570,17 @@ impl Device {
     pub fn is_rack(&self) -> bool {
         self.kind == "rack"
     }
+    /// A rack whose every chain holds only MIDI effects: the engine runs it on the notes, as one
+    /// (`midi_only_rack` in src/engine.rs, the same rule).
+    fn is_midi_rack(&self) -> bool {
+        self.is_rack() && !self.chains.is_empty() && self.chains.iter().all(|c| !c.devices.is_empty() && c.devices.iter().all(|x| crate::fx::is_midi_fx(&x.kind)))
+    }
     /// What the chain rules see in this device: an instrument (a rack with one counts), a MIDI
-    /// effect, or anything else.
+    /// effect (a rack of nothing else too - #1721), or anything else.
     pub fn role(&self) -> DeviceRole {
         if self.is_instrument() {
             DeviceRole::Instrument
-        } else if crate::fx::is_midi_fx(&self.kind) {
+        } else if crate::fx::is_midi_fx(&self.kind) || self.is_midi_rack() {
             DeviceRole::MidiEffect
         } else {
             DeviceRole::Other
@@ -3126,9 +3131,13 @@ impl Track {
         if from >= self.devices.len() || to >= self.devices.len() {
             return Err("The device can't move: it is at the end of the chain already.");
         }
+        // (how many pairs stand the wrong way round: a chain saved with a rack of MIDI effects after
+        // the instrument, where it could be moved before #1721, still lets its others be moved)
+        let wrong = |devs: &[Device]| devs.iter().enumerate().map(|(i, a)| devs[i + 1..].iter().filter(|b| a.chain_rank() > b.chain_rank()).count()).sum::<usize>();
+        let before = wrong(&self.devices);
         let d = self.devices.remove(from);
         self.devices.insert(to, d);
-        if self.devices.windows(2).all(|w| w[0].chain_rank() <= w[1].chain_rank()) {
+        if wrong(&self.devices) <= before {
             Ok(to)
         } else {
             let d = self.devices.remove(to);
@@ -3879,11 +3888,6 @@ impl Song {
         KeyScale { key: self.key, scale: self.scale }
     }
 
-    /// The nearest pitch in the song's scale (searching upward first on a tie).
-    pub fn snap_pitch(&self, pitch: i32) -> u8 {
-        self.key_scale().snap(pitch)
-    }
-
     /// Every clip in the Set has an id of its own (`Clip::id`): a copy made anywhere (duplicate,
     /// paste, a pasted track, a Ctrl-drag, stems, a cut) that still shares one gets a new id -
     /// the one met later, in track, scene and Arrangement order. (The usual copies are given new
@@ -4244,6 +4248,12 @@ impl Song {
     /// once the device was grouped - #1469).
     pub fn find_device(&self, uid: u64) -> Option<&Device> {
         self.all_tracks().find_map(|t| find_device_deep(&t.devices, uid))
+    }
+
+    /// The track whose own chain device `uid` is in (not one in a rack), and its place there.
+    pub fn chain_place(&self, uid: u64) -> Option<(TrackRef, usize)> {
+        let refs = (0..self.tracks.len()).map(TrackRef::Track).chain((0..self.returns.len()).map(TrackRef::Return)).chain([TrackRef::Master]);
+        refs.filter_map(|r| Some((r, self.track(r)?.devices.iter().position(|d| d.uid == uid)?))).next()
     }
 
     /// `find_device`, to change it.
@@ -4884,7 +4894,7 @@ pub fn device_uids_deep(d: &Device) -> Vec<u64> {
 /// place of the one there) and a MIDI effect after the MIDI effects, anything else at `at` or the
 /// end, never in front of what makes the notes and the sound it works on.
 fn place_in_chain(devs: &[Device], role: DeviceRole, at: Option<usize>) -> usize {
-    let midi_fx = |x: &Device| crate::fx::is_midi_fx(&x.kind);
+    let midi_fx = |x: &Device| x.role() == DeviceRole::MidiEffect;
     if role != DeviceRole::Other {
         return devs.iter().take_while(|x| midi_fx(x)).count();
     }

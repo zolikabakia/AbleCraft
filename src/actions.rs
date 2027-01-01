@@ -107,7 +107,9 @@ impl App {
 
     /// Ctrl+L: loop the arrangement's time selection, or the selected arrangement clip.
     pub fn loop_selected_clip(&mut self) {
-        if let Some((a, b, _, _)) = self.arr_sel.filter(|(a, b, _, _)| b - a > 1e-6) {
+        // (a time selection only where it is seen: in the Session View the one left behind in the
+        // Arrangement moved its loop - #1611)
+        if let Some((a, b, _, _)) = self.arr_sel.filter(|(a, b, _, _)| self.view == crate::app::View::Arrange && b - a > 1e-6) {
             self.song.loop_start = a;
             self.song.loop_len = b - a;
             self.song.loop_on = true;

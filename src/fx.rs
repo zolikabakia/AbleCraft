@@ -214,6 +214,22 @@ pub fn lfo_value(shape: usize, phase: f32, rnd: f32) -> f32 {
     }
 }
 
+/// The Auto Pan's Waveform `choice` at `phase` cycles, -1 (left) to 1, as it plays it (its own, in
+/// soundcraft-dsp, can't be asked for: a test holds this one to what is heard).
+pub fn auto_pan_wave(choice: usize, phase: f32) -> f32 {
+    let t = phase.rem_euclid(1.0);
+    let tri = if t < 0.5 { 4.0 * t - 1.0 } else { 3.0 - 4.0 * t };
+    match choice {
+        1 => tri,
+        2 => if t < 0.5 { -1.0 } else { 1.0 },
+        3 => 2.0 * t - 1.0,
+        4 => 1.0 - 2.0 * t,
+        5 => 2.0 * (std::f32::consts::PI * t).sin() - 1.0,
+        6 => ((tri + 1.0) * 2.0).floor().clamp(0.0, 3.0) * 2.0 / 3.0 - 1.0,
+        _ => -(std::f32::consts::TAU * t).cos(),
+    }
+}
+
 /// Morph's blend (0..1): low-pass, through band-pass at the middle, to high-pass.
 pub fn morph_mix(m: f32, lp: f32, bp: f32, hp: f32) -> f32 {
     if m < 0.5 {
@@ -1097,9 +1113,9 @@ pub static EXT_INST_INFO: PluginInfo = PluginInfo { id: "ext_inst", name: "Exter
 
 /// Whether a device can sit in a rack's or drum kit's chain: not the External Audio Effect or
 /// External Instrument, which reach the sound card only as a track's own devices - in a chain
-/// they did nothing (#596).
+/// they did nothing (#596) - nor a modulator, which runs only there too (#1615).
 pub fn chain_ok(kind: &str) -> bool {
-    !matches!(kind, "ext_fx" | "ext_inst")
+    !matches!(kind, "ext_fx" | "ext_inst") && !is_modulator(kind)
 }
 
 /// External Audio Effect: sends the track's sound out of a pair of the sound card's outputs to

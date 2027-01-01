@@ -283,7 +283,10 @@ impl App {
         let flags: Vec<(&str, f32, Color32, &str)> = if ds {
             vec![("length", use_hi, Color32::from_rgb(230, 110, 100), "E")]
         } else {
-            vec![("region_start", rs, Color32::from_rgb(120, 210, 120), "S"), ("region_end", re, Color32::from_rgb(230, 110, 100), "E")]
+            // (each flag moves the control whose value it stands at: with Start above End the two
+            // stand the other way round, and a small drag made the region jump - #1631)
+            let (lo, hi) = if pv("region_start") > pv("region_end") { ("region_end", "region_start") } else { ("region_start", "region_end") };
+            vec![(lo, rs, Color32::from_rgb(120, 210, 120), "S"), (hi, re, Color32::from_rgb(230, 110, 100), "E")]
         };
         for (id, f, col, tag) in flags {
             let fx = f2x(f);
@@ -295,7 +298,7 @@ impl App {
             p.rect_filled(tr, crate::theme::rr(2.0), col);
             p.text(tr.center(), Align2::CENTER_CENTER, tag, tiny(), Color32::BLACK);
             let hit = Rect::from_min_max(pos2(fx - 5.0, wave.top()), pos2(fx + 5.0, wave.bottom()));
-            let fr = ui.interact(hit, Id::new(("grain_flag", d.uid, id)), Sense::click_and_drag());
+            let fr = ui.interact(hit, Id::new(("grain_flag", d.uid, tag)), Sense::click_and_drag());
             if let Some(i) = index_of(d, id) {
                 self.param_spot(hit, d, i);
             }
@@ -304,17 +307,17 @@ impl App {
             }
             if let (true, Some(pp)) = (fr.dragged(), fr.interact_pointer_pos()) {
                 let v = x2f(pp.x) * 100.0;
-                let v = match id {
-                    "region_start" => v.min(pv("region_end") - 0.5),
-                    "region_end" => v.max(pv("region_start") + 0.5),
-                    _ => (v - pv("start")).max(0.5),
+                let v = match tag {
+                    _ if ds => (v - pv("start")).max(0.5),
+                    "S" => v.min(re * 100.0 - 0.5),
+                    _ => v.max(rs * 100.0 + 0.5),
                 };
                 nd.set(id, v.clamp(0.0, 100.0));
                 *changed = true;
                 grabbed = true;
             }
             if fr.double_clicked() {
-                nd.set(id, if id == "region_start" { 0.0 } else { 100.0 });
+                nd.set(id, if tag == "S" { 0.0 } else { 100.0 });
                 *changed = true;
                 grabbed = true;
             }

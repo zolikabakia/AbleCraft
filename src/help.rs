@@ -64,6 +64,11 @@ pub const LESSONS: &[Lesson] = &[
     },
 ];
 
+/// The Device Reference, written once from the devices themselves.
+fn reference_text(ctx: &egui::Context) -> std::sync::Arc<String> {
+    ctx.data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::new("manual_reference"), || std::sync::Arc::new(crate::docs::device_reference())).clone())
+}
+
 impl App {
     /// The Built-In Lessons and Manual windows, when open.
     pub fn help_windows(&mut self, ctx: &egui::Context) {
@@ -132,13 +137,22 @@ impl App {
                         ui.add_space(4.0);
                         ui.add(egui::TextEdit::singleline(&mut query).hint_text("Search the manual").desired_width(185.0));
                         ui.add_space(4.0);
-                        let hits = crate::docs::search(&query);
+                        // (searched when the words change: every chapter and the whole reference)
+                        type Found = (String, Vec<(usize, String)>);
+                        let found_id = egui::Id::new("manual_found");
+                        let found: Option<std::sync::Arc<Found>> = ui.ctx().data(|d| d.get_temp(found_id));
+                        let found = found.filter(|f| f.0 == query).unwrap_or_else(|| {
+                            let f = std::sync::Arc::new((query.clone(), crate::docs::search(&query, &reference_text(ui.ctx()))));
+                            ui.ctx().data_mut(|d| d.insert_temp(found_id, f.clone()));
+                            f
+                        });
+                        let hits = &found.1;
                         if !query.trim().is_empty() {
                             if hits.is_empty() {
                                 ui.label(egui::RichText::new("Nothing found").small().color(crate::theme::g(150)));
                             }
-                            for (k, line) in &hits {
-                                if ui.selectable_label(*k == si, chapters[*k].title).on_hover_text(line).clicked() {
+                            for (k, line) in hits {
+                                if ui.selectable_label(*k == si, chapters.get(*k).map_or("Device Reference", |c| c.title)).on_hover_text(line).clicked() {
                                     si = *k;
                                 }
                             }
@@ -160,7 +174,7 @@ impl App {
                         ui.vertical(|ui| {
                         ui.set_width(620.0);
                         if si == reference {
-                            let r = ui.ctx().data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::new("manual_reference"), crate::docs::device_reference).clone());
+                            let r = reference_text(ui.ctx());
                             crate::docs::show_markdown(ui, &r);
                         } else {
                             let c = &chapters[si];

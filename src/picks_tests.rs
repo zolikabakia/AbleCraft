@@ -6,7 +6,7 @@ use crate::model::{AutoLane, AutoPoint, AutoTarget, Chain};
 use crate::testui::Harness;
 
 /// A command, by name.
-type Way = (&'static str, fn(&mut App));
+pub(super) type Way = (&'static str, fn(&mut App));
 /// Something done to the program, by name.
 pub(super) type Act<'a> = (&'a str, &'a dyn Fn(&mut App));
 

@@ -1360,9 +1360,12 @@ impl Plugin for Granular {
         // where the grains are now, for the display
         self.view.clear();
         let total = frames_src as f32;
+        // (round the region in use, as the sound goes: one past Sample End was shown playing on
+        // through the rest of the file - #1702)
+        let (rs, re) = self.region(frames_src);
         for g in self.grains.iter().filter(|g| g.on).take(VIEW_MAX) {
             let lvl = self.window(g.shape, g.age as f32 / g.len as f32) * self.voices[g.voice].env.v * g.amp;
-            self.view.push(g.pos.rem_euclid(frames_src as f64) as f32 / total);
+            self.view.push((rs + (g.pos - rs).rem_euclid(re - rs)) as f32 / total);
             self.view.push(lvl.clamp(0.0, 1.0));
         }
     }
@@ -1389,6 +1392,29 @@ mod tests {
             let mut io = vec![vec![0.0f32; 512]; 2];
             g.process(&mut io, 512);
             assert!(g.voices.iter().all(|v| !v.held), "no note held after the Stop");
+        }
+    }
+
+    /// The grains shown stay in the region played, going round it as the sound does: long ones in a
+    /// narrow region were shown running on through the file (#1702).
+    #[test]
+    fn the_grains_shown_stay_in_the_region() {
+        for (a, b) in [(10.0, 12.0), (70.0, 60.0)] {
+            let mut g = Granular::player();
+            g.prepare(48_000.0, 512, 2);
+            g.set_sample(Some(tone()));
+            for (id, v) in [("region_start", a), ("region_end", b), ("size", 500.0)] {
+                assert!(g.set_param(id, v), "{id}");
+            }
+            g.note_on(0, 72, 100);
+            let (lo, hi) = (a.min(b) / 100.0 - 1e-4, a.max(b) / 100.0 + 1e-4);
+            let (mut io, mut seen) = (vec![vec![0.0f32; 512]; 2], vec![]);
+            for _ in 0..100 {
+                g.process(&mut io, 512);
+                seen.extend(g.view.chunks(2).map(|v| v[0]));
+            }
+            let (min, max) = (seen.iter().copied().fold(1.0, f32::min), seen.iter().copied().fold(0.0, f32::max));
+            assert!(min >= lo && max <= hi && max - min > (hi - lo) * 0.5, "{a} to {b}: shown from {min} to {max}");
         }
     }
 

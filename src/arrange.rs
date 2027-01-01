@@ -213,6 +213,7 @@ impl App {
     /// `len` beats) are noted - (track, lane, beat, value) - so only they move with it.
     pub(crate) fn record_clip_automation(&mut self, ti: usize, start: f64, len: f64) {
         self.arr_move_auto.clear();
+        self.arr_move_from = (ti, start);
         self.record_more_clip_automation(ti, start, len);
     }
 
@@ -224,14 +225,16 @@ impl App {
     }
 
     /// The dragged clip leaves for another track: the points noted go back to where they were when
-    /// the drag began, and none is followed any more. (They were its first track's: left where the
-    /// clip had taken them on the way, that track's automation was shifted for good - #1551; and
-    /// none of the new track's moves by mistake - #540.)
+    /// the drag began. (They are its first track's: left where the clip had taken them on the way,
+    /// that track's automation was shifted for good - #1551; and none of the new track's moves by
+    /// mistake - #540.) They stay noted, for the clip coming back to that track in the same drag: none
+    /// followed it any more then (#1616).
     fn put_back_clip_automation(&mut self) {
-        for (track, li, beat, value, home) in std::mem::take(&mut self.arr_move_auto) {
-            let Some(lane) = self.song.tracks.get_mut(track).and_then(|t| t.auto.get_mut(li)) else { continue };
-            if let Some(p) = lane.points.iter_mut().find(|p| (p.beat - beat).abs() < 1e-9 && p.value == value) {
-                p.beat = home;
+        for (track, li, beat, value, home) in &mut self.arr_move_auto {
+            let Some(lane) = self.song.tracks.get_mut(*track).and_then(|t| t.auto.get_mut(*li)) else { continue };
+            if let Some(p) = lane.points.iter_mut().find(|p| (p.beat - *beat).abs() < 1e-9 && p.value == *value) {
+                p.beat = *home;
+                *beat = *home;
                 lane.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
             }
         }
@@ -856,6 +859,8 @@ impl App {
                 if eresp.drag_started() {
                     self.arr_sel = None;
                     self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
+                    // (and its track, as a click on it: Paste went to the one picked before - #1725)
+                    self.sel.set_track(tr);
                     if self.song.tracks[ti].frozen.is_none() {
                         self.drag = Some(Drag::ArrResize { track: ti, idx: ci, clip: self.song.tracks[ti].arrangement[ci].clip.id });
                     }
@@ -904,6 +909,7 @@ impl App {
                         if hresp.drag_started() {
                             self.arr_sel = None;
                             self.sel.set_clip(Some(ClipSel::Arr(ti, ci)));
+                            self.sel.set_track(tr);
                             self.drag = Some(Drag::Fade { track: ti, idx: ci, out, press: Some(hresp.interact_pointer_pos().map_or(hx, |p| p.x)), clip: self.song.tracks[ti].arrangement[ci].clip.id });
                         }
                         self.hint(&hresp, if out { "Fade Out" } else { "Fade In" }, "Drag sideways to set how long the clip fades in or out. Create Fades in the clip's menu adds short fades at both ends.");
@@ -1057,6 +1063,9 @@ impl App {
                             self.drag = Some(Drag::ArrMove { track: dst, idx: ni, grab, copy, clip: self.song.tracks[dst].arrangement[ni].clip.id });
                             self.sel.set_clip(Some(ClipSel::Arr(dst, ni)));
                             self.sel.set_track(TrackRef::Track(dst));
+                            if dst == self.arr_move_from.0 && !self.lock_envelopes && !copy {
+                                self.move_clip_automation(dst, ns - self.arr_move_from.1);
+                            }
                             self.changed();
                         } else if (self.song.tracks[track].arrangement[idx].start - ns).abs() > 1e-9 {
                             let (old, len) = (self.song.tracks[track].arrangement[idx].start, self.song.tracks[track].arrangement[idx].len);
@@ -1267,7 +1276,8 @@ impl App {
                     if self.arr_sel.is_some_and(|(a, b, _, _)| (b - a).abs() < 1e-9) {
                         self.arr_sel = None;
                     } else if let Some((a, _, _, _)) = self.arr_sel {
-                        self.set_position(a);
+                        // (the song, playing elsewhere, jumped to the selection - #1614)
+                        self.move_insert_marker(a);
                     }
                     self.drag = None;
                 }
@@ -1570,7 +1580,7 @@ impl App {
             .enumerate()
             {
                 let br = Rect::from_center_size(pos2(fr.right() + 30.0 + k as f32 * 21.0, cy), vec2(18.0, 15.0));
-                let bresp = crate::craftpress::press_sense(ui, Id::new(("arr_hw", k)), br, "Track Header Width", Sense::CLICK);
+                let bresp = crate::craftpress::press_sense(ui, Id::new(("arr_hw", k)), br, title, Sense::CLICK);
                 painter.rect_filled(br, crate::theme::rr(2.0), crate::theme::g(if bresp.hovered() { 60 } else { 40 }));
                 painter.text(br.center(), Align2::CENTER_CENTER, lab, small(), TEXT());
                 self.hint(&bresp, title, text);
@@ -1671,7 +1681,7 @@ impl App {
             }
             let label = format!("{}/{}", c.num, c.den);
             let tr = Rect::from_min_size(pos2(x + 1.0, loc_r.top() + 1.0), vec2(label.len() as f32 * 6.5 + 8.0, loc_r.height() - 2.0));
-            let sresp = crate::craftpress::press_sense(ui, Id::new(("sigchg", si)), tr.intersect(loc_r), "Time Signature", Sense::CLICK);
+            let sresp = crate::craftpress::press_sense(ui, Id::new(("sigchg", si)), tr.intersect(loc_r), &format!("Time Signature {label}"), Sense::CLICK);
             tri_hot |= sresp.hovered();
             rp.rect_filled(tr, crate::theme::rr(2.0), crate::theme::g(if sresp.hovered() { 80 } else { 62 }));
             rp.text(tr.center(), Align2::CENTER_CENTER, &label, tiny(), TEXT());
@@ -1770,7 +1780,7 @@ impl App {
             {
                 let c = pos2(head_l + 16.0 + k as f32 * 20.0, row2);
                 let br = Rect::from_center_size(c, vec2(17.0, 17.0));
-                let bresp = crate::craftpress::press_sense(ui, Id::new(("loc_jump", k)), br, "Locator", Sense::CLICK);
+                let bresp = crate::craftpress::press_sense(ui, Id::new(("loc_jump", k)), br, title, Sense::CLICK);
                 painter.circle_filled(c, 8.0, crate::theme::g(if bresp.hovered() { 80 } else { 62 }));
                 crate::icons::draw(&painter, Rect::from_center_size(c, vec2(11.0, 11.0)), icon, TEXT());
                 if bresp.clicked() {
@@ -2307,7 +2317,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         hclip: Rect,
     ) {
         // copy everything the lane needs out of the song in one short-lived borrow
-        let (uid, col, sends_n, target, lane_idx, points, ghost_v, name, choices) = {
+        let (uid, col, n_mix, target, lane_idx, points, ghost_v, name, choices) = {
             let Some(t) = self.song.track(tr) else { return };
             let target = self
                 .auto_sel
@@ -2327,6 +2337,8 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             for i in 0..t.sends.len() {
                 choices.push((AutoTarget::Send(i), format!("Send {}", crate::model::return_letter(i))));
             }
+            // (Main's tempo counts too: its Pan stood under Devices - #1722)
+            let n_mix = choices.len();
             // every device's controls, those inside racks too (named by their rack)
             for d in &t.devices {
                 d.each_named("", &mut |d, name| device_auto_choices(&mut choices, d, name));
@@ -2334,7 +2346,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             (
                 t.uid,
                 rgb(t.color),
-                t.sends.len(),
+                n_mix,
                 target,
                 lane_idx,
                 points,
@@ -2358,7 +2370,6 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             hp.rect_stroke(chooser, crate::theme::rr(2.0), Stroke::new(1.0, LINE()), StrokeKind::Inside);
             hp.with_clip_rect(chooser).text(pos2(chooser.left() + 5.0, chooser.center().y), Align2::LEFT_CENTER, &name, tiny(), TEXT());
             arrow_right(hp, pos2(chooser.right() - 7.0, chooser.center().y), DIM());
-            let n_mix = 2 + sends_n;
             let mut chosen: Option<AutoTarget> = None;
             egui::Popup::menu(&cres).style(crate::menus::themed_popup).show(|ui| {
                 ui.label(egui::RichText::new("Mixer").strong().color(ACCENT()));
@@ -2636,11 +2647,12 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
         let row_y = |k: usize| top + 2.0 + k as f32 * ROW;
         let fits = |k: usize| row_y(k) + 17.0 <= r.bottom() - 1.0;
         let is_main = t.kind == TrackKind::Master;
-        let fill = if picked { Color32::from_rgb(176, 221, 235) } else { rgb(t.color) };
+        // (the theme's selection colour, as in the Session View - #1724)
+        let fill = if picked { arr_sel_col() } else { rgb(t.color) };
         p.rect_filled(plate, 0.0, fill);
         let ink = crate::theme::on_fill(fill);
         // the whole header selects the track and opens its menu; the buttons sit on top
-        let resp = crate::craftpress::press_sense(ui, Id::new(("arrhead", t.uid)), vis, "Track Header", Sense::CLICK);
+        let resp = crate::craftpress::press_sense(ui, Id::new(("arrhead", t.uid)), vis, &format!("Track Header: {}", t.name), Sense::CLICK);
         if resp.clicked() {
             let mods = ui.input(|i| i.modifiers);
             self.pick_track_header(tr, mods);
@@ -4185,6 +4197,51 @@ mod menu_delete_tests {
         assert_eq!((app.song.tracks[a].arrangement.len(), app.song.tracks[b].arrangement.len()), (0, 1), "it is on the other track");
         assert_eq!(app.song.tracks[a].auto[0].points, own, "the first track's automation");
         assert_eq!(app.song.tracks[b].auto[0].points, own, "and the other's");
+    }
+
+    /// A clip dragged over a neighbouring track and back to its own takes its automation along to where
+    /// it is let go, as without the detour; with Lock Envelopes on the automation stays (#1616).
+    #[test]
+    fn a_clip_back_from_another_track_takes_its_automation() {
+        for (lock, detours) in [(false, 1), (false, 2), (true, 1)] {
+            let (mut app, mut h) = arrange();
+            app.lock_envelopes = lock;
+            let (a, b) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Midi, 1));
+            for t in [a, b] {
+                let points = [(0.0, 0.2), (4.0, 0.5), (6.0, 0.7), (20.0, 0.2)].map(|p| crate::model::AutoPoint { beat: p.0, value: p.1, curve: 0.0 }).into();
+                app.song.tracks[t].auto = vec![crate::model::AutoLane { target: AutoTarget::Volume, points, unlinked: 0.0 }];
+            }
+            app.song.tracks[a].arrangement.push(ArrClip::new(4.0, 4.0, Clip::midi("c", [0, 0, 0], 4.0)));
+            (app.arr_snap, app.arr_fixed, app.arr_zoom) = (true, Some(1.0), 40.0);
+            app.finish_edit();
+            for _ in 0..2 {
+                h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+            }
+            let (ya, yb) = (lane_of(&app, a).top() + 8.0, lane_of(&app, b).top() + 8.0);
+            let x = x_of(&app, lane_of(&app, a), 5.0);
+            let mut step = |app: &mut App, ev: Vec<egui::Event>| {
+                h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+            };
+            let at = |beats: f32, y: f32| egui::pos2(x + 40.0 * beats, y);
+            step(&mut app, vec![egui::Event::PointerMoved(at(0.0, ya))]);
+            step(&mut app, vec![crate::testui::button(at(0.0, ya), true)]);
+            for k in 1..=4 {
+                step(&mut app, vec![egui::Event::PointerMoved(at(k as f32 * 0.5, ya))]);
+            }
+            for k in 0..detours {
+                step(&mut app, vec![egui::Event::PointerMoved(at(3.0 + k as f32, yb))]);
+                assert_eq!(app.song.tracks[b].arrangement.len(), 1, "on the other track");
+                step(&mut app, vec![egui::Event::PointerMoved(at(5.0 + k as f32, ya))]);
+                step(&mut app, vec![]);
+            }
+            step(&mut app, vec![egui::Event::PointerMoved(at(8.0, ya))]);
+            step(&mut app, vec![crate::testui::button(at(8.0, ya), false)]);
+            step(&mut app, vec![]);
+            let beats = |app: &App, t: usize| app.song.tracks[t].auto[0].points.iter().map(|p| p.beat).collect::<Vec<_>>();
+            assert_eq!(app.song.tracks[a].arrangement[0].start, 12.0);
+            assert_eq!(beats(&app, a), if lock { [0.0, 4.0, 6.0, 20.0] } else { [0.0, 12.0, 14.0, 20.0] }, "locked {lock}, {detours} detours");
+            assert_eq!(beats(&app, b), [0.0, 4.0, 6.0, 20.0], "the other track's stays");
+        }
     }
 
     /// A quick flick - the pointer far off by the time the drag is known - takes what was pressed: a

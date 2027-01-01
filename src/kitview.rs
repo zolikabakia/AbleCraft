@@ -55,6 +55,11 @@ fn pad_name(d: &Device, i: usize) -> Option<String> {
     d.pads.get(i).and_then(|p| p.as_ref()).map(|a| std::path::Path::new(&a.path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())
 }
 
+/// What a pad is called aloud: its sound, or that it is empty, and the key it answers to (#1646).
+fn pad_says(d: &Device, i: usize) -> String {
+    format!("{} ({})", pad_name(d, i).unwrap_or_else(|| "Empty Pad".into()), note_name(crate::fx::KIT_BASE_NOTE + i as u8))
+}
+
 fn mix_of(d: &Device, i: usize) -> PadMix {
     d.pad_mix.get(i).copied().unwrap_or_default()
 }
@@ -104,7 +109,7 @@ impl App {
         ];
         for (k, (icon, on, name, help)) in buttons.iter().enumerate() {
             let br = Rect::from_center_size(pos2(x0 + BTN_W * 0.5, body.top() + 14.0 + k as f32 * 22.0), vec2(17.0, 17.0));
-            let resp = crate::craftpress::press_sense(ui, Id::new(("kitbtn", d.uid, k)), br, "Kit", Sense::CLICK);
+            let resp = crate::craftpress::press_sense(ui, Id::new(("kitbtn", d.uid, k)), br, name, Sense::CLICK);
             p.circle_filled(br.center(), 8.5, if *on { ACCENT() } else if resp.hovered() { crate::theme::g(90) } else { crate::theme::g(66) });
             p.text(br.center(), Align2::CENTER_CENTER, *icon, FontId::proportional(11.0), if *on { crate::theme::on_fill(ACCENT()) } else { TEXT() });
             if resp.clicked() {
@@ -153,32 +158,14 @@ impl App {
         let drop_item = egui::DragAndDrop::payload::<BrowserItem>(ui.ctx()).map(|a| (*a).clone());
         let released = ui.input(|i| i.pointer.any_released());
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        // scrolling over the pads moves the shown bank a row (4 pads) a notch: counted from the
-        // wheel's own events (a line is a notch, 40 points of a touchpad one), the rest carried to
-        // the next. The smoothed scroll spreads a notch over several frames, under the threshold
-        // it was held to in each - only a fast spin moved it, by several rows (#929).
+        // scrolling over the pads moves the shown bank a row (4 pads) a notch
         let grid_r = Rect::from_min_size(pos2(gx, body.top()), vec2(4.0 * PAD_W, body.height()));
-        if ui.rect_contains_pointer(grid_r) {
-            let notches: f32 = ui.input(|i| {
-                i.events.iter().map(|e| match e {
-                    egui::Event::MouseWheel { unit, delta, .. } => match unit {
-                        egui::MouseWheelUnit::Point => delta.y / 40.0,
-                        egui::MouseWheelUnit::Line => delta.y,
-                        egui::MouseWheelUnit::Page => delta.y * 4.0,
-                    },
-                    _ => 0.0,
-                }).sum()
-            });
-            let acc_id = Id::new(("kit_wheel", d.uid));
-            let acc = ui.ctx().data(|m| m.get_temp::<f32>(acc_id)).unwrap_or(0.0) + notches;
-            let steps = acc.trunc();
-            ui.ctx().data_mut(|m| m.insert_temp(acc_id, acc - steps));
-            if steps != 0.0 {
-                let v = (view as i32 + 4 * steps as i32).clamp(0, crate::fx::KIT_PADS as i32 - 16) as u8;
-                if v != nd.pad_view {
-                    nd.pad_view = v;
-                    self.show_in_device(d.uid, |x| x.pad_view = v);
-                }
+        let steps = crate::widgets::wheel_notches(ui, Id::new(("kit_wheel", d.uid)), grid_r);
+        if steps != 0 {
+            let v = (view as i32 + 4 * steps).clamp(0, crate::fx::KIT_PADS as i32 - 16) as u8;
+            if v != nd.pad_view {
+                nd.pad_view = v;
+                self.show_in_device(d.uid, |x| x.pad_view = v);
             }
         }
         for k in 0..16usize {
@@ -191,7 +178,7 @@ impl App {
             let mix = mix_of(d, i);
             let sel = d.sel_pad == i;
             let note = crate::fx::KIT_BASE_NOTE + i as u8;
-            let nresp = crate::craftpress::press_sense(ui, Id::new(("kitpad", d.uid, i)), name_r, "Pad", Sense::CLICK);
+            let nresp = crate::craftpress::press_sense(ui, Id::new(("kitpad", d.uid, i)), name_r, &pad_says(d, i), Sense::CLICK);
             let fill = if nresp.is_pointer_button_down_on() {
                 ACCENT()
             } else if sel {
@@ -244,7 +231,7 @@ impl App {
             let bw = strip.width() / 3.0;
             for k in 0..3 {
                 let br = Rect::from_min_size(pos2(strip.left() + k as f32 * bw, strip.top()), vec2(bw, strip.height()));
-                let resp = crate::craftpress::press_sense(ui, Id::new(("kitpadbtn", d.uid, i, k)), br, "Pad Button", Sense::CLICK);
+                let resp = crate::craftpress::press_sense(ui, Id::new(("kitpadbtn", d.uid, i, k)), br, &format!("{} {}", ["Mute", "Preview", "Solo"][k], pad_says(d, i)), Sense::CLICK);
                 let lit = match k {
                     0 => mix.mute,
                     2 => mix.solo,
@@ -318,14 +305,11 @@ impl App {
             let (mut first, last_sel): (usize, usize) = ui.ctx().data(|m| m.get_temp(scroll_id)).unwrap_or((0, usize::MAX));
             if more > 0 {
                 let list_r = Rect::from_min_max(pos2(cr.left(), y), pos2(cr.right(), list_bottom));
-                let wheel: f32 = ui.input(|i| i.raw.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
-                if wheel != 0.0 && ui.rect_contains_pointer(list_r) {
-                    first = if wheel < 0.0 { first + 1 } else { first.saturating_sub(1) };
-                }
+                first = first.saturating_add_signed(-crate::widgets::wheel_notches(ui, scroll_id.with("wheel"), list_r) as isize);
                 for (k, (glyph, down)) in [("\u{25B2}", false), ("\u{25BC}", true)].into_iter().enumerate() {
                     let ar = Rect::from_min_size(pos2(cr.right() - 38.0 + k as f32 * 18.0, cr.top() + 2.0), vec2(16.0, 14.0));
                     let can = if down { first < more } else { first > 0 };
-                    let resp = crate::craftpress::press_sense(ui, Id::new(("kitchain_page", d.uid, k)), ar, "Chain Page", Sense::CLICK);
+                    let resp = crate::craftpress::press_sense(ui, Id::new(("kitchain_page", d.uid, k)), ar, if down { "Chains Down" } else { "Chains Up" }, Sense::CLICK);
                     p.rect_filled(ar, crate::theme::rr(1.0), if resp.hovered() && can { crate::theme::g(70) } else { crate::theme::g(50) });
                     p.text(ar.center(), Align2::CENTER_CENTER, glyph, tiny(), if can { TEXT() } else { DIM() });
                     if resp.clicked() && can {
@@ -355,7 +339,7 @@ impl App {
                 let mut cx = rr.left() + 3.0;
                 // name: the pad's colour band, lit when selected
                 let nr = Rect::from_min_size(pos2(cx - 2.0, rr.top()), vec2(106.0, rr.height()));
-                let nresp = crate::craftpress::press_sense(ui, Id::new(("kitchain", d.uid, i)), nr, "Chain", Sense::CLICK);
+                let nresp = crate::craftpress::press_sense(ui, Id::new(("kitchain", d.uid, i)), nr, &pad_says(d, i), Sense::CLICK);
                 let band = if sel { PAD_SEL() } else { CHAIN_BAND() };
                 p.rect_filled(nr, crate::theme::rr(1.0), band);
                 p.with_clip_rect(nr.shrink(1.0)).text(pos2(nr.left() + 4.0, nr.center().y), Align2::LEFT_CENTER, pad_name(d, i).unwrap_or_default(), tiny(), crate::theme::on_fill(band));
@@ -415,7 +399,7 @@ impl App {
                 // mute and solo
                 for k in 0..2 {
                     let br = Rect::from_min_size(pos2(cx, rr.top()), vec2(20.0, rr.height()));
-                    let resp = crate::craftpress::press_sense(ui, Id::new(("kitms", d.uid, i, k)), br, "Pad Mute or Solo", Sense::CLICK);
+                    let resp = crate::craftpress::press_sense(ui, Id::new(("kitms", d.uid, i, k)), br, &format!("{} {}", ["Mute", "Solo"][k], pad_says(d, i)), Sense::CLICK);
                     let on = if k == 0 { !mix.mute } else { mix.solo };
                     let bf = if on { if k == 0 { ACCENT() } else { SOLO() } } else { crate::theme::g(50) };
                     p.rect_filled(br, crate::theme::rr(1.0), bf);
@@ -456,7 +440,7 @@ impl App {
                     p.rect_filled(chip, crate::theme::rr(2.0), if editing { crate::theme::g(76) } else { crate::theme::g(56) });
                     let dot = pos2(chip.left() + 7.0, chip.center().y);
                     p.circle_filled(dot, 3.5, if dv.on { ACCENT() } else { crate::theme::g(90) });
-                    let onr = crate::craftpress::press_sense(ui, Id::new(("kitret_on", d.uid, k, j)), Rect::from_center_size(dot, vec2(12.0, 14.0)), "Return On", Sense::CLICK);
+                    let onr = crate::craftpress::press_sense(ui, Id::new(("kitret_on", d.uid, k, j)), Rect::from_center_size(dot, vec2(12.0, 14.0)), &format!("{name} On"), Sense::CLICK);
                     // (by the effect's id: the edited kit's chains may have moved this pass -
                     // #626, as #530 for the pads)
                     if onr.clicked()
@@ -465,7 +449,7 @@ impl App {
                             *changed = true;
                         }
                     p.with_clip_rect(chip.shrink(1.0)).text(pos2(chip.left() + 13.0, chip.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
-                    let r = crate::craftpress::press_sense(ui, Id::new(("kitret", d.uid, k, j)), Rect::from_min_max(pos2(chip.left() + 12.0, chip.top()), chip.max), "Return", Sense::CLICK);
+                    let r = crate::craftpress::press_sense(ui, Id::new(("kitret", d.uid, k, j)), Rect::from_min_max(pos2(chip.left() + 12.0, chip.top()), chip.max), &name, Sense::CLICK);
                     if r.clicked() {
                         self.kit_fx_edit = if editing { None } else { Some((d.uid, dv.uid)) };
                     }
@@ -575,14 +559,14 @@ impl App {
                     p.rect_filled(cr, crate::theme::rr(2.0), if editing { crate::theme::g(76) } else { crate::theme::g(56) });
                     let dot = pos2(cr.left() + 7.0, cr.center().y);
                     p.circle_filled(dot, 3.5, if dv.on { ACCENT() } else { crate::theme::g(90) });
-                    let onr = crate::craftpress::press_sense(ui, Id::new(("kitfx_on", d.uid, i, k)), Rect::from_center_size(dot, vec2(12.0, 14.0)), "Effect On", Sense::CLICK);
+                    let onr = crate::craftpress::press_sense(ui, Id::new(("kitfx_on", d.uid, i, k)), Rect::from_center_size(dot, vec2(12.0, 14.0)), &format!("{name} On"), Sense::CLICK);
                     if onr.clicked()
                         && let Some(x) = nd.chains.iter_mut().flat_map(|c| c.devices.iter_mut()).find(|x| x.uid == dv.uid) {
                             x.on = !dv.on;
                             *changed = true;
                         }
                     p.with_clip_rect(cr.shrink(1.0)).text(pos2(cr.left() + 13.0, cr.center().y), Align2::LEFT_CENTER, &name, tiny(), if dv.on { TEXT() } else { DIM() });
-                    let r = crate::craftpress::press_sense(ui, Id::new(("kitfx", d.uid, i, k)), Rect::from_min_max(pos2(cr.left() + 12.0, cr.top()), cr.max), "Effect", Sense::CLICK);
+                    let r = crate::craftpress::press_sense(ui, Id::new(("kitfx", d.uid, i, k)), Rect::from_min_max(pos2(cr.left() + 12.0, cr.top()), cr.max), &name, Sense::CLICK);
                     if r.clicked() {
                         self.kit_fx_edit = if editing { None } else { Some((d.uid, dv.uid)) };
                     }
@@ -670,9 +654,10 @@ impl App {
                 },
             }
             // (the pad's own setting - what the knob writes - not where a macro has moved it,
-            // and the chain list's range, so a quiet pad doesn't jump up when nudged)
+            // and the chain list's range, so a quiet pad doesn't jump up when nudged - nor one
+            // tuned as far as a pad can be - #1625)
             let mix = mix_of(d, i);
-            let knobs: [(&str, f32, f32, f32, bool); 3] = [("Volume", mix.vol, -70.0, 12.0, false), ("Pan", mix.pan, -1.0, 1.0, true), ("Transpose", mix.tune, -24.0, 24.0, true)];
+            let knobs: [(&str, f32, f32, f32, bool); 3] = [("Volume", mix.vol, -70.0, 12.0, false), ("Pan", mix.pan, -1.0, 1.0, true), ("Transpose", mix.tune, -48.0, 48.0, true)];
             let ky = wr.bottom() + 6.0;
             for (k, (lab, v, lo, hi, bip)) in knobs.iter().enumerate() {
                 let cell = Rect::from_min_size(pos2(pr.left() + 6.0 + k as f32 * 70.0, ky), vec2(64.0, pr.bottom() - ky - 2.0));

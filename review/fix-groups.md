@@ -123,7 +123,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1587 (Medium - fixed, not yet verified): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
 - #1685 (Low - fixed, not yet verified): Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good
-- #1714 (Low): A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does
+- #1714 (Low - fixed, not yet verified): A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does
 
 ## 89. Release publishing (4 Low)
 
@@ -177,9 +177,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1578 (Low - fixed, not yet verified): Automation recorded by moving a control while the song plays is written at the transport's place, not where it is heard: with Delay Compensation's wait it lies that much late, as takes did before #1506/#1572 (older than this cycle; seen by reading only)
-- #1613 (Medium): Recordings that could not be written to disk in one Set stay pending after another Set is opened
-- #1618 (Medium): Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot"
-- #1713 (Low): Capture MIDI loses a note when the same pitch is held on two channels or two keyboards
+- #1613 (Medium - fixed, not yet verified): Recordings that could not be written to disk in one Set stay pending after another Set is opened
+- #1618 (Medium - fixed, not yet verified): Recording audio into a Session slot from a stopped transport can be cancelled at once, while the status says "Recording into the slot"
+- #1713 (Low - fixed, not yet verified): Capture MIDI loses a note when the same pitch is held on two channels or two keyboards
 
 ## 68. Notes and controllers in the engine (1 High, 2 Medium, 1 Low)
 
@@ -249,10 +249,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1592 (Medium - fixed, not yet verified): Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so
 - #1593 (Medium - fixed, not yet verified): Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings
 - #1600 (Medium - fixed, not yet verified): Saving a device preset or an extracted groove fails when the device or clip has a very long name
-- #1632 (Low): Cycle Blend doesn't say when a source's sample file is missing
-- #1639 (Low): Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so
-- #1641 (Low): Locate Missing Samples reports success when nothing was missing
-- #1642 (Low): Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`)
+- #1632 (Low - fixed, not yet verified): Cycle Blend doesn't say when a source's sample file is missing
+- #1639 (Low - fixed, not yet verified): Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so
+- #1641 (Low - fixed, not yet verified): Locate Missing Samples reports success when nothing was missing
+- #1642 (Low - fixed, not yet verified): Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`)
 - #1682 (Low - fixed, not yet verified): Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing
 - #1683 (Low - fixed, not yet verified): Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo
 - #1692 (Low - fixed, not yet verified): A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4
@@ -278,7 +278,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1599 (Medium - fixed, not yet verified): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
 - #1609 (Medium - fixed, not yet verified): Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch
 - #1610 (Medium - fixed, not yet verified): Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note
-- #1630 (Low): Slicing a long sample merges everything after the 92nd slice into one, without saying so
+- #1630 (Low - fixed, not yet verified): Slicing a long sample merges everything after the 92nd slice into one, without saying so
 - #1710 (Low - fixed, not yet verified): Consolidating audio drops the clip's own time signature, while consolidating MIDI keeps it
 
 ## 82. Voices, tails and state in devices (1 Medium, 4 Low)
@@ -305,14 +305,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1603 (Medium - fixed, not yet verified): Span's Legato cuts a sounding note short at a switched-off note
-- #1617 (Medium): Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does
-- #1634 (Low): Fit to Scale can leave two identical notes on top of each other
-- #1638 (Low): Dragging a short looped clip's End down can make it longer
+- #1617 (Medium - fixed, not yet verified): Clicking a key beside the note editor does not select the notes of that pitch; only a drag or a long press does
+- #1634 (Low - fixed, not yet verified): Fit to Scale can leave two identical notes on top of each other
+- #1638 (Low - fixed, not yet verified): Dragging a short looped clip's End down can make it longer
 - #1695 (Low - fixed, not yet verified): Legato on part of a melody runs the last selected note over the notes after it
 - #1699 (Low - fixed, not yet verified): Strum leaves a hole where a chord has a switched-off note
 - #1708 (Low - fixed, not yet verified): Glue throws away the expression of the notes it joins on
-- #1718 (Low): A right-click in the velocity or chance lane changes the notes under it
-- #1719 (Low): Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it
+- #1718 (Low - fixed, not yet verified): A right-click in the velocity or chance lane changes the notes under it
+- #1719 (Low - fixed, not yet verified): Painting across an existing note in Draw Mode puts a second note of the same pitch on top of it
 
 ## 97. Effects: held sound, tails and stereo (2 Medium, 3 Low)
 
@@ -328,72 +328,72 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
-- #1611 (Medium): Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen
-- #1612 (Medium): Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation
-- #1614 (Medium): Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection
-- #1619 (Medium): After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device
-- #1622 (Medium): Edit > Duplicate is greyed out for things the command can duplicate
-- #1644 (Low): On macOS the system menu bar never greys or ticks anything
-- #1650 (Low): The shortcuts shown for the three clip editors don't do what their menu entries do
-- #1717 (Low): Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place
-- #1720 (Low): Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked
-- #1725 (Low): After dragging a clip's edge, Paste can go to a different track from the clip just worked on
+- #1611 (Medium - fixed, not yet verified): Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen
+- #1612 (Medium - fixed, not yet verified): Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation
+- #1614 (Medium - fixed, not yet verified): Dragging a time selection in the Arrangement while the song plays makes playback jump to the start of the selection
+- #1619 (Medium - fixed, not yet verified): After picking a device with Left or Right in the Device View, Delete, Copy, Cut and Duplicate can act on the selected clip and not on the highlighted device
+- #1622 (Medium - fixed, not yet verified): Edit > Duplicate is greyed out for things the command can duplicate
+- #1644 (Low - fixed, not yet verified): On macOS the system menu bar never greys or ticks anything
+- #1650 (Low - fixed, not yet verified): The shortcuts shown for the three clip editors don't do what their menu entries do
+- #1717 (Low - fixed, not yet verified): Hot-Swap stops working when tracks are moved, added or deleted while it is on, and the next device goes to the wrong place
+- #1720 (Low - fixed, not yet verified): Insert Scene from the keyboard or the Create menu puts the new scene at the end although a scene is picked
+- #1725 (Low - fixed, not yet verified): After dragging a clip's edge, Paste can go to a different track from the clip just worked on
 
 ## 83. Song model checks and references (2 Medium, 2 Low)
 
 **Shared fix:** Range-check what files hold; scale every beat a clip stores.
 
-- #1615 (Medium): Group on a device silently stops the modulation on it
-- #1621 (Medium): Extract Chain silently loses the automation and macro control of the chain's devices
+- #1615 (Medium - fixed, not yet verified): Group on a device silently stops the modulation on it
+- #1621 (Medium - fixed, not yet verified): Extract Chain silently loses the automation and macro control of the chain's devices
 - #1711 (Low - fixed, not yet verified): After a take lane is deleted, the next one can get a name that another lane on the track already has
-- #1721 (Low): A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more
+- #1721 (Low - fixed, not yet verified): A MIDI effect that was grouped into a rack can't be moved left past another MIDI effect any more
 
 ## 92. Clips and views drawn (3 Medium, 6 Low)
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
-- #1616 (Medium): A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off
-- #1626 (Medium): The status bar's Clip Overview shows the wrong part of the sound for an audio clip that uses only part of its file
-- #1627 (Medium): The Auto Pan's display draws the wrong wave for five of its seven Waveform choices
-- #1628 (Low): The Clip Overview cuts off a clip that plays past its loop length
-- #1631 (Low): Dragging the S or E flag makes the region jump when Sample Start is above Sample End
-- #1648 (Low): The dynamics display draws a curve the device doesn't follow in two cases
-- #1649 (Low): The Tempo Echo's display puts Ping Pong repeats at the wrong times when the two sides differ
-- #1702 (Low): The grain instruments can show grains playing outside the chosen part of the sample
-- #1722 (Low): On the Main track's automation lane the chooser lists Pan under "Devices"
+- #1616 (Medium - fixed, not yet verified): A clip dragged over a neighbouring track and back to its own leaves its automation behind, although Lock Envelopes is off
+- #1626 (Medium - fixed, not yet verified): The status bar's Clip Overview shows the wrong part of the sound for an audio clip that uses only part of its file
+- #1627 (Medium - fixed, not yet verified): The Auto Pan's display draws the wrong wave for five of its seven Waveform choices
+- #1628 (Low - fixed, not yet verified): The Clip Overview cuts off a clip that plays past its loop length
+- #1631 (Low - fixed, not yet verified): Dragging the S or E flag makes the region jump when Sample Start is above Sample End
+- #1648 (Low - fixed, not yet verified): The dynamics display draws a curve the device doesn't follow in two cases
+- #1649 (Low - fixed, not yet verified): The Tempo Echo's display puts Ping Pong repeats at the wrong times when the two sides differ
+- #1702 (Low - fixed, not yet verified): The grain instruments can show grains playing outside the chosen part of the sample
+- #1722 (Low - fixed, not yet verified): On the Main track's automation lane the chooser lists Pan under "Devices"
 
 ## 100. Panels: readable, scrolling and only edits count (2 Medium, 8 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
-- #1620 (Medium): The picked choice of a segmented control becomes unreadable while the pointer is on it
-- #1625 (Medium): Nudging a drum pad's Transpose can jump it by up to two octaves
-- #1643 (Low): The recovery question reads wrongly for one minute, hour or day
-- #1645 (Low): Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end
-- #1646 (Low): Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad"
-- #1647 (Low): Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View
+- #1620 (Medium - fixed, not yet verified): The picked choice of a segmented control becomes unreadable while the pointer is on it
+- #1625 (Medium - fixed, not yet verified): Nudging a drum pad's Transpose can jump it by up to two octaves
+- #1643 (Low - fixed, not yet verified): The recovery question reads wrongly for one minute, hour or day
+- #1645 (Low - fixed, not yet verified): Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end
+- #1646 (Low - fixed, not yet verified): Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad"
+- #1647 (Low - fixed, not yet verified): Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View
 - #1659 (Low - fixed, not yet verified): Table headings in the PDF manual wrap onto a second line although the page has room
-- #1693 (Low): In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling
-- #1723 (Low): Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names
-- #1724 (Low): A picked track's name plate in the Arrangement stays light blue in every theme
+- #1693 (Low - fixed, not yet verified): In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling
+- #1723 (Low - fixed, not yet verified): Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names
+- #1724 (Low - fixed, not yet verified): A picked track's name plate in the Arrangement stays light blue in every theme
 
 ## 93. Panels: everything can be reached (2 Medium, 3 Low)
 
 **Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
 
-- #1623 (Medium): Places at the bottom of the browser's sidebar can't be reached when they don't fit
-- #1624 (Medium): Added folders don't show up under Samples, though the Sound Libraries window says they do
-- #1629 (Low): Hiding a filter group from the browser's menu leaves its picked tags active in the count
-- #1633 (Low): The manual's search never looks in the Device Reference
-- #1640 (Low): The MIDI Mappings window asks for a restart that isn't needed
+- #1623 (Medium - fixed, not yet verified): Places at the bottom of the browser's sidebar can't be reached when they don't fit
+- #1624 (Medium - fixed, not yet verified): Added folders don't show up under Samples, though the Sound Libraries window says they do
+- #1629 (Low - fixed, not yet verified): Hiding a filter group from the browser's menu leaves its picked tags active in the count
+- #1633 (Low - fixed, not yet verified): The manual's search never looks in the Device Reference
+- #1640 (Low - fixed, not yet verified): The MIDI Mappings window asks for a restart that isn't needed
 
 ## 86. Script editor (3 Low)
 
 **Shared fix:** The editor keeps the text safe and shows what matters.
 
-- #1635 (Low): Running a saved script from the list can do nothing without a word
-- #1636 (Low): A newly opened script shows the previous script's result
-- #1637 (Low): The question before replacing a saved script can name a script that doesn't exist
+- #1635 (Low - fixed, not yet verified): Running a saved script from the list can do nothing without a word
+- #1636 (Low - fixed, not yet verified): A newly opened script shows the previous script's result
+- #1637 (Low - fixed, not yet verified): The question before replacing a saved script can name a script that doesn't exist
 
 ## 90. Copies and stranded comments (10 Low)
 

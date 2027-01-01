@@ -1,0 +1,762 @@
+//! Tests of the panels: the Clip Overview, the clip panel's fields, the note editor's Draw Mode and
+//! lanes, the browser's filters, the sampler and grain displays, the manual, Settings and what the
+//! controls are called.
+
+use super::picks_tests::{app, note, run};
+use super::*;
+use crate::testui::{Harness, button, shown_devices};
+use egui::{Event, Id, pos2, vec2};
+
+/// The wheel turned by `points` in one event, as a touchpad gives it.
+fn wheel(points: f32) -> Event {
+    Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, points), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }
+}
+
+/// The note editor on `c`, the first track's first slot, at a sixteenth's grid.
+fn editor(c: Clip) -> (App, Harness) {
+    let mut app = app();
+    app.song.tracks[0].slots[0] = Some(c);
+    app.changed();
+    app.finish_edit();
+    app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+    app.sel.set_editor(Some(ClipSel::Slot(0, 0)));
+    (app.detail, app.show_detail, app.pr_grid) = (DetailMode::Clip, true, 0.25);
+    let mut h = Harness::new(1400.0, 1400.0);
+    edit(&mut app, &mut h, vec![]);
+    edit(&mut app, &mut h, vec![]);
+    (app, h)
+}
+
+fn edit(app: &mut App, h: &mut Harness, events: Vec<Event>) {
+    h.frame(events, &mut |ui: &mut egui::Ui| {
+        app.detail_view(ui);
+        app.run_later();
+    });
+}
+
+fn slot(app: &App) -> &Clip {
+    app.song.tracks[0].slots[0].as_ref().expect("the clip")
+}
+
+/// A clip that plays once past its loop's length is shown whole in the Clip Overview, and its playhead
+/// stands at the same place as its notes (#1628).
+#[test]
+fn the_overview_reaches_a_clips_own_end() {
+    let mut app = app();
+    let mut c = Clip::midi("long", [200, 90, 40], 4.0);
+    (c.looping, c.end_marker) = (false, 16.0);
+    c.notes = vec![note(60, 0.0, 1.0), note(64, 12.0, 1.0)];
+    let id = c.id;
+    app.song.tracks[0].slots[0] = Some(c);
+    app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+    let uid = app.song.tracks[0].uid;
+    app.rv.playing = true;
+    app.rv.clock = 12.0;
+    app.rv.tracks.entry(uid).or_default().playing = Some(crate::engine::PlayState { slot: 0, origin: 0.0, started_at: 0.0, clip: id });
+    let mut h = Harness::new(1600.0, 30.0);
+    let mut view = |ui: &mut egui::Ui| app.status_bar(ui);
+    h.frame(vec![], &mut view);
+    h.frame(vec![], &mut view);
+    let strip = h.rect_of(Id::new("sb_clipview")).expect("the overview").shrink(4.0);
+    let want = strip.left() + strip.width() * 0.75;
+    let inside: Vec<_> = h.lines.iter().map(|l| l.0).filter(|l| strip.expand(4.0).contains(l[0]) && strip.expand(4.0).contains(l[1])).collect();
+    assert!(inside.iter().any(|l| l[0].y == l[1].y && (l[0].x - want).abs() < 1.5), "the note at beat 12 of 16: {want} {inside:?}");
+    assert!(inside.iter().any(|l| l[0].x == l[1].x && (l[0].x - want).abs() < 1.5), "the playhead there: {want} {inside:?}");
+}
+
+/// A filter group hidden in the browser's options takes its picked tags with it: they went on filtering
+/// with nothing to unpick them by (#1629).
+#[test]
+fn a_hidden_filter_group_filters_nothing() {
+    for (row, left) in [("Hide All Filter Groups", 0), ("Format", 1)] {
+        let mut app = app();
+        app.prefs.hidden_tag_groups.clear();
+        app.browser_tags = ["Format:WAV".into(), "Creator:You".into()].into();
+        app.browser_tags_on = true;
+        let mut h = Harness::new(520.0, 900.0);
+        let mut view = |ui: &mut egui::Ui| app.browser(ui);
+        h.click_id(Id::new("bmenu"), false, &mut view);
+        // (the menu's row, not the filter group's own heading further left)
+        let at = h.find_all(row).into_iter().max_by(|a, b| a.left().total_cmp(&b.left())).unwrap_or_else(|| panic!("{row}: {:?}", h.labels()));
+        h.click(at.center(), false, &mut view);
+        drop(view);
+        assert!(app.prefs.hidden_tag_groups.iter().any(|g| g == "Format"), "{row}: hidden");
+        assert_eq!(app.browser_tags.len(), left, "{row}: {:?}", app.browser_tags);
+    }
+}
+
+/// A file's Format tag is its own: a FLAC in the Set's folder is found under FLAC, not under WAV (#1642).
+#[test]
+fn a_files_format_is_its_own() {
+    let dir = crate::test_dir::TestDir::new("formats-1642");
+    for f in ["zz1642 a.flac", "zz1642 b.wav"] {
+        std::fs::write(dir.join(f), b"x").unwrap();
+    }
+    for (tag, want) in [("Format:FLAC", "zz1642 a.flac"), ("Format:WAV", "zz1642 b.wav")] {
+        let mut app = app();
+        app.path = Some(dir.join("set.ablecraft"));
+        app.prefs.hidden_tag_groups.clear();
+        app.browser_go("place:Current Project");
+        app.browser_tags = [tag.into()].into();
+        app.browser_tags_on = true;
+        let mut h = Harness::new(520.0, 900.0);
+        for _ in 0..2 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.browser(ui));
+        }
+        let rows: Vec<&String> = h.painted.iter().filter(|t| t.contains("zz1642")).collect();
+        assert_eq!(rows, [want], "{tag}");
+    }
+}
+
+/// Locate Missing Samples in a Set that misses none says so (#1641).
+#[test]
+fn nothing_missing_is_said() {
+    let dir = crate::test_dir::TestDir::new("relink-1641");
+    let mut app = app();
+    app.relink_from(dir.to_path_buf());
+    let said = app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    assert_eq!(said, "No samples are missing in this Set.");
+}
+
+/// 32 beats cut in sixteenths are more slices than there are keys: the last one kept is as long as the
+/// others, and the status line says how many were left out (#1630).
+#[test]
+fn slices_past_the_last_key_are_named() {
+    let mut app = app();
+    let data = Arc::new(AudioData::new(8_000.0, vec![vec![0.2; 8_000 * 16]]));
+    let mut d = app.song.device("multi_sampler").unwrap();
+    d.zones = vec![crate::model::Zone::whole(AudioRef { path: "beat.wav".into(), data: Some(data) }, 60)];
+    let mut h = shown_devices(&mut app, 0, vec![d], 420.0);
+    let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+    let at = h.find_all("1/16");
+    assert_eq!(at.len(), 1, "{:?}", h.labels());
+    h.click(at[0].center(), false, &mut view);
+    drop(view);
+    let z = &app.song.tracks[0].devices[0].zones;
+    assert_eq!(z.len(), 92);
+    assert!(z.iter().all(|z| (z.end - z.start).abs_diff(1_000) <= 1), "the last: {} to {}", z[91].start, z[91].end);
+    assert!(app.status.contains("the last 36 slices had no key left"), "{}", app.status);
+}
+
+/// With Start above End the region is the part between them, and a flag nudged moves the end it stands
+/// at: the region jumped to the other side of it (#1631).
+#[test]
+fn a_flag_moves_the_end_it_stands_at() {
+    for (kind, tag, start, end) in [("grain_player", "S", 80.0f32, 30.0f32), ("grain_player", "E", 80.0, 30.0), ("grain_player", "S", 30.0, 80.0), ("grain_player", "E", 30.0, 80.0)] {
+        let mut app = app();
+        let mut d = app.song.device(kind).unwrap();
+        d.sample = Some(AudioRef { path: "pad.wav".into(), data: Some(Arc::new(AudioData::new(8_000.0, vec![vec![0.2; 8_000]]))) });
+        d.set("region_start", start);
+        d.set("region_end", end);
+        let uid = d.uid;
+        let mut h = shown_devices(&mut app, 0, vec![d], 420.0);
+        let at = h.rect_of(Id::new(("grain_flag", uid, tag))).expect("the flag").center();
+        h.drag(at, at + vec2(if tag == "S" { 9.0 } else { -9.0 }, 0.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        let now = &app.song.tracks[0].devices[0];
+        let (s, e) = (now.get("region_start").unwrap(), now.get("region_end").unwrap());
+        let (lo, hi) = (s.min(e), s.max(e));
+        assert_eq!(s > e, start > end, "{tag} {start} {end}: {s} {e}");
+        let (moved, kept) = if tag == "S" { (lo - 30.0, hi - 80.0) } else { (80.0 - hi, lo - 30.0) };
+        assert!(kept == 0.0 && moved > 0.2 && moved < 10.0, "{tag} {start} {end}: {s} {e}");
+    }
+}
+
+/// A Cycle Blend source whose file wasn't found names it, as a kit's pad does (#1632).
+#[test]
+fn a_blend_names_its_missing_file() {
+    for (path, want) in [("lost/Choir C3.wav", true), ("", false)] {
+        let mut app = app();
+        let mut d = app.song.device("cycle_blend").unwrap();
+        d.zones = vec![crate::model::Zone::whole(AudioRef { path: path.into(), data: None }, 60)];
+        let h = shown_devices(&mut app, 0, vec![d], 420.0);
+        assert_eq!(h.painted.iter().any(|t| t.contains("Choir C3.wav")), want, "{path}: {:?}", h.painted);
+    }
+}
+
+/// The manual's search finds what only the Device Reference says, and a click on it opens it (#1633).
+#[test]
+fn the_manuals_search_covers_the_device_reference() {
+    let mut app = app();
+    app.show_manual = true;
+    // (a control's name no chapter has)
+    let reference = crate::docs::device_reference();
+    let word = reference.lines().filter_map(|l| l.strip_prefix("| ")?.split(" |").next()).find(|w| w.len() > 5 && crate::docs::search(w, "").is_empty()).expect("a word of its own").to_string();
+    let mut h = Harness::new(1400.0, 900.0);
+    h.ctx.data_mut(|d| d.insert_temp(Id::new("manual_search"), word.clone()));
+    let mut view = |ui: &mut egui::Ui| app.help_windows(ui.ctx());
+    for _ in 0..3 {
+        h.frame(vec![], &mut view);
+    }
+    assert!(!h.shows("Nothing found"), "{word}");
+    assert!(h.click_label("Device Reference", &mut view), "{word}: {:?}", h.labels());
+    drop(view);
+    assert_eq!(app.manual_at, crate::docs::CHAPTERS.len());
+}
+
+/// Fit to Scale - the panel's button and the command for a whole clip - leaves no two notes on top of
+/// each other, and the notes picked stay the same notes (#1634).
+#[test]
+fn fitting_to_the_scale_doubles_no_note() {
+    // (C sharp goes to C, where there is one; F sharp to F)
+    let notes = || vec![note(61, 0.0, 1.0), note(60, 0.0, 1.0), note(61, 2.0, 1.0), note(66, 3.0, 1.0)];
+    let c = || {
+        let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+        c.notes = notes();
+        c
+    };
+    let want = [(60, 0.0), (60, 2.0), (65, 3.0)];
+    let got = |app: &App| slot(app).notes.iter().map(|n| (n.pitch, n.start)).collect::<Vec<_>>();
+    let picked = |app: &App| app.sel.notes().iter().map(|&i| slot(app).notes[i].start).collect::<Vec<_>>();
+    for button in [true, false] {
+        let (mut app, mut h) = editor(c());
+        (app.song.key, app.song.scale) = (0, 0);
+        assert!(!app.song.in_scale(61) && !app.song.in_scale(66) && app.song.in_scale(65));
+        app.sel.set_notes(vec![0, 2, 3]);
+        if button {
+            h.click_id(Id::new("cp_fit"), false, &mut |ui: &mut egui::Ui| {
+                app.detail_view(ui);
+                app.run_later();
+            });
+        } else {
+            app.snap_notes_to_scale();
+        }
+        assert_eq!((got(&app), picked(&app)), (want.to_vec(), vec![2.0, 3.0]), "by the button: {button}");
+    }
+}
+
+/// The End field pulled down on a clip shorter than it would let one be leaves it as it is: half a beat
+/// became a whole one (#1638).
+#[test]
+fn a_short_clips_end_never_grows_downwards() {
+    for looping in [true, false] {
+        let mut c = Clip::midi("short", [200, 90, 40], 0.5);
+        c.looping = looping;
+        (c.loop_start, c.start_marker) = (0.0, if looping { 0.0 } else { 0.4 });
+        c.notes = vec![note(60, 0.0, 0.25)];
+        let (mut app, mut h) = editor(c);
+        let end = crate::model::clip_end(slot(&app));
+        let at = h.rect_of(Id::new("cp_end")).expect("the End field").center();
+        h.drag(at, at + vec2(0.0, 40.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        assert_eq!(crate::model::clip_end(slot(&app)), end, "down, looping {looping}");
+        h.drag(at, at - vec2(0.0, 40.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        assert!(crate::model::clip_end(slot(&app)) > end, "and up, looping {looping}");
+    }
+}
+
+/// A right-click in the velocity lane leaves the notes under it alone; the main button sets them (#1718).
+#[test]
+fn a_right_click_sets_no_velocity() {
+    let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+    c.notes = vec![note(60, 1.0, 0.5)];
+    for (chance, secondary, set) in [(false, true, false), (false, false, true), (true, true, false), (true, false, true)] {
+        let (mut app, mut h) = editor(c.clone());
+        app.pr_lane_chance = chance;
+        edit(&mut app, &mut h, vec![]);
+        let lane = h.rect_of(Id::new("pr_vel")).expect("the lane");
+        let at = pos2(h.rect_of(Id::new(("note", 0usize))).expect("the note").left() + 1.0, lane.bottom() - lane.height() * 0.3);
+        h.click(at, secondary, &mut |ui: &mut egui::Ui| {
+            app.detail_view(ui);
+            app.run_later();
+        });
+        let n = &slot(&app).notes[0];
+        assert_eq!((n.vel, n.prob) != (100, 1.0), set, "chance {chance}, right {secondary}: {} {}", n.vel, n.prob);
+    }
+}
+
+/// Draw Mode painted across a note puts none on top of it - also beside a short one in the same step,
+/// and when the note in hand is moved to its row (#1719).
+#[test]
+fn drawing_over_a_note_doubles_nothing() {
+    let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+    c.notes = vec![note(60, 1.0, 0.25), note(62, 0.5, 0.25), note(60, 2.0, 0.1), note(62, 2.5, 0.25)];
+    let (mut app, mut h) = editor(c);
+    app.draw_mode = true;
+    edit(&mut app, &mut h, vec![]);
+    let (n, above) = (h.rect_of(Id::new(("note", 0usize))).expect("the note"), h.rect_of(Id::new(("note", 1usize))).expect("the other"));
+    let step = (n.left() - above.left()) / 2.0;
+    let at = |beat: f32, y: f32| pos2(n.left() + (beat - 1.0) * 4.0 * step, y);
+    let (row, up) = (n.center().y, above.center().y);
+    let mut moves = |app: &mut App, path: &[egui::Pos2]| {
+        edit(app, &mut h, vec![Event::PointerMoved(path[0])]);
+        edit(app, &mut h, vec![button(path[0], true)]);
+        for p in path {
+            edit(app, &mut h, vec![Event::PointerMoved(*p)]);
+        }
+        edit(app, &mut h, vec![button(path[path.len() - 1], false)]);
+        edit(app, &mut h, vec![]);
+    };
+    // painted from 0.5 (up to the other's row and back) across the note to 1.5
+    moves(&mut app, &[at(0.6, row), at(0.6, up), at(0.6, row), at(0.9, row), at(1.1, row), at(1.4, row), at(1.6, row)]);
+    // and pressed beside the short one, in its step
+    moves(&mut app, &[at(2.2, row)]);
+    // and one drawn under another, taken up to its row and let go there
+    moves(&mut app, &[at(2.6, row), at(2.6, up)]);
+    let mut got: Vec<(u8, f64)> = slot(&app).notes.iter().map(|n| (n.pitch, n.start)).collect();
+    got.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    assert_eq!(got, [(60, 0.5), (62, 0.5), (60, 0.75), (60, 1.0), (60, 1.25), (60, 1.5), (60, 2.0), (60, 2.5), (62, 2.5)]);
+}
+
+/// The MIDI Mappings window finds a controller plugged in since with its own button, the Set open (#1640).
+#[test]
+fn the_mappings_window_looks_again_itself() {
+    let mut app = app();
+    app.midi_map_mode = true;
+    app.midi_held.insert((0, 60));
+    let mut h = Harness::new(1400.0, 900.0);
+    let mut view = |ui: &mut egui::Ui| app.windows(ui.ctx());
+    for _ in 0..3 {
+        h.frame(vec![], &mut view);
+    }
+    assert!(!h.labels().iter().any(|t| t.contains("restart")), "{:?}", h.labels());
+    assert!(h.click_label("Rescan MIDI Inputs", &mut view), "{:?}", h.labels());
+    drop(view);
+    assert!(app.midi_held.is_empty(), "looked again");
+}
+
+/// Settings say that a new Autosaves folder is used from the next start, and where autosaves go until
+/// then; with nothing changed there is no such line (#1639).
+#[test]
+fn a_new_autosaves_folder_waits_for_the_next_start() {
+    let (old, new) = (crate::test_dir::TestDir::new("autosaves-1639"), crate::test_dir::TestDir::new("autosaves-1639-new"));
+    for (dir, changed) in [(crate::prefs::autosave_dir(), false), (old.to_path_buf(), true)] {
+        let store = craft_platform::autosave::RecoveryStore::open(if changed { dir } else { new.to_path_buf() });
+        let mut app = app();
+        app.recovery = store.ok().map(Arc::new).filter(|_| changed);
+        (app.show_prefs, app.prefs_tab) = (true, 2);
+        let mut h = Harness::new(1400.0, 1200.0);
+        for _ in 0..3 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.prefs_window(ui.ctx()));
+        }
+        let said = h.painted.iter().find(|t| t.contains("from the next start of AbleCraft"));
+        assert_eq!(said.is_some_and(|t| t.contains(&*old.to_string_lossy())), changed, "{said:?} {:?}", h.painted);
+    }
+}
+
+/// "1 minute ago", "2 hours ago": one of a unit is said as one (#1643).
+#[test]
+fn one_minute_is_one_minute() {
+    for (secs, want) in [(90, "1 minute"), (30, "0 minutes"), (130, "2 minutes"), (3_700, "1 hour"), (7_300, "2 hours"), (86_400 * 2 + 60, "2 days")] {
+        let mut app = app();
+        let meta = craft_platform::autosave::RecoveryMeta { name: "Song".into(), original: None, extension: "ablecraft".into(), revision: 1, protected: false };
+        app.recover = Some(craft_platform::autosave::RecoveryEntry { key: "doc".into(), meta, saved: std::time::SystemTime::now() - std::time::Duration::from_secs(secs), path: "nowhere/doc.ablecraft".into() });
+        let mut h = Harness::new(1400.0, 900.0);
+        for _ in 0..3 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.windows(ui.ctx()));
+        }
+        assert!(h.shows(&format!("Autosaved {want} ago.")), "{want}: {:?}", h.painted);
+    }
+}
+
+/// "MIDI Note Editor" and its two neighbours open the Clip View on their editor, from the menu and by
+/// their commands, with the Device View up or the whole panel closed (#1650).
+#[test]
+fn the_editors_commands_open_the_clip_view() {
+    for (tab, id, row) in [(0u8, "view.clip_notes", "MIDI Note Editor"), (1, "view.clip_envelopes", "Envelope Editor"), (2, "view.clip_expression", "Expression Editor")] {
+        for (menu, open) in [(false, true), (false, false), (true, true), (true, false)] {
+            let mut app = app();
+            app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+            (app.detail, app.show_detail, app.clip_tab) = (DetailMode::Devices, open, (tab + 1) % 3);
+            if menu {
+                let mut h = Harness::new(1400.0, 1000.0);
+                let mut view = |ui: &mut egui::Ui| app.menu_bar(ui);
+                h.frame(vec![], &mut view);
+                h.frame(vec![], &mut view);
+                assert!(h.click_label("View", &mut view) && h.click_label(row, &mut view), "{row}: {:?}", h.labels());
+            } else {
+                run(&mut app, id);
+            }
+            assert!(app.clip_tab == tab && app.detail == DetailMode::Clip && app.show_detail, "{row}, from the menu: {menu}, panel open: {open}");
+        }
+    }
+}
+
+/// One touchpad swipe of many small steps turns a list as far as it goes: 20 steps of 6 points are
+/// three rows, in a rack's chains and in a kit's (#1645).
+#[test]
+fn a_swipe_scrolls_by_its_length() {
+    let rows = |kit: bool| {
+        let mut app = app();
+        let d = if kit {
+            let mut d = app.song.device("drum_kit").unwrap();
+            d.pads = (0..40).map(|k| Some(AudioRef { path: format!("pad{k}.wav"), data: None })).collect();
+            (d.show_chains, d.sel_pad) = (true, 0);
+            d
+        } else {
+            let mut d = app.song.device("rack").unwrap();
+            d.chains = (0..30).map(|k| crate::model::Chain { name: format!("Chain {k}"), ..Default::default() }).collect();
+            d
+        };
+        let id = |uid: u64, k: usize| if kit { Id::new(("kitchain", uid, k)) } else { Id::new(("rk_ch", uid, k)) };
+        let uid = d.uid;
+        let mut h = shown_devices(&mut app, if kit { 0 } else { 1 }, vec![d], 300.0);
+        let first = |h: &Harness| (0..40).find(|&k| h.rect_of(id(uid, k)).is_some());
+        assert_eq!(first(&h), Some(0), "kit {kit}");
+        let over = h.rect_of(id(uid, 2)).expect("the third row").center();
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        h.frame(vec![Event::PointerMoved(over)], &mut view);
+        for _ in 0..20 {
+            h.frame(vec![wheel(-6.0)], &mut view);
+        }
+        h.frame(vec![], &mut view);
+        first(&h)
+    };
+    assert_eq!((rows(false), rows(true)), (Some(3), Some(3)));
+}
+
+/// What a screen reader says of a control is what it shows: a pad by its sound, a chain, a tab, a
+/// scene and a track header by their names - not "Pad", "Chain" and "Tab" for each (#1646).
+#[test]
+fn controls_are_called_what_they_show() {
+    let says = |h: &Harness, all: &[&str], what: &str| {
+        for l in all {
+            assert!(h.labels().iter().any(|x| x.trim() == *l), "{what}: no {l}: {:?}", h.labels());
+        }
+        for l in ["Pad", "Pad Button", "Pad Mute or Solo", "Kit", "Device", "Effect", "Effect On", "Tab", "Fold", "Clip Section", "Scene", "Track Header", "Variation"] {
+            let n = h.find_all(l).len();
+            assert!(n == 0 || (n == 1 && l == "Fold"), "{what}: {n} called only {l}");
+        }
+    };
+    let mut app = app();
+    let mut kit = app.song.device("drum_kit").unwrap();
+    // (C1 is the 37th key)
+    kit.pads = vec![None; 40];
+    kit.pads[36] = Some(AudioRef { path: "Deep Kick.wav".into(), data: None });
+    (kit.show_chains, kit.sel_pad) = (true, 36);
+    let h = shown_devices(&mut app, 0, vec![kit], 420.0);
+    says(&h, &["Deep Kick (C1)", "Mute Deep Kick (C1)", "Solo Deep Kick (C1)", "Empty Pad (C#1)"], "the kit");
+    let drums = app.song.device("drum_synth").unwrap();
+    let h = shown_devices(&mut app, 0, vec![drums], 420.0);
+    says(&h, &["Kick", "Snare"], "the drum synth");
+    let mut rack = app.song.device("rack").unwrap();
+    let mut inner = app.song.device("room_reverb").unwrap();
+    inner.preset = "Long Hall".into();
+    rack.chains = vec![crate::model::Chain { name: "Wide Pad".into(), devices: vec![inner], ..Default::default() }];
+    let h = shown_devices(&mut app, 1, vec![rack], 420.0);
+    says(&h, &["Wide Pad", "Long Hall", "Long Hall On"], "the rack");
+    let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+    c.notes = vec![note(60, 1.0, 0.5)];
+    let (mut app, h) = editor(c);
+    says(&h, &["Launch", "Pitch", "Transform", "Generate", "Vel", "Chance", "Fold to Scale"], "the clip view");
+    app.song.scenes[1].name = "Chorus".into();
+    app.song.tracks[0].name = "Lead".into();
+    let mut h = Harness::new(1400.0, 800.0);
+    for _ in 0..2 {
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.session_view(ui));
+    }
+    says(&h, &["Scene Chorus", "Launch scene Chorus"], "the Session View");
+    for _ in 0..2 {
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    }
+    says(&h, &["Track Header: Lead", "Track Header: Main"], "the Arrangement");
+}
+
+/// The Crossfade buttons of a strip are called by the side each gives the track to (#1723).
+#[test]
+fn the_crossfade_buttons_say_their_side() {
+    let mut app = app();
+    (app.view, app.show_xfader, app.show_mixer) = (View::Session, true, true);
+    let mut h = Harness::new(1400.0, 900.0);
+    let mut view = |ui: &mut egui::Ui| app.session_view(ui);
+    h.frame(vec![], &mut view);
+    h.frame(vec![], &mut view);
+    let (a, b) = (h.find_all("Crossfade A"), h.find_all("Crossfade B"));
+    assert!(!a.is_empty() && a.len() == b.len(), "{} {}", a.len(), b.len());
+    h.click(b[0].center(), false, &mut view);
+    drop(view);
+    assert_eq!(app.song.tracks[0].xfade, 2);
+}
+
+/// A dynamics device's curve is what it makes of a steady level - with Expand, Limit and the gate's
+/// Range as they are set (#1648).
+#[test]
+fn a_dynamics_curve_is_what_the_device_does() {
+    let cases: &[(&str, &[(&str, f32)])] = &[
+        ("compressor", &[("threshold", -30.0), ("ratio", 4.0), ("knee", 0.0)]),
+        ("compressor", &[("threshold", -30.0), ("ratio", 4.0), ("knee", 12.0)]),
+        ("compressor", &[("threshold", -30.0), ("ratio", 2.0), ("knee", 0.0), ("expand", 1.0)]),
+        ("compressor", &[("threshold", -30.0), ("ratio", 2.0), ("knee", 0.0), ("limiter", 1.0)]),
+        ("compressor", &[("threshold", -30.0), ("ratio", 2.0), ("knee", 0.0), ("limiter", 1.0), ("expand", 1.0)]),
+        ("expander_gate", &[("threshold", -20.0), ("ratio", 2.0), ("range", 12.0)]),
+        ("expander_gate", &[("threshold", -20.0), ("ratio", 100.0), ("range", 20.0)]),
+        ("maximizer", &[("threshold", -20.0), ("ceiling", -6.0)]),
+        ("de_esser", &[("freq", 2000.0), ("threshold", -30.0), ("range", 10.0)]),
+    ];
+    for (kind, set) in cases {
+        let mut app = app();
+        let mut d = app.song.device(kind).unwrap();
+        for (id, v) in *set {
+            d.set(id, *v);
+        }
+        let uid = d.uid;
+        let h = shown_devices(&mut app, 1, vec![d.clone()], 420.0);
+        let sq = h.rect_of(Id::new(("dynh", uid))).expect("the curve");
+        let curve = h.paths.iter().find(|p| p.len() == 61 && p.iter().all(|q| sq.expand(60.0).contains(*q))).expect("its line");
+        for level in [-50.0f32, -36.0, -27.0, -12.0, -4.0] {
+            let mut p = crate::fx::create(kind).unwrap();
+            for (pi, v) in d.info().unwrap().params.iter().zip(&d.params) {
+                p.set_param(pi.id, *v);
+            }
+            p.prepare(48_000.0, 480, 2);
+            // (up and down every sample pair: its peak, its average and what is above Freq are its level)
+            let a = soundcraft_dsp::db_to_gain(level);
+            let mut out = 0.0f32;
+            for k in 0..200 {
+                let x: Vec<f32> = (0..480).map(|i| if i / 2 % 2 == 0 { a } else { -a }).collect();
+                let mut io = vec![x.clone(), x];
+                p.process(&mut io, 480);
+                if k >= 190 {
+                    out = out.max((io[0].iter().map(|v| v * v).sum::<f32>() / 480.0).sqrt());
+                }
+            }
+            let heard = (20.0 * out.max(1e-9).log10()).max(-60.0);
+            let at = curve[(level + 60.0) as usize];
+            let drawn = (sq.bottom() - at.y) / sq.height() * 60.0 - 60.0;
+            assert!((heard - drawn).abs() < 1.5, "{kind} {set:?}: {level} dB in, {heard} heard, {drawn} drawn");
+        }
+    }
+}
+
+/// The Tempo Echo's picture shows its repeats where they are heard: with Ping Pong one side after the
+/// other, each by its own time (#1649).
+#[test]
+fn the_echos_repeats_are_drawn_where_they_are_heard() {
+    for (l, r, pp) in [(200.0f32, 320.0f32, 1.0f32), (200.0, 320.0, 0.0), (300.0, 120.0, 1.0)] {
+        let mut app = app();
+        let mut d = app.song.device("tempo_echo").unwrap();
+        for (id, v) in [("sync", 0.0), ("time_l", l), ("time_r", r), ("link", 0.0), ("feedback", 70.0), ("ping_pong", pp), ("hp", 20.0), ("lp", 20_000.0), ("mod", 0.0), ("width", 100.0), ("mix", 100.0)] {
+            d.set(id, v);
+        }
+        let mut p = crate::fx::create("tempo_echo").unwrap();
+        for (pi, v) in d.info().unwrap().params.iter().zip(&d.params) {
+            p.set_param(pi.id, *v);
+        }
+        p.prepare(48_000.0, 480, 2);
+        let span = l.max(r) * 6.0;
+        // one click, and how loud each 10 ms after it is on each side
+        let mut heard = [vec![], vec![]];
+        for k in 0..(span / 10.0) as usize {
+            let mut io = vec![vec![0.0; 480]; 2];
+            if k == 0 {
+                (io[0][0], io[1][0]) = (1.0, 1.0);
+            }
+            p.process(&mut io, 480);
+            for s in 0..2 {
+                heard[s].push(io[s].iter().map(|v| v * v).sum::<f32>().sqrt());
+            }
+        }
+        let h = shown_devices(&mut app, 1, vec![d], 420.0);
+        // (each side's ground line, from the click to the picture's end, and the bars on it)
+        let bars = |side: usize| -> Vec<(f32, f32)> {
+            let text = ["L", "R"][side];
+            let name = h.placed.iter().find(|t| t.0 == text && h.lines.iter().any(|(l, _)| l[0].y == l[1].y && l[0].x - t.1.left() > 5.0 && l[0].x - t.1.left() < 15.0 && l[0].y > t.1.top())).expect("the side").1;
+            let ground = h.lines.iter().map(|l| l.0).filter(|l| l[0].y == l[1].y && l[1].x - l[0].x > 60.0 && l[0].x - name.left() > 5.0 && l[0].x - name.left() < 15.0 && l[0].y > name.center().y).min_by(|a, b| a[0].y.total_cmp(&b[0].y)).expect("the ground");
+            let wide = ground[1].x - ground[0].x - 2.0;
+            let mut v: Vec<(f32, f32)> = h.lines.iter().map(|l| l.0).filter(|l| l[0].x == l[1].x && l[0].y == ground[0].y && l[0].x >= ground[0].x).map(|l| ((l[0].x - ground[0].x) / wide * span, l[0].y - l[1].y)).collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v
+        };
+        let drawn = [bars(0), bars(1)];
+        let (top, tall) = (heard.iter().flatten().copied().fold(0.0, f32::max), drawn.iter().flatten().map(|b| b.1).fold(0.0, f32::max));
+        for s in 0..2 {
+            // the repeats heard (those in two neighbouring 10 ms are one)
+            let mut real: Vec<(f32, f32)> = vec![];
+            for (k, v) in heard[s].iter().enumerate().filter(|(_, v)| **v > top * 0.05) {
+                match real.last_mut().filter(|r| k as f32 * 10.0 - r.0 < 15.0) {
+                    Some(r) => r.1 = r.1.max(*v),
+                    None => real.push((k as f32 * 10.0, *v)),
+                }
+            }
+            let near: Vec<(f32, f32)> = drawn[s].iter().copied().filter(|b| b.1 > tall * 0.05 && b.0 < span - 15.0).collect();
+            let real: Vec<(f32, f32)> = real.into_iter().filter(|b| b.0 < span - 15.0).collect();
+            assert_eq!(real.len(), near.len(), "{l} {r} {pp}, side {s}: heard {real:?}, drawn {near:?}");
+            for (a, b) in real.iter().zip(&near) {
+                assert!((a.0 - b.0).abs() < 16.0 && (a.1 / top - b.1 / tall).abs() < 0.15, "{l} {r} {pp}, side {s}: heard {real:?}, drawn {near:?}");
+            }
+        }
+    }
+}
+
+/// Capture MIDI keeps the two notes of one pitch held on two channels, each from its own start to its
+/// own end (#1713).
+#[test]
+fn a_captured_pitch_on_two_channels_is_two_notes() {
+    let mut app = app();
+    let now = |s: f64| TEST_IDLE_SECS.with(|t| t.set(Some(5_000.0 + s)));
+    for (s, ch, on) in [(0.0, 0, true), (0.5, 1, true), (1.0, 0, false), (2.0, 1, false)] {
+        now(s);
+        app.live_key((0, ch, 60), on, 100 - ch * 20, &[]);
+    }
+    app.sel.set_track(TrackRef::Track(0));
+    run(&mut app, "create.capture_midi");
+    TEST_IDLE_SECS.with(|t| t.set(None));
+    let Some(ClipSel::Slot(0, s)) = app.sel.clip() else { panic!("{}", app.status) };
+    let c = app.song.tracks[0].slots[s].as_ref().unwrap();
+    let first = c.notes[0].start;
+    let got: Vec<(u8, f64, f64, u8)> = c.notes.iter().map(|n| (n.pitch, ((n.start - first) * 100.0).round() / 100.0, (n.len * 100.0).round() / 100.0, n.vel)).collect();
+    assert_eq!(got, [(60, 0.0, 2.0, 100), (60, 1.0, 3.0, 80)]);
+}
+
+/// A plug-in added inside a rack opens its window as one on the track does; one gone again by then
+/// opens nothing (#1714).
+#[test]
+fn a_plug_in_in_a_rack_opens_its_window() {
+    for (here, want) in [(true, true), (false, false)] {
+        let mut app = app();
+        let inner = app.song.device("room_reverb").unwrap();
+        let uid = inner.uid;
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { devices: if here { vec![inner] } else { vec![] }, ..Default::default() }];
+        app.song.tracks[1].devices = vec![rack];
+        app.changed();
+        app.finish_edit();
+        app.toast = None;
+        app.plugin_open_queue = vec![(uid, "Inner".into())];
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut h = Harness::new(1200.0, 800.0);
+        let mut said = false;
+        for _ in 0..4 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| eframe::App::ui(&mut app, ui, &mut frame));
+            // (a built-in device has none: that it was looked for is what can be seen here)
+            said |= app.toast.as_ref().is_some_and(|t| t.0.starts_with("Inner: this plug-in has no editor"));
+        }
+        assert!(app.plugin_open_queue.is_empty());
+        assert_eq!(said, want, "in the rack: {here}");
+    }
+}
+
+/// Hot-Swap stays on its device when a track before it goes: the next preset still replaces that one,
+/// on its track (#1717).
+#[test]
+fn hot_swap_follows_its_device() {
+    for gone in [0usize, 1] {
+        let mut app = app();
+        app.song.add_track(TrackKind::Audio, 2);
+        app.song.tracks[2].name = "Third".into();
+        let old = app.song.device("room_reverb").unwrap();
+        app.hot_swap = Some(old.uid);
+        app.song.tracks[2].devices = vec![old];
+        app.changed();
+        app.finish_edit();
+        app.delete_track(TrackRef::Track(gone));
+        app.sel.set_track(TrackRef::Track(0));
+        app.add_item(&BrowserItem::Effect("chorus"), DropTarget::Chain);
+        let kinds = |t: usize| app.song.tracks[t].devices.iter().map(|d| d.kind.as_str()).collect::<Vec<_>>();
+        assert_eq!((kinds(0), kinds(1)), (vec![], vec!["chorus"]), "track {gone} deleted");
+        assert_eq!((app.sel.track(), app.hot_swap), (TrackRef::Track(1), Some(app.song.tracks[1].devices[0].uid)));
+        // its own track gone, it ends
+        app.delete_track(TrackRef::Track(1));
+        assert_eq!(app.hot_swap, None);
+    }
+}
+
+/// Insert Scene puts the new scene after the one picked, as the scene's own menu does, and at the end
+/// with none picked (#1720).
+#[test]
+fn insert_scene_goes_after_the_picked_one() {
+    for (pick, want) in [(Some(2), 3), (None, 5)] {
+        let mut app = app();
+        app.song.scenes = (0..5).map(|k| crate::model::Scene::new(format!("s{k}"))).collect();
+        app.song.fix();
+        let was: Vec<u64> = app.song.scenes.iter().map(|s| s.id).collect();
+        app.sel.set_clip(None);
+        app.sel_scene = None;
+        if let Some(s) = pick {
+            app.pick_scene(s);
+        }
+        run(&mut app, "create.scene");
+        let new = app.song.scenes.iter().position(|s| !was.contains(&s.id));
+        assert_eq!((app.song.scenes.len(), new), (6, Some(want)), "{pick:?}");
+    }
+}
+
+/// A rack of MIDI effects keeps its place before the instrument, as its effects would: it can't be moved
+/// behind it, is put before it, and goes on no audio track (#1721).
+#[test]
+fn a_midi_rack_stays_before_the_instrument() {
+    let mut app = app();
+    let rack = |app: &mut App| {
+        let mut rack = app.song.device("rack").unwrap();
+        rack.chains = vec![crate::model::Chain { devices: vec![app.song.device("midi_arp").unwrap()], ..Default::default() }];
+        rack
+    };
+    let (synth, verb) = (app.song.device("subtractive_synth").unwrap(), app.song.device("room_reverb").unwrap());
+    app.song.tracks[0].devices = vec![synth, verb];
+    let r = rack(&mut app);
+    app.place_device(r, DropTarget::Track(TrackRef::Track(0)));
+    let kinds = |app: &App| app.song.tracks[0].devices.iter().map(|d| d.kind.clone()).collect::<Vec<_>>();
+    assert_eq!(kinds(&app), ["rack", "subtractive_synth", "room_reverb"]);
+    assert!(crate::detail::can_move(&app.song.tracks[0].devices, 0, 1).is_err());
+    assert!(app.song.tracks[0].move_device(0, 1).is_err() && app.song.tracks[0].move_device(0, 2).is_err());
+    assert_eq!(kinds(&app), ["rack", "subtractive_synth", "room_reverb"]);
+    let r = rack(&mut app);
+    app.place_device(r, DropTarget::Track(TrackRef::Track(1)));
+    assert!(app.song.tracks[1].devices.is_empty(), "on the audio track: {}", app.status);
+    // (a Set saved with one behind its instrument: the others still move, and it comes back)
+    app.song.tracks[0].devices.swap(0, 1);
+    let more = app.song.device("chorus").unwrap();
+    app.song.tracks[0].devices.push(more);
+    assert_eq!(app.song.tracks[0].move_device(3, 2), Ok(2));
+    assert_eq!(app.song.tracks[0].move_device(1, 0), Ok(0));
+    assert_eq!(kinds(&app), ["rack", "subtractive_synth", "chorus", "room_reverb"]);
+}
+
+/// Main's automation chooser lists its own Pan under Mixer, above its devices (#1722).
+#[test]
+fn mains_pan_is_in_the_mixers_list() {
+    let mut app = app();
+    let d = app.song.device("room_reverb").unwrap();
+    app.song.master.devices = vec![d];
+    app.changed();
+    app.finish_edit();
+    let uid = app.song.master.uid;
+    app.view = View::Arrange;
+    app.auto_show.insert(uid);
+    let mut h = Harness::new(1400.0, 800.0);
+    let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+    h.click_id(Id::new(("autochoice", uid)), false, &mut view);
+    let y = |t: &str| h.placed.iter().filter(|p| p.0 == t).map(|p| p.1.top()).fold(f32::NAN, f32::max);
+    let list = [y("Mixer"), y("Song Tempo"), y("Volume"), y("Pan"), y("Devices")];
+    assert!(list.windows(2).all(|w| w[0] < w[1]), "{list:?} {:?}", h.painted);
+}
+
+/// The picked track's name plate has the theme's selection colour in the Arrangement too (#1724).
+#[test]
+fn a_picked_header_has_the_themes_colour() {
+    let was = crate::theme::current();
+    for i in 0..crate::theme::count() {
+        let mut app = app();
+        crate::theme::set(i);
+        app.view = View::Arrange;
+        app.sel.set_track(TrackRef::Track(0));
+        app.head_sel_at = Some((app.sel.track(), app.sel.clip()));
+        let mut h = Harness::new(1400.0, 700.0);
+        for _ in 0..2 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        }
+        let want = crate::theme::sel_or(egui::Color32::from_rgb(176, 221, 235));
+        let head = h.rect_of(Id::new(("arrhead", app.song.tracks[0].uid))).expect("the header");
+        let plates: Vec<egui::Color32> = h.rects.iter().filter(|(r, _)| r.width() > 20.0 && head.expand(1.0).contains_rect(*r) && (r.top() - head.top()).abs() < 2.0).map(|r| r.1).collect();
+        assert!(plates.contains(&want), "theme {i}: {want:?} not in {plates:?}");
+    }
+    crate::theme::set(was);
+}
+
+/// A drag on a clip's edge or on its fade picks the clip's track, as a drag on the clip does (#1725).
+#[test]
+fn an_edge_drag_picks_the_clips_track() {
+    for what in ["arredge", "fade"] {
+        let mut app = app();
+        app.view = View::Arrange;
+        app.sel.set_track(TrackRef::Track(0));
+        let uid = app.song.tracks[1].uid;
+        let mut h = Harness::new(1400.0, 700.0);
+        let mut view = |ui: &mut egui::Ui| app.arrange_view(ui);
+        h.frame(vec![], &mut view);
+        h.frame(vec![], &mut view);
+        let id = if what == "fade" { Id::new(("fade", uid, 0usize, true)) } else { Id::new(("arredge", uid, 0usize)) };
+        let at = h.rect_of(id).unwrap_or_else(|| panic!("no {what}")).center();
+        h.drag(at, at - vec2(24.0, 0.0), &mut view);
+        drop(view);
+        assert_eq!(app.sel.track(), TrackRef::Track(1), "{what}");
+    }
+}
