@@ -1331,7 +1331,17 @@ mod tests {
         assert!(m.exists(), "nor taken away by this copy's quit");
         // that copy gone (its lock let go): its note is counted, and tidied away
         drop(held);
-        assert_eq!(scan_guard::take_hung(&dir), vec![std::path::PathBuf::from("C:/Plugins/B.vst3")]);
+        // (let go a moment later when another test starts a program just then: on Linux and macOS the
+        // new process has the file open too until it runs its own)
+        let mut hung = vec![];
+        for _ in 0..1_000 {
+            hung = scan_guard::take_hung(&dir);
+            if !hung.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(hung, vec![std::path::PathBuf::from("C:/Plugins/B.vst3")]);
         assert!(!m.exists() && !lock.exists(), "its note and lock file tidied away");
     }
 

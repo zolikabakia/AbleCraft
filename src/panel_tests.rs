@@ -188,7 +188,10 @@ fn the_manuals_search_covers_the_device_reference() {
         h.frame(vec![], &mut view);
     }
     assert!(!h.shows("Nothing found"), "{word}");
-    assert!(h.click_label("Device Reference", &mut view), "{word}: {:?}", h.labels());
+    // (the one found, on top: the list of all chapters below ends with it too, scrolled out of sight)
+    let named = h.find_all("Device Reference");
+    assert_eq!(named.len(), 2, "{word}: {:?}", h.labels());
+    h.click(named[0].center(), false, &mut view);
     drop(view);
     assert_eq!(app.manual_at, crate::docs::CHAPTERS.len());
 }
