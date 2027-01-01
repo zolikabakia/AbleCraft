@@ -768,3 +768,86 @@ fn a_soundfonts_note_is_no_missing_sample() {
     let (zones, said) = dropped(dir.join("Keys.sfz"));
     assert_eq!((zones, said.as_str()), (2, "Keys: 1 of its samples weren't found (high.wav); gone.sfz (an #include that couldn't be read)"));
 }
+
+/// A Sampler part over `keys` with sample `path` and `more` settings.
+fn layer(path: &str, keys: (u8, u8), more: &str) -> String {
+    format!(r#"<MultiSamplePart><KeyRange><Min Value="{}"/><Max Value="{}"/></KeyRange><RootKey Value="60"/><Volume Value="1"/><SampleStart Value="0"/><SampleEnd Value="23999"/>{more}{}</MultiSamplePart>"#, keys.0, keys.1, sample_ref(path))
+}
+
+/// A Sampler with `parts` and `more` settings.
+fn sampler_of(parts: &[String], more: &str) -> String {
+    format!("<MultiSampler><Player><MultiSampleMap><SampleParts>{}</SampleParts></MultiSampleMap></Player>{more}</MultiSampler>", parts.concat())
+}
+
+/// Of a Sampler's layers only those its sample selector is on come in, and the others are said: they
+/// all played at once on every note (#1590). Layers over the whole selector all stay.
+#[test]
+fn a_samplers_selector_picks_its_layers() {
+    let dir = TestDir::new("als-1590");
+    let wavs: Vec<String> = (0..3).map(|k| tone(&dir, &format!("layer{k}.wav"), 200.0 + 100.0 * k as f32)).collect();
+    let on = |lo: u8, hi: u8| format!(r#"<SelectorRange><Min Value="{lo}"/><Max Value="{hi}"/></SelectorRange>"#);
+    let parts = [layer(&wavs[0], (0, 127), &on(0, 15)), layer(&wavs[1], (0, 127), &on(16, 31)), layer(&wavs[2], (0, 127), &on(0, 127))];
+    let playing = |app: &App| -> Vec<String> {
+        let d = &app.song.tracks[0].devices[0];
+        let all = d.zones.iter().map(|z| &z.sample).chain(&d.sample);
+        all.map(|a| a.path.rsplit('/').next().unwrap().to_string()).collect()
+    };
+    for (selector, want) in [(String::new(), ["layer0.wav", "layer2.wav"]), (value("SampleSelector", "20"), ["layer1.wav", "layer2.wav"])] {
+        let app = opened(&dir, &sampler_of(&parts, &selector));
+        assert_eq!(playing(&app), want);
+        assert!(app.status.contains("1 sample layer of a Sampler its sample selector isn't on"), "{}", app.status);
+    }
+    // (one left: a Sampler with its one sample)
+    let app = opened(&dir, &sampler_of(&parts[..2], ""));
+    assert_eq!((app.song.tracks[0].devices[0].kind.as_str(), playing(&app)), ("sampler", vec!["layer0.wav".to_string()]));
+    for parts in [vec![layer(&wavs[0], (0, 59), &on(0, 127)), layer(&wavs[1], (60, 127), "")], vec![layer(&wavs[0], (0, 59), &on(40, 50)), layer(&wavs[1], (60, 127), &on(60, 70))]] {
+        let app = opened(&dir, &sampler_of(&parts, ""));
+        assert!(playing(&app).len() == 2 && !app.status.contains("selector"), "{}", app.status);
+    }
+}
+
+/// What a Simpler or Sampler does that AbleCraft's hasn't got is said: Slice mode, on a track and on a
+/// drum pad (#1594), and a back-and-forth loop among several samples (#1595).
+#[test]
+fn a_samplers_lost_modes_are_said() {
+    let dir = TestDir::new("als-1594");
+    let wav = tone(&dir, "break1594.wav", 200.0);
+    let simpler = |mode: u8| format!(r#"<OriginalSimpler>{}<Globals><PlaybackMode Value="{mode}"/></Globals></OriginalSimpler>"#, layer(&wav, (0, 127), ""));
+    let on_pad = |devs: &str| set_rack("DrumGroupDevice", &[set_chain("DrumBranch", "Break", &[devs], &mixer("1", "0", true), r#"<BranchInfo><ReceivingNote Value="92"/></BranchInfo>"#)]);
+    for mode in 0..3 {
+        for (devs, place) in [(simpler(mode), ""), (on_pad(&simpler(mode)), "(on the drum pad Break)")] {
+            let said = opened(&dir, &devs).status;
+            assert_eq!(said.contains("Slice mode"), mode == 2, "mode {mode}: {said}");
+            assert!(mode != 2 || said.contains(place), "{said}");
+        }
+    }
+    let looped = |mode: u8| format!(r#"<SustainLoop><Start Value="100"/><End Value="9000"/><Mode Value="{mode}"/></SustainLoop>"#);
+    for (modes, says) in [([2, 2], Some("the back-and-forth loop of 2 samples")), ([1, 2], Some("the back-and-forth loop of 1 sample ")), ([1, 0], None)] {
+        let app = opened(&dir, &sampler_of(&[layer(&wav, (0, 59), &looped(modes[0])), layer(&wav, (60, 127), &looped(modes[1]))], ""));
+        assert_eq!(app.song.tracks[0].devices[0].zones.len(), 2);
+        match says {
+            Some(s) => assert!(app.status.contains(s), "{}", app.status),
+            None => assert!(!app.status.contains("back-and-forth"), "{}", app.status),
+        }
+    }
+}
+
+/// The macros of a Live Drum Rack, which a Drum Kit hasn't got, are said when they move something on a
+/// pad, from a Set and from a preset; those of a rack inside a pad are that rack's (#1596).
+#[test]
+fn a_drum_racks_macros_are_said() {
+    let dir = TestDir::new("als-1596");
+    let filter = |mac: u8, ch: u8| format!(r#"<AutoFilter><Cutoff><KeyMidi><Channel Value="{ch}"/><NoteOrController Value="{mac}"/></KeyMidi><Manual Value="60"/></Cutoff></AutoFilter>"#);
+    let note = |n: u8| format!(r#"<BranchInfo><ReceivingNote Value="{}"/></BranchInfo>"#, 128 - n);
+    let mix = mixer("1", "0", true);
+    let (a, b, pedal) = (filter(0, 16), filter(2, 16), filter(5, 1));
+    let inner = set_rack("AudioEffectGroupDevice", &[set_chain("AudioEffectBranch", "Inside", &[&filter(6, 16)], &mix, "")]);
+    let chains = |f: fn(&str, &str, &[&str], &str, &str) -> String| [f("DrumBranch", "Kick", &["<OriginalSimpler/>", &a], &mix, &note(36)), f("DrumBranch", "Snare", &["<OriginalSimpler/>", &b, &pedal], &mix, &note(38))];
+    let says = "a Drum Rack's Macro 1, 3 and what it moves";
+    let said = opened(&dir, &set_rack("DrumGroupDevice", &chains(set_chain))).status;
+    assert!(said.contains(says), "{said}");
+    let (_, said) = dropped(&dir, "Kit.adg", &preset_rack("DrumGroupDevice", &chains(preset_chain)));
+    assert!(said.contains(says), "{said}");
+    let said = opened(&dir, &set_rack("DrumGroupDevice", &[set_chain("DrumBranch", "Kick", &["<OriginalSimpler/>", &inner, &pedal], &mix, &note(36))])).status;
+    assert!(!said.contains("Drum Rack's Macro"), "{said}");
+}

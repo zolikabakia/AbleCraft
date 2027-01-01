@@ -17,6 +17,8 @@ struct Registry {
     /// Replaces the standard search folders when set (tests, `AUDIOCRAFT_PLUGIN_PATH`).
     search_override: Option<Vec<PathBuf>>,
     scanned: Option<Vec<Vst3Descriptor>>,
+    /// Plug-ins loaded from where a saved list says they are, with no folder scanned (see `know`).
+    known: Vec<Vst3Descriptor>,
     /// User-added folders, scanned in addition to the standard (or overridden) ones.
     user_dirs: Vec<PathBuf>,
     /// One leaked `PluginInfo` per plugin type that was actually instantiated (bounded by the
@@ -107,6 +109,37 @@ pub fn scan_paths(dirs: &[PathBuf]) -> Vec<Vst3Descriptor> {
     out
 }
 
+/// Makes plug-in `id` known from its bundle `path` alone, where a list saved by an earlier scan says it
+/// is, so that using it scans no folder. False when it isn't there (moved, or left out for hanging a
+/// scan). Added by AbleCraft: the first plug-in used loaded every installed one (AbleCraft #1587).
+pub fn know(id: &str, path: &Path) -> bool {
+    let is = |d: &Vst3Descriptor| d.id == id || crate::same_class(id, &d.id);
+    {
+        let r = registry().lock().unwrap_or_else(PoisonError::into_inner);
+        if r.scanned.iter().flatten().chain(&r.known).any(is) {
+            return true;
+        }
+    }
+    if !path.exists() || SKIPPED.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|p| p == path) {
+        return false;
+    }
+    let watch = *LOAD_WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(w) = watch {
+        w(Some(path));
+    }
+    let found = load_bundle(path);
+    if let Some(w) = watch {
+        w(None);
+    }
+    let found = found.unwrap_or_else(|e| {
+        log::warn!("{e}");
+        Vec::new()
+    });
+    let there = found.iter().any(is);
+    registry().lock().unwrap_or_else(PoisonError::into_inner).known.extend(found);
+    there
+}
+
 fn ensure_scanned(r: &mut Registry) -> &Vec<Vst3Descriptor> {
     if r.scanned.is_none() {
         let mut dirs = r.search_override.clone().unwrap_or_else(paths::default_search_paths);
@@ -131,6 +164,7 @@ pub fn set_search_paths(dirs: Option<Vec<PathBuf>>) {
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
     r.search_override = dirs;
     r.scanned = None;
+    r.known.clear();
     r.failed.clear();
 }
 
@@ -143,6 +177,7 @@ pub fn set_user_dirs(dirs: Vec<PathBuf>) {
     }
     r.user_dirs = dirs;
     r.scanned = None;
+    r.known.clear();
     r.failed.clear();
 }
 
@@ -158,6 +193,7 @@ pub fn cached() -> Option<Vec<Vst3Descriptor>> {
 pub fn rescan() -> Vec<Vst3Descriptor> {
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
     r.scanned = None;
+    r.known.clear();
     r.failed.clear();
     ensure_scanned(&mut r).clone()
 }
@@ -271,8 +307,9 @@ fn instantiate_raw(id: &str) -> Result<(Instance, &'static PluginInfo), Vst3Erro
         }
         // (an id saved on another system may name the class in the other byte order: the
         // plugin found here under its own id - see `other_byte_order`)
-        let found = ensure_scanned(&mut r);
-        found.iter().find(|d| d.id == id).or_else(|| found.iter().find(|d| crate::same_class(id, &d.id))).cloned().ok_or_else(|| Vst3Error::NotFound(id.to_string()))?
+        let find = |found: &[Vst3Descriptor]| found.iter().find(|d| d.id == id).or_else(|| found.iter().find(|d| crate::same_class(id, &d.id))).cloned();
+        let known = if r.scanned.is_none() { find(&r.known) } else { None };
+        known.or_else(|| find(ensure_scanned(&mut r))).ok_or_else(|| Vst3Error::NotFound(id.to_string()))?
     };
     let cid = parse_id(&desc.id).ok_or_else(|| Vst3Error::NotFound(id.to_string()))?;
     let made = Bundle::load(&desc.path).and_then(|b| b.instantiate(&cid));

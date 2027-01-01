@@ -863,6 +863,9 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext, screenshot: Option<PathBuf>, open: Option<PathBuf>, arrange: bool) -> Self {
+        if screenshot.is_none() {
+            crate::plugins::in_window();
+        }
         // like the original, a new document starts empty; the demo song is under Help > Load Demo Set
         let mut prefs = if screenshot.is_some() { crate::prefs::Prefs::default() } else { crate::prefs::Prefs::load() };
         // a new Set's colours: a scheme at random, never the one the last launch had
@@ -1299,9 +1302,8 @@ impl App {
         // track and opens its device view, for pictures (=high also scrolls the pads up a bank)
         if std::env::var("ABLECRAFT_KITVIEW").is_ok()
             && let (TrackRef::Track(ti), Some(item)) = (app.sel.track(), crate::library::core_index().iter().find(|i| i.is_kit))
-                && let (Ok((name, pads, _)), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
-                    d.preset = name;
-                    d.pads = pads;
+                && let (Ok(kit), Some(mut d)) = (crate::library::load_kit(&item.path), app.song.device("drum_kit")) {
+                    kit.put_in(&mut app.song, &mut d);
                     d.show_chains = true;
                     if std::env::var("ABLECRAFT_KITVIEW").is_ok_and(|v| v == "high") {
                         d.pad_view = 52;
@@ -3019,6 +3021,8 @@ impl App {
                 t.input = d.input;
                 t.in_ch = d.in_ch;
                 t.output = d.output;
+                // (saved with the numbers Linux gave its port, as in an older Set - #1598)
+                crate::model::plain_port(t);
             }
         }
         self.sel.set_track(TrackRef::Track(i));
@@ -4029,13 +4033,12 @@ impl App {
                         }
                     }
                 // (what was found in it but can't be used says more than that no sample was)
-                let (name, pads, missing) = crate::library::load_kit(path).map_err(|e| self.status = if said.is_empty() { e } else { format!("{}: {}", path.display(), said.join("; ")) }).ok()?;
-                if let Some(t) = crate::library::kit_missing_text(&name, &missing) {
+                let kit = crate::library::load_kit(path).map_err(|e| self.status = if said.is_empty() { e } else { format!("{}: {}", path.display(), said.join("; ")) }).ok()?;
+                if let Some(t) = crate::library::kit_missing_text(&kit.name, &kit.missing) {
                     self.notify(&t);
                 }
                 let mut d = self.song.device("drum_kit")?;
-                d.preset = name;
-                d.pads = pads;
+                kit.put_in(&mut self.song, &mut d);
                 Some(d)
             }
             BrowserItem::Effect(k) => {
@@ -5429,9 +5432,14 @@ impl App {
 
     pub fn save_copy(&mut self) {
         let dialog = craft_dialogs::FileDialog::save().filter("AbleCraft Set", &["ablecraft"]).file_name("Copy.ablecraft");
-        self.ask_file(dialog, |app, _, p| match app.write_set(&p) {
-            Ok(()) => app.notify(&format!("Saved a copy as {}", p.display())),
-            Err(e) => app.notify(&format!("Could not save: {e}")),
+        self.ask_file(dialog, |app, _, p| {
+            // (the copy names the recordings too: one without a file is written first, or said - #1715)
+            app.write_unsaved_takes();
+            match app.write_set(&p) {
+                Ok(()) if !app.unsaved_takes.is_empty() => app.notify(&format!("Saved a copy as {}, but {}", p.display(), app.unsaved_said())),
+                Ok(()) => app.notify(&format!("Saved a copy as {}", p.display())),
+                Err(e) => app.notify(&format!("Could not save: {e}")),
+            }
         });
     }
 
@@ -5631,25 +5639,23 @@ impl App {
 
     pub fn export_now(&mut self) {
         let f = self.export_opts.format;
-        let flac = f == crate::engine::ExportFormat::Flac;
         let (label, ext) = (format!("{} audio", f.label()), f.ext());
         let name = format!("Export.{ext}");
         self.prefs.export_mp3 = f == crate::engine::ExportFormat::Mp3;
         self.prefs.export_format = f.key().to_string();
         self.prefs.export_kbps = self.export_opts.kbps;
+        // (kept for the stems too: only the mix alone did - #1716)
+        self.prefs.export_sr = self.export_opts.sr;
+        self.prefs.export_bits = self.export_opts.bits;
+        self.prefs.export_normalize = self.export_opts.normalize;
+        self.prefs.export_flac = f == crate::engine::ExportFormat::Flac;
+        self.prefs.save();
         if self.export_opts.stems {
             self.export_stems(ext);
             return;
         }
         let dialog = craft_dialogs::FileDialog::save().filter(&label, &[ext]).file_name(&name);
-        self.ask_file(dialog, move |app, _, p| {
-            app.prefs.export_sr = app.export_opts.sr;
-            app.prefs.export_bits = app.export_opts.bits;
-            app.prefs.export_normalize = app.export_opts.normalize;
-            app.prefs.export_flac = flac;
-            app.prefs.save();
-            app.export_to(&p);
-        });
+        self.ask_file(dialog, move |app, _, p| app.export_to(&p));
     }
 
     /// The whole mix into the file `p`, as the Export window's settings say.
@@ -9784,6 +9790,9 @@ mod cut_tests;
 #[cfg(test)]
 #[path = "outside_tests.rs"]
 mod outside_tests;
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod files_tests;
 #[cfg(test)]
 #[path = "limits_tests.rs"]
 mod limits_tests;

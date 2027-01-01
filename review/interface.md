@@ -122,19 +122,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Take the place from `Rt::heard` in `write_rides` and `ride_frame`.
 
-### - [ ] 1587. The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed (Medium)
+### - [x] 1587. The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:27 UTC. `plugins::reach`, asked before a host makes a plug-in or reads its controls: the saved list says which bundle the plug-in is in, and only that one is loaded (`know`, new in both hosts in `vendor/`). One that isn't there - moved, or not in the list - is looked for by a scan on a thread of its own, once, and waits for it as for the first scan. Runs without a window (`--export`, an assistant's own) may still wait for the host.
+- **To verify:** `plugins::tests::a_plug_in_is_found_without_a_scan`, and the row in docs/TRY-OUTS.md (real plug-ins)
 
 `src/plugins.rs:903`: `create` calls the host's `instantiate`, which runs a whole folder scan (`ensure_scanned`) when the host has none in memory. With a saved plug-in list no background scan runs at start, so that scan happens on the window's thread. Example: A person with 200 VST3 plug-ins and a saved plug-in list starts AbleCraft and opens a Set that uses one of them. `create` finds no scan running and calls the host, which loads all 200 bundles one after another before making the one plug-in. The window doesn't respond until that ends, and if a newly installed plug-in hangs while loading it never does.
 
 **Fix:** Give the host the bundle's path from the saved list and load only that, or run the host's scan on the background thread first and let plug-ins wait for it, as they do for the first scan.
 
-### - [ ] 1593. Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings (Medium)
+### - [x] 1593. Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:27 UTC. Load Kit puts the kit in place of everything on the pads (`Kit::put_in`), and the lanes and modulation of the effects that went go too, as with a device swapped out. The browser, the demo and the picture start use the same.
+- **To verify:** `app::files_tests::a_kit_keeps_what_is_on_its_pads`
 
 `src/detail.rs:697`: The Load Kit action takes what `library::load_kit` returns and replaces only `pads` and `preset`, so the old `pad_mix` (level, mute, tuning, choke) and the pads' effect `chains` stay on the same notes. Example: Slice to New MIDI Track of a clip transposed by -5 makes a Drum Kit with every pad tuned -5. The person then uses Load Kit on it and picks Core House Kit. All its drums play 5 semitones low. With a kit whose snare pad was muted, the new kit's snare is silent.
 

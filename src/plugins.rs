@@ -84,6 +84,8 @@ fn set_folders_in(done: &OnceLock<()>, over: Option<Vec<PathBuf>>, std: bool, ex
         return;
     }
     let _ = done.set(());
+    // (other folders: what wasn't found may be there)
+    LIST.looked.store(false, Ordering::Release);
     if std && extra.is_empty() {
         soundcraft_clap_host::set_search_paths(None);
         keep_vst3_dirs(None);
@@ -621,11 +623,13 @@ struct PluginList {
     scanning: std::sync::atomic::AtomicBool,
     /// How many plug-ins the last rescan found, not yet said (`usize::MAX`: none).
     found: std::sync::atomic::AtomicUsize,
+    /// Whether the folders were looked through again for a plug-in the list hasn't got (`reach`).
+    looked: std::sync::atomic::AtomicBool,
 }
 
 impl PluginList {
     const fn new() -> Self {
-        Self { list: std::sync::Mutex::new(None), scanning: std::sync::atomic::AtomicBool::new(false), found: std::sync::atomic::AtomicUsize::new(usize::MAX) }
+        Self { list: std::sync::Mutex::new(None), scanning: std::sync::atomic::AtomicBool::new(false), found: std::sync::atomic::AtomicUsize::new(usize::MAX), looked: std::sync::atomic::AtomicBool::new(false) }
     }
 
     /// `take_rescan_done` for this list.
@@ -707,6 +711,59 @@ fn rescan_in(st: &'static PluginList, scan: fn() -> Vec<PluginEntry>) -> bool {
     spawn_scan(st, "rescan", scan, true)
 }
 
+/// Whether this run has a window, which a scan must never hold up (see `reach`).
+static WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// This run has a window: from now on no folder is scanned where a plug-in is made.
+pub fn in_window() {
+    WINDOW.store(true, Ordering::Release);
+}
+
+/// What is asked of a plug-in's host before the plug-in is: whether it scanned its folders, and to take
+/// one plug-in from its bundle alone.
+#[derive(Clone, Copy)]
+struct Host {
+    scanned: fn() -> bool,
+    know: fn(&str, &std::path::Path) -> bool,
+}
+
+fn host_of(id: &str) -> Host {
+    if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
+        Host { scanned: || soundcraft_clap_host::cached().is_some(), know: soundcraft_clap_host::know }
+    } else {
+        Host { scanned: || soundcraft_vst3_host::cached().is_some(), know: soundcraft_vst3_host::know }
+    }
+}
+
+/// Sees to it that plug-in `id` can be made without its host scanning every folder first, which it does
+/// when it hasn't yet: with 200 plug-ins installed the window stood still until all were loaded, for the
+/// first one used in each run (#1587). The list (its `entry`) says which bundle it is in, and only that
+/// one is loaded. One that isn't there - moved, or installed since - is looked for by a scan on a thread
+/// of its own, once: it waits for that as for the first scan (`create`, `App::plugin_scan_frame`).
+/// Without a window (`window`) the host may take its time, as the caller waits for the sound.
+fn reach(id: &str, host: Host, window: bool, st: &'static PluginList, entry: Option<PluginEntry>, scan: fn() -> Vec<PluginEntry>) -> Result<(), String> {
+    if (host.scanned)() || entry.is_some_and(|e| !e.path.is_empty() && (host.know)(id, std::path::Path::new(&e.path))) || !window {
+        return Ok(());
+    }
+    if st.looked.swap(true, Ordering::AcqRel) {
+        return Err("not found: Options > Rescan Plug-Ins looks for it again".into());
+    }
+    if !st.scanning.swap(true, Ordering::AcqRel) {
+        spawn_scan(st, "scan", scan, false);
+    }
+    Err(WAITING_FOR_SCAN.into())
+}
+
+/// `reach` for this run's hosts and list.
+fn reach_here(id: &str) -> Result<(), String> {
+    let entry = list().into_iter().find(|e| same_plugin(id, &e.id));
+    // (with no list saved that began the first scan)
+    if first_scan_running() {
+        return Err(WAITING_FOR_SCAN.into());
+    }
+    reach(id, host_of(id), WINDOW.load(Ordering::Acquire), &LIST, entry, || scan_hosted(false))
+}
+
 /// A hosted plug-in's parameter table (loads the plug-in binary the first time).
 pub fn info(id: &str) -> Option<&'static PluginInfo> {
     #[cfg(test)]
@@ -722,7 +779,7 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
         return Some(i);
     }
     // (the host isn't asked while a scan holds its registry: see `create` - #708)
-    if first_scan_running() || allow_hosting().is_err() {
+    if first_scan_running() || allow_hosting().is_err() || reach_here(id).is_err() {
         return None;
     }
     read_info(id, |id| if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) })
@@ -923,6 +980,7 @@ pub fn create(id: &str) -> Result<Box<dyn Plugin>, String> {
         return Err(WAITING_FOR_SCAN.into());
     }
     allow_hosting()?;
+    reach_here(id)?;
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
         soundcraft_clap_host::instantiate(id).map_err(|e| e.to_string())
     } else {
@@ -1092,6 +1150,60 @@ mod tests {
         assert_eq!(locks(), left, "the one left behind is gone, no other");
         finish_at(&home, 0);
         assert_eq!(locks(), [name(&new)], "a quit takes its own");
+    }
+
+    /// The first plug-in used loads its own bundle, where the list says it is, and no folder is scanned
+    /// for it; one that isn't there is looked for on another thread, once, and waited for. Without a
+    /// window the host may scan where it is (#1587).
+    #[test]
+    fn a_plug_in_is_found_without_a_scan() {
+        use std::sync::atomic::AtomicBool;
+        static ST: PluginList = PluginList::new();
+        static SCANNED: AtomicBool = AtomicBool::new(false);
+        static GO: AtomicBool = AtomicBool::new(false);
+        thread_local!(static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) });
+        let entry = |path: &str| Some(PluginEntry { id: "clap:a".into(), name: "A".into(), vendor: String::new(), format: "CLAP", category: "Special", path: path.into(), version: String::new() });
+        let host = Host {
+            scanned: || SCANNED.load(Ordering::Acquire),
+            know: |id, p| {
+                ASKED.with(|a| a.borrow_mut().push(format!("{id} at {}", p.display())));
+                p == std::path::Path::new("here.clap")
+            },
+        };
+        let scan: fn() -> Vec<PluginEntry> = || {
+            assert_eq!(std::thread::current().name(), Some("plug-in scan"), "never on the window's thread");
+            while !GO.load(Ordering::Acquire) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            SCANNED.store(true, Ordering::Release);
+            vec![]
+        };
+        let ask = |e: Option<PluginEntry>, window: bool| reach("clap:a", host, window, &ST, e, scan);
+        assert_eq!(ask(entry("here.clap"), true), Ok(()));
+        assert_eq!(ASKED.with(|a| a.borrow().clone()), ["clap:a at here.clap"]);
+        for e in [entry("moved.clap"), entry(""), None] {
+            assert_eq!(ask(e, false), Ok(()), "no window: the host looks itself");
+        }
+        assert!(!ST.scanning.load(Ordering::Acquire), "nothing scanned so far");
+        // moved: a scan of its own, and the plug-in waits for it
+        assert_eq!(ask(entry("moved.clap"), true), Err(WAITING_FOR_SCAN.into()));
+        assert!(ST.scanning.load(Ordering::Acquire));
+        GO.store(true, Ordering::Release);
+        assert!(ended_in(&ST, std::time::Duration::from_secs(600)));
+        assert_eq!(ask(None, true), Ok(()), "the host has its folders now");
+        // (a scan that came to nothing isn't begun again and again)
+        SCANNED.store(false, Ordering::Release);
+        assert!(ask(None, true).is_err_and(|e| e.contains("Rescan Plug-Ins")) && !ST.scanning.load(Ordering::Acquire));
+        // the hosts themselves: a bundle that isn't there, or isn't one, is none, and nothing is scanned
+        let dir = crate::test_dir::TestDir::new("know-1587");
+        for (host, id, ext) in [(host_of("clap:x"), "clap:x", "clap"), (host_of("vst3:x"), "vst3:x", "vst3")] {
+            let p = dir.join(format!("x.{ext}"));
+            let before = (host.scanned)();
+            assert!(!(host.know)(id, &p), "no file");
+            std::fs::write(&p, b"no plug-in").unwrap();
+            assert!(!(host.know)(id, &p), "no plug-in");
+            assert!(before || !(host.scanned)(), "{ext}: no scan");
+        }
     }
 
     /// Rescan runs on a thread of its own, under the scanning flag: the window isn't held up

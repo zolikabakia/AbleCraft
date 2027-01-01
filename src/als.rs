@@ -541,6 +541,29 @@ fn sample_parts<'a, 'i>(dn: roxmltree::Node<'a, 'i>) -> Vec<roxmltree::Node<'a, 
     dn.descendants().filter(|x| x.has_tag_name("MultiSamplePart") && x.descendants().any(|d| d.has_tag_name("SampleRef"))).collect()
 }
 
+/// The `parts` of the Sampler at `dn` its sample selector is on, and how many it isn't: all its layers -
+/// one for each articulation, say - played at once on every note (#1590). All of them where the selector
+/// is on none.
+fn selected<'a, 'i>(dn: roxmltree::Node<'a, 'i>, parts: Vec<roxmltree::Node<'a, 'i>>) -> (Vec<roxmltree::Node<'a, 'i>>, usize) {
+    let own = |n: &roxmltree::Node| matches!(n.tag_name().name(), "SampleSelector" | "Selector") && !has_ancestor(*n, "MultiSamplePart");
+    let at = dn.descendants().find(own).and_then(|n| num(n, "Manual")).unwrap_or(0.0);
+    let on: Vec<_> = parts.iter().copied().filter(|p| midi_range(*p, "SelectorRange").is_none_or(|(lo, hi)| (lo as f64..=hi as f64).contains(&at))).collect();
+    if on.is_empty() {
+        return (parts, 0);
+    }
+    let off = parts.len() - on.len();
+    (on, off)
+}
+
+/// Whether the Simpler at `dn` is in Slice mode: a slice of its sample on each key, which AbleCraft's
+/// Sampler hasn't got (#1594).
+fn plays_slices(dn: roxmltree::Node) -> bool {
+    dn.has_tag_name("OriginalSimpler") && dn.descendants().any(|n| n.has_tag_name("PlaybackMode") && n.attribute("Value").and_then(fin::<f64>) == Some(2.0))
+}
+
+/// What the notes say of a Simpler in Slice mode.
+const SLICES: &str = "a Simpler's Slice mode (every key plays the whole sample)";
+
 /// How far the Sampler (or Simpler) at `dn` is transposed, in semitones.
 fn device_pitch(dn: roxmltree::Node) -> f32 {
     let of = |tag: &str| manual(dn, tag).and_then(|v| fin::<f32>(&v)).unwrap_or(0.0);
@@ -1008,7 +1031,8 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
             for inner in branch_devices(b) {
                 let before = holder.devices.len();
-                far.extend(far_macros(inner));
+                // (past the eighth: AbleCraft's racks have eight - #1529)
+                far.extend(macros_on(inner, 8));
                 read_device(inner, &mut holder, song, cx, notes, depth + 1);
                 // the controls of it the rack's macros move
                 if holder.devices.len() == before + 1 {
@@ -1094,7 +1118,10 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
     };
     // (a Sampler with several samples - keys, velocities - is a Multi Sampler with a zone for each:
     // the one at middle C played over the whole keyboard - #1347)
-    let parts = if kind == "sampler" { sample_parts(dn) } else { vec![] };
+    let (parts, off) = if kind == "sampler" { selected(dn, sample_parts(dn)) } else { (vec![], 0) };
+    if off > 0 {
+        notes.skipped_devices.push(format!("{off} sample layer{} of a Sampler its sample selector isn't on", if off > 1 { "s" } else { "" }));
+    }
     let kind = if parts.len() > 1 { "multi_sampler" } else { kind };
     let Some(mut d) = song.device(kind) else {
         notes.skipped_devices.push(tag.to_string());
@@ -1125,6 +1152,13 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             // each pad's own effects: whatever its chain holds besides the sample player
             // (the rack's own pads, with their own notes: not a drum rack's inside a pad - #716)
             let branches = crate::library::own_drum_branches(dn);
+            // (a Drum Kit has no macros: what those of the file's rack moved stays where it is, and is
+            // said - #1596)
+            let moved: std::collections::BTreeSet<usize> = branches.iter().flat_map(|b| branch_devices(*b)).flat_map(|n| macros_on(n, 0)).collect();
+            if !moved.is_empty() {
+                let which: Vec<String> = moved.iter().map(usize::to_string).collect();
+                notes.skipped_devices.push(format!("a Drum Rack's Macro {} and what it moves", which.join(", ")));
+            }
             let mut mixes = vec![PadMix::default(); crate::fx::KIT_PADS];
             let noted: Vec<(roxmltree::Node, i32)> = branches.into_iter().filter_map(|b| Some((b, crate::library::branch_note(b)?))).filter(|(_, n)| (0..128).contains(n)).collect();
             for &(b, note) in &noted {
@@ -1157,6 +1191,9 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                     if matches!(t, "OriginalSimpler" | "MultiSampler" | "DrumCell" | "DrumSampler") || NOT_DEVICES.contains(&t) {
                         // (a pad plays the whole of its sample - #1434)
                         let on_pad = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).and_then(|i| d.pads.get(i)?.as_ref());
+                        if plays_slices(inner) {
+                            dropped.push(SLICES.into());
+                        }
                         if sample_parts(inner).first().is_some_and(|p| is_cropped(*p, on_pad)) {
                             dropped.push("a cropped or looped sample's start, end and loop".into());
                         }
@@ -1176,6 +1213,11 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             }
         }
         "multi_sampler" => {
+            // (a zone's loop goes forward only: one back and forth jumps at its end - #1595)
+            let back = parts.iter().filter(|p| child(**p, "SustainLoop").and_then(|l| num(l, "Mode")) == Some(2.0)).count();
+            if back > 0 {
+                notes.skipped_devices.push(format!("the back-and-forth loop of {back} sample{} of a Sampler (forward instead)", if back > 1 { "s" } else { "" }));
+            }
             for p in parts {
                 if let Some(a) = p.descendants().find(|x| x.has_tag_name("SampleRef")).and_then(|sr| cx.sample_or_path(sr, notes)) {
                     let mut z = sample_zone(p, a);
@@ -1194,6 +1236,9 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             }
             if let Some(p) = part {
                 notes.skipped_devices.extend(sampler_part(&mut d, p).into_iter().map(str::to_string));
+            }
+            if plays_slices(dn) {
+                notes.skipped_devices.push(SLICES.into());
             }
         }
         "tempo_echo" if tag == "Delay" => {
@@ -1239,12 +1284,12 @@ fn synced_delay(dn: roxmltree::Node, d: &mut Device, tempo: f64) -> Option<Strin
     Some(if mixed { format!("a Delay with one side synced (in ms instead, at the Set's tempo{held})") } else { "a Delay's synced 5/16 time (in ms instead, at the Set's tempo)".into() })
 }
 
-/// The macros past the eighth that move a control of device `dn` itself (not of one inside it):
-/// AbleCraft's racks have eight (#1529).
-fn far_macros(dn: roxmltree::Node) -> Vec<usize> {
+/// The macros, from the one after the `first` ones on, that move a control of device `dn` itself (not of
+/// one inside it).
+fn macros_on(dn: roxmltree::Node, first: u8) -> Vec<usize> {
     let own = |n: &roxmltree::Node| n.ancestors().take_while(|a| *a != dn).all(|a| !a.has_tag_name("Branches"));
     let mapped = dn.descendants().filter(|n| n.has_tag_name("KeyMidi") && num(*n, "Channel") == Some(16.0)).filter(own);
-    mapped.filter_map(|n| num(n, "NoteOrController")).filter(|m| (8.0..128.0).contains(m)).map(|m| m as usize + 1).collect()
+    mapped.filter_map(|n| num(n, "NoteOrController")).filter(|m| (first as f64..128.0).contains(m)).map(|m| m as usize + 1).collect()
 }
 
 /// Chain `b`'s level, pan, on/off and solo, from its mixer.

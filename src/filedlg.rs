@@ -102,6 +102,25 @@ impl App {
         self.status = "The device was removed before its file was chosen".into();
     }
 
+    /// Load Kit: `kit` in place of all the Drum Kit with id `uid` had on its pads - the samples, their
+    /// levels and tuning, their effects. The automation and modulation of the effects that went goes
+    /// too, as with a device swapped out. (The new samples played with the old kit's settings - #1593.)
+    pub(crate) fn put_kit(&mut self, uid: u64, kit: crate::library::Kit) {
+        let Some(mut d) = self.song.find_device_mut(uid).map(|d| d.clone()) else {
+            return self.edit_device(uid, |_| {});
+        };
+        if let Some(t) = crate::library::kit_missing_text(&kit.name, &kit.missing) {
+            self.notify(&t);
+        }
+        let mut gone = crate::model::device_uids_deep(&d);
+        gone.retain(|u| *u != uid);
+        kit.put_in(&mut self.song, &mut d);
+        for t in self.song.all_tracks_mut() {
+            crate::model::forget_devices(t, &gone);
+        }
+        self.edit_device(uid, |dev| *dev = d);
+    }
+
     /// A device panel's Load button: asks for an audio file (of `exts`) and makes it the sample of
     /// the device with id `uid` once it is chosen and read.
     #[track_caller]

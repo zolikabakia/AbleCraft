@@ -340,7 +340,7 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
         None => model::demo_song(),
     };
     // (asked only for what plays in it)
-    let mix = missing::in_mix(&song);
+    let mix = missing::in_mix(&song, cli.loop_only.then_some((song.loop_start, song.loop_start + song.loop_len)));
     // (no plug-in scan saved yet: it is made first, and waited for)
     if hosts_any(&mix) && !plugins::wait_for_list(PLUGIN_SCAN_MOST) {
         return Err(failed("the first plug-in scan didn't end; start AbleCraft once to see which plug-in holds it up".into()));
@@ -1619,6 +1619,90 @@ mod cli_tests {
             } else {
                 assert!(said.is_ok(), "in a rack {rack_on:?}, on {on}: {said:?}");
             }
+        }
+    }
+
+    /// What is muted holds no export up: a track, those in a muted group, a rack's chain, a drum pad -
+    /// unless another track listens to it - nor what lies outside `--loop`; a plug-in there isn't
+    /// missed afterwards either (#1591).
+    #[test]
+    fn an_export_misses_nothing_that_is_muted() {
+        let dir = crate::test_dir::TestDir::new("export-1591");
+        let gone = || Some(model::AudioRef { path: dir.join("gone1591.wav").to_string_lossy().into(), data: None });
+        let run = |s: &model::Song, more: &[&str]| exported(&dir, "song.ablecraft", &serde_json::to_string(s).unwrap(), more);
+        let clip = || {
+            let mut c = model::Clip::midi("old", [0, 0, 0], 1.0);
+            c.audio = gone();
+            model::ArrClip::new(0.0, 1.0, c)
+        };
+        let base = || {
+            let mut s = model::Song::empty();
+            let t = s.add_track(model::TrackKind::Audio, 0);
+            s.tracks[t].name = "Old idea".into();
+            s.add_track(model::TrackKind::Audio, 1);
+            s
+        };
+        let check = |s: &model::Song, ok: bool, what: &str| {
+            let said = run(s, &[]);
+            assert_eq!(said.is_ok(), ok, "{what}: {said:?}");
+        };
+        let mut s = base();
+        s.tracks[0].arrangement = vec![clip()];
+        check(&s, false, "heard");
+        s.tracks[0].mute = true;
+        check(&s, true, "muted");
+        let mut plug = s.device("stereo_utility").unwrap();
+        (plug.kind, plug.plugin) = ("clap:test.gone-1591".into(), Some(model::PluginTag { name: "Gone Synth".into(), vendor: String::new(), format: "CLAP".into() }));
+        s.tracks[0].devices = vec![plug];
+        check(&s, true, "its plug-in");
+        s.tracks[0].mute = false;
+        s.tracks[0].arrangement.clear();
+        check(&s, false, "the plug-in heard");
+        // another track hears it
+        let mut s = base();
+        (s.tracks[0].arrangement, s.tracks[0].mute) = (vec![clip()], true);
+        let mut comp = s.device("compressor").unwrap();
+        comp.sidechain = Some(s.tracks[0].uid);
+        s.tracks[1].devices = vec![comp];
+        check(&s, false, "muted, a sidechain");
+        s.tracks[1].devices.clear();
+        s.tracks[1].input = model::track_tag(0, &s.tracks[0]);
+        check(&s, false, "muted, an input");
+        // in a muted group, with and without a send of its own
+        let mut s = base();
+        s.tracks[0].arrangement = vec![clip()];
+        s.tracks[1].is_group = true;
+        s.tracks[1].mute = true;
+        s.tracks[0].group = Some(s.tracks[1].uid);
+        check(&s, true, "in a muted group");
+        s.tracks[0].sends = vec![0.5];
+        check(&s, false, "in a muted group, sent to a return");
+        // a rack's chain, a drum pad
+        let mut s = base();
+        let t = s.add_track(model::TrackKind::Midi, 0);
+        let mut sampler = s.device("sampler").unwrap();
+        sampler.sample = gone();
+        let mut rack = s.device("rack").unwrap();
+        rack.chains = vec![model::Chain { devices: vec![sampler], ..Default::default() }];
+        let mut kit = s.device("drum_kit").unwrap();
+        kit.pads = vec![None; fx::KIT_PADS];
+        kit.pad_mix = vec![model::PadMix::default(); fx::KIT_PADS];
+        kit.pads[36] = gone();
+        for muted in [false, true] {
+            rack.chains[0].mute = muted;
+            kit.pad_mix[36].mute = muted;
+            for d in [&rack, &kit] {
+                s.tracks[t].devices = vec![d.clone()];
+                check(&s, muted, &format!("{} muted {muted}", d.kind));
+            }
+        }
+        // outside the loop
+        let mut s = base();
+        s.tracks[0].arrangement = vec![clip()];
+        for (from, ok) in [(0.0, false), (0.5, false), (1.0, true)] {
+            (s.loop_start, s.loop_len) = (from, 4.0);
+            let said = run(&s, &["--loop"]);
+            assert_eq!(said.is_ok(), ok, "a loop from {from}: {said:?}");
         }
     }
 

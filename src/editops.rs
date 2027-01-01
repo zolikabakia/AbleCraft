@@ -608,9 +608,8 @@ pub(crate) fn warp_as_played(c: &mut Clip, song: &Song, at: f64, len: f64, secs:
 /// longer than leaves room for what is added to it. (A file name holds 255 bytes, and a long
 /// track name's take couldn't be written - #1543.)
 pub(crate) fn safe_file_name(s: &str) -> String {
-    let mut out: String = s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-    out.truncate(out.floor_char_boundary(120));
-    out
+    let out: String = s.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    crate::files::cut_name(&out).to_string()
 }
 
 /// The largest MIDI file read (one is a few hundred KB; the whole of a huge file named .mid was

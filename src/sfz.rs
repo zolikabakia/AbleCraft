@@ -329,7 +329,9 @@ pub fn parse(text: &str) -> Vec<Region> {
             key_track: num("pitch_keytrack").unwrap_or(100.0).clamp(-1200.0, 1200.0),
             lovel: vel("lovel", 1),
             hivel: vel("hivel", 127),
-            volume: num("volume").unwrap_or(0.0).clamp(-144.0, 6.0),
+            // (past the first version's 6 dB, as the newer players take: a quiet layer turned up by 14
+            // was 8 dB too low - #1597)
+            volume: num("volume").unwrap_or(0.0).clamp(-144.0, 24.0),
             pan: num("pan").unwrap_or(0.0).clamp(-100.0, 100.0),
             // (up to eight octaves, as the newer players take: a sample 150 cents sharp was put
             // right by 100. They know it as `pitch` too - #1532)
@@ -933,6 +935,21 @@ mod tests {
             let got = heard(ops, key);
             assert!((got - semis).abs() < 0.1, "{ops}, key {key}: {got} semitones from the sample, not {semis}");
         }
+    }
+
+    /// A region turned up by more than 6 dB plays that loud, to the 24 dB a zone holds (#1597).
+    #[test]
+    fn a_loud_regions_volume_is_kept() {
+        let dir = crate::test_dir::TestDir::new("sfz-1597");
+        crate::engine::write_render(&vec![0.05; 9_600], &dir.join("soft.wav").to_string_lossy(), 48_000).unwrap();
+        let p = dir.join("Layers.sfz");
+        std::fs::write(&p, "<region> sample=soft.wav hivel=63 volume=14\n<region> sample=soft.wav lovel=64 volume=0 \n<region> sample=soft.wav key=20 volume=90").unwrap();
+        let mut app = crate::app::App::for_tests();
+        let d = app.device_from_item(&crate::app::BrowserItem::Kit(p)).expect("the instrument");
+        let t = app.song.add_track(crate::model::TrackKind::Midi, 0);
+        app.song.tracks[t].devices = vec![d];
+        app.song.fix();
+        assert_eq!(app.song.tracks[t].devices[0].zones.iter().map(|z| z.gain_db).collect::<Vec<_>>(), [14.0, 0.0, 24.0]);
     }
 
     /// A header takes at most 1,024 settings: past them nothing more is read (#231).

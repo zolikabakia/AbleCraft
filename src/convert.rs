@@ -249,7 +249,11 @@ impl App {
                 return (src.clip.transpose + src.clip.detune / 100.0).round() as i32;
             }
             let secs = audio_secs(&src.clip, b0 + z, tempo) - audio_secs(&src.clip, b0 + a, tempo);
-            let bpm = src.arr_start.and_then(|s| crate::model::tempo_at(&self.song, s + a)).unwrap_or(tempo);
+            // (at the tempo where that part is first heard: a clip that starts inside its loop plays
+            // what lies before its start only when it has come round - #1599)
+            let (at, r) = (a - src.region.play_at, &src.region);
+            let heard = if at >= -1e-9 { at.max(0.0) } else { (r.to - r.from - r.play_at + a - r.loop_at.unwrap_or(0.0)).max(0.0) };
+            let bpm = src.arr_start.and_then(|s| crate::model::tempo_at(&self.song, s + heard)).unwrap_or(tempo);
             (12.0 * (secs * bpm / (60.0 * (z - a).max(1e-9))).clamp(1.0 / 64.0, 64.0).log2()).round() as i32
         };
         let note = |pitch: u8, start: f64, len: f64, vel: u8| Note { pitch, start, len: len.max(1.0 / 64.0), vel, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
@@ -407,6 +411,42 @@ mod tests {
         // quarters of the speed, five semitones down
         let slows = vec![[4.0, 2.0], [8.0, 3.5]];
         assert_eq!(converted("harmony", chord, 120.0, slows, 3), [(0.0, 57), (0.0, 61), (0.0, 64), (4.0, 52), (4.0, 56), (4.0, 59)]);
+    }
+
+    /// A Repitch clip that starts inside its loop has each part at the pitch of the tempo where it is
+    /// first heard: the tempo was looked up as far late as the clip starts in (#1599).
+    #[test]
+    fn a_repitched_clip_started_late_converts_at_its_tempo() {
+        let chord: Vec<f32> = tone(440.0, 4.0).iter().zip(tone(554.37, 4.0)).zip(tone(659.26, 4.0)).map(|((a, b), c)| a + 0.3 * b + 0.3 * c).collect();
+        for (offset, want) in [(4.0, [(0.0, 49), (4.0, 54)]), (0.0, [(0.0, 54), (4.0, 49)])] {
+            let mut app = App::for_tests();
+            app.song = Song::empty();
+            app.view = crate::app::View::Arrange;
+            let t = app.song.add_track(TrackKind::Audio, 0);
+            app.song.tempo = 100.0;
+            let p = |beat: f64, bpm: f64| AutoPoint { beat, value: crate::model::tempo_to_norm(bpm), curve: 0.0 };
+            app.song.master.auto = vec![AutoLane { target: AutoTarget::Tempo, points: vec![p(0.0, 100.0), p(19.9, 100.0), p(19.9, 150.0), p(64.0, 150.0)], unlinked: 0.0 }];
+            let mut c = Clip::midi("a", [0, 0, 0], 8.0);
+            c.audio = Some(AudioRef { path: "c.wav".into(), data: Some(std::sync::Arc::new(AudioData::new(SR, vec![chord.clone()]))) });
+            (c.warp, c.warp_bpm, c.warp_mode, c.looping) = (true, 120.0, 3, true);
+            let mut a = ArrClip::new(16.0, 16.0, c);
+            a.offset = offset;
+            app.song.tracks[t].arrangement = vec![a];
+            app.finish_edit();
+            app.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+            app.convert_to_midi("harmony");
+            // (A at 100 BPM of a 120 BPM sample: three semitones down, F sharp; at 150 BPM four up, C sharp)
+            let made = &app.song.tracks[t + 1].arrangement.first().expect(&app.status).clip;
+            let mut low: Vec<(f64, u8)> = vec![];
+            for n in &made.notes {
+                match low.iter_mut().find(|(s, _)| (*s - n.start).abs() < 0.5) {
+                    Some(x) => x.1 = x.1.min(n.pitch),
+                    None => low.push((n.start.round(), n.pitch)),
+                }
+            }
+            low.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(low, want, "begun {offset} beats in");
+        }
     }
 
     #[test]

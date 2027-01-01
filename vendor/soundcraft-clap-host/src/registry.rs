@@ -18,6 +18,8 @@ struct Registry {
     /// Replaces the standard search folders when set (tests, `AUDIOCRAFT_PLUGIN_PATH`).
     search_override: Option<Vec<PathBuf>>,
     scanned: Option<Vec<ClapDescriptor>>,
+    /// Plug-ins loaded from where a saved list says they are, with no folder scanned (see `know`).
+    known: Vec<ClapDescriptor>,
     extra_dirs: Vec<PathBuf>,
     /// One leaked `PluginInfo` per plugin type that was actually instantiated (bounded by the
     /// number of distinct installed plugins).
@@ -102,6 +104,37 @@ pub fn scan_paths(dirs: &[PathBuf]) -> Vec<ClapDescriptor> {
     out
 }
 
+/// Makes plug-in `id` known from its bundle `path` alone, where a list saved by an earlier scan says it
+/// is, so that using it scans no folder. False when it isn't there (moved, or left out for hanging a
+/// scan). Added by AbleCraft: the first plug-in used loaded every installed one (AbleCraft #1587).
+pub fn know(id: &str, path: &Path) -> bool {
+    let is = |d: &ClapDescriptor| d.id == id;
+    {
+        let r = registry().lock().unwrap_or_else(PoisonError::into_inner);
+        if r.scanned.iter().flatten().chain(&r.known).any(is) {
+            return true;
+        }
+    }
+    if !path.exists() || SKIPPED.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|p| p == path) {
+        return false;
+    }
+    let watch = *LOAD_WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(w) = watch {
+        w(Some(path));
+    }
+    let found = load_bundle(path);
+    if let Some(w) = watch {
+        w(None);
+    }
+    let found = found.unwrap_or_else(|e| {
+        log::warn!("{e}");
+        Vec::new()
+    });
+    let there = found.iter().any(is);
+    registry().lock().unwrap_or_else(PoisonError::into_inner).known.extend(found);
+    there
+}
+
 fn ensure_scanned(r: &mut Registry) -> &Vec<ClapDescriptor> {
     if r.scanned.is_none() {
         let mut dirs = r.search_override.clone().unwrap_or_else(paths::default_search_paths);
@@ -122,6 +155,7 @@ pub fn set_search_paths(dirs: Option<Vec<PathBuf>>) {
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
     r.search_override = dirs;
     r.scanned = None;
+    r.known.clear();
     r.failed.clear();
 }
 
@@ -132,6 +166,7 @@ pub fn cached() -> Option<Vec<ClapDescriptor>> {
 pub fn rescan() -> Vec<ClapDescriptor> {
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);
     r.scanned = None;
+    r.known.clear();
     r.failed.clear();
     ensure_scanned(&mut r).clone()
 }
@@ -209,7 +244,8 @@ fn instantiate_raw(id: &str) -> Result<(Instance, &'static PluginInfo), ClapErro
         if r.failed.contains(id) {
             return Err(ClapError::Instantiate(plugin_id.to_string(), "failed before".into()));
         }
-        ensure_scanned(&mut r).iter().find(|d| d.id == id).cloned().ok_or_else(|| ClapError::NotFound(id.to_string()))?
+        let found = if r.scanned.is_none() { r.known.iter().find(|d| d.id == id).cloned() } else { None };
+        found.or_else(|| ensure_scanned(&mut r).iter().find(|d| d.id == id).cloned()).ok_or_else(|| ClapError::NotFound(id.to_string()))?
     };
     let made = Bundle::load(&desc.path).and_then(|b| b.instantiate(plugin_id));
     let mut r = registry().lock().unwrap_or_else(PoisonError::into_inner);

@@ -3,7 +3,7 @@
 //! `.ackit` kit file format, an index of everything in it for the browser, and the list of known
 //! free libraries people can download and add as folders.
 
-use crate::model::{AudioRef, load_audio};
+use crate::model::{AudioRef, Device, PadMix, Song, load_audio};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,33 @@ pub struct KitPad {
     pub path: String,
 }
 
+/// A kit read from its file: its name, the sample on each pad, the samples that couldn't be opened,
+/// and what else is on its pads.
+pub struct Kit {
+    pub name: String,
+    pub pads: Vec<Option<AudioRef>>,
+    pub missing: Vec<String>,
+    /// A Drum Kit with the pads' own mixing and effects, but without their samples.
+    rest: Option<Device>,
+}
+
+impl Kit {
+    /// Puts the kit in the Drum Kit `d`, in place of everything on its pads; its effects get ids of
+    /// their own in `song`.
+    pub fn put_in(self, song: &mut Song, d: &mut Device) {
+        (d.preset, d.pads) = (self.name, self.pads);
+        (d.pad_mix, d.chains, d.kit_returns) = (vec![], vec![], vec![]);
+        (d.sel_chain, d.sel_in_chain) = (0, 0);
+        if let Some(mut rest) = self.rest {
+            song.renew_device_ids(std::slice::from_mut(&mut rest));
+            // (one of its modulators on the kit's own controls moves those of `d`)
+            let as_read = rest.uid;
+            crate::model::retarget_mods(std::slice::from_mut(&mut rest), &[(as_read, d.uid)]);
+            (d.pad_mix, d.chains, d.kit_returns) = (rest.pad_mix, rest.chains, rest.kit_returns);
+        }
+    }
+}
+
 /// An AbleCraft drum kit file (`.ackit`): plain JSON, so other tools can read and write it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct KitFile {
@@ -63,6 +90,13 @@ pub struct KitFile {
     pub version: u32,
     pub name: String,
     pub pads: Vec<KitPad>,
+    /// What else is on the pads - level, pan, mute, solo, tuning, choke group, effects - as a Drum Kit
+    /// without samples, when anything is (it was lost without a word - #1592; older kits have none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device: Option<Device>,
+    /// The patches of the plug-ins in `device`, as a preset keeps them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    states: Vec<(u64, String)>,
 }
 
 pub const KIT_EXT: &str = "ackit";
@@ -81,10 +115,10 @@ pub fn kit_missing_text(name: &str, missing: &[String]) -> Option<String> {
     Some(format!("{name}: {} of its samples couldn't be opened ({first}{}): their pads keep the place, and Locate Missing Samples can find them", missing.len(), if missing.len() > 1 { "..." } else { "" }))
 }
 
-/// Reads a kit file and loads its samples into its pads; the third part names the samples that
-/// couldn't be opened. Such a pad keeps its sample's path, without sound, as a Set does (#1091:
+/// Reads a kit file and loads its samples into its pads; `missing` names the samples that couldn't be
+/// opened. Such a pad keeps its sample's path, without sound, as a Set does (#1091:
 /// it came out empty and nothing was said, and saving lost the path for good).
-pub fn load_kit(path: &Path) -> Result<RackPreset, String> {
+pub fn load_kit(path: &Path) -> Result<Kit, String> {
     if is_sfz(path) {
         return Err(format!("{}: a sampled instrument - drop it on a MIDI track", path.display()));
     }
@@ -98,10 +132,10 @@ pub fn load_kit(path: &Path) -> Result<RackPreset, String> {
                 format!("{}: none of its {} samples were found ({}...). Put them beside the file or in a Places folder.", path.display(), missing.len(), missing[0])
             });
         }
-        return Ok((name, pads, missing));
+        return Ok(Kit { name, pads, missing, rest: None });
     }
     let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
-    let kit: KitFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a kit file ({e})", path.display()))?;
+    let mut kit: KitFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a kit file ({e})", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
     let mut missing = vec![];
@@ -116,7 +150,17 @@ pub fn load_kit(path: &Path) -> Result<RackPreset, String> {
         }
         pads[i] = Some(AudioRef { path: fs, data });
     }
-    Ok((kit.name, pads, missing))
+    let mut rest = None;
+    if let Some(mut d) = kit.device.take().filter(|d| d.kind == "drum_kit") {
+        give_states(&mut d, kit.states, path)?;
+        d.leave_set();
+        d.pads.clear();
+        if let Some((d, more)) = checked(d, dir) {
+            missing.extend(more);
+            rest = Some(d);
+        }
+    }
+    Ok(Kit { name: kit.name, pads, missing, rest })
 }
 
 /// A rack preset read for its samples: its name, the pads, and the samples not found.
@@ -483,20 +527,23 @@ pub(crate) fn own_in_branch<'a, 'i>(b: roxmltree::Node<'a, 'i>, tag: &str) -> Op
     b.descendants().find(|d| d.has_tag_name(tag) && d.ancestors().find(is_drum_branch) == Some(b))
 }
 
-/// Writes a kit file; sample paths inside the kit's folder are stored relative to it.
-pub fn save_kit(path: &Path, name: &str, pads: &[Option<AudioRef>]) -> Result<(), String> {
+/// Writes the Drum Kit `d` (its plug-ins' patches taken by the caller) as a kit file; sample paths
+/// inside the kit's folder are stored relative to it.
+pub fn save_kit(path: &Path, name: &str, mut d: Device) -> Result<(), String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut out = vec![];
-    for (i, p) in pads.iter().enumerate() {
+    for (i, p) in std::mem::take(&mut d.pads).iter().enumerate() {
         if let Some(a) = p {
             let ap = Path::new(&a.path);
             let rel = ap.strip_prefix(dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| a.path.clone());
             out.push(KitPad { note: crate::fx::KIT_BASE_NOTE + i as u8, path: rel });
         }
     }
-    let kit = KitFile { format: "ablecraft-kit".into(), version: 1, name: name.into(), pads: out };
-    let text = serde_json::to_string_pretty(&kit).map_err(|e| e.to_string())?;
-    crate::files::write_atomic(path, text)
+    d.leave_set();
+    let states = take_states(&mut d);
+    let more = d.pad_mix.iter().any(|m| *m != PadMix::default()) || d.chains.iter().chain(&d.kit_returns).any(|c| !c.devices.is_empty());
+    let kit = KitFile { format: "ablecraft-kit".into(), version: 1, name: name.into(), pads: out, device: more.then_some(d), states };
+    crate::files::write_atomic(path, fitting(serde_json::to_string_pretty(&kit).map_err(|e| e.to_string())?, "This kit", "a kit file")?)
 }
 
 // ------------------------------------------------------------------ device presets
@@ -541,8 +588,12 @@ pub fn preset_folder(kind: &str) -> PathBuf {
 /// it is taken ("Bass", "Bass 2", ...). Returns the path and the name it got.
 fn free_path(dir: &Path, name: &str, fallback: &str, ext: &str) -> Result<(PathBuf, String), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let base: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
-    let base = if base.trim().is_empty() { fallback.to_string() } else { base.trim().to_string() };
+    let base: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c) && !c.is_control()).collect();
+    // (no longer than a file name may be: a clip's 256 characters made no groove - #1600)
+    let base = crate::files::cut_name(base.trim()).trim_end();
+    let base = if base.is_empty() { fallback.to_string() } else { base.to_string() };
+    // (nor one Windows keeps for a device)
+    let base = if crate::files::is_device_name(&base) { format!("_{base}") } else { base };
     let mut path = dir.join(format!("{base}.{ext}"));
     let mut n = 2;
     while path.exists() {
@@ -576,14 +627,35 @@ fn whole_preset(d: &crate::model::Device, name: String) -> Result<String, String
     let params = settings_by_id(d)?;
     let mut whole = d.clone();
     whole.leave_set();
-    let mut states = vec![];
-    whole.each_deep(&mut |d| states.extend(d.state.take().map(|s| (d.uid, BASE64.encode(s)))));
+    let states = take_states(&mut whole);
     let file = PresetFile { format: "ablecraft-preset".into(), version: 2, name, kind: d.kind.clone(), params, sample: d.sample.as_ref().map(|s| s.path.clone()), device: Some(whole), states };
-    let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    fitting(serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?, "This device", "a preset")
+}
+
+/// `text`, when a file of it can be read again.
+fn fitting(text: String, what: &str, kind: &str) -> Result<String, String> {
     if text.len() as u64 > PRESET_LIMIT {
-        return Err(format!("This device is too big for a preset ({} MB, at most {})", text.len() >> 20, PRESET_LIMIT >> 20));
+        return Err(format!("{what} is too big for {kind} ({} MB, at most {})", text.len() >> 20, PRESET_LIMIT >> 20));
     }
     Ok(text)
+}
+
+/// The patches of the plug-ins in `d`, taken out of it: by device id, in base64.
+fn take_states(d: &mut Device) -> Vec<(u64, String)> {
+    let mut states = vec![];
+    d.each_deep(&mut |d| states.extend(d.state.take().map(|s| (d.uid, BASE64.encode(s)))));
+    states
+}
+
+/// The patches `states`, as `take_states` gave them, back into the plug-ins of `d` (read from `path`).
+fn give_states(d: &mut Device, states: Vec<(u64, String)>, path: &Path) -> Result<(), String> {
+    let states: Vec<(u64, Vec<u8>)> = states.into_iter().map(|(uid, s)| BASE64.decode(s).map(|s| (uid, s))).collect::<Result<_, _>>().map_err(|e| format!("{}: a plug-in's patch in it is damaged ({e})", path.display()))?;
+    d.each_deep(&mut |d| {
+        if let Some((_, s)) = states.iter().find(|(uid, _)| *uid == d.uid) {
+            d.state = Some(s.clone());
+        }
+    });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -697,18 +769,29 @@ pub fn apply_default_preset(d: &mut crate::model::Device) -> bool {
 pub fn load_device_preset(path: &Path) -> Result<PresetFile, String> {
     let text = crate::files::read_text_limited(path, PRESET_LIMIT)?;
     let mut f: PresetFile = serde_json::from_str(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
-    let states: Vec<(u64, Vec<u8>)> = std::mem::take(&mut f.states).into_iter().map(|(uid, s)| BASE64.decode(s).map(|s| (uid, s))).collect::<Result<_, _>>().map_err(|e| format!("{}: a plug-in's patch in it is damaged ({e})", path.display()))?;
+    let states = std::mem::take(&mut f.states);
     if let Some(d) = &mut f.device {
-        d.each_deep(&mut |d| {
-            if let Some((_, s)) = states.iter().find(|(uid, _)| *uid == d.uid) {
-                d.state = Some(s.clone());
-            }
-        });
+        give_states(d, states, path)?;
         // (on loading too: a preset saved before saving left them out still names tracks and
         // devices of its old Set - #1210)
         d.leave_set();
     }
     Ok(f)
+}
+
+/// Device `d` of a file in `dir`, checked and its samples read as a Set's are, in a Set of its own: every
+/// device in it, at any depth. With the names of the samples that couldn't be opened.
+fn checked(d: Device, dir: &Path) -> Option<(Device, Vec<String>)> {
+    let mut s = Song::empty();
+    let t = s.add_track(crate::model::TrackKind::Midi, 0);
+    s.tracks[t].devices.push(d);
+    s.reload_audio(&[dir]);
+    s.fix();
+    s.sanitize();
+    let gone = s.audio_refs().into_iter().filter(|(_, a)| a.data.is_none() && !a.path.is_empty());
+    let mut missing: Vec<String> = gone.map(|(_, a)| a.path.rsplit(['/', '\\']).next().unwrap_or(&a.path).to_string()).collect();
+    missing.dedup();
+    Some((s.tracks.get_mut(t)?.devices.pop()?, missing))
 }
 
 /// The preset `f` (read from `path`) as a device for `song`, and the names of its samples that
@@ -718,21 +801,8 @@ pub fn device_of_preset(song: &mut crate::model::Song, f: PresetFile, path: &Pat
     let mut missing = vec![];
     let mut d = match f.device {
         Some(d) if d.kind == f.kind => {
-            // (checked and its samples read as a Set's are, in a Set of its own: every device in
-            // it, at any depth)
-            let mut s = crate::model::Song::empty();
-            let t = s.add_track(crate::model::TrackKind::Midi, 0);
-            s.tracks[t].devices.push(d);
-            s.reload_audio(&[dir]);
-            s.fix();
-            s.sanitize();
-            for (_, a) in s.audio_refs() {
-                if a.data.is_none() && !a.path.is_empty() {
-                    missing.push(a.path.rsplit(['/', '\\']).next().unwrap_or(&a.path).to_string());
-                }
-            }
-            missing.dedup();
-            let mut d = s.tracks.get_mut(t)?.devices.pop()?;
+            let (mut d, gone) = checked(d, dir)?;
+            missing = gone;
             song.renew_device_ids(std::slice::from_mut(&mut d));
             d
         }
@@ -1546,7 +1616,7 @@ fn ensure_core_library_in(dir: &Path) -> Result<(), String> {
         for (note, folder, name) in *pads {
             list.push(KitPad { note: *note, path: format!("../Drums/{folder}/{name}.wav") });
         }
-        let k = KitFile { format: "ablecraft-kit".into(), version: 1, name: (*kit).into(), pads: list };
+        let k = KitFile { format: "ablecraft-kit".into(), version: 1, name: (*kit).into(), pads: list, device: None, states: vec![] };
         crate::files::write_atomic(kits.join(format!("{kit}.{KIT_EXT}")), serde_json::to_string_pretty(&k).unwrap_or_default())?;
     }
     crate::files::write_atomic(marker, LIBRARY_VERSION.to_string())
@@ -2085,13 +2155,35 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), files, "no file left");
     }
 
+    /// A preset or a groove of a name longer than a file name may be, or of one Windows keeps for a
+    /// device, is saved all the same (#1600).
+    #[test]
+    fn a_long_or_kept_name_is_saved() {
+        let dir = crate::test_dir::TestDir::new("names-1600");
+        let long = ["n".repeat(256), "\u{97f3}".repeat(90)];
+        for (k, name) in long.iter().map(String::as_str).chain(["CON", "aux", "com1.old", "Bass / 2"]).enumerate() {
+            let mut d = Device::new(1, "saturator").unwrap();
+            d.preset = name.into();
+            let p = save_device_preset_in(&dir, &d).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let stem = p.file_stem().unwrap().to_string_lossy().into_owned();
+            assert!(p.is_file() && stem.len() <= 121 && !crate::files::is_device_name(&stem), "{stem}");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), k + 1, "a file of its own");
+            // (a second one of the name)
+            let (again, _) = free_path(&dir, name, "Preset", PRESET_EXT).unwrap();
+            assert!(!again.exists() && again != p);
+        }
+        for free in ["CONGA", "COM", "COM10", "Auxiliary", "LPT0"] {
+            assert!(!crate::files::is_device_name(free), "{free}");
+        }
+    }
+
     /// A kit whose sample isn't there keeps the pad with its path, and says which (#1091).
     #[test]
     fn a_kits_missing_sample_keeps_its_pad() {
         let dir = crate::test_dir::TestDir::new("kit-1091");
         let kit = dir.join("k.ackit");
         std::fs::write(&kit, r#"{"format":"ablecraft-kit","version":1,"name":"K","pads":[{"note":36,"path":"E:/Samples/snare.wav"}]}"#).unwrap();
-        let (name, pads, missing) = load_kit(&kit).unwrap();
+        let Kit { name, pads, missing, .. } = load_kit(&kit).unwrap();
         let pad = pads.iter().flatten().next().expect("the pad is kept");
         assert!(pad.path.ends_with("snare.wav") && pad.data.is_none());
         assert_eq!(missing, ["snare.wav"]);
@@ -2099,7 +2191,7 @@ mod tests {
         assert_eq!(kit_missing_text(&name, &[]), None);
         // saved again, the path is still in it
         let again = dir.join("again.ackit");
-        save_kit(&again, &name, &pads).unwrap();
+        save_kit(&again, &name, Device { pads, ..Device::new(1, "drum_kit").unwrap() }).unwrap();
         assert!(std::fs::read_to_string(&again).unwrap().contains("snare.wav"));
     }
 
@@ -2112,7 +2204,7 @@ mod tests {
         let kits: Vec<PathBuf> = std::fs::read_dir(lib.join("Kits")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == KIT_EXT)).collect();
         assert!(!kits.is_empty(), "the library has kits");
         for kit in kits {
-            let (name, pads, _) = load_kit(&kit).expect("the kit loads");
+            let Kit { name, pads, .. } = load_kit(&kit).expect("the kit loads");
             let filled: Vec<usize> = (0..pads.len()).filter(|&i| pads[i].is_some()).collect();
             assert!(!filled.is_empty(), "{name}: no pad filled");
             for &i in &filled {
@@ -2185,10 +2277,10 @@ mod tests {
         let mut pads: Vec<Option<AudioRef>> = vec![None; crate::fx::KIT_PADS];
         pads[0] = Some(AudioRef { path: wav.to_string_lossy().into(), data: None });
         let kit = dir.join("test.ackit");
-        save_kit(&kit, "Test", &pads).unwrap();
+        save_kit(&kit, "Test", Device { pads, ..Device::new(1, "drum_kit").unwrap() }).unwrap();
         let text = std::fs::read_to_string(&kit).unwrap();
         assert!(text.contains("\"s/kick.wav\""), "stored relative: {text}");
-        let (name, loaded, _) = load_kit(&kit).unwrap();
+        let Kit { name, pads: loaded, .. } = load_kit(&kit).unwrap();
         assert_eq!(name, "Test");
         assert!(loaded[0].as_ref().and_then(|a| a.data.as_ref()).is_some());
         assert!(loaded[1].is_none());

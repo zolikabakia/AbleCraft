@@ -8944,7 +8944,8 @@ fn not_running(rt: &Rt, song: &Song) -> Vec<String> {
         }
     }
     let (there, mut out) = (device_ids(rt), vec![]);
-    for t in song.all_tracks() {
+    // (only of what is heard: one on a muted track isn't missed - #1591)
+    for t in crate::missing::in_mix(song, None).all_tracks() {
         walk(&t.devices, &there, &t.name, &mut out);
     }
     out

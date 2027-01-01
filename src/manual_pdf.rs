@@ -416,9 +416,10 @@ impl Layout {
         let pad = 4.0;
         // each column as wide as its longest cell would like, scaled to fit the page
         let mut want = vec![30.0f32; cols];
-        for r in rows {
+        for (k, r) in rows.iter().enumerate() {
             for (c, cell) in r.iter().enumerate() {
-                let w: f32 = inline(cell, REGULAR).iter().map(|(t, f)| self.widths[*f as usize].of(&encode(t), size)).sum();
+                // (in the font it is drawn in: the headings' wider one broke them in two - #1659)
+                let w: f32 = inline(cell, if k == 0 { BOLD } else { REGULAR }).iter().map(|(t, f)| self.widths[*f as usize].of(&encode(t), size)).sum();
                 want[c] = want[c].max(w.min(260.0) + 2.0 * pad);
             }
         }
@@ -776,6 +777,22 @@ pub fn write_manual(path: &std::path::Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A table's heading that fits on the page stays on one line: its column was measured in the
+    /// narrower font of the other rows (#1659).
+    #[test]
+    fn a_tables_headings_stay_on_one_line() {
+        for heads in [&["Times realtime", "ms per second of audio"][..], &["Speed-up vs before", "Share of a core", "WWWW MMMM"]] {
+            let mut p = Layout::new();
+            p.new_page();
+            let rows = vec![heads.iter().map(|h| h.to_string()).collect::<Vec<_>>(), vec!["1".to_string(); heads.len()]];
+            let top = p.y;
+            p.table(&rows);
+            // (two rows of one line each, and the space after the table)
+            let line = 8.5 * 1.3 + 8.0;
+            assert!((top - p.y - 2.0 * line - 8.0).abs() < 0.01, "{heads:?}: {} high", top - p.y);
+        }
+    }
 
     /// The PDF is whole: its cross-reference table points at every object, it has a page for
     /// the front and for each chapter, bookmarks, the fonts embedded and the pictures.

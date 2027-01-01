@@ -121,7 +121,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
-- #1587 (Medium): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
+- #1587 (Medium - fixed, not yet verified): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
 - #1685 (Low - fixed, not yet verified): Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good
 - #1714 (Low): A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does
 
@@ -167,10 +167,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1530 (Medium): The clip envelopes of an unwarped audio clip may run at the wrong speed
 - #1531 (Low): Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows
-- #1590 (Medium): A Live Sampler whose zones are split by its sample selector plays every one of those layers at once on each note
-- #1594 (Medium): A Live Simpler in Slice mode comes in as a plain Sampler that plays the whole sample from every key, with nothing said about it
-- #1595 (Medium): A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word
-- #1596 (Medium): A Live Drum Rack's macros are lost without being named, along with their mappings and automation
+- #1590 (Medium - fixed, not yet verified): A Live Sampler whose zones are split by its sample selector plays every one of those layers at once on each note
+- #1594 (Medium - fixed, not yet verified): A Live Simpler in Slice mode comes in as a plain Sampler that plays the whole sample from every key, with nothing said about it
+- #1595 (Medium - fixed, not yet verified): A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word
+- #1596 (Medium - fixed, not yet verified): A Live Drum Rack's macros are lost without being named, along with their mappings and automation
 
 ## 91. Recording keeps the take (2 Medium, 2 Low)
 
@@ -224,7 +224,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1586 (High - fixed, not yet verified): "Main mix and each track" writes a silent file, with no warning, for a track set to Ext
 - #1606 (High - fixed, not yet verified): Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note
 - #1608 (Medium): Consolidating audio clips that have a Pan clip envelope pans the result twice when the track isn't centred
-- #1716 (Low): Export settings chosen for a stems export can be forgotten at the next start
+- #1716 (Low - fixed, not yet verified): Export settings chosen for a stems export can be forgotten at the next start
 
 ## 74. Network Sync and assistant connection (1 Medium, 2 Low)
 
@@ -238,7 +238,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
-- #1591 (Medium): `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain
+- #1591 (Medium - fixed, not yet verified): `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain
 - #1654 (Low): `ablecraft --screenshot` ends with exit code 0 when no picture was written
 - #1662 (Low): On Windows, error messages from `ablecraft.exe` may vanish when only standard output is redirected
 
@@ -246,9 +246,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
-- #1592 (Medium): Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so
-- #1593 (Medium): Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings
-- #1600 (Medium): Saving a device preset or an extracted groove fails when the device or clip has a very long name
+- #1592 (Medium - fixed, not yet verified): Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so
+- #1593 (Medium - fixed, not yet verified): Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings
+- #1600 (Medium - fixed, not yet verified): Saving a device preset or an extracted groove fails when the device or clip has a very long name
 - #1632 (Low): Cycle Blend doesn't say when a source's sample file is missing
 - #1639 (Low): Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so
 - #1641 (Low): Locate Missing Samples reports success when nothing was missing
@@ -256,26 +256,26 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1682 (Low - fixed, not yet verified): Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing
 - #1683 (Low - fixed, not yet verified): Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo
 - #1692 (Low - fixed, not yet verified): A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4
-- #1694 (Low): On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from
-- #1715 (Low): Save a Copy says it worked although the copy names recordings that have no file
+- #1694 (Low - fixed, not yet verified): On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from
+- #1715 (Low - fixed, not yet verified): Save a Copy says it worked although the copy names recordings that have no file
 
 ## 78. SFZ and SoundFont playback rules (1 Medium)
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1597 (Medium): SFZ regions with a `volume` above 6 dB play too quietly
+- #1597 (Medium - fixed, not yet verified): SFZ regions with a `volume` above 6 dB play too quietly
 
 ## 102. MIDI ports on Linux (1 Medium)
 
 **Shared fix:** Own ports are left out and a port is known by its name, not its number.
 
-- #1598 (Medium): On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to
+- #1598 (Medium - fixed, not yet verified): On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to
 
 ## 80. Audio to notes, grooves and tempo lanes (3 Medium, 2 Low)
 
 **Shared fix:** Use the clip as it is heard.
 
-- #1599 (Medium): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
+- #1599 (Medium - fixed, not yet verified): Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement
 - #1609 (Medium): Slice to New MIDI Track gives slices of a Repitch-warped clip the wrong pitch
 - #1610 (Medium): Convert to MIDI and Slice to New MIDI Track make a clip with the wrong loop length when the source loop is shorter than a sixteenth note
 - #1630 (Low): Slicing a long sample merges everything after the 92nd slice into one, without saying so
@@ -372,7 +372,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1645 (Low): Scrolling a rack's chain list or a sampler's zone list with a trackpad races to the end
 - #1646 (Low): Screen readers can't tell the Drum Synth's pads apart: all twelve are named "Pad"
 - #1647 (Low): Several controls that do nothing in the present mode are still drawn as active, with no reason in the Info View
-- #1659 (Low): Table headings in the PDF manual wrap onto a second line although the page has room
+- #1659 (Low - fixed, not yet verified): Table headings in the PDF manual wrap onto a second line although the page has room
 - #1693 (Low): In the console, a log message with line breaks can overlap the rows around it, or make the list jump while scrolling
 - #1723 (Low): Both crossfade assign buttons of a mixer strip are named "Crossfade B" to screen readers and anything else that reads control names
 - #1724 (Low): A picked track's name plate in the Arrangement stays light blue in every theme

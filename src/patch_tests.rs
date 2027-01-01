@@ -24,7 +24,7 @@ fn with_plugin() -> (App, usize, u64) {
     (app, t, uid)
 }
 
-fn pick(app: &App, uid: u64, patch: &[u8]) {
+pub(super) fn pick(app: &App, uid: u64, patch: &[u8]) {
     assert!(app.engine.lock().put_plugin(uid, stand_in::with_patch(patch)), "it runs");
 }
 
@@ -38,7 +38,7 @@ fn mine(app: &App, uid: u64, what: &str) {
 }
 
 /// The plug-ins on `devs`, in racks too.
-fn plugins_of(devs: &[Device]) -> Vec<u64> {
+pub(super) fn plugins_of(devs: &[Device]) -> Vec<u64> {
     let mut out = vec![];
     for d in devs {
         d.each_inside(&mut |d| {
@@ -74,7 +74,7 @@ fn chain_menu(app: &mut App, entry: &str) {
 }
 
 /// The menu of the device panel at `k`, its entry `entry` clicked.
-fn device_menu(app: &mut App, entry: &str) {
+pub(super) fn device_menu(app: &mut App, entry: &str) {
     let (mut h, mut view) = panels(app);
     let title = h.find("Device Options").or_else(|| h.find("Stand-in")).unwrap_or_else(|| panic!("the panel: {:?}", h.labels()));
     h.click(title.center(), false, &mut view);
@@ -356,11 +356,12 @@ fn every_copy_of_devices_is_made_where_the_patch_is_taken() {
         "app.rs own_devices",
         "app.rs own_track",
         "app.rs duplicate_track",
-        // taken when it was copied, saved as the default track, or saved as a preset
+        // taken when it was copied, saved as the default track, or saved as a preset or a kit
         "app.rs put_device_copy",
         "app.rs paste",
         "app.rs insert_track_as",
         "library.rs device_of_preset",
+        "library.rs put_in",
         // a template's track
         "app.rs add_item",
     ];

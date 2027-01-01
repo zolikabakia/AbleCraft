@@ -170,6 +170,9 @@ mod api {
     pub fn set_skipped(paths: Vec<PathBuf>) {
         registry::set_skipped(paths)
     }
+    pub fn know(id: &str, path: &Path) -> bool {
+        registry::know(id, path)
+    }
     pub fn set_load_watch(watch: Option<fn(Option<&Path>)>) {
         registry::set_load_watch(watch)
     }
@@ -210,6 +213,9 @@ mod api {
     }
     pub fn shutdown() {}
     pub fn set_skipped(_paths: Vec<PathBuf>) {}
+    pub fn know(_id: &str, _path: &Path) -> bool {
+        false
+    }
     pub fn set_load_watch(_watch: Option<fn(Option<&Path>)>) {}
 }
 
@@ -217,6 +223,12 @@ mod api {
 /// earlier scan, so it can't stop the next one from ending (AbleCraft #652).
 pub fn set_skipped(paths: Vec<PathBuf>) {
     api::set_skipped(paths)
+}
+
+/// Makes plug-in `id` known from its bundle alone, where a list saved by an earlier scan says it is, so
+/// that using it scans no folder; false when it isn't there. Added by AbleCraft (AbleCraft #1587).
+pub fn know(id: &str, path: &Path) -> bool {
+    api::know(id, path)
 }
 
 /// A function told each bundle a scan is about to load (`Some`), and `None` once the scan is

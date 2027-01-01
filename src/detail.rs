@@ -691,26 +691,19 @@ impl App {
                     let uid = d.uid;
                     let dialog = craft_dialogs::FileDialog::open().filter("AbleCraft Kit", &[crate::library::KIT_EXT]).directory(crate::library::library_dir().join("Kits"));
                     self.ask_file(dialog, move |app, _, f| match crate::library::load_kit(&f) {
-                        Ok((name, pads, missing)) => {
-                            if let Some(t) = crate::library::kit_missing_text(&name, &missing) {
-                                app.notify(&t);
-                            }
-                            app.edit_device(uid, |dev| {
-                                dev.pads = pads;
-                                dev.preset = name;
-                            })
-                        }
+                        Ok(kit) => app.put_kit(uid, kit),
                         Err(e) => app.status = e,
                     });
                 }
                 DevAct::SaveKit => {
                     // (the kit as it is now is what gets saved)
                     let start = if d.preset.is_empty() { "My Kit".to_string() } else { d.preset.clone() };
-                    let pads = d.pads.clone();
+                    let mut kit = d.clone();
+                    self.take_patches(std::iter::once(&mut kit));
                     let dialog = craft_dialogs::FileDialog::save().filter("AbleCraft Kit", &[crate::library::KIT_EXT]).file_name(format!("{start}.{}", crate::library::KIT_EXT));
                     self.ask_file_any_set(dialog, move |app, _, f| {
                         let name = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(start);
-                        match crate::library::save_kit(&f, &name, &pads) {
+                        match crate::library::save_kit(&f, &name, kit) {
                             Ok(()) => {
                                 crate::browser::refresh_folders();
                                 app.status = format!("Saved kit {}", f.display());

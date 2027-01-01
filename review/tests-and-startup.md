@@ -39,10 +39,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Add both, with a track at -100 ms, to `takes_land_where_they_were_played`.
 
-### - [ ] 1591. `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain (Medium)
+### - [x] 1591. `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:42 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:27 UTC. `missing::in_mix` leaves out what is on muted tracks and returns (unless another track has them as sidechain or input), on tracks in a muted group without sends, on muted rack chains, kit returns and drum pads, and clips outside the part exported (`--loop`). The check after a render, `engine::not_running`, asks the same, so a muted track's plug-in isn't missed afterwards either.
+- **To verify:** `cli_tests::an_export_misses_nothing_that_is_muted`
 
 `src/missing.rs:89`: `in_mix` drops switched-off clips and devices but never looks at `mute`, although the engine's `mix_out` gives a muted track no output and no sends. Clips outside the loop also count with `--loop`. Example: A Set has an old idea track muted with its Track Activator, and that track's loop.wav is no longer on disk. `ablecraft --export out.wav Song.ablecraft` ends with 'export failed: the Set uses what isn't here ... sample not found: loop.wav', though the export would be identical without it. This is the same refusal #1567 removed for switched-off clips and devices.
 

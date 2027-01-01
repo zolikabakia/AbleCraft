@@ -32,7 +32,7 @@ pub fn is_sf2(path: &Path) -> bool {
 fn sample_dir(path: &Path, bytes: &[u8]) -> PathBuf {
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "SoundFont".into());
     let safe: String = stem.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
-    crate::prefs::app_dir().join("SoundFonts").join(format!("{safe} {:016x}", content_hash(bytes)))
+    crate::prefs::app_dir().join("SoundFonts").join(format!("{} {:016x}", crate::files::cut_name(&safe), content_hash(bytes)))
 }
 
 /// A stable hash of a file's contents (FNV-1a): the same font always gets the same folder.
@@ -171,6 +171,16 @@ fn load_up_to(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path, most: usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A font with a file name as long as they get has a folder for its samples (#1600).
+    #[test]
+    fn a_long_named_fonts_folder_can_be_made() {
+        for name in ["n".repeat(245), "\u{97f3}".repeat(80)] {
+            let d = sample_dir(Path::new(&format!("{name}.sf2")), b"font");
+            let folder = d.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(folder.len() < 200 && folder.ends_with(&format!("{:016x}", content_hash(b"font"))), "{folder}");
+        }
+    }
 
     /// A file past the size limit, or one that is no SoundFont, isn't read (#1098); a font's
     /// decay to silence is taken over (#1101).

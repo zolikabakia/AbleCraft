@@ -3266,6 +3266,13 @@ mod own_folder_tests {
     }
 }
 
+/// A MIDI To of `t` kept with the numbers Linux gave its port is named without them (#1522).
+pub(crate) fn plain_port(t: &mut Track) {
+    if t.kind == TrackKind::Midi {
+        t.output = crate::midi_in::port_name(&t.output).to_string();
+    }
+}
+
 impl Song {
     /// A Set as read from its file, brought up to date: a tempo lane saved when its range was
     /// 60 to 240 BPM keeps its tempos (and its ramps: both ranges are even in octaves - #1136).
@@ -3276,16 +3283,10 @@ impl Song {
             }
         }
         self.tempo_lane = TEMPO_LANE;
-        // (a MIDI To kept with the numbers Linux gave its port: named without them now - #1522)
-        let plain = |t: &mut Track| {
-            if t.kind == TrackKind::Midi {
-                t.output = crate::midi_in::port_name(&t.output).to_string();
-            }
-        };
         for t in &mut self.tracks {
-            plain(t);
+            plain_port(t);
             if let Some(f) = t.frozen.as_deref_mut() {
-                plain(f);
+                plain_port(f);
             }
         }
         // (a MIDI track frozen before Freeze put its Monitor to Auto: In is for its keyboard, and
@@ -4770,7 +4771,7 @@ fn each_device(ds: &mut [Device], f: &mut dyn FnMut(&mut Device)) {
 
 /// Modulators in `ds` (inside racks and kit returns too) pointed by `map`'s (old, new) ids: at
 /// renewed devices, or a copied track's own mixer.
-fn retarget_mods(ds: &mut [Device], map: &[(u64, u64)]) {
+pub(crate) fn retarget_mods(ds: &mut [Device], map: &[(u64, u64)]) {
     let to = |u: u64| map.iter().find(|m| m.0 == u).map_or(u, |m| m.1);
     each_device(ds, &mut |d| {
         if let Some(t) = d.mod_target.as_mut() {

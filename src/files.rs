@@ -129,6 +129,17 @@ pub fn write_atomic(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> Result<(
     })
 }
 
+/// `name` cut to what leaves room in a file name for what is added to it: a file name holds 255 bytes.
+pub(crate) fn cut_name(name: &str) -> &str {
+    &name[..name.floor_char_boundary(120)]
+}
+
+/// Whether Windows keeps the file name `stem` for a device (CON, COM1 ...), whatever its extension.
+pub(crate) fn is_device_name(stem: &str) -> bool {
+    let s = stem.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL") || s.strip_prefix("COM").or_else(|| s.strip_prefix("LPT")).is_some_and(|n| n.len() == 1 && ("1"..="9").contains(&n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 84 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 131 | Nothing to verify yet |
+| Open, not fixed (here) | 115 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 131 open, 1 fixed in part and 68 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 115 open, 1 fixed in part and 84 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -315,8 +315,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1587 | Interface | Medium | The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed | Open | 2026-12-31 20:32 |  |  |
-| 1593 | Interface | Medium | Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings | Open | 2026-12-31 20:42 |  |  |
+| 1587 | Interface | Medium | The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:27 |  |
+| 1593 | Interface | Medium | Loading a kit into a Drum Kit plays the new samples with the old kit's pad settings | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
 | 1611 | Interface | Medium | Ctrl+L in the Session View can switch on and move the Arrangement loop to a time selection that isn't on screen | Open | 2026-12-31 20:49 |  |  |
 | 1612 | Interface | Medium | Pressing Undo on a control surface while the song plays with Automation Arm on writes the undone volume or pan move into the track's automation | Open | 2026-12-31 20:49 |  |  |
 | 1613 | Interface | Medium | Recordings that could not be written to disk in one Set stay pending after another Set is opened | Open | 2026-12-31 20:49 |  |  |
@@ -390,7 +390,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1705 | Instruments and effects | Low | Turning the grain Position to 100 % plays the start of the sample instead of its end | Open | 2026-12-31 20:42 |  |  |
 | 1706 | Instruments and effects | Low | Some effects move at a different speed at another sample rate | Open | 2026-12-31 20:42 |  |  |
 | 1707 | Instruments and effects | Low | High notes on the Duo Synth's Harmonic engine can tick as their pitch bends | Open | 2026-12-31 20:42 |  |  |
-| 1591 | Tests and startup | Medium | `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain | Open | 2026-12-31 20:42 |  |  |
+| 1591 | Tests and startup | Medium | `--export` still refuses a Set because of samples or plug-ins on a muted track, or on a muted rack chain, that the file would never contain | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 1579 | Tests and startup | Low | No test covers Capture MIDI and the keys still held at Stop going by the place that is heard (src/app.rs:2687, 4676): with either put back to the transport's own place all recording and capture tests pass | Fixed, not yet verified | 2026-12-31 13:24 | 2026-12-31 23:38 |  |
@@ -435,21 +435,21 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1675 | CI | Low | A test or build that hangs in the Build workflow holds its runner for GitHub's default of 6 hours | Open | 2026-12-31 21:03 |  |  |
 | 1676 | CI | Low | The fix list's links to ISSUES and FIXED.md are broken for branches with special characters in their name | Open | 2026-12-31 21:03 |  |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
-| 1590 | Files | Medium | A Live Sampler whose zones are split by its sample selector plays every one of those layers at once on each note | Open | 2026-12-31 20:42 |  |  |
-| 1592 | Files | Medium | Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so | Open | 2026-12-31 20:42 |  |  |
-| 1594 | Files | Medium | A Live Simpler in Slice mode comes in as a plain Sampler that plays the whole sample from every key, with nothing said about it | Open | 2026-12-31 20:42 |  |  |
-| 1595 | Files | Medium | A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word | Open | 2026-12-31 20:42 |  |  |
-| 1596 | Files | Medium | A Live Drum Rack's macros are lost without being named, along with their mappings and automation | Open | 2026-12-31 20:42 |  |  |
-| 1597 | Files | Medium | SFZ regions with a `volume` above 6 dB play too quietly | Open | 2026-12-31 20:42 |  |  |
-| 1598 | Files | Medium | On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to | Open | 2026-12-31 20:42 |  |  |
-| 1599 | Files | Medium | Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement | Open | 2026-12-31 20:42 |  |  |
-| 1600 | Files | Medium | Saving a device preset or an extracted groove fails when the device or clip has a very long name | Open | 2026-12-31 20:42 |  |  |
+| 1590 | Files | Medium | A Live Sampler whose zones are split by its sample selector plays every one of those layers at once on each note | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1592 | Files | Medium | Save Kit loses each pad's level, pan, mute, solo, tuning and choke group, and the pads' own effects, without saying so | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1594 | Files | Medium | A Live Simpler in Slice mode comes in as a plain Sampler that plays the whole sample from every key, with nothing said about it | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1595 | Files | Medium | A back-and-forth sustain loop in a Live Sampler with several samples turns into a plain forward loop without a word | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1596 | Files | Medium | A Live Drum Rack's macros are lost without being named, along with their mappings and automation | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1597 | Files | Medium | SFZ regions with a `volume` above 6 dB play too quietly | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1598 | Files | Medium | On Linux, new MIDI tracks made from a saved default track can stay silent on the external synth they are routed to | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1599 | Files | Medium | Convert Melody or Harmony can write wrong pitches for a Repitch clip when the song's tempo changes along the Arrangement | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1600 | Files | Medium | Saving a device preset or an extracted groove fails when the device or clip has a very long name | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
-| 1659 | Files | Low | Table headings in the PDF manual wrap onto a second line although the page has room | Open | 2026-12-31 20:56 |  |  |
-| 1694 | Files | Low | On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from | Open | 2026-12-31 20:42 |  |  |
-| 1715 | Files | Low | Save a Copy says it worked although the copy names recordings that have no file | Open | 2026-12-31 20:49 |  |  |
-| 1716 | Files | Low | Export settings chosen for a stems export can be forgotten at the next start | Open | 2026-12-31 20:49 |  |  |
+| 1659 | Files | Low | Table headings in the PDF manual wrap onto a second line although the page has room | Fixed, not yet verified | 2026-12-31 20:56 | 2027-01-01 01:27 |  |
+| 1694 | Files | Low | On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from | Fixed, not yet verified | 2026-12-31 20:42 | 2027-01-01 01:27 |  |
+| 1715 | Files | Low | Save a Copy says it worked although the copy names recordings that have no file | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 01:27 |  |
+| 1716 | Files | Low | Export settings chosen for a stems export can be forgotten at the next start | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 01:27 |  |
 | 1606 | Song model and editing | High | Consolidating a time range that begins in the middle of a held MIDI note silences the rest of that note | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
 | 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
 | 1603 | Song model and editing | Medium | Span's Legato cuts a sounding note short at a switched-off note | Open | 2026-12-31 20:42 |  |  |

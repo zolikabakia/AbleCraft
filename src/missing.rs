@@ -69,27 +69,79 @@ pub fn samples_missing(song: &Song) -> Vec<String> {
     out
 }
 
-/// `song` with only what plays in a file made of its arrangement, to ask what of that isn't here: an
-/// old take, a Session clip, a clip or a device switched off - with all that is inside it - and a
-/// frozen track's kept original aren't in it (#1567).
-pub fn in_mix(song: &Song) -> Song {
-    fn switched_on(ds: &mut Vec<Device>) {
+/// `song` with only what plays in a file made of its arrangement (of the beats `part` of it, or the
+/// whole), to ask what of that isn't here: an old take, a Session clip, a clip or a device switched off
+/// with all that is inside it, and a frozen track's kept original aren't in it (#1567), nor what is on
+/// a muted track, rack chain or drum pad, or outside `part` (#1591).
+pub fn in_mix(song: &Song, part: Option<(f64, f64)>) -> Song {
+    fn heard(ds: &mut Vec<Device>) {
         ds.retain(|d| d.on);
         for d in ds {
+            if d.kind == "drum_kit" {
+                let muted: Vec<usize> = d.pad_mix.iter().enumerate().filter(|(_, m)| m.mute).map(|(i, _)| i).collect();
+                for &i in &muted {
+                    if let Some(p) = d.pads.get_mut(i) {
+                        *p = None;
+                    }
+                }
+                d.chains.retain(|c| !muted.iter().any(|i| c.key_lo as usize == i + crate::fx::KIT_BASE_NOTE as usize));
+            }
+            d.chains.retain(|c| !c.mute);
+            d.kit_returns.retain(|c| !c.mute);
             for c in d.chains.iter_mut().chain(d.kit_returns.iter_mut()) {
-                switched_on(&mut c.devices);
+                heard(&mut c.devices);
             }
         }
     }
+    let silent = silent_tracks(song);
     let mut mix = song.clone();
     for t in mix.all_tracks_mut() {
         t.slots.clear();
         t.takes.clear();
         t.frozen = None;
-        t.arrangement.retain(|a| a.clip.active);
-        switched_on(&mut t.devices);
+        if silent.contains(&t.uid) {
+            t.arrangement.clear();
+            t.devices.clear();
+        }
+        t.arrangement.retain(|a| a.clip.active && part.is_none_or(|(from, to)| a.start < to && a.start + a.len > from));
+        heard(&mut t.devices);
     }
     mix
+}
+
+/// The tracks and returns of `song` whose sound goes nowhere: muted, and no other track takes it in as a
+/// sidechain or an input; and those inside a muted group, with no sends of their own.
+fn silent_tracks(song: &Song) -> Vec<u64> {
+    use crate::model::{AudioSrc, AutoTarget};
+    let plan = crate::model::routing_plan(song);
+    let mut used: Vec<u64> = vec![];
+    for t in song.all_tracks() {
+        for d in &t.devices {
+            d.each_inside(&mut |d| used.extend(d.sidechain));
+        }
+    }
+    for i in 0..song.tracks.len() {
+        used.extend(plan.midi_from[i].map(|s| song.tracks[s].uid));
+        used.extend(plan.midi_to[i].map(|_| song.tracks[i].uid));
+        used.extend(match plan.audio_from[i] {
+            Some(AudioSrc::Track(s)) => Some(song.tracks[s].uid),
+            Some(AudioSrc::Return(k)) => song.returns.get(k).map(|r| r.uid),
+            _ => None,
+        });
+    }
+    let sends = |t: &Track| {
+        let on = |lanes: &[crate::model::AutoLane]| lanes.iter().any(|l| matches!(l.target, AutoTarget::Send(_)));
+        t.sends.iter().any(|s| *s > 0.0) || on(&t.auto) || t.arrangement.iter().any(|a| on(&a.clip.envelopes))
+    };
+    let mut out: Vec<u64> = song.tracks.iter().chain(&song.returns).filter(|t| t.mute && !used.contains(&t.uid)).map(|t| t.uid).collect();
+    // (groups inside groups: until no more are found)
+    loop {
+        let more: Vec<u64> = song.tracks.iter().enumerate().filter(|(i, t)| t.group.is_some() && !out.contains(&t.uid) && !used.contains(&t.uid) && !sends(t) && plan.audio_to[*i].is_some_and(|g| out.contains(&song.tracks[g].uid))).map(|(_, t)| t.uid).collect();
+        if more.is_empty() {
+            return out;
+        }
+        out.extend(more);
+    }
 }
 
 /// A file's name from a path saved on any system (a Windows path read on Linux too).
@@ -350,9 +402,9 @@ mod tests {
                 rack.chains = vec![Chain { devices: vec![t.devices[k].clone()], ..Default::default() }];
                 t.devices[k] = rack;
             }
-            assert_eq!(not_installed_in(&in_mix(&s), &[]).len(), 1, "racked {racked}: on, it plays");
+            assert_eq!(not_installed_in(&in_mix(&s, None), &[]).len(), 1, "racked {racked}: on, it plays");
             s.tracks.iter_mut().for_each(|t| t.devices.iter_mut().for_each(|d| d.on = false));
-            assert!(not_installed_in(&in_mix(&s), &[]).is_empty(), "racked {racked}: off");
+            assert!(not_installed_in(&in_mix(&s, None), &[]).is_empty(), "racked {racked}: off");
             assert_eq!(not_installed_in(&s, &[]).len(), 1, "opening the Set says it all the same");
         }
         assert!(not_installed_in(&app.song, &[SURGE.to_string()]).is_empty(), "installed: nothing to say");

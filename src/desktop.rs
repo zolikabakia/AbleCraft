@@ -186,6 +186,14 @@ pub fn register(data: &Path, exe: &Path) -> std::io::Result<Changed> {
     Ok(ch)
 }
 
+/// The person's own data folder, by the environment's variables (read by `var`): one set to nothing or to a
+/// relative folder counts as not set, as the XDG standard says - the files went into whatever folder
+/// AbleCraft was started from (#1694).
+fn data_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let dir = |k: &str| crate::prefs::env_dir(var(k)).filter(|d| d.is_absolute());
+    dir("XDG_DATA_HOME").or_else(|| Some(dir("HOME")?.join(".local").join("share")))
+}
+
 /// At start-up (the window only), on a thread of its own: registers the file type for this
 /// user, then refreshes the desktop's databases for what changed. Skipped off Linux, for a run
 /// with its own home (`ABLECRAFT_HOME`: tests, try-outs, portable use) and when
@@ -195,13 +203,7 @@ pub fn register_in_background() {
         return;
     }
     std::thread::spawn(|| {
-        let data = match std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-            Some(d) => PathBuf::from(d),
-            None => match std::env::var_os("HOME") {
-                Some(h) => PathBuf::from(h).join(".local").join("share"),
-                None => return,
-            },
-        };
+        let Some(data) = data_dir(|k| std::env::var_os(k)) else { return };
         let Some(exe) = program_file() else { return };
         match register(&data, &exe) {
             Ok(ch) => {
@@ -224,6 +226,21 @@ pub fn register_in_background() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The person's data folder is `XDG_DATA_HOME`, else the one in their home - never a relative one, or
+    /// one of an empty home, which is a folder where AbleCraft was started (#1694).
+    #[test]
+    fn the_data_folder_is_never_a_relative_one() {
+        let home = std::env::temp_dir();
+        let xdg = home.join("xdg");
+        let with = |x: Option<&Path>, h: Option<&Path>| data_dir(|k| if k == "HOME" { h } else { x }.map(|p| p.as_os_str().to_owned()));
+        let own = Some(home.join(".local").join("share"));
+        assert_eq!(with(Some(&xdg), Some(&home)), Some(xdg.clone()));
+        for bad in [Some(Path::new("share")), Some(Path::new("")), None] {
+            assert_eq!(with(bad, Some(&home)), own, "{bad:?}");
+            assert_eq!(with(bad, bad), None, "{bad:?}");
+        }
+    }
 
     /// The file type, entry and icon are written once; a second start changes nothing; an
     /// entry naming a program that is gone (a moved AppImage) is written again, one naming a
