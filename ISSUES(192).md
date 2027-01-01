@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1683 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 54 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 136 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 87 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 104 | Nothing to verify yet |
 | Numbered findings | 1875 | 1683 fully verified (89 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 136 open, 2 fixed in part and 54 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 104 open, 1 fixed in part and 87 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -285,13 +285,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1736 | Audio engine | Medium | A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened | Open | 2027-01-01 02:21 |  |  |
 | 1738 | Audio engine | Medium | An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506) | Open | 2027-01-01 06:11 |  |  |
-| 1739 | Audio engine | Medium | `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo | Open | 2027-01-01 06:11 |  |  |
-| 1740 | Audio engine | Medium | Older than these fixes: a return's send to a later return is taken after the return's own Delay Compensation wait, and the later return waits again, so that sound comes late by the slowest return's hold-up | Open | 2027-01-01 06:11 |  |  |
-| 1751 | Audio engine | Medium | Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout | Open | 2027-01-01 06:19 |  |  |
-| 1752 | Audio engine | Medium | A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works | Open | 2027-01-01 06:19 |  |  |
-| 1753 | Audio engine | Medium | Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait | Open | 2027-01-01 06:19 |  |  |
-| 1754 | Audio engine | Medium | A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros | Open | 2027-01-01 06:19 |  |  |
-| 1756 | Audio engine | Medium | Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates') | Open | 2027-01-01 06:19 |  |  |
+| 1739 | Audio engine | Medium | `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 08:14 |  |
+| 1740 | Audio engine | Medium | Older than these fixes: a return's send to a later return is taken after the return's own Delay Compensation wait, and the later return waits again, so that sound comes late by the slowest return's hold-up | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 08:14 |  |
+| 1751 | Audio engine | Medium | Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1752 | Audio engine | Medium | A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1753 | Audio engine | Medium | Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1754 | Audio engine | Medium | A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1756 | Audio engine | Medium | Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates') | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 1759 | Security and network | Medium | An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 1760 | Security and network | Medium | An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 1762 | Security and network | Medium | One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
@@ -304,9 +304,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1766 | Security and network | Low | `ablecraft --mcp` still refuses requests that the running app takes since #1691 | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 1768 | Security and network | Low | A script's error can be shown cut short and with the wrong line marked | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 1750 | MIDI | Medium | A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait | Open | 2027-01-01 06:19 |  |  |
-| 1755 | MIDI | Medium | Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size | Open | 2027-01-01 06:19 |  |  |
-| 1758 | MIDI | Medium | An external MIDI clock at the slowest tempos is never followed | Open | 2027-01-01 06:19 |  |  |
+| 1750 | MIDI | Medium | A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1755 | MIDI | Medium | Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1758 | MIDI | Medium | An external MIDI clock at the slowest tempos is never followed | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
@@ -315,17 +315,17 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1814 | Interface | Medium | After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope | Open | 2027-01-01 06:38 |  |  |
-| 1816 | Interface | Medium | With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass | Open | 2027-01-01 06:38 |  |  |
+| 1814 | Interface | Medium | After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 08:14 |  |
+| 1816 | Interface | Medium | With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 08:14 |  |
 | 1817 | Interface | Medium | Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack | Open | 2027-01-01 06:38 |  |  |
 | 1819 | Interface | Medium | Dragging a note's left edge earlier can run it over the note before it on the same pitch | Open | 2027-01-01 06:38 |  |  |
 | 1820 | Interface | Medium | With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies | Open | 2027-01-01 06:38 |  |  |
 | 1821 | Interface | Medium | A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window | Open | 2027-01-01 06:38 |  |  |
-| 1822 | Interface | Medium | While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet | Open | 2027-01-01 06:38 |  |  |
+| 1822 | Interface | Medium | While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 08:14 |  |
 | 1823 | Interface | Medium | A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down | Open | 2027-01-01 06:38 |  |  |
-| 1835 | Interface | Medium | In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it | Open | 2027-01-01 06:51 |  |  |
-| 1836 | Interface | Medium | Fit to Scale can delete a note you hear because a switched-off note is in its way | Open | 2027-01-01 06:51 |  |  |
-| 1839 | Interface | Medium | Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart | Open | 2027-01-01 06:51 |  |  |
+| 1835 | Interface | Medium | In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 08:14 |  |
+| 1836 | Interface | Medium | Fit to Scale can delete a note you hear because a switched-off note is in its way | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 08:14 |  |
+| 1839 | Interface | Medium | Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 08:14 |  |
 | 1842 | Interface | Medium | A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps | Open | 2027-01-01 06:51 |  |  |
 | 1845 | Interface | Medium | Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar | Open | 2027-01-01 06:51 |  |  |
 | 1846 | Interface | Medium | Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts | Open | 2027-01-01 06:51 |  |  |
@@ -424,28 +424,28 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1871 | CI | Low | A compiler help text of several lines breaks the fix list's layout | Open | 2027-01-01 06:51 |  |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
-| 1769 | Files | Medium | A Sampler with several samples from a Live Set plays transposed twice as far as in Live | Open | 2027-01-01 06:31 |  |  |
-| 1770 | Files | Medium | Drum Rack pads from a Live Set lose the volume, pan and envelope set in each pad's Simpler, and nothing says so | Open | 2027-01-01 06:31 |  |  |
-| 1771 | Files | Medium | Follow actions in a Live Set are dropped without a word, so Session clips that chained into each other just loop | Open | 2027-01-01 06:31 |  |  |
-| 1772 | Files | Medium | Crossfader assignments in a Live Set are lost silently, so a track assigned to A or B is heard wherever the crossfader stands | Open | 2027-01-01 06:31 |  |  |
-| 1773 | Files | Medium | A Live Drum Rack's return chains (a shared reverb or delay inside the rack) and the pads' sends to them vanish, with no note | Open | 2027-01-01 06:31 |  |  |
-| 1774 | Files | Medium | Tuning on a pad that uses Live 12's Drum Sampler (the DrumCell element) is ignored, so the pad plays at the sample's own pitch | Open | 2027-01-01 06:31 |  |  |
-| 1775 | Files | Medium | Automation that can't be carried over from a Live Set disappears without being listed | Open | 2027-01-01 06:31 |  |  |
-| 1776 | Files | Medium | A Drum Kit's macro mappings are lost by Save Kit and Load Kit, and loading another kit leaves the old kit's mappings moving the new pads | Open | 2027-01-01 06:31 |  |  |
-| 1777 | Files | Medium | Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder | Open | 2027-01-01 06:31 |  |  |
-| 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Open | 2027-01-01 06:31 |  |  |
-| 1779 | Files | Medium | SFZ instruments that put a #define or #include on a line with something else load with parts missing | Open | 2027-01-01 06:31 |  |  |
-| 1780 | Files | Medium | SFZ instruments that balance their layers with `amplitude`, `group_volume`, `master_volume` or `global_volume` play with the wrong levels | Open | 2027-01-01 06:31 |  |  |
-| 1781 | Files | Medium | SoundFont zones that are meant to keep one pitch over several keys, or to cut each other off, load without either and without a note. craft-sf2 ignores scaleTuning and exclusiveClass, so its regions don't carry them; `load_up_to` can't tell, and this comment lists only the filter, LFOs and modulation envelope as left out | Open | 2027-01-01 06:31 |  |  |
+| 1769 | Files | Medium | A Sampler with several samples from a Live Set plays transposed twice as far as in Live | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1770 | Files | Medium | Drum Rack pads from a Live Set lose the volume, pan and envelope set in each pad's Simpler, and nothing says so | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1771 | Files | Medium | Follow actions in a Live Set are dropped without a word, so Session clips that chained into each other just loop | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1772 | Files | Medium | Crossfader assignments in a Live Set are lost silently, so a track assigned to A or B is heard wherever the crossfader stands | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1773 | Files | Medium | A Live Drum Rack's return chains (a shared reverb or delay inside the rack) and the pads' sends to them vanish, with no note | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1774 | Files | Medium | Tuning on a pad that uses Live 12's Drum Sampler (the DrumCell element) is ignored, so the pad plays at the sample's own pitch | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1775 | Files | Medium | Automation that can't be carried over from a Live Set disappears without being listed | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1776 | Files | Medium | A Drum Kit's macro mappings are lost by Save Kit and Load Kit, and loading another kit leaves the old kit's mappings moving the new pads | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1777 | Files | Medium | Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1779 | Files | Medium | SFZ instruments that put a #define or #include on a line with something else load with parts missing | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1780 | Files | Medium | SFZ instruments that balance their layers with `amplitude`, `group_volume`, `master_volume` or `global_volume` play with the wrong levels | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1781 | Files | Medium | SoundFont zones that are meant to keep one pitch over several keys, or to cut each other off, load without either and without a note. craft-sf2 ignores scaleTuning and exclusiveClass, so its regions don't carry them; `load_up_to` can't tell, and this comment lists only the filter, LFOs and modulation envelope as left out | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
 | 1782 | Files | Medium | --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed | Open | 2027-01-01 06:31 |  |  |
 | 1807 | Files | Medium | The tempo in a sample's file name is missed when a dot comes right before the number | Open | 2027-01-01 06:38 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1747 | Files | Low | --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences | Open | 2027-01-01 06:11 |  |  |
 | 1783 | Files | Low | If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed | Open | 2027-01-01 06:31 |  |  |
-| 1784 | Files | Low | Opening a Live Set can overstate how many samples are missing | Open | 2027-01-01 06:31 |  |  |
-| 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Fixed in part | 2026-12-31 20:49 | 2027-01-01 00:24 |  |
-| 1737 | Song model and editing | Medium | Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before | Open | 2027-01-01 06:11 |  |  |
+| 1784 | Files | Low | Opening a Live Set can overstate how many samples are missing | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
+| 1607 | Song model and editing | High | Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did' | Fixed, not yet verified | 2026-12-31 20:49 | 2027-01-01 08:14 |  |
+| 1737 | Song model and editing | Medium | Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 08:14 |  |
 | 1798 | Song model and editing | Medium | Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short | Open | 2027-01-01 06:31 |  |  |
 | 1799 | Song model and editing | Medium | Generate > Stacks writes wrong chords when the Set's scale does not have seven notes | Open | 2027-01-01 06:31 |  |  |
 | 1803 | Song model and editing | Medium | A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot | Open | 2027-01-01 06:38 |  |  |
@@ -454,7 +454,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1806 | Song model and editing | Medium | A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted | Open | 2027-01-01 06:38 |  |  |
 | 1808 | Song model and editing | Medium | Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click | Open | 2027-01-01 06:38 |  |  |
 | 1809 | Song model and editing | Medium | Paste Time can put a take's recording on the wrong take lane after a take lane was deleted | Open | 2027-01-01 06:38 |  |  |
-| 1757 | Code quality | Low | The description of `publish` stands on the wrong function | Open | 2027-01-01 06:19 |  |  |
+| 1757 | Code quality | Low | The description of `publish` stands on the wrong function | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
 | 1802 | Code quality | Low | A few comments and lines no longer match the code and can mislead the next person | Open | 2027-01-01 06:31 |  |  |
 | 1811 | Code quality | Low | The demo Set's 'Chords' clip has a note outside the Set's own scale | Open | 2027-01-01 06:38 |  |  |
 | 1812 | Code quality | Low | A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do | Open | 2027-01-01 06:38 |  |  |

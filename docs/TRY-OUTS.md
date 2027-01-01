@@ -32,6 +32,9 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 1052 | Arm an audio track on a USB microphone, unplug it, plug it in again and record. | The take has the microphone's sound without choosing the input again. |
 | 1506 | Set a track's Track Delay to -100 ms, arm an audio track, press Play, and while it plays press Record just before a beat and clap on that beat. | The clap is in the take, and plays back on the beat. |
 | 1506, 1572 | Put a plug-in with a long latency on one track (a linear-phase EQ or a look-ahead limiter), set another track's Track Delay to -100 ms, turn the metronome on and record handclaps, then a few notes from a MIDI keyboard, to the click. | Both takes play back on the click, as they do in an empty Set. |
+| 1750, 1752 | Two MIDI tracks to one hardware synth (one channel), a linear-phase EQ or look-ahead limiter on a third track. Set the first track's Track Delay to -50 ms, then to +50 ms. | Only that track's notes come earlier, then later; the other's stay on the click, and no note hangs. |
+| 1755 | A clip with a bent note to a hardware synth; while the bend is held, switch the track's MIDI To to another port, then play the first synth by hand. | The first synth plays in tune, with its own bend range. |
+| 1758 | Sync to a drum machine or another program's MIDI clock at 20 to 25 BPM. | AbleCraft's tempo follows it. |
 | 1053 | With the output on the system default, play and make other headphones the default in Windows. | The sound moves to them within a few seconds. |
 
 ## With a hosted plug-in (VST3 or CLAP)
@@ -95,6 +98,8 @@ shows which it is.
 | 1348 | Open a Live Set, and drag a drum rack preset, with pads turned down, panned, muted and in a choke group. | The pads have those levels, pans, mutes and choke groups. |
 | 1358 | Drag a single device's preset (`.adv`), an effect and an instrument, onto a track. | The device comes in with its settings; one AbleCraft has no version of is named. |
 | 1527-1529, 1534 | Open a real Live Set that has: a clip warped at a very low or high tempo (below 20 or over 999 BPM), a Delay with one side synced and the other in ms, a rack whose Macro 9 to 16 moves something, and a Sampler with several samples that loop a single cycle. Compare each with Live. | Each sounds as in Live; the Delay's and the macros' changes are named in the notice after opening. |
+| 1770 | Open a Live Set with a drum rack whose pads' Simplers have their own Volume and Pan. | Each pad is as loud, and sits where, as in Live; a volume envelope or a filter on one is named in the notice. |
+| 1771-1775 | Open a real Live Set that has: a clip with a follow action, one with a Velocity Amount at launch, one with a groove, a track on a side of the crossfader, a Drum Rack with a return chain, a pad with Drum Sampler, a curved automation line, and automation of a control AbleCraft hasn't. (The names of these in the file are what they are believed to be.) | The notice after opening names each of them, with how many, and nothing the Set doesn't have. |
 | 1530 | Send a real Live Set with one unwarped audio clip that has a Volume envelope drawn from 0 to 4 seconds. (Nothing is changed for this one: the file settles whether those times are seconds or beats.) | The `Time` values of the clip's envelope are read: 4 means seconds, 8 (at 120 BPM) beats. |
 | 1531 | Send an old Live Set or preset (Live 9 or 10) whose sample lies outside its own folder. (Nothing is changed for this one either.) | Its `RelativePathElement` lines show how "one folder up" is written. |
 

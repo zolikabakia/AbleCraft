@@ -66,9 +66,15 @@ fn clerk(devs: &mut [DevRt]) -> Log {
 pub(crate) type Sounded = (u8, f64, f64);
 
 fn sounded(log: &Log, from: f64) -> Vec<Sounded> {
+    sounded_at(log, from, BEAT)
+}
+
+/// `sounded` where a beat is `beat` frames long.
+fn sounded_at(log: &Log, from: f64, beat: f64) -> Vec<Sounded> {
+    let len = beat;
     let mut v: Vec<(u32, Sounded)> = vec![];
     for (at, t) in log.lock().unwrap().iter() {
-        let beat = from + *at as f64 / BEAT;
+        let beat = from + *at as f64 / len;
         match *t {
             Told::On(p, id) => v.push((id, (p, beat, f64::INFINITY))),
             Told::Off(p, id) => {
@@ -95,6 +101,17 @@ fn run(rt: &mut Rt, beats: f64) {
         rt.render(n);
         left -= n;
     }
+}
+
+/// The notes track 0 of `s` gives its instrument at the tempo of `s`, played from the start for `beats`
+/// beats - of the session clock, where the song is looped.
+pub(crate) fn played_through(s: &Song, beats: f64) -> Vec<Sounded> {
+    let beat = 60.0 / s.tempo * SR as f64;
+    let mut rt = Rt::new_offline(s, SR);
+    let log = clerk(&mut rt.tracks.get_mut(&s.tracks[0].uid).unwrap().devs);
+    rt.play();
+    run(&mut rt, beats * beat / BEAT);
+    sounded_at(&log, 0.0, beat)
 }
 
 /// The notes track `t` of `s` (at 120 BPM) gives its instrument: its arrangement from beat `from`, or
@@ -400,4 +417,95 @@ fn a_gliding_pitch_reads_on_from_where_it_is() {
         let v = places(&[(0.0, 12.0)], slot, 8.0, 4.0, &[]);
         assert!((v[1_000] / scale - (4.0 + 1_001.0 * block) * 2.0).abs() < 0.01, "{}", v[1_000] / scale);
     }
+}
+
+/// An unwarped clip with a Transposition envelope is where it would have been had it played from its
+/// start, wherever it begins to play: also where the tempo changes meanwhile, by a step or a slope, with
+/// a bent envelope or one of its own length, and in a later pass of the clip's loop (#1739).
+#[test]
+fn a_pitch_envelope_keeps_its_place_as_the_tempo_changes() {
+    let data = Arc::new(AudioData::new(SR, vec![(0..48_000 * 50).map(|i| i as f32 / (48_000.0 * 50.0)).collect()]));
+    let p = |beat: f64, st: f32, curve: f32| AutoPoint { beat, value: (st + 48.0) / 96.0, curve };
+    let step = vec![(0.0, 240.0, 0.0), (10.0, 240.0, 0.0), (10.0, 60.0, 0.0)];
+    let slope = vec![(0.0, 200.0, 0.0), (16.0, 80.0, 0.0)];
+    let up = vec![p(0.0, 0.0, 0.0), p(10.0, 0.0, 0.0), p(10.0, 12.0, 0.0), p(64.0, 12.0, 0.0)];
+    let bent = vec![p(0.0, -7.0, 0.6), p(12.0, 9.0, -0.4), p(18.0, 0.0, 0.0)];
+    type Case<'a> = (&'a str, Vec<(f64, f64, f32)>, Vec<AutoPoint>, f64, bool);
+    let cases: [Case; 6] = [
+        ("a step of the tempo", step.clone(), up.clone(), 0.0, false),
+        ("a slope of the tempo", slope.clone(), up, 0.0, false),
+        ("a bent envelope, one tempo", vec![], bent.clone(), 0.0, false),
+        ("a bent envelope on a slope", slope.clone(), bent.clone(), 0.0, false),
+        ("an envelope of its own length", step, bent.clone(), 6.0, false),
+        ("the clip's loop", slope, bent, 0.0, true),
+    ];
+    for (what, tempo, lane, unlinked, looped) in cases {
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        if !tempo.is_empty() {
+            s.master.auto = vec![crate::model::tempo_lane(&tempo)];
+        }
+        let t = s.add_track(TrackKind::Audio, 0);
+        let mut c = Clip::midi("a", [0, 0, 0], if looped { 13.0 } else { 64.0 });
+        c.audio = Some(AudioRef { path: "a.wav".into(), data: Some(data.clone()) });
+        c.envelopes = vec![AutoLane { target: AutoTarget::Transpose, points: lane, unlinked }];
+        (c.looping, c.loop_start, c.start_marker) = (looped, if looped { 3.0 } else { 0.0 }, if looped { 1.0 } else { 0.0 });
+        s.tracks[t].arrangement = vec![ArrClip::new(0.0, 64.0, c)];
+        s.fix();
+        // (the place at each beat, by sixteenths)
+        let places = |from: f64| {
+            let mut rt = Rt::new_offline(&s, SR);
+            rt.locate(from);
+            rt.play();
+            let mut v: HashMap<i64, f64> = HashMap::new();
+            while rt.beat < 21.0 {
+                rt.render(1);
+                if (rt.beat * 16.0).fract() < 0.002 {
+                    v.entry((rt.beat * 16.0) as i64).or_insert(rt.out[0] as f64 * 50.0);
+                }
+                let left = ((rt.beat * 16.0).floor() + 1.0) / 16.0 - rt.beat;
+                let skip = (left * 60.0 / 250.0 * SR as f64) as usize;
+                if skip > 1 {
+                    rt.render(skip.min(480));
+                }
+            }
+            v
+        };
+        let all = places(0.0);
+        for from in [5.3, 10.2, 12.7, 18.5] {
+            let mid = places(from);
+            let first = (from * 16.0) as i64 + 2;
+            assert!(mid.len() > 20, "{what} from {from}: {}", mid.len());
+            for k in (first..330).step_by(7) {
+                let (Some(a), Some(b)) = (all.get(&k), mid.get(&k)) else { continue };
+                assert!((a - b).abs() < 0.012, "{what}: begun at beat {from}, at beat {} it is {b} s into the sound, not {a} s", k as f64 / 16.0);
+            }
+        }
+    }
+}
+
+/// Where a long Transposition envelope has brought a clip is added up point by point, each looked at
+/// once, and as exactly as a sum of many small steps (#1751).
+#[test]
+fn a_long_pitch_envelope_is_walked_once() {
+    let mut s = Song::empty();
+    s.tempo = 120.0;
+    let mut c = Clip::midi("a", [0, 0, 0], 64.0);
+    let points: Vec<AutoPoint> = (0..1_000).map(|k| AutoPoint { beat: k as f64 * 0.064, value: 0.5 + 0.1 * ((k * 7 % 13) as f32 / 13.0 - 0.5), curve: if k % 5 == 0 { 0.5 } else { 0.0 } }).collect();
+    let lane = AutoLane { target: AutoTarget::Transpose, points, unlinked: 0.0 };
+    (c.transpose, c.detune, c.envelopes) = (3.0, 20.0, vec![lane.clone()]);
+    let along = Along { song: &s, frame: 0, last: Default::default() };
+    for local in [0.3, 31.0, 40.0, 63.9, 70.0] {
+        TAPE_POINTS.with(|n| n.set(0));
+        let (allocs, _, got) = crate::alloc_count::count(|| tape_at(&c, &lane, local, local, None, &along));
+        let looked = TAPE_POINTS.with(|n| n.get());
+        assert!(allocs == 0 && looked <= 1_000, "{looked} points looked at for beat {local}");
+        let n = 200_000;
+        let want: f64 = (0..n).map(|k| crate::model::clip_pitch(&c, (k as f64 + 0.5) * local / n as f64, 0.0)).sum::<f64>() * local * 0.5 / n as f64;
+        assert!((got / want - 1.0).abs() < 2e-5, "to beat {local}: {got} s, not {want} s");
+    }
+    // (more wraps of its own length than are followed: on at the mean speed)
+    let own = AutoLane { unlinked: 0.0625, points: (0..8).map(|k| AutoPoint { beat: k as f64 * 0.01, value: 0.5 + 0.01 * k as f32, curve: 0.0 }).collect(), ..lane };
+    let (got, want) = (tape_at(&c, &own, 4_000.0, 4_000.0, None, &along), 2_000.0);
+    assert!(got / want > 1.1 && got / want < 1.5, "{}", got / want);
 }

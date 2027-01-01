@@ -23,6 +23,12 @@ Overdub** adds notes to existing MIDI clips instead of replacing them. **Punch-I
 keep the recording inside the loop brace. **Automation Arm** writes the volume and pan moves you
 make while the timeline plays into each track's automation lane, with or without Record.
 
+What you hear can be a moment behind the song: by the longest wait Delay Compensation adds up, when
+a plug-in reports one or a track has a Track Delay below 0. An audio take begun within that moment
+after the loop comes round, or after the playhead is moved, starts at the new place: what you
+played to the sound from before it isn't in the take. Press Record a little before the loop comes
+round, or well after it.
+
 ## Takes and comping
 
 Record a part several times and keep the best of each: **take lanes** sit under a track in

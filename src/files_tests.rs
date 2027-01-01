@@ -168,3 +168,98 @@ fn a_stems_exports_settings_are_kept() {
         assert_eq!((p.export_sr, p.export_bits, p.export_normalize, p.export_flac, p.export_format.as_str()), (96_000, 24, true, true, "flac"), "stems {stems}");
     }
 }
+
+/// Save Kit As... keeps the kit's macros and what they move, and Load Kit... brings them in place of those
+/// of the kit loaded over, which went on moving the new pads (#1776).
+#[test]
+fn a_kit_keeps_its_macros() {
+    use crate::model::MacroMap;
+    let dir = TestDir::new("kit-1776");
+    let mine = MacroMap { mac: 2, chain: pad(38), dev: 0, param: 0, lo: 0.2, hi: 0.8 };
+    let (mut app, uid) = kit_app();
+    let d = app.song.find_device_mut(uid).unwrap();
+    d.macro_maps = vec![mine];
+    d.set("macro3", 40.0);
+    app.finish_edit();
+    let file = dir.join("Macros.ackit");
+    answer(&mut app, 0, &file);
+    device_menu(&mut app, "Save Kit As...");
+    answered(&mut app);
+    assert!(app.status.contains("Saved kit"), "{}", app.status);
+    let plain = dir.join("Plain.ackit");
+    std::fs::write(&plain, r#"{"format": "ablecraft-kit", "version": 1, "name": "Plain", "pads": []}"#).unwrap();
+    for (k, from, maps, third) in [(1, &file, vec![mine], 40.0), (2, &plain, vec![], 90.0)] {
+        let (mut app, uid) = kit_app();
+        let d = app.song.find_device_mut(uid).unwrap();
+        d.macro_maps = vec![MacroMap { mac: 0, chain: pad(36), dev: 0, param: 2, lo: 0.0, hi: 1.0 }];
+        d.set("macro3", 90.0);
+        app.finish_edit();
+        answer(&mut app, k, from);
+        device_menu(&mut app, "Load Kit...");
+        answered(&mut app);
+        let d = app.song.find_device(uid).unwrap();
+        assert_eq!((&d.macro_maps, d.get("macro3")), (&maps, Some(third)), "{}", app.status);
+        // (the pads as they are heard)
+        assert_eq!(crate::fx::kit_pad_mix(d, pad(36)).tune, 0.0);
+        assert_eq!(crate::fx::kit_pad_mix(d, pad(38)).vol != 0.0, !maps.is_empty());
+    }
+}
+
+/// A sample copied into the folder after a search is found by the next one straight away (#1777).
+#[test]
+fn a_sample_copied_since_is_found() {
+    let dir = TestDir::new("relink-1777");
+    let mut app = App::for_tests();
+    app.song = Song::empty();
+    let t = app.song.add_track(TrackKind::Audio, 0);
+    let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+    c.audio = Some(AudioRef { path: dir.join("gone").join("Kick1777.wav").to_string_lossy().into(), data: None });
+    app.song.tracks[t].slots[0] = Some(c);
+    app.song.fix();
+    app.finish_edit();
+    let here = dir.join("Samples");
+    std::fs::create_dir_all(here.join("New")).unwrap();
+    let said = |app: &App| app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    app.relink_from(here.clone());
+    assert!(said(&app).contains("1 still missing"), "{}", said(&app));
+    crate::engine::write_render(&vec![0.3; 960], &here.join("New").join("Kick1777.wav").to_string_lossy(), 48_000).unwrap();
+    app.relink_from(here);
+    assert!(said(&app).contains("Found all 1"), "{}", said(&app));
+    assert!(app.song.tracks[t].slots[0].as_ref().unwrap().audio.as_ref().unwrap().data.is_some());
+}
+
+/// A folder with more files than the browser lists is said to be listed in part, in its own list, in
+/// Samples and in Drums; one that is listed whole isn't (#1778).
+#[test]
+fn a_folder_listed_in_part_says_so() {
+    let dir = TestDir::new("big-1778");
+    for k in 0..30 {
+        std::fs::create_dir_all(dir.join(format!("{}", k / 10))).unwrap();
+        std::fs::write(dir.join(format!("{}", k / 10)).join(format!("zz Kick {k}.wav")), b"x").unwrap();
+    }
+    let counted = |most: usize| {
+        let (v, cut) = crate::library::scan_up_to(&dir, most);
+        (v.len(), cut)
+    };
+    assert_eq!([counted(29), counted(30), counted(31)], [(29, true), (30, false), (30, false)]);
+    assert_eq!(crate::places::entries_up_to(&dir.join("0"), 9), (crate::places::entries_up_to(&dir.join("0"), 9).0, true));
+    assert!(!crate::places::entries_up_to(&dir.join("0"), 10).1);
+    for big in [false, true] {
+        let mut app = App::for_tests();
+        let place = if big { dir.join("big") } else { dir.to_path_buf() };
+        if big {
+            std::fs::create_dir_all(&place).unwrap();
+            for k in 0..crate::library::SCAN_MOST + 1 {
+                std::fs::write(place.join(format!("{k}.wav")), b"").unwrap();
+            }
+        }
+        let place = place.to_string_lossy().into_owned();
+        app.prefs.places = vec![place.clone()];
+        for list in ["Samples", "Drums", &format!("folder:{place}")] {
+            app.browser_go(list);
+            let (rows, note) = app.listed(list);
+            assert!(rows >= if big { crate::library::SCAN_MOST } else { 30 } || list == "Drums", "{list}: {rows}");
+            assert_eq!(note.is_some_and(|n| n.contains("only its first 4,000")), big, "{list}: {note:?}");
+        }
+    }
+}

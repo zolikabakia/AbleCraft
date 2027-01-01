@@ -73,12 +73,19 @@ impl Kit {
         (d.preset, d.pads) = (self.name, self.pads);
         (d.pad_mix, d.chains, d.kit_returns) = (vec![], vec![], vec![]);
         (d.sel_chain, d.sel_in_chain) = (0, 0);
+        // (its macros too: those of the kit before went on moving the new pads - #1776)
+        d.macro_maps.clear();
         if let Some(mut rest) = self.rest {
             song.renew_device_ids(std::slice::from_mut(&mut rest));
             // (one of its modulators on the kit's own controls moves those of `d`)
             let as_read = rest.uid;
             crate::model::retarget_mods(std::slice::from_mut(&mut rest), &[(as_read, d.uid)]);
-            (d.pad_mix, d.chains, d.kit_returns) = (rest.pad_mix, rest.chains, rest.kit_returns);
+            if !rest.macro_maps.is_empty() {
+                for id in rest.info().into_iter().flat_map(|i| i.params.iter()).map(|p| p.id).filter(|id| id.starts_with("macro")) {
+                    d.set(id, rest.get(id).unwrap_or(0.0));
+                }
+            }
+            (d.pad_mix, d.chains, d.kit_returns, d.macro_maps) = (rest.pad_mix, rest.chains, rest.kit_returns, rest.macro_maps);
         }
     }
 }
@@ -173,6 +180,7 @@ pub type RackPreset = (String, Vec<Option<AudioRef>>, Vec<String>);
 /// preset's folder and the browser's Places. Returns the name, the 16 pads, and the names of
 /// samples that couldn't be found.
 pub fn load_rack_preset(path: &Path) -> Result<RackPreset, String> {
+    look_again();
     let text = read_maybe_gz(path)?;
     let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: not a preset file ({e})", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -336,11 +344,21 @@ pub fn may_open(p: &Path, roots: &[&Path]) -> bool {
     ok
 }
 
+type Names = std::collections::HashMap<PathBuf, (std::time::Instant, std::sync::Arc<std::collections::HashMap<String, PathBuf>>)>;
+/// The folders' files by name, as `name_index` read them last.
+static KEPT: std::sync::LazyLock<std::sync::Mutex<Names>> = std::sync::LazyLock::new(Default::default);
+
+/// Another load or search begins: the folders are read anew for it. A sample copied there since the last
+/// one was still missing for half a minute (#1777).
+pub fn look_again() {
+    if let Ok(mut m) = KEPT.lock() {
+        m.clear();
+    }
+}
+
 /// The files under `root` (four folders deep, the first 50,000), by lower-case name - the first
 /// found of a name, as a walk would find it. Kept for half a minute: one load asks for many.
 fn name_index(root: &Path) -> std::sync::Arc<std::collections::HashMap<String, PathBuf>> {
-    type Index = std::collections::HashMap<PathBuf, (std::time::Instant, std::sync::Arc<std::collections::HashMap<String, PathBuf>>)>;
-    static KEPT: std::sync::LazyLock<std::sync::Mutex<Index>> = std::sync::LazyLock::new(Default::default);
     if let Some((at, ix)) = KEPT.lock().ok().and_then(|m| m.get(root).cloned())
         && at.elapsed() < std::time::Duration::from_secs(30) {
             return ix;
@@ -541,7 +559,7 @@ pub fn save_kit(path: &Path, name: &str, mut d: Device) -> Result<(), String> {
     }
     d.leave_set();
     let states = take_states(&mut d);
-    let more = d.pad_mix.iter().any(|m| *m != PadMix::default()) || d.chains.iter().chain(&d.kit_returns).any(|c| !c.devices.is_empty());
+    let more = d.pad_mix.iter().any(|m| *m != PadMix::default()) || d.chains.iter().chain(&d.kit_returns).any(|c| !c.devices.is_empty()) || !d.macro_maps.is_empty();
     let kit = KitFile { format: "ablecraft-kit".into(), version: 1, name: name.into(), pads: out, device: more.then_some(d), states };
     crate::files::write_atomic(path, fitting(serde_json::to_string_pretty(&kit).map_err(|e| e.to_string())?, "This kit", "a kit file")?)
 }
@@ -1260,20 +1278,33 @@ pub fn core_index() -> &'static [LibItem] {
     })
 }
 
+/// The most files `scan_dir` lists.
+pub const SCAN_MOST: usize = 4_000;
+
 /// Scans a folder (two levels deep) for WAV samples and kit files.
 pub fn scan_dir(dir: &Path) -> Vec<LibItem> {
+    scan_up_to(dir, SCAN_MOST).0
+}
+
+/// `scan_dir`, of the first `most` files, and whether there were more: they were left out without a word
+/// (#1778).
+pub fn scan_up_to(dir: &Path, most: usize) -> (Vec<LibItem>, bool) {
     let mut out = vec![];
+    let mut cut = false;
     // (folders read through craft-browse: src/places.rs - hidden files left out, natural order)
-    fn walk(d: &Path, depth: u32, cat: Option<&str>, out: &mut Vec<LibItem>) {
-        for e in crate::places::entries(d) {
-            if out.len() > 4000 {
+    fn walk(d: &Path, depth: u32, cat: Option<&str>, out: &mut Vec<LibItem>, (most, cut): (usize, &mut bool)) {
+        let (entries, more) = crate::places::entries_up_to(d, crate::places::MAX_ENTRIES);
+        *cut |= more;
+        for e in entries {
+            if out.len() >= most {
+                *cut = true;
                 return;
             }
             let p = e.path;
             if e.folder {
                 if depth < 3 {
                     // a file's category falls back to the folder it sits in
-                    walk(&p, depth + 1, Some(&e.name), out);
+                    walk(&p, depth + 1, Some(&e.name), out, (most, cut));
                 }
                 continue;
             }
@@ -1301,8 +1332,8 @@ pub fn scan_dir(dir: &Path) -> Vec<LibItem> {
             }
         }
     }
-    walk(dir, 0, None, &mut out);
-    out
+    walk(dir, 0, None, &mut out, (most, &mut cut));
+    (out, cut)
 }
 
 /// A genre guessed from a file or clip name (lower case), for the browser's Genres filter.

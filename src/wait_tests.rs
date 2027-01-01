@@ -277,7 +277,8 @@ fn hardware_waits_with_the_music() {
     assert!(begun(&now, STOP - blocks, STOP) > 0, "none waited: nothing is tested");
     assert_eq!(begun(&later, STOP, 4_000), 0, "a note begun at the Stop");
     // no note left on, begun twice or ended before it began, in any of them
-    for (early, own, inst) in [(0.0, 0.0, false), (-100.0, 0.0, false), (0.0, -100.0, false), (-100.0, -50.0, false), (0.0, 0.0, true), (-100.0, 0.0, true)] {
+    // (a track set to play late too: its notes leave that much later - #1752)
+    for (early, own, inst) in [(0.0, 0.0, false), (-100.0, 0.0, false), (0.0, -100.0, false), (-100.0, -50.0, false), (0.0, 0.0, true), (-100.0, 0.0, true), (0.0, 100.0, false), (-100.0, 40.0, false)] {
         let what = format!("another track at {early}, this one at {own}, External Instrument {inst}");
         let (v, _) = sent(early, own, inst);
         let mut on: Vec<u8> = vec![];
@@ -306,15 +307,15 @@ fn what_waits_for_the_music_has_its_room() {
     let mut later = std::collections::VecDeque::with_capacity(LATER_ROOM);
     let (allocs, frees, ()) = crate::alloc_count::count(|| {
         for k in 0..LATER_ROOM + 100 {
-            Out { tx: Some(&tx), later: &mut later, now: k as u64 }.to(1_000_000, 0, [0x90, (k % 128) as u8, 1 + (k / 128) as u8]);
+            Out { tx: Some(&tx), later: &mut later, now: k as u64, track: 1 }.to(1_000_000, 0, [0x90, (k % 128) as u8, 1 + (k / 128) as u8]);
         }
-        Out { tx: Some(&tx), later: &mut later, now: 0 }.due(u64::MAX);
+        Out { tx: Some(&tx), later: &mut later, now: 0, track: 1 }.due(u64::MAX);
     });
     assert_eq!((allocs, frees, later.len()), (0, 0, 0));
     let got: Vec<usize> = rx.try_iter().map(|(_, m)| m[1] as usize + (m[2] as usize - 1) * 128).collect();
     assert_eq!(got, (0..LATER_ROOM + 100).collect::<Vec<_>>(), "all of them, in their order");
     // a wait that gets shorter doesn't let a note-off past its note
-    let mut out = Out { tx: Some(&tx), later: &mut later, now: 0 };
+    let mut out = Out { tx: Some(&tx), later: &mut later, now: 0, track: 1 };
     out.to(4_800, 0, [0x90, 60, 100]);
     out.to(0, 0, [0x80, 60, 0]);
     out.to(0, 0, [0x81, 60, 0]);
@@ -322,4 +323,197 @@ fn what_waits_for_the_music_has_its_room() {
     assert_eq!(rx.try_iter().map(|m| m.1[0]).collect::<Vec<_>>(), [0x81], "another channel waits for nothing");
     out.due(4_801);
     assert_eq!(rx.try_iter().map(|m| m.1[0]).collect::<Vec<_>>(), [0x90, 0x80]);
+}
+
+/// Tracks on one hardware synth's channel each keep their own time: one set to play early comes early,
+/// and an External Instrument at once, whatever another track still has waiting there (#1750). Every
+/// note-off still comes after its note.
+#[test]
+fn tracks_on_one_channel_keep_their_own_time() {
+    let song = |others: bool, inst: bool| {
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        for k in 0..3 {
+            s.add_track(TrackKind::Midi, k);
+        }
+        for (k, pitch) in [(0, 60), (1, 40)] {
+            // (the second track always has notes waiting)
+            let step = if k == 0 { 0.5 } else { 0.125 };
+            let notes: Vec<(u8, f64, f64)> = (0..(8.0 / step) as usize).map(|i| (pitch + i as u8 % 3, i as f64 * step, step * 0.9)).collect();
+            s.tracks[k].arrangement = vec![ArrClip::new(0.0, 8.0, super::cycle14_tests::clip("c", &notes, 8.0))];
+            s.tracks[k].devices.clear();
+            if k == 0 && inst {
+                let mut d = s.device("ext_inst").unwrap();
+                d.set("port", 0.0);
+                s.tracks[k].devices = vec![d];
+            } else if k == 0 || others {
+                s.tracks[k].output = "Synth".into();
+            }
+        }
+        if inst { s.tracks[2].delay_ms = -100.0 } else { s.tracks[0].delay_ms = -100.0 }
+        s.fix();
+        let mut rt = Rt::new_offline(&s, SR);
+        let (tx, rx) = std::sync::mpsc::sync_channel(100_000);
+        rt.midi_out = Some(tx);
+        rt.out_ports = vec!["Synth".into()];
+        rt.play();
+        let mut v: Vec<(usize, u8, bool)> = vec![];
+        for block in 0..3_200 {
+            rt.render(64);
+            v.extend(rx.try_iter().filter(|(_, m)| matches!(m[0] & 0xF0, 0x80 | 0x90)).map(|(_, m)| (block, m[1], m[0] & 0xF0 == 0x90)));
+        }
+        assert_eq!(rt.pdc_total, WAIT);
+        v
+    };
+    for inst in [false, true] {
+        let of = |v: &[(usize, u8, bool)], from: u8| v.iter().filter(|n| (from..from + 3).contains(&n.1)).copied().collect::<Vec<_>>();
+        let (alone, both) = (song(false, inst), song(true, inst));
+        assert!(of(&alone, 60).len() > 30 && of(&both, 40).len() > 100);
+        assert_eq!(of(&alone, 60), of(&both, 60), "External Instrument {inst}: the early one, with the other beside it");
+        // (on its beats: 187.5 blocks for half a beat)
+        for (k, n) in of(&both, 60).iter().filter(|n| n.2).enumerate() {
+            assert!(n.0.abs_diff((k as f64 * 187.5) as usize) <= 1, "External Instrument {inst}: note {k}");
+        }
+        for (k, n) in of(&both, 40).iter().filter(|n| n.2).enumerate() {
+            assert!(n.0.abs_diff((k as f64 * 46.875) as usize + WAIT / 64) <= 1, "External Instrument {inst}: the other track's note {k}");
+        }
+        // each note begins, then ends
+        for from in [60, 40] {
+            let mut on: Vec<u8> = vec![];
+            for (b, p, down) in of(&both, from) {
+                assert_eq!(down, !on.contains(&p), "External Instrument {inst}: {p} at block {b}");
+                if down { on.push(p) } else { on.retain(|x| *x != p) }
+            }
+        }
+    }
+}
+
+/// Effects and modulators that follow the song's position work on the sound they are given, however long
+/// it has waited: on a group, a return, Main and a track that takes another's sound, with one thread and
+/// with several, in an export too (#1753).
+#[test]
+fn synced_effects_follow_the_sound_they_get() {
+    type Put = fn(&mut Song, Vec<Device>);
+    let places: [(&str, Put); 4] = [
+        ("the group", |s, d| s.tracks[0].devices = d),
+        ("the return", |s, d| s.returns[0].devices = d),
+        ("Main", |s, d| s.master.devices = d),
+        ("a track that takes the group's sound", |s, d| {
+            s.tracks[3].input = crate::model::track_tag(0, &s.tracks[0]);
+            s.tracks[3].monitor = 0;
+            s.tracks[3].devices = d;
+        }),
+    ];
+    std::thread::scope(|scope| {
+        for (place, put) in places {
+            scope.spawn(move || {
+                for what in ["pump", "mod_lfo"] {
+                    let song = |early: &str| {
+                        let mut s = set(early);
+                        for d in [&mut s.tracks[0].devices, &mut s.returns[0].devices, &mut s.master.devices] {
+                            d.clear();
+                        }
+                        let mut d = vec![s.device(what).unwrap()];
+                        if what == "mod_lfo" {
+                            let g = s.device("stereo_utility").unwrap();
+                            d[0].set("sync", 1.0);
+                            d[0].mod_target = Some((g.uid, 0));
+                            d.push(g);
+                        }
+                        put(&mut s, d);
+                        s.tracks[1].arrangement[0].clip.name = what.into();
+                        (s.loop_on, s.loop_start, s.loop_len, s.quant) = (true, 4.0, 4.0, 4.0);
+                        s.fix();
+                        s
+                    };
+                    let frames = 7_000 * 64;
+                    let (now, wait) = played(&song(EARLY[0]), frames);
+                    assert_eq!(wait, 0);
+                    let beat = &now[24_000 * 2 * 2..24_000 * 2 * 3];
+                    let (lo, hi) = beat.iter().step_by(2).fold((1e9f32, -1e9f32), |(a, b), v| (a.min(*v), b.max(*v)));
+                    assert!(hi - lo > 0.05, "{what} on {place} moves: {lo} to {hi}");
+                    for early in ["a track in the group", "a return", "a track"] {
+                        // (track 3 is the one that takes the sound here)
+                        if early == "a track" && place.starts_with("a track") {
+                            continue;
+                        }
+                        let (later, wait) = played(&song(early), frames);
+                        assert_eq!(wait, WAIT, "{early}");
+                        // (from where the sound has begun: what swells from nothing swells once)
+                        let skip = 9_600 * 2;
+                        assert_eq!(differs(&now[skip..], &later[wait * 2 + skip..], 128, 2e-3), [0; 0], "{what} on {place}, {early} early: the blocks that differ");
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// What a return sends on to a later return comes through that one in time with the rest, whichever of
+/// them holds the sound up (#1740): the same as with nothing held up, only later.
+#[test]
+fn a_return_sends_on_in_time() {
+    let song = |slow: [f32; 3], late: f32| {
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        s.add_track(TrackKind::Audio, 0);
+        s.returns.clear();
+        for _ in 0..3 {
+            s.add_return();
+            s.returns.last_mut().unwrap().devices.clear();
+        }
+        s.fix();
+        // (a click a beat, to return 0 alone, which goes on to 1 and 2, and 1 to 2; what comes straight
+        // is the track's)
+        let mut x = vec![0.0f32; 24_000];
+        x[..32].fill(0.5);
+        let mut c = Clip::midi("click", [0, 0, 0], 1.0);
+        c.audio = Some(AudioRef { path: "click.wav".into(), data: Some(Arc::new(AudioData::new(SR, vec![x.clone(), x]))) });
+        c.looping = true;
+        s.tracks[0].arrangement = vec![ArrClip::new(0.0, 32.0, c)];
+        s.tracks[0].sends[0] = 0.5;
+        (s.returns[0].sends[1], s.returns[0].sends[2], s.returns[1].sends[2]) = (0.5, 0.25, 0.3);
+        s.returns[0].delay_ms = late;
+        for (k, ms) in slow.into_iter().enumerate() {
+            // (all dry: it holds the sound up, and no more)
+            if ms > 0.0 {
+                let mut d = s.device("spectral_blur").unwrap();
+                d.set("mix", 0.0);
+                s.returns[k].devices = vec![d];
+            }
+        }
+        s.fix();
+        s
+    };
+    let render = |s: &Song| {
+        let mut rt = Rt::new_offline(s, SR);
+        rt.play();
+        let mut v = vec![];
+        for _ in 0..1_200 {
+            rt.render(64);
+            v.extend(rt.out.chunks(2).map(|f| f[0]));
+        }
+        (v, rt.pdc_total)
+    };
+    for late in [0.0, 30.0] {
+        let (now, wait) = render(&song([0.0; 3], late));
+        assert_eq!(wait, 0);
+        for (slow, want) in [([1.0, 0.0, 0.0], 1), ([0.0, 1.0, 0.0], 1), ([0.0, 0.0, 1.0], 1), ([1.0, 1.0, 0.0], 2), ([0.0, 1.0, 1.0], 2), ([1.0, 1.0, 1.0], 3)] {
+            let (later, wait) = render(&song(slow, late));
+            assert_eq!(wait, want * SLOW, "{slow:?}");
+            for (i, (a, b)) in now.iter().zip(&later[wait..]).enumerate() {
+                assert!((a - b).abs() < 2e-3, "{slow:?}, return 0 {late} ms late: {b}, not {a}, at frame {i}");
+            }
+        }
+    }
+    // a return set to play early does, for what it sends on too: nothing else moves
+    let mut s = song([0.0; 3], 0.0);
+    s.returns[2].delay_ms = -100.0;
+    let (now, _) = render(&song([0.0; 3], 0.0));
+    s.returns[2].mute = true;
+    let mut quiet = song([0.0; 3], 0.0);
+    quiet.returns[2].mute = true;
+    let (a, (b, wait)) = (render(&quiet).0, render(&s));
+    assert_eq!(wait, WAIT);
+    assert!(a.iter().zip(&b[wait..]).all(|(a, b)| (a - b).abs() < 1e-5) && now != a, "the others with an early return beside them");
 }

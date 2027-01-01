@@ -75,9 +75,10 @@ fn heard_part(c: &ArrClip, at: f64, end: f64) -> ArrClip {
     let mut p = c.clone();
     let d = (at - p.start).max(0.0);
     p.start += d;
-    p.offset += d;
     // (its notes held across the start of the range sound on from there: they were left out - #1606)
-    p.chase |= d > 1e-9;
+    if d > 1e-9 {
+        p.cut_off(d);
+    }
     p.len = ((c.start + c.len).min(end) - p.start).max(0.0);
     p
 }

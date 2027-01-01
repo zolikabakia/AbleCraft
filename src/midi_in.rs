@@ -169,6 +169,9 @@ const CLOCK_QUIET: u64 = 250_000;
 
 /// The shortest a tick of a clock can be (microseconds: 1250 BPM).
 const SHORTEST_TICK: u64 = 2_000;
+/// The longest gap between two ticks of a running clock (microseconds): one at 20 BPM is 125,000, and a
+/// program may send them once a sound buffer, up to another 46,000 later.
+const LONGEST_TICK: u64 = 200_000;
 
 /// Follows an external MIDI clock: the tempo from the time between ticks (24 a beat, smoothed
 /// so a jittery clock does not make it wobble).
@@ -206,10 +209,12 @@ impl ClockFollow {
         }
         self.last_at = Some(at);
         if let Some(&last) = self.stamps.back() {
-            // (more than 125 ms, 20 BPM, is a gap: the clock stopped and started again. Ticks closer
+            // (well more than 125 ms, a tick at 20 BPM, is a gap: the clock stopped and started again. At just
+            // that, a tick a millisecond late started the count again, and 20 BPM was never followed - #1758.
+            // Ticks closer
             // than any tempo's came in a bunch, as from a program that sends them once a buffer: they
             // started the count again each time, and the tempo never followed - #1589)
-            if stamp < last || stamp - last > 125_000 {
+            if stamp < last || stamp - last > LONGEST_TICK {
                 self.stamps.clear();
             }
         }
@@ -551,6 +556,27 @@ mod tests {
         assert!((bpm - 128.0).abs() < 0.5, "{bpm}");
         // a long gap starts over instead of dragging the tempo down
         assert_eq!(c.tick(0, 99_000_000, 99_000_000), None);
+    }
+
+    /// The slowest tempos are followed: ticks at 20 BPM a millisecond early or late, and at 30 BPM from a
+    /// program that sends them at the edges of its 46 ms buffers; a clock that stopped still starts over
+    /// (#1758).
+    #[test]
+    fn a_slow_clock_is_followed() {
+        for (bpm, edge) in [(20.0, 0.0), (30.0, 46_000.0), (20.0, 46_000.0)] {
+            let mut c = ClockFollow::default();
+            let step = 60_000_000.0 / bpm / 24.0;
+            let mut got = None;
+            for k in 0..200u64 {
+                let at: f64 = k as f64 * step + if k % 2 == 0 { 1_000.0 } else { -1_000.0 };
+                let at = if edge > 0.0 { (at / edge).ceil() * edge } else { at };
+                let t = at as u64 + 1_000_000;
+                got = c.tick(0, t, t).or(got);
+            }
+            let got = got.unwrap_or_else(|| panic!("{bpm} BPM, buffers of {edge}: none"));
+            assert!((got - bpm).abs() < 0.03 * bpm, "{bpm} BPM, buffers of {edge}: {got}");
+            assert_eq!(c.tick(0, 99_000_000, 99_000_000), None);
+        }
     }
 
     /// A second clock input takes over by when the ticks arrive on the clock every port shares,

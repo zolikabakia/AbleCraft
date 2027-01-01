@@ -838,6 +838,10 @@ pub struct ArrClip {
     /// start. One made shorter by its edge leaves them out, as ever.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chase: bool,
+    /// With `chase`: where in the clip (as `offset`) the clip it was cut from began to play. A note that
+    /// began before that wasn't heard there, and isn't in the piece (#1737).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub chase_from: f64,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -847,7 +851,7 @@ fn is_zero(v: &f64) -> bool {
 impl ArrClip {
     /// `clip` placed at `start` for `len` beats, from its beginning, with no fades.
     pub fn new(start: f64, len: f64, clip: Clip) -> Self {
-        Self { start, len, clip, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false }
+        Self { start, len, clip, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 }
     }
 
     /// The clip as a Session slot plays what is placed here: from where this piece begins in it to
@@ -893,8 +897,18 @@ impl ArrClip {
         // before that isn't playing)
         let first = self.offset < end - clip_start(c);
         let from = if c.looping && !first { c.loop_start.clamp(0.0, end - 0.0625) } else { clip_start(c) };
-        let sounds = |n: &&Note| n.start >= from - 1e-9 && n.start < at - 1e-9 && n.start + n.len.min(end - n.start) > at + 1e-9;
+        let heard = self.chase_from - self.offset + at;
+        let sounds = |n: &&Note| n.start >= from - 1e-9 && n.start >= heard - 1e-9 && n.start < at - 1e-9 && n.start + n.len.min(end - n.start) > at + 1e-9;
         c.notes.iter().filter(sounds).map(|n| (*n, n.part(at - n.start, n.start + n.len.min(end - n.start) - at))).collect()
+    }
+
+    /// It begins `by` beats further into its clip, as a piece of what was heard: the notes sounding
+    /// there go on.
+    pub(crate) fn cut_off(&mut self, by: f64) {
+        if !std::mem::replace(&mut self.chase, true) {
+            self.chase_from = self.offset;
+        }
+        self.offset += by;
     }
 
     /// Cuts the clip at `at` (inside it) into two pieces that play exactly as the whole did. A
@@ -907,8 +921,7 @@ impl ArrClip {
         let mut right = self;
         // (two clips now: the right piece is a new one)
         right.clip.id = new_clip_id();
-        right.offset += at - s;
-        right.chase = true;
+        right.cut_off(at - s);
         right.start = at;
         right.len = e - at;
         // the fade-in: the left piece keeps it (its ramp may run past the cut); the right one
@@ -983,6 +996,18 @@ pub fn curved(t: f64, curve: f32) -> f64 {
     } else {
         1.0 - (1.0 - t).powf(1.0 - 4.0 * c)
     }
+}
+
+/// The mean of `curved` from `a` to `b` (0..1 along the segment).
+pub fn curved_mean(a: f64, b: f64, curve: f32) -> f64 {
+    let c = curve.clamp(-1.0, 1.0) as f64;
+    if c.abs() < 1e-4 || b - a < 1e-9 {
+        return (curved(a, curve) + curved(b, curve)) * 0.5;
+    }
+    // (what `curved` adds up to from 0)
+    let p = 1.0 + 4.0 * c.abs();
+    let sum = |t: f64| t.powf(p + 1.0) / (p + 1.0);
+    if c > 0.0 { (sum(b) - sum(a)) / (b - a) } else { 1.0 - (sum(1.0 - a) - sum(1.0 - b)) / (b - a) }
 }
 
 /// A track volume (dB) as an envelope's value.
@@ -2486,7 +2511,12 @@ pub fn ungroove(c: &Clip, o: f64) -> f64 {
 /// An audio clip's pitch at clip beat `beat`: its Transpose and Detune plus a drawn
 /// Transposition envelope, as a playback-speed factor (1 = as recorded).
 pub fn clip_pitch(c: &Clip, beat: f64, elapsed: f64) -> f64 {
-    let env = c.envelopes.iter().find(|l| l.target == AutoTarget::Transpose).map(|l| l.value_in_clip(beat, elapsed) as f64 * 96.0 - 48.0).unwrap_or(0.0);
+    pitch_factor(c, c.envelopes.iter().find(|l| l.target == AutoTarget::Transpose).map(|l| l.value_in_clip(beat, elapsed)))
+}
+
+/// `clip_pitch` with its Transposition envelope, if it has one, at `value`.
+pub fn pitch_factor(c: &Clip, value: Option<f32>) -> f64 {
+    let env = value.map_or(0.0, |v| v as f64 * 96.0 - 48.0);
     2f64.powf((c.transpose as f64 + c.detune as f64 / 100.0 + env) / 12.0)
 }
 
@@ -5445,7 +5475,7 @@ mod time_tests {
         s.locators = vec![Locator { beat: 40.0, name: "Drop".into() }];
         // (and a take lane's recording with its comped range in the range, #381)
         let ta = s.add_track(TrackKind::Audio, 0);
-        let take = ArrClip { start: 40.0, len: 4.0, clip: Clip::midi("take", [0, 0, 0], 4.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false };
+        let take = ArrClip { start: 40.0, len: 4.0, clip: Clip::midi("take", [0, 0, 0], 4.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 };
         s.tracks[ta].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![take], comped: vec![(40.0, 44.0)] }];
         let chunk = s.copy_time(32.0, 16.0);
         s.delete_time(32.0, 16.0);
@@ -5482,7 +5512,7 @@ mod time_tests {
         let a = s.add_track(TrackKind::Audio, 0);
         s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 128.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 });
         s.sig_changes.push(SigChange { beat: 64.0, num: 3, den: 4 });
-        let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false };
+        let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 };
         s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![clip], comped: vec![(40.0, 48.0)] }];
         s.delete_time(32.0, 32.0);
         assert_eq!(s.master.auto[0].points.last().map(|p| p.beat), Some(96.0), "the tempo ramp moves");
@@ -6903,7 +6933,7 @@ mod routing_tests {
         c.loop_start = 1e17;
         c.notes = vec![note(0.0, 1e12), note(1e300, 1.0)];
         s.tracks[t].slots[0] = Some(c.clone());
-        s.tracks[t].arrangement.push(ArrClip { start: 1e300, len: 1e300, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
+        s.tracks[t].arrangement.push(ArrClip { start: 1e300, len: 1e300, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 });
         assert!(s.sanitize());
         let c = s.tracks[t].slots[0].as_ref().unwrap();
         assert!(c.length <= MAX_BEATS && c.loop_start <= MAX_BEATS);
@@ -7938,7 +7968,7 @@ mod reload_tests {
         };
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Audio, 0);
-        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false }], comped: vec![] }];
+        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 }], comped: vec![] }];
         let m = s.add_track(TrackKind::Midi, 1);
         let mut kit = s.device("drum_kit").unwrap();
         kit.pads = vec![None; crate::fx::KIT_PADS];

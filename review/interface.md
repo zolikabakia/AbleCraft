@@ -160,10 +160,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Have `place_slot_take` read `self.engine.lock().playing` (or pass it in), and extend `a_slot_take_outlasts_a_late_screen` to record real frames and check that the transport stays stopped.
 
-### - [ ] 1814. After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope (Medium)
+### - [x] 1814. After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. The frozen or bounced track's clip is cut where a clip with a Pan, Send or panner envelope begins and ends, so beside those clips the track's own pan and sends count. Consolidate makes one clip and is unchanged
+- **To verify:** `app::song_edit_tests::a_frozen_tracks_pan_still_works`
 
 `src/app.rs:6237`: Since #1608, `freeze_track` keeps AutoTarget::Pan through `heard_envelopes`. That also writes the track's current pan into every gap and every clip without the envelope, and the rendered clip's envelope overrides the knob and the lane. Example: A track has ten Arrangement clips and one of them has a Pan envelope. Freeze it, or Flatten it for good, then turn Pan or draw Pan automation. The single rendered clip carries a Pan envelope from beat 0 to the end, and the engine takes the clip envelope first, so nothing is heard to change, even in bars where no clip had an envelope. Before the change the knob worked. Sends have done the same since #1049.
 
@@ -180,10 +182,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep the takes the clipboard names when another Set opens, and rename the clipboard's paths too.
 
-### - [ ] 1816. With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass (Medium)
+### - [x] 1816. With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. A control held over the loop's end is written at the loop's start a quarter beat before the end, in time for the engine, and stays only until what is heard has gone round too; let go before, nothing is left there
+- **To verify:** `ride::tests::a_held_fader_stays_down_round_the_loop` (no wait, 200 ms, and let go within it)
 
 `src/ride.rs:167`: Since #1578 `ride_frame` carries the move over the loop only when the place heard wraps. The engine wraps earlier by the whole wait and reads the lane, which still has its old values at the loop's start. Example: Plug-ins add 200 ms of delay, the loop is bars 1 to 4, and a fader is pulled down in bar 3 and held. When the engine wraps to bar 1, the lane there is still the one from before the move, so about 200 ms of sound is rendered at the old, louder level. Only then does `ride_frame` see the heard place wrap and write the held value. Before the change this gap was about one screen frame.
 
@@ -234,10 +238,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use `interact_pos()` (kept after PointerGone), or skip the frame when there is no position. Check on Linux and macOS which systems send the leave event during a drag.
 
-### - [ ] 1822. While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet (Medium)
+### - [x] 1822. While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. Next and Previous Locator count from what is heard, and from the place of a jump just made until that is heard
+- **To verify:** `app::interface_tests::locators_are_counted_from_what_is_heard`
 
 `src/app.rs:6171`: Since #1578 `locator_beat` sets locators at the place heard (`rv.heard()`), but `jump_locator` still measures from the transport's own place, which is ahead by the wait. Example: Plug-ins add 200 ms of delay, the tempo is 120 BPM and a locator is at beat 16. At the moment beat 15.8 is heard, the transport is at 16.2. Next Locator jumps to the one after beat 16, and Previous Locator jumps forward to beat 16 as heard.
 
@@ -252,19 +258,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start each from `press_origin()`, falling back to `interact_pointer_pos()`.
 
-### - [ ] 1835. In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it (Medium)
+### - [x] 1835. In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. Samples lists each file once, by its path, however many of the added folders it is in
+- **To verify:** `app::interface_tests::samples_are_listed_once_and_told_apart`
 
 `src/browser.rs:933`: `rows_for` adds files from every added folder but checks only against `sample_files`, not paths it has already added, so overlapping folders repeat them. The Drums list (lines 824 and 834) has the same duplicates, from before this change. Example: Add D:\Sounds and D:\Sounds\Drums as Places and open Samples. Each file in Drums has two rows with the same `row_key`, so both look picked. Down goes to the twin, then looks up the first matching position and returns to the twin, never getting past it.
 
 **Fix:** Keep a `seen` set of paths while building both lists, as All does.
 
-### - [ ] 1836. Fit to Scale can delete a note you hear because a switched-off note is in its way (Medium)
+### - [x] 1836. Fit to Scale can delete a note you hear because a switched-off note is in its way (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. A switched-off note gives way to one that sounds where both land on one place: Fit to Scale, Add Interval and the other moves that go through the same function
+- **To verify:** `app::panel_tests::a_switched_off_note_makes_way`
 
 `src/clippanel.rs:1492`: `fit_to_scale` removes a moved note that lands on any note with the same pitch and start, and doesn't check whether that note is switched off. Snap Notes to Scale (`src/app.rs` 2877) uses the same code, and Add Interval (line 1509) skips copies in the same way. Example: In C major a clip has a switched-off C3 and a sounding C#3 at the same start. Fit to Scale moves C#3 to C3, finds the switched-off note there and deletes the sounding one. That beat is now silent.
 
@@ -292,10 +302,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear `note` in `script_start` too.
 
-### - [ ] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
+### - [x] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 08:14 UTC. Files of one name in Samples and Drums are shown with their folder
+- **To verify:** `app::interface_tests::samples_are_listed_once_and_told_apart`
 
 `src/browser.rs:940`: The new rows in `rows_for` use `it.name`, while the sample folder's own files show their path within it. Example: A Place holds 808/Kick.wav and 909/Kick.wav. Samples lists two identical "Kick" rows with nothing to say which is which.
 

@@ -17,7 +17,12 @@ pub const MAX_ENTRIES: usize = 20_000;
 /// The files and folders in `dir` (hidden ones left out, in natural name order); empty when the
 /// folder can't be read.
 pub fn entries(dir: &Path) -> Vec<Entry> {
-    SystemDirectories.entries(dir, MAX_ENTRIES, &Cancel::new()).map(|l| l.entries).unwrap_or_default()
+    entries_up_to(dir, MAX_ENTRIES).0
+}
+
+/// The first `most` of them, and whether the folder holds more.
+pub fn entries_up_to(dir: &Path, most: usize) -> (Vec<Entry>, bool) {
+    SystemDirectories.entries(dir, most, &Cancel::new()).map(|l| (l.entries, l.truncated)).unwrap_or_default()
 }
 
 #[cfg(test)]

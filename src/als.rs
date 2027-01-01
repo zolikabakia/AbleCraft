@@ -11,6 +11,7 @@ use crate::model::*;
 use std::path::{Path, PathBuf};
 
 /// What the reader could not carry over (device names, missing samples), for the status line.
+#[derive(Default)]
 pub struct AlsNotes {
     pub skipped_devices: Vec<String>,
     pub missing_samples: Vec<String>,
@@ -19,9 +20,56 @@ pub struct AlsNotes {
     /// The track being read: which of the file's automatable controls (by their automation
     /// id) are which of AbleCraft's, and how their values read.
     auto_map: Vec<(String, AutoTarget, AutoConv)>,
+    lost: Lost,
+}
+
+/// What of the file has no place here yet, counted as it is met and said once each (`AlsNotes::tidy`): it
+/// went without a word (#1770 to #1775).
+#[derive(Default)]
+struct Lost {
+    /// Clips with follow actions, with a launch velocity amount, with a groove.
+    follow: usize,
+    launch_velocity: usize,
+    groove: usize,
+    /// Tracks assigned to a side of the crossfader.
+    crossfader: usize,
+    /// The controls with automation that AbleCraft hasn't (their automation ids), and those it reads
+    /// another way.
+    automated: std::collections::BTreeSet<String>,
+    read: Vec<String>,
+    /// Automation lanes with curved lines.
+    curved: usize,
+    /// Drum pads that play Live 12's Drum Sampler.
+    drum_samplers: usize,
+    /// A Drum Rack's own return chains.
+    kit_returns: usize,
 }
 
 impl AlsNotes {
+    /// The end of the reading: what was counted is put in words, and each thing said once (#1784).
+    fn tidy(&mut self) {
+        let Lost { follow, launch_velocity, groove, crossfader, automated, read: _, curved, drum_samplers, kit_returns } = std::mem::take(&mut self.lost);
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        for (n, what) in [
+            (follow, format!("the follow actions of {follow} clip{}", s(follow))),
+            (launch_velocity, format!("the launch velocity amount of {launch_velocity} clip{}", s(launch_velocity))),
+            (groove, format!("the groove of {groove} clip{}", s(groove))),
+            (crossfader, format!("the crossfader side of {crossfader} track{}", s(crossfader))),
+            (automated.len(), format!("the automation of {} control{} AbleCraft hasn't", automated.len(), s(automated.len()))),
+            (curved, format!("the curves of {curved} automation lane{} (straight instead)", s(curved))),
+            (drum_samplers, format!("the tuning, start, length, envelope and effect of Drum Sampler on {drum_samplers} drum pad{}", s(drum_samplers))),
+            (kit_returns, format!("{kit_returns} return chain{} inside a Drum Rack, and the pads' sends to {}", s(kit_returns), if kit_returns == 1 { "it" } else { "them" })),
+        ] {
+            if n > 0 {
+                self.skipped_devices.push(what);
+            }
+        }
+        self.skipped_devices.sort();
+        self.skipped_devices.dedup();
+        // (in the order met: the first is the one named)
+        let mut seen = std::collections::HashSet::new();
+        self.missing_samples.retain(|m| seen.insert(m.clone()));
+    }
     /// What of the file AbleCraft left out, for the line that says it was opened: empty when
     /// nothing was.
     pub fn left_out(&self) -> String {
@@ -80,34 +128,43 @@ fn path_child<'a, 'i>(n: roxmltree::Node<'a, 'i>, path: &str) -> Option<roxmltre
 }
 
 /// The file's envelopes on this track that point at controls AbleCraft knows, as lanes.
-fn read_automation(tn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)]) -> Vec<AutoLane> {
+fn read_automation(tn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)], lost: &mut Lost) -> Vec<AutoLane> {
     match child(tn, "AutomationEnvelopes").and_then(|e| child(e, "Envelopes")) {
         // (a flat one says what the control's own setting does)
-        Some(envs) => envelope_lanes(envs, "AutomationEnvelope", map, 0.0).into_iter().filter(|l| l.points.len() > 1 || l.points[0].beat > 0.0).collect(),
+        Some(envs) => envelope_lanes(envs, "AutomationEnvelope", map, 0.0, lost).into_iter().filter(|l| l.points.len() > 1 || l.points[0].beat > 0.0).collect(),
         None => vec![],
     }
 }
 
 /// A clip's own envelopes (on its timeline, moved `shift` beats like the clip itself).
-fn clip_envelopes(cn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)], shift: f64) -> Vec<AutoLane> {
+fn clip_envelopes(cn: roxmltree::Node, map: &[(String, AutoTarget, AutoConv)], shift: f64, lost: &mut Lost) -> Vec<AutoLane> {
     // (a clip's Volume lane is a linear share of the track's volume - 1 as it is, 0.1 a tenth -
     // not the fader's travel the track's own lane is: turned into travel, a fade 1 to 0.1 came in
     // as 0.92 to 0.66, a slight dip - #712)
     let map: Vec<(String, AutoTarget, AutoConv)> = map.iter().map(|(id, t, c)| (id.clone(), *t, if *t == AutoTarget::Volume { AutoConv::Linear } else { *c })).collect();
     match child(cn, "Envelopes").and_then(|e| child(e, "Envelopes")) {
-        Some(envs) => envelope_lanes(envs, "ClipEnvelope", &map, shift),
+        Some(envs) => envelope_lanes(envs, "ClipEnvelope", &map, shift, lost),
         None => vec![],
     }
 }
 
 /// Envelopes (elements `tag` under `envs`) on known controls, as lanes; times moved by `shift`. A flat
 /// one is one point: a clip's Volume drawn flat at half was dropped, and it played at full (#1433).
-fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, AutoConv)], shift: f64) -> Vec<AutoLane> {
+fn envelope_lanes(envs: roxmltree::Node, tag: &str, map: &[(String, AutoTarget, AutoConv)], shift: f64, lost: &mut Lost) -> Vec<AutoLane> {
     let mut out = vec![];
     for env in envs.children().filter(|c| c.has_tag_name(tag)) {
         let Some(pid) = child(env, "EnvelopeTarget").and_then(|t| val(t, "PointeeId")) else { continue };
-        let Some((_, target, conv)) = map.iter().find(|(id, _, _)| id == pid) else { continue };
         let Some(events) = child(env, "Automation").and_then(|a| child(a, "Events")) else { continue };
+        let Some((_, target, conv)) = map.iter().find(|(id, _, _)| id == pid) else {
+            // (with one event it says what the control's own setting does)
+            if events.children().filter(|c| c.is_element()).count() > 1 && !lost.read.iter().any(|id| id == pid) {
+                lost.automated.insert(pid.to_string());
+            }
+            continue;
+        };
+        if events.children().any(|e| e.attributes().any(|a| a.name().starts_with("CurveControl"))) {
+            lost.curved += 1;
+        }
         let mut points: Vec<AutoPoint> = vec![];
         for e in events.children().filter(|c| c.is_element()) {
             let Some(t) = e.attribute("Time").and_then(fin::<f64>) else { continue };
@@ -375,6 +432,7 @@ const NOT_DEVICES: &[&str] = &["LomId", "LomIdView", "Pointee"];
 
 /// Reads a Set file into a Song, with notes on what didn't carry over.
 pub fn load_als(path: &Path) -> Result<(Song, AlsNotes), String> {
+    crate::library::look_again();
     let text = crate::library::read_maybe_gz(path).map_err(|e| format!("Could not open {e}"))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let places = crate::prefs::saved_places();
@@ -385,6 +443,7 @@ pub fn load_als(path: &Path) -> Result<(Song, AlsNotes), String> {
 /// a rack with each of its chains and their devices (those AbleCraft has a version of), or a
 /// single device as AbleCraft's version of it. None when nothing in it has one.
 pub fn load_preset_device(path: &Path, song: &mut Song) -> Result<(Option<Device>, AlsNotes), String> {
+    crate::library::look_again();
     let text = crate::library::read_maybe_gz(path)?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let places = crate::prefs::saved_places();
@@ -438,12 +497,13 @@ pub fn preset_is_audio_effect(path: &Path) -> bool {
 pub fn parse_preset_device(text: &str, dir: &Path, places: &[PathBuf], load: bool, song: &mut Song) -> Result<(Option<Device>, AlsNotes), String> {
     let cx = Ctx { dir, places, load };
     let doc = roxmltree::Document::parse(text).map_err(|e| format!("Not a preset file ({e})"))?;
-    let mut notes = AlsNotes { skipped_devices: vec![], missing_samples: vec![], folded: vec![], auto_map: vec![] };
+    let mut notes = AlsNotes::default();
     let dn = preset_node(doc.root_element());
     let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
     if let Some(dn) = dn {
         read_device(dn, &mut holder, song, &cx, &mut notes, 0);
     }
+    notes.tidy();
     Ok((holder.devices.into_iter().next(), notes))
 }
 
@@ -566,8 +626,17 @@ const SLICES: &str = "a Simpler's Slice mode (every key plays the whole sample)"
 
 /// How far the Sampler (or Simpler) at `dn` is transposed, in semitones.
 fn device_pitch(dn: roxmltree::Node) -> f32 {
-    let of = |tag: &str| manual(dn, tag).and_then(|v| fin::<f32>(&v)).unwrap_or(0.0);
-    of("Pitch/TransposeKey").clamp(-48.0, 48.0) + of("Pitch/TransposeFine").clamp(-100.0, 100.0) / 100.0
+    device_semitones(dn) + setting(dn, "Pitch/TransposeFine").unwrap_or(0.0).clamp(-100.0, 100.0) / 100.0
+}
+
+/// The whole semitones of it.
+fn device_semitones(dn: roxmltree::Node) -> f32 {
+    setting(dn, "Pitch/TransposeKey").unwrap_or(0.0).clamp(-48.0, 48.0)
+}
+
+/// What control `tag` of a device is set to, as a number.
+fn setting(dn: roxmltree::Node, tag: &str) -> Option<f32> {
+    manual(dn, tag).and_then(|v| fin::<f32>(&v))
 }
 
 /// Sampler `d` plays its one part `p` as the file does: its root, keys, velocities, tuning and level,
@@ -743,7 +812,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
     let doc = roxmltree::Document::parse(text).map_err(|e| format!("Not a Live Set ({e})"))?;
     let root = doc.root_element();
     let live = if root.has_tag_name("LiveSet") { root } else { child(root, "LiveSet").ok_or("Not a Live Set (no LiveSet in it)")? };
-    let mut notes = AlsNotes { skipped_devices: vec![], missing_samples: vec![], folded: vec![], auto_map: vec![] };
+    let mut notes = AlsNotes::default();
     let mut song = Song::empty();
     song.tracks.clear();
     // the main track: tempo, time signature and its devices
@@ -758,6 +827,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             }
             if let Some(id) = auto_id(mixer, "TimeSignature") {
                 read_sigs(m, &id, &mut song);
+                notes.lost.read.push(id);
             }
         }
     // the arrangement's markers (locators) and loop
@@ -865,6 +935,10 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             if manual(mixer, "Speaker").as_deref() == Some("false") {
                 t.mute = true;
             }
+            // (1: on neither side)
+            if num(mixer, "CrossFadeState").is_some_and(|x| x != 1.0) {
+                notes.lost.crossfader += 1;
+            }
             if let Some(sends) = child(mixer, "Sends") {
                 t.sends = sends.children().filter(|c| c.has_tag_name("TrackSendHolder")).map(|h| manual(h, "Send").and_then(|v| fin::<f32>(&v)).map(|v| if v <= 0.000_4 { 0.0 } else { v.clamp(0.0, 1.0) }).unwrap_or(0.0)).collect();
             }
@@ -880,7 +954,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
             read_devices(c, &mut t, &mut song, &cx, &mut notes);
         }
         // the arrangement's automation of the controls read above
-        t.auto = read_automation(tn, &notes.auto_map);
+        t.auto = read_automation(tn, &notes.auto_map, &mut notes.lost);
         // clips: the session slots and the arrangement's own lane (the file also keeps frozen
         // copies and take lanes - earlier takes and comps - which aren't played, so they are
         // left out rather than stacked on top of the real clips)
@@ -921,7 +995,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
                 // counted twice - #653)
                 let offset = 0.0f64;
                 let (fi, fo) = if clip.is_audio() { fades(cn, song.tempo, len) } else { (0.0, 0.0) };
-                t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
+                t.arrangement.push(ArrClip { start: cs.max(0.0), len, clip, offset: offset.max(0.0), fade_in: fi, fade_out: fo, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 });
             }
         }
         // (a return can't be in a group here: only a regular track's link is kept - one kept for
@@ -974,7 +1048,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
         if let Some(c) = chain {
             read_devices(c, &mut mt, &mut song, &cx, &mut notes);
         }
-        mt.auto = read_automation(m, &notes.auto_map);
+        mt.auto = read_automation(m, &notes.auto_map, &mut notes.lost);
         song.master = mt;
     }
     if song.tracks.is_empty() {
@@ -993,8 +1067,7 @@ pub fn parse_als_with(text: &str, dir: &Path, places: &[PathBuf], load: bool) ->
         t.sort_lane();
     }
     song.sanitize();
-    notes.skipped_devices.sort();
-    notes.skipped_devices.dedup();
+    notes.tidy();
     Ok((song, notes))
 }
 
@@ -1159,6 +1232,7 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                 let which: Vec<String> = moved.iter().map(usize::to_string).collect();
                 notes.skipped_devices.push(format!("a Drum Rack's Macro {} and what it moves", which.join(", ")));
             }
+            notes.lost.kit_returns += child(dn, "ReturnBranches").map_or(0, |r| r.children().filter(|c| c.is_element()).count());
             let mut mixes = vec![PadMix::default(); crate::fx::KIT_PADS];
             let noted: Vec<(roxmltree::Node, i32)> = branches.into_iter().filter_map(|b| Some((b, crate::library::branch_note(b)?))).filter(|(_, n)| (0..128).contains(n)).collect();
             for &(b, note) in &noted {
@@ -1178,9 +1252,16 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                 // muted pad played at full level - #1348)
                 if let Some(i) = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).filter(|i| *i < mixes.len()) {
                     let choke = crate::library::own_in_branch(b, "ChokeGroup").and_then(|c| c.attribute("Value")).and_then(fin::<f64>).unwrap_or(0.0);
-                    mixes[i] = PadMix { choke: choke.clamp(0.0, 16.0) as u8, tune: pad_pitch(b).clamp(-48.0, 48.0), ..branch_mix(b) };
+                    let mix = branch_mix(b);
+                    // (and its sampler's own level and pan on top: every pad was as loud - #1770)
+                    let (vol, pan) = pad_level(b);
+                    let vol = if mix.vol <= -70.0 || vol <= -70.0 { -70.0 } else { (mix.vol + vol).clamp(-70.0, 12.0) };
+                    mixes[i] = PadMix { choke: choke.clamp(0.0, 16.0) as u8, tune: pad_pitch(b).clamp(-48.0, 48.0), vol, pan: (mix.pan + pan).clamp(-1.0, 1.0), ..mix };
                 }
                 let mut dropped = vec![];
+                if let Some(dn) = pad_sampler(b) {
+                    dropped.extend(shaped(dn).into_iter().map(String::from));
+                }
                 let mut holder = Track::new(0, "", TrackKind::Midi, [0, 0, 0]);
                 for inner in branch_devices(b) {
                     let t = inner.tag_name().name();
@@ -1189,6 +1270,9 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
                         dropped.push(format!("{more} more sample{}", if more > 1 { "s" } else { "" }));
                     }
                     if matches!(t, "OriginalSimpler" | "MultiSampler" | "DrumCell" | "DrumSampler") || NOT_DEVICES.contains(&t) {
+                        if matches!(t, "DrumCell" | "DrumSampler") {
+                            notes.lost.drum_samplers += 1;
+                        }
                         // (a pad plays the whole of its sample - #1434)
                         let on_pad = (note as usize).checked_sub(crate::fx::KIT_BASE_NOTE as usize).and_then(|i| d.pads.get(i)?.as_ref());
                         if plays_slices(inner) {
@@ -1221,8 +1305,9 @@ fn read_device(dn: roxmltree::Node, t: &mut Track, song: &mut Song, cx: &Ctx, no
             for p in parts {
                 if let Some(a) = p.descendants().find(|x| x.has_tag_name("SampleRef")).and_then(|sr| cx.sample_or_path(sr, notes)) {
                     let mut z = sample_zone(p, a);
-                    // (the device's own transposition: the Multi Sampler has it on each zone)
-                    z.tune += device_pitch(dn) * 100.0;
+                    // (the device's cents, which the Multi Sampler has no control for; its semitones are on its
+                    // Transpose, which came twice - #1769)
+                    z.tune += (device_pitch(dn) - device_semitones(dn)) * 100.0;
                     d.zones.push(z);
                 }
             }
@@ -1305,10 +1390,39 @@ fn branch_mix(b: roxmltree::Node) -> PadMix {
     }
 }
 
+/// The Simpler or Sampler on drum pad `b`.
+fn pad_sampler<'a, 'i>(b: roxmltree::Node<'a, 'i>) -> Option<roxmltree::Node<'a, 'i>> {
+    b.descendants().find(|d| matches!(d.tag_name().name(), "OriginalSimpler" | "MultiSampler"))
+}
+
+/// The level (dB) and pan of drum pad `b`'s sampler, its sample's own in them.
+fn pad_level(b: roxmltree::Node) -> (f32, f32) {
+    let Some(dn) = pad_sampler(b) else { return (0.0, 0.0) };
+    let (vol, pan) = (setting(dn, "VolumeAndPan/Volume").unwrap_or(0.0), setting(dn, "VolumeAndPan/Panorama").unwrap_or(0.0).clamp(-1.0, 1.0));
+    let Some(p) = sample_parts(dn).first().copied() else { return (vol, pan) };
+    let z = sample_zone(p, AudioRef { path: String::new(), data: None });
+    (if z.gain_db <= -70.0 { -70.0 } else { vol + z.gain_db }, pan + z.pan)
+}
+
+/// What a drum pad has no place for of its sampler `dn`: a volume envelope and a filter that do something.
+fn shaped(dn: roxmltree::Node) -> Vec<&'static str> {
+    let env = |tag: &str| setting(dn, &format!("VolumeAndPan/Envelope/{tag}"));
+    let mut out = vec![];
+    // (times in ms, the level 0..1)
+    if env("AttackTime").is_some_and(|ms| ms > 2.0) || env("SustainLevel").is_some_and(|v| v < 0.99) {
+        out.push("a sampler's volume envelope");
+    }
+    let filter = child(dn, "Filter").filter(|f| manual(*f, "IsOn").as_deref() == Some("true"));
+    if filter.is_some_and(|f| f.descendants().any(|n| n.has_tag_name("Freq") && child(n, "Manual").and_then(|m| m.attribute("Value")).and_then(fin::<f32>).is_some_and(|hz| hz < 18_000.0))) {
+        out.push("a sampler's filter");
+    }
+    out
+}
+
 /// How far drum pad `b`'s sampler moves its sample from its own pitch, in semitones: its Transpose, the
 /// sample's Detune, and the note the pad sends it against the sample's root key.
 fn pad_pitch(b: roxmltree::Node) -> f32 {
-    let Some(dn) = b.descendants().find(|d| matches!(d.tag_name().name(), "OriginalSimpler" | "MultiSampler")) else { return 0.0 };
+    let Some(dn) = pad_sampler(b) else { return 0.0 };
     let Some(p) = sample_parts(dn).first().copied() else { return device_pitch(dn) };
     let z = sample_zone(p, AudioRef { path: String::new(), data: None });
     // (with no note given, the one its sample is at its own pitch on)
@@ -1541,6 +1655,15 @@ fn unwarped_beats(cn: roxmltree::Node, tempo: f64) -> f64 {
     tempo / 60.0 / 2f64.powf((coarse as f64 + fine as f64 / 100.0) / 12.0)
 }
 
+/// Whether a clip's follow action `f` does something: switched on, or - in older files, which have no switch -
+/// with an action that isn't none.
+fn follows_on(f: roxmltree::Node) -> bool {
+    match val(f, "FollowActionEnabled") {
+        Some(on) => on == "true",
+        None => ["A", "B"].iter().any(|k| num(f, &format!("FollowAction{k}")).is_some_and(|a| a > 0.0) && num(f, &format!("FollowChance{k}")).is_some_and(|c| c > 0.0)),
+    }
+}
+
 /// One clip. Times are in beats; an audio clip that isn't warped keeps its times in seconds
 /// in the file, so they are turned into beats at the Set's tempo and the clip's own speed.
 fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) -> Option<Clip> {
@@ -1620,7 +1743,17 @@ fn read_clip(cn: roxmltree::Node, tempo: f64, cx: &Ctx, notes: &mut AlsNotes) ->
         }
     }
     // the clip's envelopes on the track's known controls (volume, pan, sends, effect settings)
-    c.envelopes = clip_envelopes(cn, &notes.auto_map, shift);
+    c.envelopes = clip_envelopes(cn, &notes.auto_map, shift, &mut notes.lost);
+    // (what a clip has beside, which is said: a clip that went on to the next one played for ever - #1771)
+    if child(cn, "FollowAction").is_some_and(follows_on) {
+        notes.lost.follow += 1;
+    }
+    if num(cn, "VelocityAmount").is_some_and(|v| v != 0.0) {
+        notes.lost.launch_velocity += 1;
+    }
+    if child(cn, "GrooveSettings").and_then(|g| num(g, "GrooveId")).is_some_and(|g| g >= 0.0) {
+        notes.lost.groove += 1;
+    }
     Some(c)
 }
 

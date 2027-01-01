@@ -3,7 +3,7 @@
 
 use super::picks_tests::{clip, note};
 use super::*;
-use crate::engine::held_tests::{played, sounds};
+use crate::engine::held_tests::{played, played_through, sounds};
 use crate::testui::Harness;
 
 /// A synth with `a` in the Arrangement, picked.
@@ -24,6 +24,9 @@ fn app_with(a: ArrClip) -> App {
     app
 }
 
+/// The one of `held_clips` with a note its edge cut off.
+const TRIMMED: &str = "its edge moved in";
+
 /// Clips with a note held across beat 10 of the Arrangement, and some around it.
 fn held_clips() -> Vec<(&'static str, ArrClip)> {
     let plain = |notes: Vec<Note>, len: f64| {
@@ -38,7 +41,9 @@ fn held_clips() -> Vec<(&'static str, ArrClip)> {
     // (a loop from beat 2 on, begun at beat 1: what starts before the loop is heard the first time only)
     let mut late = plain(vec![note(60, 1.0, 5.0), note(64, 2.0, 3.0), note(67, 1.5, 0.25)], 6.0);
     (late.looping, late.loop_start, late.start_marker) = (true, 2.0, 1.0);
-    vec![("played once", ArrClip::new(0.0, 12.0, once)), ("looped", ArrClip::new(0.0, 16.0, round)), ("a loop inside the clip", ArrClip::new(0.0, 16.0, late.clone())), ("moved along", ArrClip::new(6.0, 10.0, late))]
+    // (its left edge moved in to beat 3, into a note that is silent from then on, and its piece's)
+    let trimmed = ArrClip { start: 3.0, len: 9.0, offset: 3.0, ..ArrClip::new(3.0, 9.0, plain(vec![note(60, 0.0, 12.0), note(64, 7.0, 3.5), note(62, 10.0, 1.0)], 12.0)) };
+    vec![(TRIMMED, trimmed), ("played once", ArrClip::new(0.0, 12.0, once)), ("looped", ArrClip::new(0.0, 16.0, round)), ("a loop inside the clip", ArrClip::new(0.0, 16.0, late.clone())), ("moved along", ArrClip::new(6.0, 10.0, late))]
 }
 
 /// A note held across a cut sounds on after it, and nothing that wasn't heard begins there: Split,
@@ -128,13 +133,47 @@ fn a_note_held_across_a_cut_sounds_on() {
                 }
             };
             check(0.0);
-            if let Ok(later) = to {
+            // (played from within a clip, the notes its edge cut off sound by Chase MIDI Notes, as ever)
+            if let (Ok(later), true) = (to, what != TRIMMED) {
                 // (played from the cut itself, and from after it)
                 check(CUT + later);
                 check(CUT + later + 0.2);
             }
         }
     }
+}
+
+/// A note held across a cut sounds on wherever the cut is - at each quarter beat, at tempos whose beats
+/// aren't a whole number of frames too - and with the song looped over it (#1607: at a few of them the
+/// left piece's note still counted as sounding, and the right one's was left out).
+#[test]
+fn a_held_note_sounds_on_at_every_cut() {
+    std::thread::scope(|scope| {
+        for tempo in [100.0, 120.0, 128.0, 173.3] {
+            scope.spawn(move || {
+                let mut c = clip("c", 8.0, false);
+                c.notes = vec![note(60, 0.0, 8.0), note(64, 0.1, 7.8)];
+                let mut app = app_with(ArrClip::new(0.0, 8.0, c));
+                app.song.tempo = tempo;
+                for (looped, before) in [(false, 0.0), (true, 8.0)] {
+                    (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (looped, 0.0, 8.0);
+                    for q in 1..32 {
+                        let cut = q as f64 * 0.25;
+                        let mut s = app.song.clone();
+                        let whole = s.tracks[0].arrangement.remove(0);
+                        let (l, r) = whole.split(cut);
+                        s.tracks[0].arrangement = vec![l, r];
+                        let v = played_through(&s, before + cut + 0.15);
+                        for pitch in [60, 64] {
+                            for (at, want) in [(before + cut - 0.01, true), (before + cut + 0.01, true), (before + cut + 0.1, true)] {
+                                assert_eq!(sounds(&v, pitch, at), want, "{tempo} BPM, looped {looped}, cut at {cut}: {pitch} at {at}: {v:?}");
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
 }
 
 /// A piece made shorter by its edge, as in Sets saved before, still leaves out a note that began before

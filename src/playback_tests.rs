@@ -1146,6 +1146,68 @@ fn a_hardware_synth_hears_drawn_expression() {
     }
 }
 
+/// A track sent to another synth while it bends a note: the one left is put back at rest with its usual
+/// bend range, and the new one told the wide range before its first bend - by MIDI To and by an External
+/// Instrument, to another port or channel (#1755). So is the one left when the External Instrument is
+/// switched off and when the track is deleted, its note let go.
+#[test]
+fn a_bent_note_sent_elsewhere_leaves_its_synth_at_rest() {
+    for inst in [false, true] {
+        for to in ["port", "channel", "nowhere", "deleted"] {
+            let mut s = Song::empty();
+            let (mut rt, uid, rx) = outside(inst, &mut s);
+            s.add_track(TrackKind::Midi, 1);
+            let mut n = crate::model::Note { pitch: 60, start: 0.0, len: 4.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false };
+            n.expr.n[0] = 2;
+            (n.expr.pts[0][0], n.expr.pts[0][1]) = ([0.0, 2.0], [1.0, 9.0]);
+            let mut c = Clip::midi("c", [0, 0, 0], 4.0);
+            c.notes = vec![n];
+            s.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+            s.fix();
+            rt.sync(&s);
+            rt.back_to_arrangement();
+            rt.play();
+            let mut before: Sent = vec![];
+            while rt.beat < 1.5 {
+                rt.render(64);
+                before.extend(rx.try_iter());
+            }
+            let what = format!("External Instrument {inst}, to {to}");
+            assert!(before.contains(&(1, [0xB2, 6, 12])) && before.iter().any(|(p, m)| *p == 1 && m[0] == 0xE2), "{what}: {before:?}");
+            let new = match (to, inst) {
+                ("port", false) => { s.tracks[0].output = "Synth A".into(); Some((0, 2)) }
+                ("port", true) => { s.tracks[0].devices[0].set("port", 0.0); Some((0, 2)) }
+                ("channel", false) => { s.tracks[0].out_ch = 5; Some((1, 5)) }
+                ("channel", true) => { s.tracks[0].devices[0].set("channel", 5.0); Some((1, 5)) }
+                ("nowhere", false) => { s.tracks[0].output.clear(); None }
+                ("nowhere", true) => { s.tracks[0].devices[0].on = false; None }
+                _ => { s.tracks.remove(0); None }
+            };
+            rt.sync(&s);
+            assert_eq!(rt.tracks.contains_key(&uid), to != "deleted");
+            let mut after: Sent = vec![];
+            while rt.beat < 2.5 {
+                rt.render(64);
+                after.extend(rx.try_iter());
+            }
+            let old: Vec<[u8; 3]> = after.iter().filter(|(p, m)| *p == 1 && m[0] & 0xF == 2).map(|x| x.1).collect();
+            let bends = |l: &[[u8; 3]]| l.iter().filter(|m| m[0] & 0xF0 == 0xE0).copied().collect::<Vec<_>>();
+            assert_eq!(bends(&old), [[0xE2, 0, 64]], "{what}: back in the middle, and no more: {old:?}");
+            assert!(old.contains(&[0xB2, 6, 2]), "{what}: {old:?}");
+            // (on another port or channel the note goes on where it began, until it ends)
+            let let_go = old.iter().any(|m| (m[0] == 0x82 || (m[0] == 0x92 && m[2] == 0)) && m[1] == 60);
+            assert_eq!(let_go, new.is_none(), "{what}: {old:?}");
+            if let Some((port, ch)) = new {
+                let got: Vec<[u8; 3]> = after.iter().filter(|(p, m)| *p == port && m[0] & 0xF == ch).map(|x| x.1).collect();
+                let wide = got.iter().position(|m| *m == [0xB0 | ch, 6, 12]).unwrap_or_else(|| panic!("{what}: {got:?}"));
+                let first = got.iter().position(|m| m[0] == 0xE0 | ch).expect("bends");
+                assert!(wide < first && bends(&got).len() > 10, "{what}: {got:?}");
+                assert!(!got.contains(&[0xB0 | ch, 6, 2]), "{what}: {got:?}");
+            }
+        }
+    }
+}
+
 /// Chase MIDI Notes: a long note from before the loop sounds on every pass; one that starts on the
 /// loop's first beat starts once a pass (#1331).
 #[test]

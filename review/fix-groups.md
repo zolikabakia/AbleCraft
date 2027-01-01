@@ -166,14 +166,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1530 (Medium): The clip envelopes of an unwarped audio clip may run at the wrong speed
 - #1531 (Low): Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows
-- #1769 (Medium): A Sampler with several samples from a Live Set plays transposed twice as far as in Live
-- #1770 (Medium): Drum Rack pads from a Live Set lose the volume, pan and envelope set in each pad's Simpler, and nothing says so
-- #1771 (Medium): Follow actions in a Live Set are dropped without a word, so Session clips that chained into each other just loop
-- #1772 (Medium): Crossfader assignments in a Live Set are lost silently, so a track assigned to A or B is heard wherever the crossfader stands
-- #1773 (Medium): A Live Drum Rack's return chains (a shared reverb or delay inside the rack) and the pads' sends to them vanish, with no note
-- #1774 (Medium): Tuning on a pad that uses Live 12's Drum Sampler (the DrumCell element) is ignored, so the pad plays at the sample's own pitch
-- #1775 (Medium): Automation that can't be carried over from a Live Set disappears without being listed
-- #1784 (Low): Opening a Live Set can overstate how many samples are missing
+- #1769 (Medium - fixed, not yet verified): A Sampler with several samples from a Live Set plays transposed twice as far as in Live
+- #1770 (Medium - fixed, not yet verified): Drum Rack pads from a Live Set lose the volume, pan and envelope set in each pad's Simpler, and nothing says so
+- #1771 (Medium - fixed, not yet verified): Follow actions in a Live Set are dropped without a word, so Session clips that chained into each other just loop
+- #1772 (Medium - fixed, not yet verified): Crossfader assignments in a Live Set are lost silently, so a track assigned to A or B is heard wherever the crossfader stands
+- #1773 (Medium - fixed, not yet verified): A Live Drum Rack's return chains (a shared reverb or delay inside the rack) and the pads' sends to them vanish, with no note
+- #1774 (Medium - fixed, not yet verified): Tuning on a pad that uses Live 12's Drum Sampler (the DrumCell element) is ignored, so the pad plays at the sample's own pitch
+- #1775 (Medium - fixed, not yet verified): Automation that can't be carried over from a Live Set disappears without being listed
+- #1784 (Low - fixed, not yet verified): Opening a Live Set can overstate how many samples are missing
 
 ## 91. Recording keeps the take (2 High, 1 Medium)
 
@@ -187,27 +187,27 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1607 (High - fixed in part): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
-- #1737 (Medium): Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before
-- #1755 (Medium): Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size
+- #1607 (High - fixed, not yet verified): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
+- #1737 (Medium - fixed, not yet verified): Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before
+- #1755 (Medium - fixed, not yet verified): Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size
 
 ## 71. Per-block work and modulation (4 Medium)
 
 **Shared fix:** No allocation per block.
 
-- #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
-- #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
-- #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
-- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates')
+- #1739 (Medium - fixed, not yet verified): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
+- #1751 (Medium - fixed, not yet verified): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
+- #1754 (Medium - fixed, not yet verified): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
+- #1756 (Medium - fixed, not yet verified): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(192).md forbids ('The audio thread never allocates')
 
 ## 67. Delay Compensation for keys and cue (4 Medium)
 
 **Shared fix:** Work the lags out for every path, kit returns too.
 
-- #1740 (Medium): Older than these fixes: a return's send to a later return is taken after the return's own Delay Compensation wait, and the later return waits again, so that sound comes late by the slowest return's hold-up
-- #1753 (Medium): Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait
-- #1816 (Medium): With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass
-- #1822 (Medium): While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet
+- #1740 (Medium - fixed, not yet verified): Older than these fixes: a return's send to a later return is taken after the return's own Delay Compensation wait, and the later return waits again, so that sound comes late by the slowest return's hold-up
+- #1753 (Medium - fixed, not yet verified): Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait
+- #1816 (Medium - fixed, not yet verified): With Automation Arm on and Delay Compensation waiting, a fader or pan held over the loop's end jumps back to its old value at the start of each pass
+- #1822 (Medium - fixed, not yet verified): While the song plays with Delay Compensation, Next Locator can skip the locator about to be heard, and Previous Locator can go to one not heard yet
 
 ## 74. Network Sync and assistant connection (2 Medium, 3 Low)
 
@@ -263,20 +263,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
-- #1750 (Medium): A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait
-- #1758 (Medium): An external MIDI clock at the slowest tempos is never followed
+- #1750 (Medium - fixed, not yet verified): A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait
+- #1758 (Medium - fixed, not yet verified): An external MIDI clock at the slowest tempos is never followed
 
 ## 101. Track Delay (1 Medium)
 
 **Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
 
-- #1752 (Medium): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
+- #1752 (Medium - fixed, not yet verified): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
 
 ## 90. Copies and stranded comments (9 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
-- #1757 (Low): The description of `publish` stands on the wrong function
+- #1757 (Low - fixed, not yet verified): The description of `publish` stands on the wrong function
 - #1802 (Low): A few comments and lines no longer match the code and can mislead the next person
 - #1811 (Low): The demo Set's 'Chords' clip has a note outside the Set's own scale
 - #1812 (Low): A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do
@@ -315,9 +315,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
-- #1776 (Medium): A Drum Kit's macro mappings are lost by Save Kit and Load Kit, and loading another kit leaves the old kit's mappings moving the new pads
-- #1777 (Medium): Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder
-- #1778 (Medium): A big sample folder added to Places is listed only in part, and nothing says so
+- #1776 (Medium - fixed, not yet verified): A Drum Kit's macro mappings are lost by Save Kit and Load Kit, and loading another kit leaves the old kit's mappings moving the new pads
+- #1777 (Medium - fixed, not yet verified): Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder
+- #1778 (Medium - fixed, not yet verified): A big sample folder added to Places is listed only in part, and nothing says so
 - #1783 (Low): If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed
 - #1852 (Low): Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened
 
@@ -325,9 +325,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1779 (Medium): SFZ instruments that put a #define or #include on a line with something else load with parts missing
-- #1780 (Medium): SFZ instruments that balance their layers with `amplitude`, `group_volume`, `master_volume` or `global_volume` play with the wrong levels
-- #1781 (Medium): SoundFont zones that are meant to keep one pitch over several keys, or to cut each other off, load without either and without a note. craft-sf2 ignores scaleTuning and exclusiveClass, so its regions don't carry them; `load_up_to` can't tell, and this comment lists only the filter, LFOs and modulation envelope as left out
+- #1779 (Medium - fixed, not yet verified): SFZ instruments that put a #define or #include on a line with something else load with parts missing
+- #1780 (Medium - fixed, not yet verified): SFZ instruments that balance their layers with `amplitude`, `group_volume`, `master_volume` or `global_volume` play with the wrong levels
+- #1781 (Medium - fixed, not yet verified): SoundFont zones that are meant to keep one pitch over several keys, or to cut each other off, load without either and without a note. craft-sf2 ignores scaleTuning and exclusiveClass, so its regions don't carry them; `load_up_to` can't tell, and this comment lists only the filter, LFOs and modulation envelope as left out
 
 ## 82. Voices, tails and state in devices (6 Medium, 1 Low)
 
@@ -371,7 +371,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1799 (Medium): Generate > Stacks writes wrong chords when the Set's scale does not have seven notes
 - #1818 (Low): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1819 (Medium): Dragging a note's left edge earlier can run it over the note before it on the same pitch
-- #1836 (Medium): Fit to Scale can delete a note you hear because a switched-off note is in its way
+- #1836 (Medium - fixed, not yet verified): Fit to Scale can delete a note you hear because a switched-off note is in its way
 - #1843 (Low): Invert can leave two notes stacked on the same pitch and start
 - #1844 (Low): Dragging Length down on a very short loop makes the loop longer
 
@@ -396,7 +396,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A render sounds as the clip or track plays, and says when it fails.
 
-- #1814 (Medium): After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope
+- #1814 (Medium - fixed, not yet verified): After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope
 
 ## 92. Clips and views drawn (2 Medium, 1 Low)
 
@@ -410,8 +410,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
 
-- #1835 (Medium): In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it
-- #1839 (Medium): Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart
+- #1835 (Medium - fixed, not yet verified): In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it
+- #1839 (Medium - fixed, not yet verified): Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart
 - #1845 (Medium): Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar
 - #1851 (Low): Samples may make the window slow with big sample folders
 - #1853 (Low): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads

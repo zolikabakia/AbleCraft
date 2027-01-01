@@ -13,6 +13,10 @@ const CLOSE: f32 = 0.25 / 76.0;
 /// next point, where a longer move gives the lane back as soon as it is let go.
 const JUMP: f64 = 1.0 / 16.0;
 
+/// How long before the loop's end (beats) a control held is carried over to its start, for the transport
+/// to find there.
+const SOON: f64 = 0.25;
+
 /// A control being moved while the timeline plays.
 pub struct Ride {
     uid: u64,
@@ -31,6 +35,10 @@ pub struct Ride {
     at: f64,
     prev: f64,
     clock: f64,
+    /// The loop's start, while the transport is about to go round or plays there already, though what
+    /// is heard isn't there yet (Delay Compensation's wait): the lane holds the control's value from
+    /// there until then.
+    ahead: Option<f64>,
 }
 
 fn point(beat: f64, value: f32) -> AutoPoint {
@@ -40,7 +48,7 @@ fn point(beat: f64, value: f32) -> AutoPoint {
 impl Ride {
     fn new(uid: u64, target: AutoTarget, was: Option<AutoLane>, (at, clock): (f64, f64), before: f32) -> Self {
         let before = was.as_ref().filter(|l| !l.points.is_empty()).map_or(before, |l| l.value_at(at));
-        Ride { uid, target, was, from: at, before, held: false, points: vec![], at, prev: at, clock }
+        Ride { uid, target, was, from: at, before, held: false, points: vec![], at, prev: at, clock, ahead: None }
     }
 
     /// The control stands at `value` now.
@@ -87,6 +95,14 @@ impl Ride {
             if let Some((l, k)) = next {
                 points.extend_from_slice(&l.points[k..]);
             }
+        }
+        // (the engine reads the lane at the loop's start before that is heard: it still had its old values
+        // there, and the control jumped back for as long as the wait - #1816)
+        if let (false, Some(start), Some(v)) = (done, self.ahead.filter(|s| *s < self.from), self.points.last().map(|p| p.value)) {
+            let first = was.filter(|l| !l.points.is_empty()).map_or(self.before, |l| l.value_at(start));
+            points.retain(|p| p.beat < start || p.beat >= self.from);
+            let k = points.iter().take_while(|p| p.beat < start).count();
+            points.splice(k..k, [point(start, first), point(start, v), point(self.from, v)]);
         }
         AutoLane { target: self.target, points, unlinked: was.map_or(0.0, |l| l.unlinked) }
     }
@@ -165,16 +181,26 @@ impl App {
             return;
         }
         let (beat, clock) = self.rv.heard();
+        let (start, end) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
+        // (the transport has gone round, or is a few blocks from it: the next look may be too late)
+        let round = self.song.loop_on && (start..=end + 1e-3).contains(&beat) && self.rv.beat >= start && (self.rv.beat < beat - 1e-6 || self.rv.beat >= end - SOON);
         for mut r in std::mem::take(&mut self.rides) {
             let plays = self.timeline_plays(r.uid);
+            let ahead = (plays && round).then_some(start);
+            if ahead != r.ahead {
+                r.ahead = ahead;
+                if let Some(t) = self.song.all_tracks_mut().find(|t| t.uid == r.uid) {
+                    t.set_auto_lane(r.lane(false));
+                }
+                self.changed();
+            }
             // (the two are read one after the other while the engine plays on: a block apart at most)
             if plays && beat >= r.at && (beat - r.at - (clock - r.clock)).abs() < 0.25 {
                 (r.prev, r.at, r.clock) = (r.at, beat, clock);
                 self.rides.push(r);
                 continue;
             }
-            let (start, end) = (self.song.loop_start, self.song.loop_start + self.song.loop_len);
-            let looped = plays && self.song.loop_on && beat < r.at && beat >= start && r.at <= end;
+            let looped = plays && self.song.loop_on && beat < r.at && beat >= start && r.at <= end + 1e-3;
             if looped {
                 r.at = end;
             }
@@ -447,6 +473,94 @@ mod tests {
         assert_eq!((at(0.05), at(0.9), at(1.1), at(6.9), at(7.1), at(7.95), at(9.0)), (v, v, 0.2, 0.2, v, v, 0.6), "{:?}", l.points);
         app.undo();
         assert_eq!(lane(&app, uid, AutoTarget::Volume), before, "one step");
+    }
+
+    /// A fader held down over the loop's end stays down as the next round begins, with Delay Compensation's
+    /// wait and without: the engine plays round that much before it is heard, and read the lane's old
+    /// values there (#1816). Let go before the end is heard, nothing is written at the loop's start.
+    #[test]
+    fn a_held_fader_stays_down_round_the_loop() {
+        for (delay, let_go) in [(0.0, false), (-200.0, false), (-200.0, true)] {
+            let mut app = App::for_tests();
+            app.song = crate::model::Song::empty();
+            app.song.tempo = 120.0;
+            for k in 0..2 {
+                app.song.add_track(TrackKind::Audio, k);
+            }
+            let mut c = crate::model::Clip::midi("tone", [0, 0, 0], 4.0);
+            c.audio = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.5; 96_000]; 2]))) });
+            app.song.tracks[0].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
+            app.song.tracks[1].delay_ms = delay;
+            (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (true, 0.0, 4.0);
+            app.song.fix();
+            app.finish_edit();
+            app.auto_arm = true;
+            let uid = app.song.tracks[0].uid;
+            app.engine.lock().rebuild_at(48_000.0);
+            app.engine.sync_song(&app.song);
+            app.engine.lock().render(64);
+            app.engine.lock().play();
+            let wait = app.engine.lock().pdc_total / 64;
+            assert_eq!(wait, (-delay * 48.0 / 64.0) as usize);
+            app.show_mixer = true;
+            let mut h = Harness::new(1400.0, 700.0);
+            let mut look = |app: &mut App, events: Vec<Event>| {
+                let mut rect = Pos2::ZERO;
+                h.frame(events, &mut |ui: &mut egui::Ui| app.session_view(ui));
+                if let Some(r) = h.rect_of(Id::new(("vol", uid))) {
+                    rect = r.center();
+                }
+                rect
+            };
+            for _ in 0..3 {
+                look(&mut app, vec![]);
+            }
+            let fader = look(&mut app, vec![]);
+            // (a look every 10 blocks, a sixtieth of a second; 375 blocks a beat: down in beat 2, held)
+            let (mut low, mut after) = (0.0f32, 0.0f32);
+            for block in (0..2_600 + wait).step_by(10) {
+                app.read_engine(block as f64 * 64.0 / 48_000.0);
+                app.ride_frame();
+                let down = fader + vec2(0.0, (block.clamp(750, 900) - 750) as f32 * 0.4);
+                let mut events = vec![Event::PointerMoved(down)];
+                if block == 750 {
+                    events.push(crate::testui::button(down, true));
+                }
+                let gone = let_go && block == 1_500 + wait / 20 * 10;
+                if gone {
+                    events.push(crate::testui::button(down, false));
+                }
+                look(&mut app, events);
+                if app.change_pending() {
+                    app.settle_edits();
+                }
+                if gone {
+                    app.finish_edit();
+                    assert!(app.rides.is_empty());
+                }
+                app.engine.sync_song(&app.song);
+                let mut rt = app.engine.lock();
+                for k in block..block + 10 {
+                    rt.render(64);
+                    let level = rt.out.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+                    if k == 1_400 + wait {
+                        low = level;
+                    }
+                    if (1_500 + wait + 2..2_200 + wait).contains(&k) {
+                        after = after.max(level);
+                    }
+                }
+                rt.publish();
+            }
+            let what = format!("delay {delay}, let go {let_go}: {low} at the loop's end, {after} after it");
+            if let_go {
+                assert!(low > 0.0 && after > low * 2.0, "the next round as it was: {what}");
+                let l = lane(&app, uid, AutoTarget::Volume);
+                assert!(l.value_at(0.0) > 0.85, "{:?}", l.points);
+            } else {
+                assert!(low > 0.0 && after < low * 1.05, "{what}");
+            }
+        }
     }
 
     /// Let go past the lane's last point, the lane goes on at its last value to the end of the song,

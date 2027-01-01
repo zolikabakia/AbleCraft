@@ -168,12 +168,29 @@ fn strip_comments(line: &str, in_block: &mut bool) -> String {
 #[derive(Default)]
 struct Defines(Vec<(String, String)>);
 
+/// Where the next `#define` or `#include` of `line` (its comments out) is, and which: each a word of its own,
+/// wherever it stands - only one at the start was seen, and two defines on a line gave one (#1779).
+fn directive(line: &str) -> Option<(usize, &'static str)> {
+    let word = |at: usize, tag: &str| {
+        let after = line[at + tag.len()..].chars().next();
+        line[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || c == '>') && after.is_none_or(|c| c.is_whitespace() || c == '"')
+    };
+    ["#define", "#include"].into_iter().filter_map(|tag| line.match_indices(tag).map(|m| m.0).find(|at| word(*at, tag)).map(|at| (at, tag))).min()
+}
+
+/// The next word of `text` and what comes after it.
+fn next_word(text: &str) -> Option<(&str, &str)> {
+    let t = text.trim_start();
+    let end = t.find(char::is_whitespace).unwrap_or(t.len());
+    (end > 0).then(|| t.split_at(end))
+}
+
 impl Defines {
-    /// Takes in `line` (its comments out) when it is a `#define`; true when it is.
-    fn take(&mut self, line: &str) -> bool {
-        let Some(rest) = line.trim_start().strip_prefix("#define") else { return false };
-        let mut parts = rest.split_whitespace();
-        if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
+    /// Takes in the `#define` whose name and value `rest` begins with; gives what comes after them.
+    fn take<'a>(&mut self, rest: &'a str) -> &'a str {
+        let Some((k, after)) = next_word(rest) else { return "" };
+        let Some((v, after)) = next_word(after) else { return "" };
+        {
             // (a value naming others takes theirs as they are now; up to 4 KB: a define is a name
             // or a number, not a book)
             if let Some(v) = self.put_in(v, 4096) {
@@ -186,7 +203,7 @@ impl Defines {
                 }
             }
         }
-        true
+        after
     }
 
     /// `text` with every defined name put in; None when that makes it longer than `limit`.
@@ -231,11 +248,19 @@ pub fn parse(text: &str) -> Vec<Region> {
     let mut in_block = false;
     for line in text.lines() {
         let l = strip_comments(line, &mut in_block);
-        if defines.take(&l) || l.trim_start().starts_with('#') {
-            continue;
+        let mut rest = l.as_str();
+        loop {
+            let next = directive(rest);
+            let text = &rest[..next.map_or(rest.len(), |d| d.0)];
+            // (any other line that begins with a # says nothing of the sound)
+            if !text.trim_start().starts_with('#') {
+                let Some(text) = defines.put_in(text, limit.saturating_sub(clean.len())) else { return vec![] };
+                clean.push_str(&text);
+            }
+            let Some((at, tag)) = next else { break };
+            let after = &rest[at + tag.len()..];
+            rest = if tag == "#define" { defines.take(after) } else { include_name(after).1 };
         }
-        let Some(l) = defines.put_in(&l, limit.saturating_sub(clean.len())) else { return vec![] };
-        clean.push_str(&l);
         clean.push('\n');
     }
     type Ops = HashMap<String, String>;
@@ -331,7 +356,11 @@ pub fn parse(text: &str) -> Vec<Region> {
             hivel: vel("hivel", 127),
             // (past the first version's 6 dB, as the newer players take: a quiet layer turned up by 14
             // was 8 dB too low - #1597)
-            volume: num("volume").unwrap_or(0.0).clamp(-144.0, 24.0),
+            // (the levels of its group, master and global on top, and the amplitudes, in percent: a room
+            // at 25 % drowned the close microphones - #1780)
+            volume: (["volume", "group_volume", "master_volume", "global_volume"].iter().filter_map(|k| num(k)).sum::<f32>()
+                + ["amplitude", "group_amplitude", "master_amplitude", "global_amplitude"].iter().filter_map(|k| num(k)).map(|a| 20.0 * (a.max(0.0) / 100.0).max(1e-9).log10()).sum::<f32>())
+            .clamp(-144.0, 24.0),
             pan: num("pan").unwrap_or(0.0).clamp(-100.0, 100.0),
             // (up to eight octaves, as the newer players take: a sample 150 cents sharp was put
             // right by 100. They know it as `pitch` too - #1532)
@@ -431,11 +460,12 @@ const INCLUDE_TRIES: usize = 256;
 /// The file an `#include` line names (`rest`, what follows `#include`): the text between its
 /// first pair of quotes, or - written without quotes - the text up to a `//` comment. A comment
 /// after the name was taken as part of it, and the include skipped (#1030).
-fn include_name(rest: &str) -> &str {
+/// With it, what comes after it on the line.
+fn include_name(rest: &str) -> (&str, &str) {
     let r = rest.trim();
     match r.strip_prefix('"') {
-        Some(q) => q.split('"').next().unwrap_or("").trim(),
-        None => r.split("//").next().unwrap_or("").trim(),
+        Some(q) => q.split_once('"').map_or((q.trim(), ""), |(name, after)| (name.trim(), after)),
+        None => (r.split("//").next().unwrap_or("").trim(), ""),
     }
 }
 
@@ -530,51 +560,60 @@ fn with_includes(text: &str, root: &Path, depth: usize, left: &mut Includes, ski
     let mut out = String::with_capacity(text.len());
     let mut in_block = false;
     for line in text.lines() {
-        // (read as `parse` reads it: an #include in a block comment is no include - #1038; the
-        // line goes on as it is, `parse` leaving its comments out)
+        // (read as `parse` reads it: an #include in a block comment is no include - #1038)
         let clean = strip_comments(line, &mut in_block);
-        let t = clean.trim_start();
-        left.defines.take(t);
-        let Some(rest) = t.strip_prefix("#include") else {
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        };
-        if left.room == 0 || left.tries >= INCLUDE_TRIES {
-            left.cut += 1;
-            continue;
-        }
-        left.tries += 1;
-        // (written with backslashes on Windows, as sample paths are: read the same everywhere -
-        // #1019; the plain-path check below still applies)
-        // (its #define'd names put in first, as `parse` puts them in everywhere else - #1039)
-        let name = left.defines.put_in(include_name(rest), 4096).unwrap_or_default().replace('\\', "/");
-        let name = name.as_str();
-        let rel = Path::new(name);
-        let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
-        let there = if plain { crate::files::AnyCase::default().find(root, rel) } else { Default::default() };
-        let rel = there.strip_prefix(root).unwrap_or(rel);
-        let file = if plain && depth < INCLUDE_DEPTH { crate::files::inside_without_links(root, rel).ok() } else { None };
-        // (its size first: one that can't fit isn't read)
-        let file = file.filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() <= left.room));
-        let read = file.map(|f| {
-            #[cfg(test)]
-            INCLUDE_READS.with(|n| n.set(n.get() + 1));
-            read_sfz_text(&f)
-        });
-        match read {
-            Some(Ok(t)) if (t.len() as u64) <= left.room => {
-                left.room -= t.len() as u64;
-                out.push_str(&with_includes(&t, root, depth + 1, left, skipped));
+        let mut rest = clean.as_str();
+        while let Some((at, tag)) = directive(rest) {
+            let after = &rest[at + tag.len()..];
+            if tag == "#define" {
+                // (`parse` takes it too: it stays where it is)
+                let next = left.defines.take(after);
+                out.push_str(&rest[..rest.len() - next.len()]);
+                rest = next;
+                continue;
             }
-            _ => {
-                // (named once, however many lines name it)
-                let why = format!("{name} (an #include that couldn't be read)");
-                if !skipped.contains(&why) {
-                    skipped.push(why);
+            out.push_str(&rest[..at]);
+            let (name, next) = include_name(after);
+            rest = next;
+            if left.room == 0 || left.tries >= INCLUDE_TRIES {
+                left.cut += 1;
+                continue;
+            }
+            left.tries += 1;
+            // (written with backslashes on Windows, as sample paths are: read the same everywhere -
+            // #1019; the plain-path check below still applies)
+            // (its #define'd names put in first, as `parse` puts them in everywhere else - #1039)
+            let name = left.defines.put_in(name, 4096).unwrap_or_default().replace('\\', "/");
+            let name = name.as_str();
+            let rel = Path::new(name);
+            let plain = !name.is_empty() && rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir));
+            let there = if plain { crate::files::AnyCase::default().find(root, rel) } else { Default::default() };
+            let rel = there.strip_prefix(root).unwrap_or(rel);
+            let file = if plain && depth < INCLUDE_DEPTH { crate::files::inside_without_links(root, rel).ok() } else { None };
+            // (its size first: one that can't fit isn't read)
+            let file = file.filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() <= left.room));
+            let read = file.map(|f| {
+                #[cfg(test)]
+                INCLUDE_READS.with(|n| n.set(n.get() + 1));
+                read_sfz_text(&f)
+            });
+            match read {
+                Some(Ok(t)) if (t.len() as u64) <= left.room => {
+                    left.room -= t.len() as u64;
+                    out.push('\n');
+                    out.push_str(&with_includes(&t, root, depth + 1, left, skipped));
+                }
+                _ => {
+                    // (named once, however many lines name it)
+                    let why = format!("{name} (an #include that couldn't be read)");
+                    if !skipped.contains(&why) {
+                        skipped.push(why);
+                    }
                 }
             }
         }
+        out.push_str(rest);
+        out.push('\n');
     }
     out
 }
@@ -1116,6 +1155,39 @@ mod tests {
         assert!(reads <= 16, "the big file read {reads} times");
         let said: Vec<&String> = missing.iter().filter(|m| m.contains("#include")).collect();
         assert!(!said.is_empty() && said.len() <= 3, "the skipped includes said in a few lines: {said:?}");
+    }
+
+    /// A #define or #include anywhere on a line is read, several of them too, and what stands beside them
+    /// is kept (#1779).
+    #[test]
+    fn directives_share_a_line_with_other_things() {
+        let keys = |t: &str| parse(t).iter().map(|r| (r.lokey, r.hikey, r.sample.clone())).collect::<Vec<_>>();
+        let one = |lo, hi| vec![(lo, hi, "a.wav".to_string())];
+        assert_eq!(keys("#define $LO 36 #define $HI 47\n<region> sample=a.wav lokey=$LO hikey=$HI"), one(36, 47));
+        assert_eq!(keys("<group> lokey=36 #define $HI 47\n<region> sample=a.wav hikey=$HI"), one(36, 47));
+        assert_eq!(keys("#define $K 40 <region> sample=a.wav key=$K // #define $K 50\n"), one(40, 40));
+        // (a name defined again holds from there on; a # inside a name is the name's)
+        assert_eq!(keys("#define $K 40\n<region> sample=a.wav key=$K #define $K 50 <region> sample=a.wav key=$K"), [one(40, 40), one(50, 50)].concat());
+        assert_eq!(keys("<region> sample=C#define.wav key=60")[0].2, "C#define.wav");
+        let extra = [("b.sfz", "<region> sample=tone.wav key=50\n")];
+        let (dev, said) = load_with_include("sfz-1779", "#define $B b\n<group> lovel=20 #include \"sub/r.sfz\" #include \"$B.sfz\" <region> sample=tone.wav key=70\n<group> #include \"gone.sfz\"\n", &extra).unwrap();
+        assert_eq!(dev.zones.iter().map(|z| (z.key_lo, z.vel_lo)).collect::<Vec<_>>(), [(48, 20), (50, 20), (70, 20)]);
+        assert!(said.iter().any(|m| m.contains("gone.sfz")), "{said:?}");
+    }
+
+    /// The levels of a region's group, master and global add up with its own, and its amplitude in percent
+    /// (#1780).
+    #[test]
+    fn levels_add_up() {
+        let vol = |t: &str| parse(t)[0].volume;
+        let near = |t: &str, db: f32| assert!((vol(t) - db).abs() < 0.01, "{t}: {}", vol(t));
+        near("<group> amplitude=25\n<region> sample=a.wav", -12.04);
+        near("<global> global_volume=-3 <master> master_volume=-2 <group> group_volume=-1 <region> sample=a.wav volume=-6", -12.0);
+        near("<region> sample=a.wav amplitude=50 volume=6", -0.02);
+        near("<region> sample=a.wav amplitude=0", -144.0);
+        near("<region> sample=a.wav", 0.0);
+        let (dev, _) = load_with_include("sfz-1780", "<group> amplitude=25 #include \"sub/r.sfz\"\n", &[]).unwrap();
+        assert!((dev.zones[0].gain_db + 12.04).abs() < 0.01);
     }
 
     /// An #include written with backslashes (made on Windows) is found on every system, as

@@ -156,6 +156,34 @@ struct MidiFxState {
 }
 
 impl MidiFxState {
+    /// The state of a device of `kind`, with the room its lists need: none asks the audio thread for
+    /// memory the first times it plays (#1756).
+    fn of(kind: &str) -> Self {
+        let timed = midi_fx_timed(kind);
+        fn room<T>(wanted: bool, n: usize) -> Vec<T> {
+            Vec::with_capacity(if wanted { n } else { 0 })
+        }
+        MidiFxState {
+            echo_copies: room(kind == "midi_echo", 256),
+            // (a ball's or an echo's copies of thick chords, each a note-on and its note-off: the most)
+            pending: room(timed, if matches!(kind, "midi_bounce" | "midi_echo") { 8192 } else { EVENTS_ROOM }),
+            became: room(matches!(kind, "midi_chord" | "midi_scale"), 128),
+            taken: room(KEEPS_NOTES.contains(&kind) || kind == "midi_chance", TAKEN_ROOM),
+            held: room(timed, 128),
+            latched: room(kind == "midi_latch", 128),
+            down: room(matches!(kind, "midi_latch" | "midi_monitor"), 128),
+            // (given to the track for its own list, and back: as much room as that has)
+            scratch: room(timed || kind == "rack", EVENTS_ROOM),
+            chord: room(kind == "midi_strum", EVENTS_ROOM),
+            arp_keys: room(kind == "midi_arp", 128),
+            // (eight octaves of them)
+            arp_seq: room(kind == "midi_arp", 8 * 128),
+            map: if kind == "midi_random" { (0..128).collect() } else { vec![] },
+            log: room(kind == "midi_monitor", EVENTS_ROOM),
+            cc_sent: room(kind == "midi_cc", 16),
+            ..Default::default()
+        }
+    }
     /// Remembers a note taken in, in the room kept: the oldest makes way.
     fn take_in(&mut self, pitch: u8, id: u32) {
         if self.taken.len() >= TAKEN_ROOM {
@@ -384,13 +412,10 @@ pub fn track_waves(song: &Song, plan: &crate::model::RoutePlan, order: &[usize])
 /// What a worker needs to run one track's devices for this block (pointers into the audio
 /// thread's state, which waits until every job is done before touching any of it again).
 struct DevCtx {
-    transport: *const Transport,
     song: *const Song,
     frame0: u64,
     sr: f32,
     n: usize,
-    playing: bool,
-    c0: f64,
     sc_bus: *const HashMap<u64, Vec<Vec<f32>>>,
 }
 
@@ -399,6 +424,8 @@ struct DevJob {
     tr: *mut TrackRt,
     t: *const Track,
     ctx: *const DevCtx,
+    /// what its devices are told of the transport, and the session clock (`Back::transport`)
+    place: (Transport, f64),
 }
 // SAFETY: each job points at a different track's state, and at shared state only read during
 // the jobs; the audio thread sends the jobs and waits for all of them before it goes on
@@ -471,7 +498,7 @@ impl DevJob {
         unsafe {
             let tr = &mut *self.tr;
             let c = &*self.ctx;
-            run_devices(tr, &*self.t, ctl, &*c.transport, &*c.song, c.frame0, c.sr, c.n, c.playing, c.c0, &*c.sc_bus, None);
+            run_devices(tr, &*self.t, ctl, &self.place.0, &*c.song, c.frame0, c.sr, c.n, self.place.0.playing, self.place.1, &*c.sc_bus, None);
         }
     }
 }
@@ -634,6 +661,12 @@ pub enum Pending {
     Launch(usize),
     Stop,
 }
+
+/// The notes a track's list has room for in a block, before it asks for memory (eighty keys held through
+/// an arpeggiator's Chord over eight octaves end and begin 640 at once).
+const EVENTS_ROOM: usize = 2048;
+/// The most live notes a track holds at once.
+const LIVE_HELD: usize = 256;
 
 #[derive(Clone, Copy)]
 struct Ev {
@@ -1065,6 +1098,8 @@ pub struct TrackRt {
     /// The device controls modulated this block: (device, control, its value in force, what the
     /// modulators add), normalized
     mods: Vec<(u64, u8, f32, f32)>,
+    /// `mods` of the block before
+    mods_before: Vec<(u64, u8, f32, f32)>,
     /// notes this track has sent to an external MIDI port that are still sounding there
     /// (port, channel, pitch, and how long they waited: `Out::to`)
     ext_on: Vec<(usize, u8, u8, usize)>,
@@ -1072,6 +1107,8 @@ pub struct TrackRt {
     ext_pedal: Vec<(usize, u8, usize)>,
     /// the bend, slide and pressure of a note's expression as last sent outside
     expr_sent: [[u8; 3]; 3],
+    /// the outside synths that were told of the expression being played (port, channel, wait)
+    expr_at: [Option<(usize, u8, usize)>; 2],
     /// a note's expression (MPE tab) is being played: the bend range is widened and the
     /// controls are let go again when it ends
     expr_on: bool,
@@ -1230,6 +1267,17 @@ fn lag_block(line: &mut Vec<Vec<f32>>, pos: &mut usize, samples: usize, buf: &mu
     *pos = p;
 }
 
+/// Room in a wait's line for `room` samples, made off the audio thread.
+fn reserve_line(line: &mut Vec<Vec<f32>>, room: usize) {
+    line.resize_with(2, Vec::new);
+    for l in line.iter_mut() {
+        l.reserve(room.saturating_sub(l.len()));
+    }
+}
+
+/// A wait's line and the place in it (`lag_block`).
+type Lag = (Vec<Vec<f32>>, usize);
+
 /// Moves the track's sound `samples` later (Track Delay and Delay Compensation's wait).
 fn track_delay(tr: &mut TrackRt, samples: usize, n: usize) {
     lag_block(&mut tr.dline, &mut tr.dpos, samples, &mut tr.buf, n);
@@ -1319,15 +1367,37 @@ pub(crate) struct Pdc {
     /// (its own Track Delay aside), for what the mixer reads there (#1583)
     pub fader: Vec<usize>,
     pub ret_fader: Vec<usize>,
+    /// each return: how long after `ret_ready` the sends of the returns before it have reached it, which
+    /// the tracks' sends wait for; and for each return that sends on to later ones, how long what it
+    /// sends to each waits for the rest (empty: none waits) - #1740
+    pub ret_in: Vec<usize>,
+    pub ret_to: Vec<Vec<usize>>,
+}
+
+impl Pdc {
+    /// How long ago the sound track `ti`'s devices work on was played: an instrument plays now, an effect
+    /// gets what waited for the tracks feeding this one.
+    fn sound_lag(&self, ti: usize, t: &Track) -> usize {
+        if t.kind == TrackKind::Midi && !t.is_group { 0 } else { self.ready.get(ti).copied().unwrap_or(0) }
+    }
+}
+
+/// The returns after return `r` that it sends on to, a bit each (by its send or what moves it). One
+/// before it, or itself, would feed back, and gets nothing.
+fn feeds(r: usize, t: &Track) -> usize {
+    let on = |k: &usize| t.sends.get(*k).is_some_and(|s| *s > 0.0) || t.auto_lane(AutoTarget::Send(*k)).is_some_and(|l| !l.points.is_empty());
+    (r + 1..t.sends.len().min(usize::BITS as usize)).filter(on).map(|k| 1 << k).sum()
 }
 
 /// The Delay Compensation a key from `Rt::pdc_key_into` stands for (the routing's number, then
-/// each track's, return's and Main's hold-up, then the tracks' and returns' leads), worked out and
+/// each track's, return's and Main's hold-up, then the tracks' and returns' leads, then which returns
+/// each return sends on to), worked out and
 /// given the key - one place for how the key is laid out (#882).
 fn pdc_for_key(song: &Song, bp: &BlockPlan, key: Vec<usize>) -> Pdc {
     let (n, m) = (song.tracks.len(), song.returns.len());
     let (lat, lead) = key[1..].split_at(n + m + 1);
-    let mut p = pdc_compute(song, &bp.plan, bp.plain, &lat[..n], &lat[n..n + m], lat[n + m], &lead[..n], &lead[n..]);
+    let (lead, to) = lead.split_at(n + m);
+    let mut p = pdc_compute(song, &bp.plan, bp.plain, &lat[..n], &lat[n..n + m], lat[n + m], &lead[..n], &lead[n..], to);
     p.key = key;
     p
 }
@@ -1341,9 +1411,10 @@ fn pdc_for_key(song: &Song, bp: &BlockPlan, key: Vec<usize>) -> Pdc {
 /// feeds it (the tracks inside a group or sent to it with Audio To, the track it takes audio
 /// from) is; its own sound waits for that, and each feeding track waits for the slowest. The
 /// tracks reaching Main line up with the slowest of them; their sends are lined up there too;
-/// the returns with the slowest return, and the tracks' sum waits for the returns.
+/// the returns with the slowest return, and the tracks' sum waits for the returns. `to`: the later
+/// returns each return sends on to (`feeds`); such a one waits for it as a group does for its tracks.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn pdc_compute(song: &Song, plan: &crate::model::RoutePlan, plain: bool, lat: &[usize], rlat: &[usize], mlat: usize, lead: &[usize], rlead: &[usize]) -> Pdc {
+pub(crate) fn pdc_compute(song: &Song, plan: &crate::model::RoutePlan, plain: bool, lat: &[usize], rlat: &[usize], mlat: usize, lead: &[usize], rlead: &[usize], to: &[usize]) -> Pdc {
     let n = song.tracks.len();
     let mut order: Vec<usize> = if plain { (0..n).collect() } else { plan.order.clone() };
     // (a track the order missed still counts, after the others)
@@ -1387,11 +1458,19 @@ pub(crate) fn pdc_compute(song: &Song, plan: &crate::model::RoutePlan, plain: bo
     let tap: Vec<usize> = (0..n).map(|i| tap_src(i).map_or(0, |s| inp[i].saturating_sub(done[s]))).collect();
     let send: Vec<usize> = (0..n).map(|i| top.saturating_sub(leave[i])).collect();
     let held = |k: usize| rlat[k] + rlead.get(k).copied().unwrap_or(0);
-    let slowest_ret = (0..rlat.len()).map(held).max().unwrap_or(0);
-    let ret: Vec<usize> = (0..rlat.len()).map(|k| slowest_ret - held(k)).collect();
+    let m = rlat.len();
+    let sends_to = |r: usize, k: usize| r < k && to.get(r).is_some_and(|b| b >> k & 1 == 1);
+    let (mut ret_in, mut ret_out) = (vec![0usize; m], vec![0usize; m]);
+    for k in 0..m {
+        ret_in[k] = (0..k).filter(|&r| sends_to(r, k)).map(|r| ret_out[r]).max().unwrap_or(0);
+        ret_out[k] = ret_in[k] + held(k);
+    }
+    let slowest_ret = ret_out.iter().copied().max().unwrap_or(0);
+    let ret: Vec<usize> = ret_out.iter().map(|o| slowest_ret - o).collect();
+    let ret_to = if slowest_ret == 0 || to.iter().all(|b| *b == 0) { vec![] } else { (0..m).map(|r| (0..m).map(|k| if sends_to(r, k) { ret_in[k] - ret_out[r] } else { 0 }).collect()).collect() };
     let fader = done.iter().zip(&wait).map(|(d, w)| d + w).collect();
-    let ret_fader = rlat.iter().zip(&ret).map(|(l, w)| top + l + w).collect();
-    Pdc { key: vec![], wait, pre, tap, send, ret, before_returns: slowest_ret, total: top + slowest_ret + mlat, ready: inp, done, ret_ready: top, fader, ret_fader }
+    let ret_fader = (0..m).map(|k| top + ret_in[k] + rlat[k] + ret[k]).collect();
+    Pdc { key: vec![], wait, pre, tap, send, ret, before_returns: slowest_ret, total: top + slowest_ret + mlat, ready: inp, done, ret_ready: top, fader, ret_fader, ret_in, ret_to }
 }
 
 
@@ -1409,7 +1488,7 @@ impl TrackRt {
             arr_off: false,
             resume: None,
             held: Vec::with_capacity(256),
-            live_held: Vec::with_capacity(32),
+            live_held: Vec::with_capacity(LIVE_HELD),
             routed: Vec::with_capacity(128),
             out_wait: 0,
             cut: false,
@@ -1424,14 +1503,16 @@ impl TrackRt {
             sq: [0.0; 2],
             sq_n: 0,
             buf: vec![vec![0.0; CHUNK]; 2],
-            events: Vec::with_capacity(512),
+            events: Vec::with_capacity(EVENTS_ROOM),
             mods: Vec::with_capacity(64),
+            mods_before: Vec::with_capacity(64),
             mod_vol: None,
             panics: 0,
             mod_pan: None,
             ext_on: Vec::with_capacity(EXT_ON_MAX),
             ext_pedal: Vec::with_capacity(EXT_PEDALS),
             expr_sent: EXPR_NONE_SENT,
+            expr_at: [None; 2],
             expr_on: false,
             dline: vec![],
             dpos: 0,
@@ -1752,6 +1833,12 @@ pub struct Rt {
     /// Empty places a return's earlier buses are swapped into while it mixes (see the returns
     /// in `render`): sized with `ret_bus`, so the audio thread swaps without allocating.
     ret_hold: Vec<Vec<Vec<f32>>>,
+    /// Delay Compensation between the returns (`Pdc::ret_in`, `Pdc::ret_to`): the tracks' sends to each
+    /// return as they wait for a return before it, what one return sends on to each, and the line each
+    /// of those waits in (by the return it is from, then the one it goes to).
+    ret_line: Vec<Lag>,
+    ret_tmp: Vec<Vec<Vec<f32>>>,
+    ret_lines: Vec<Vec<Lag>>,
     master_buf: Vec<Vec<f32>>,
     /// The last block's main output (after the main fader) and each return's output: what a
     /// track taking its sound from Main / Resampling or a return hears (one block later).
@@ -1861,7 +1948,7 @@ pub struct Rt {
     in_n: usize,
     /// what goes out to hardware when Delay Compensation's wait is over: the frame it is due at,
     /// and the message (`Out`)
-    out_later: std::collections::VecDeque<(u64, crate::midi_out::OutMsg)>,
+    out_later: std::collections::VecDeque<(u64, u64, crate::midi_out::OutMsg)>,
     /// where the transport was lately, for `heard`
     passed: std::collections::VecDeque<Passed>,
     /// The session clock where the transport last started, before Network Sync's wait was taken
@@ -2343,7 +2430,10 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 // its pitch - not `repeats` times: a note-off for an echo that never sounded would
                 // end a later note of that pitch)
                 let copies = if e.on {
-                    (1..=repeats).take_while(|&k| ((e.vel as f32) * fb.powi(k as i32)).round() >= 1.0).count() as u64
+                    // (as many as there is room for, with their note-offs and those still to come)
+                    let coming: usize = st.echo_copies.iter().map(|c| c.2 as usize).sum();
+                    let room = st.pending.capacity().saturating_sub(st.pending.len() + coming) as u64 / 2;
+                    (1..=repeats.min(room)).take_while(|&k| ((e.vel as f32) * fb.powi(k as i32)).round() >= 1.0).count() as u64
                 } else {
                     st.echo_copies.iter().position(|c| if e.id != 0 { c.0 == e.id } else { c.1 == e.pitch }).map_or(0, |i| st.echo_copies.remove(i).2 as u64)
                 };
@@ -2441,7 +2531,8 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                 let mut prev = 0.0;
                 for (k, tb) in times().enumerate() {
                     let v = ((e.vel as f32) * (1.0 - decay).powi(k as i32 + 1)).round();
-                    if v < 1.0 {
+                    // (no copy there is no room for)
+                    if v < 1.0 || st.pending.len() + 2 > st.pending.capacity() {
                         break;
                     }
                     let pitch = (e.pitch as i32 + step * (k as i32 + 1)).clamp(0, 127) as u8;
@@ -2522,7 +2613,9 @@ fn midi_fx_timed_apply(kind: &str, p: &dyn Plugin, st: &mut MidiFxState, tempo: 
                         }
                         st.held.clear();
                     }
-                    st.down.push(e.pitch);
+                    if !st.down.contains(&e.pitch) {
+                        st.down.push(e.pitch);
+                    }
                     if !st.held.iter().any(|h| h.0 == e.pitch) {
                         st.held.push((e.pitch, e.vel));
                         st.latched.push((e.pitch, e.id));
@@ -3323,6 +3416,9 @@ impl Rt {
             load: 0.0,
             ret_bus: vec![],
             ret_hold: vec![],
+            ret_line: vec![],
+            ret_tmp: vec![],
+            ret_lines: vec![],
             master_buf: vec![vec![0.0; CHUNK]; 2],
             prev_master: vec![vec![0.0; CHUNK]; 2],
             input_fifo: None,
@@ -3514,7 +3610,7 @@ impl Rt {
                         Some((ns, clip)) => tr.playing = Some(PlayState { slot: ns, clip, ..ps }),
                         None => {
                             tr.playing = None;
-                            tr.cut_notes(&mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame });
+                            tr.cut_notes(&mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: t.uid });
                         }
                     }
                 }
@@ -3543,7 +3639,7 @@ impl Rt {
             if let Some(ps) = tr.playing
                 && t.slots.get(ps.slot).map(|s| s.is_none()).unwrap_or(true) {
                     tr.playing = None;
-                    tr.cut_notes(&mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame });
+                    tr.cut_notes(&mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: t.uid });
                 }
         }
         put_aside(MOVED.with(|m| std::mem::take(&mut *m.borrow_mut())).into_values());
@@ -3552,6 +3648,15 @@ impl Rt {
         alive.sort_unstable();
         for (uid, tr) in self.tracks.iter_mut() {
             if alive.binary_search(uid).is_err() {
+                // (and its notes, pedal and bends on outside synths, which nothing would end any more)
+                let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: *uid };
+                out.let_go(&mut tr.ext_on);
+                for p in tr.ext_pedal.drain(..) {
+                    out.to(p.2, p.0, [0xB0 | p.1, 64, 0]);
+                }
+                for o in &tr.expr_at {
+                    out.expression_over(o);
+                }
                 put_aside(std::mem::take(&mut tr.devs));
             }
         }
@@ -3561,6 +3666,10 @@ impl Rt {
         }
         self.ret_bus.resize_with(song.returns.len(), || vec![vec![0.0; CHUNK]; 2]);
         self.ret_hold.resize_with(song.returns.len(), Vec::new);
+        self.ret_tmp.resize_with(song.returns.len(), || vec![vec![0.0; CHUNK]; 2]);
+        self.ret_line.resize_with(song.returns.len(), Lag::default);
+        self.ret_lines.resize_with(song.returns.len(), Vec::new);
+        self.ret_lines.iter_mut().for_each(|l| l.resize_with(song.returns.len(), Lag::default));
         // the delay lines get their whole room now, so moving Track Delay or a device's
         // latency changing while playing asks the audio thread for no memory (#572, #580):
         // with any Track Delay in the Set (a negative one delays every other track) every
@@ -3577,6 +3686,14 @@ impl Rt {
         let need = self.delay_room + self.longest_wait(song);
         if need > 0 {
             self.reserve_lag_room(need + CHUNK);
+            // (between the returns only where one sends on to another)
+            for (r, t) in song.returns.iter().enumerate() {
+                let to = feeds(r, t);
+                for k in (r + 1..song.returns.len().min(usize::BITS as usize)).filter(|k| to >> k & 1 == 1) {
+                    reserve_line(&mut self.ret_lines[r][k].0, need + CHUNK);
+                    reserve_line(&mut self.ret_line[k].0, need + CHUNK);
+                }
+            }
         }
         // routing room for every track, and a key buffer for every track listened to (#571)
         let nt = song.tracks.len();
@@ -3726,7 +3843,7 @@ impl Rt {
         let lr: Vec<usize> = song.returns.iter().map(|t| lat(t.uid)).collect();
         let plan = crate::model::routing_plan(song);
         let lead = |ts: &[Track]| ts.iter().map(|t| delay_samples(t, sr).1).collect::<Vec<_>>();
-        let p = pdc_compute(song, &plan, plan.is_plain(), &lt, &lr, lat(song.master.uid), &lead(&song.tracks), &lead(&song.returns));
+        let p = pdc_compute(song, &plan, plan.is_plain(), &lt, &lr, lat(song.master.uid), &lead(&song.tracks), &lead(&song.returns), &song.returns.iter().enumerate().map(|(r, t)| feeds(r, t)).collect::<Vec<_>>());
         let slowest = self.tracks.values().map(|tr| chain_devs_latency(&tr.devs, sr, trip)).max().unwrap_or(0);
         p.total.max(2 * slowest)
     }
@@ -3734,12 +3851,6 @@ impl Rt {
     /// Gives every delay line at least `room` samples (the tracks', the master's and the
     /// click's, rack chains', drum kits' and sidechain keys'), here - not on the audio thread.
     pub(crate) fn reserve_lag_room(&mut self, room: usize) {
-        fn reserve_line(line: &mut Vec<Vec<f32>>, room: usize) {
-            line.resize_with(2, Vec::new);
-            for l in line.iter_mut() {
-                l.reserve(room.saturating_sub(l.len()));
-            }
-        }
         fn reserve_devs(devs: &mut [DevRt], room: usize) {
             for d in devs.iter_mut() {
                 if d.sc_src.is_some() {
@@ -3961,14 +4072,14 @@ impl Rt {
 
     pub fn back_to_arrangement(&mut self) {
         for tr in self.tracks.values_mut() {
-            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame });
+            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 });
         }
     }
 
     /// One track goes back to playing the arrangement (its session clip stops).
     pub fn back_to_arrangement_track(&mut self, uid: u64) {
         if let Some(tr) = self.tracks.get_mut(&uid) {
-            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame });
+            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 });
         }
     }
 
@@ -4078,9 +4189,9 @@ impl Rt {
     fn stop_clock(&mut self) {
         // (what waited to go out is not sent any more, but for a Stop)
         for _ in 0..self.out_later.len() {
-            let Some((due, m)) = self.out_later.pop_front() else { break };
+            let Some((due, track, m)) = self.out_later.pop_front() else { break };
             if m.1[0] < 0xF0 {
-                self.out_later.push_back((due, m));
+                self.out_later.push_back((due, track, m));
             } else if m.1[0] == craft_midi::sync::STOP && !self.clock_running
                 && let Some(tx) = self.midi_out.as_ref() {
                     let _ = tx.try_send(m);
@@ -4102,9 +4213,9 @@ impl Rt {
             return;
         }
         let (spp, passed) = self.clock_place();
-        let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame };
+        let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 };
         for &p in old.iter().filter(|p| !self.clock_ports.contains(p)) {
-            out.later.retain(|(_, m)| m.0 != p || m.1[0] < 0xF0);
+            out.later.retain(|(_, _, m)| m.0 != p || m.1[0] < 0xF0);
             out.to(0, p, [craft_midi::sync::STOP, 0, 0]);
         }
         // (the ticks since that sixteenth with it: the next one comes with the others')
@@ -4123,7 +4234,7 @@ impl Rt {
         let now = |p: usize| old.get(p).and_then(|n| self.out_ports.iter().position(|x| x == n));
         self.clock_ports = self.clock_ports.iter().filter_map(|&p| now(p)).collect();
         // (and what still waits to go out goes to the same ports)
-        self.out_later.retain_mut(|(_, m)| now(m.0).map(|p| m.0 = p).is_some());
+        self.out_later.retain_mut(|(_, _, m)| now(m.0).map(|p| m.0 = p).is_some());
     }
 
     /// Where hardware on the MIDI clock is told to go on from: the playhead's sixteenth, and the
@@ -4230,9 +4341,9 @@ impl Rt {
         // (what still waited for the music: its notes don't begin any more, the rest goes now, before
         // the last note-offs)
         for _ in 0..self.out_later.len() {
-            let Some((due, m)) = self.out_later.pop_front() else { break };
+            let Some((due, track, m)) = self.out_later.pop_front() else { break };
             if m.1[0] >= 0xF0 {
-                self.out_later.push_back((due, m));
+                self.out_later.push_back((due, track, m));
             } else if m.1[0] & 0xF0 != 0x90 {
                 let _ = tx.try_send(m);
             }
@@ -4256,9 +4367,6 @@ impl Rt {
         }
     }
 
-    /// Writes what the screen reads (meters, position, the tracks' playing state) into the
-    /// readout, which the screen reads without the lock; the meters start again. The sound
-    /// card's callback calls it after each block (no allocation: atomic stores only).
     /// `render` and `publish` for the output callback: a panic in the engine's own code costs
     /// that callback (silence), not the program - unwinding into the system's audio callback
     /// would abort it with unsaved work lost (#598). False when it panicked.
@@ -4276,6 +4384,9 @@ impl Rt {
         ok
     }
 
+    /// Writes what the screen reads (meters, position, the tracks' playing state) into the
+    /// readout, which the screen reads without the lock; the meters start again. The sound
+    /// card's callback calls it after each block (no allocation: atomic stores only).
     pub fn publish(&mut self) {
         use std::sync::atomic::Ordering::Release;
         let r = &*self.readout;
@@ -4382,7 +4493,7 @@ impl Rt {
         let (spp, passed) = self.clock_place();
         // (with the music, after Delay Compensation's wait: it ran ahead of all that is heard -
         // #1584)
-        let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame };
+        let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 };
         let mut all = |m: [u8; 3]| {
             for &p in &self.clock_ports {
                 out.to(self.pdc_total, p, m);
@@ -4432,6 +4543,7 @@ impl Rt {
         key.extend(song.returns.iter().map(|t| lat(t.uid)));
         key.push(lat(song.master.uid));
         key.extend(song.tracks.iter().chain(&song.returns).map(|t| delay_samples(t, sr).1));
+        key.extend(song.returns.iter().enumerate().map(|(r, t)| feeds(r, t)));
     }
 
     /// Delay Compensation's waits for this block: the key (the routing's number, then every
@@ -4467,7 +4579,7 @@ impl Rt {
             // more room than the lines have (a latency rose since the Set synced): the screen
             // is asked for it, and the old waits go on until it is there - the audio thread
             // grows no line (#586); an export or a test makes room itself
-            let need = self.delay_room + p.total.max(p.wait.iter().chain(p.pre.iter()).chain(p.tap.iter()).copied().max().unwrap_or(0)) + CHUNK;
+            let need = self.delay_room + p.total.max(p.wait.iter().chain(p.pre.iter()).chain(p.tap.iter()).chain(&p.ret_in).copied().max().unwrap_or(0)) + CHUNK;
             if need > self.lag_room {
                 if !self.offline {
                     self.readout.lag_want.store(need, Relaxed);
@@ -4709,7 +4821,7 @@ impl Rt {
         // the routing or a device's hold-up has changed (off: nothing waits)
         let pdc = self.pdc_for(&song, &bp);
         // what waited for the music goes out to the hardware now, then this block's clock
-        Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame }.due(frame0 + n as u64);
+        Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 }.due(frame0 + n as u64);
         self.send_clock(playing, n as f64 * bpf, jumped);
         // tracks are shared out over worker threads in waves: each wave holds tracks whose sound
         // doesn't wait on one another's within the block (a group waits for its members, a
@@ -4741,7 +4853,7 @@ impl Rt {
         }
         // where what is held back so many frames was played: the mixer's lanes are read there, not at
         // the transport's place, or they moved that much early (#1583)
-        let from = Back { passed: &self.passed, now: playing.then_some((a0, c0)), ring: self.ring_beat, frame: frame0 };
+        let from = Back { song: &song, sr: self.sr, passed: &self.passed, now: playing.then_some((a0, c0)), ring: self.ring_beat, frame: frame0 };
         // what follows a track's devices: its sound kept for sidechains and Audio From, its
         // track delay, and its mix into Main (or the track it goes to) and the cue
         macro_rules! post_stage {
@@ -4933,7 +5045,8 @@ impl Rt {
                 // keyboard's other messages keep their place among them, `deliver`)
                 let offset = live_offset(k, n);
                 if ev.on {
-                    if keys_in {
+                    // (no note that couldn't be let go)
+                    if keys_in && tr.live_held.len() < LIVE_HELD {
                         tr.events.push(Ev { offset, on: true, pitch: ev.pitch, vel: ev.vel, id: ev.id });
                         tr.live_held.push((ev.pitch, ev.id));
                     }
@@ -5111,7 +5224,7 @@ impl Rt {
             // (an effect works on sound that may have waited for the tracks feeding this one: its
             // lanes are read where that is from; an instrument plays now)
             tr.played.note(frame0, (tr.playing, tr.arr_off));
-            let ready = if t.kind == TrackKind::Midi && !t.is_group { 0 } else { pdc.ready.get(ti).copied().unwrap_or(0) };
+            let ready = pdc.sound_lag(ti, t);
             let (dev_beat, dev_env) = from.lanes(t, tr, ready);
             drive(&mut tr.devs, &t.devices, self.ring_beat.is_some() && ready == 0, [dev_beat.map(|b| (&t.auto[..], b, b)), dev_env]);
             // note expression (the MPE tab): the sounding note's pitch bend, slide and pressure
@@ -5147,7 +5260,10 @@ impl Rt {
             // (MIDI To's wait with the music, but for a track that is to play sooner - #1584; the
             // External Instrument's own trip is counted already: Delay Compensation lines up what
             // comes back)
-            tr.out_wait = pdc.total.saturating_sub(delay_samples(t, self.sr).1);
+            // (and after its own Track Delay, as a track's sound is: hardware set to play late stayed on
+            // the beat - #1752)
+            let own = delay_samples(t, self.sr);
+            tr.out_wait = pdc.total.saturating_sub(own.1) + own.0;
             let outside = [
                 if t.kind == TrackKind::Midi && !t.output.is_empty() { self.out_ports.iter().position(|p| *p == t.output).map(|p| (p, t.out_ch.min(15), tr.out_wait)) } else { None },
                 tr.devs.iter().find(|d| d.on && d.kind == "ext_inst").map(|d| {
@@ -5157,7 +5273,19 @@ impl Rt {
             ];
             let goes_out = self.midi_out.is_some() && outside.iter().any(Option::is_some);
             let shared = if per_note && !goes_out { None } else { playing_clip.and_then(|(c, pos, _)| crate::model::expression_at(c, pos)) };
+            // (sent elsewhere while a note is bent: the synth left gets its own bend range back, and the new
+            // one is told from the start - it bent six times too little, and the old one stayed bent - #1755)
+            let there = if self.midi_out.is_some() { outside } else { [None; 2] };
+            let same = |a: &Option<(usize, u8, usize)>, b: &Option<(usize, u8, usize)>| a.map(|o| (o.0, o.1)) == b.map(|o| (o.0, o.1));
+            if tr.expr_on && tr.expr_at.iter().zip(&there).any(|(a, b)| !same(a, b)) {
+                let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: t.uid };
+                for o in tr.expr_at.iter().filter(|a| !there.iter().any(|b| same(a, b))) {
+                    out.expression_over(o);
+                }
+                (tr.expr_on, tr.expr_sent) = (false, EXPR_NONE_SENT);
+            }
             let expr_msgs = if t.kind == TrackKind::Midi { expression_msgs(shared, &mut tr.expr_on) } else { ExprMsgs::default() };
+            tr.expr_at = if tr.expr_on { there } else { [None; 2] };
             // the controller messages the instrument gets: a keyboard's (for a track hearing live
             // input), CC Control's and the notes' expression - shaped by any MPE Control
             // (an MPE port's member channels speak per note: they reach a per-note instrument
@@ -5181,7 +5309,7 @@ impl Rt {
             // went): all of them, as a synth has one bend and one pedal for all its notes. The
             // expression only as it changes - it is said anew every block, more than a MIDI cable
             // carries
-            let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame };
+            let mut out = Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: t.uid };
             if goes_out {
                 let mut changed = ExprMsgs::default();
                 for m in expr_msgs.iter() {
@@ -5234,14 +5362,15 @@ impl Rt {
                 tr.ctl = ctl;
                 continue;
             }
-            run_devices(tr, t, &ctl, &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
+            let (place, clock) = from.transport(&transport, c0, ready);
+            run_devices(tr, t, &ctl, &place, &song, frame0, self.sr, n, place.playing, clock, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
             tr.ctl = ctl;
             post_stage!(ti, t, tr);
         }
         if parallel {
             // this wave's tracks' devices at once over the workers (the audio thread takes a
             // share); a track with the External Audio Effect runs on the audio thread itself
-            let ctx = DevCtx { transport: &transport as *const Transport, song: &*song as *const Song, frame0, sr: self.sr, n, playing, c0, sc_bus: &self.sc_bus as *const _ };
+            let ctx = DevCtx { song: &*song as *const Song, frame0, sr: self.sr, n, sc_bus: &self.sc_bus as *const _ };
             // (the kept lists, emptied: their room stays - #571)
             let mut jobs = std::mem::take(&mut self.wave_jobs);
             let mut here = std::mem::take(&mut self.wave_here);
@@ -5252,7 +5381,7 @@ impl Rt {
                 if t.devices.iter().any(|d| d.kind == "ext_fx" || d.kind == "ext_inst") {
                     here.push(ti);
                 } else if let Some(tr) = self.tracks.get_mut(&t.uid) {
-                    jobs.push(DevJob { tr: tr as *mut TrackRt, t: t as *const Track, ctx: &ctx as *const DevCtx });
+                    jobs.push(DevJob { tr: tr as *mut TrackRt, t: t as *const Track, ctx: &ctx as *const DevCtx, place: from.transport(&transport, c0, pdc.sound_lag(ti, t)) });
                 }
             }
             if let Some(pool) = self.pool.as_ref() {
@@ -5262,7 +5391,8 @@ impl Rt {
                 let t = &song.tracks[ti];
                 if let Some(tr) = self.tracks.get_mut(&t.uid) {
                     let ctl = std::mem::take(&mut tr.ctl);
-                    run_devices(tr, t, &ctl, &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
+                    let (place, clock) = from.transport(&transport, c0, pdc.sound_lag(ti, t));
+                    run_devices(tr, t, &ctl, &place, &song, frame0, self.sr, n, place.playing, clock, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
                     tr.ctl = ctl;
                 }
             }
@@ -5306,6 +5436,12 @@ impl Rt {
         }
 
         // returns
+        // (the tracks' sends to one that another return sends on to wait for that one's sound)
+        for (k, b) in self.ret_bus.iter_mut().enumerate() {
+            if let Some((line, pos)) = self.ret_line.get_mut(k) {
+                lag_block(line, pos, pdc.ret_in.get(k).copied().unwrap_or(0), b, n);
+            }
+        }
         for (ri, t) in song.returns.iter().enumerate() {
             let Some(tr) = self.tracks.get_mut(&t.uid) else { continue };
             if let Some(bus) = self.ret_bus.get(ri) {
@@ -5316,22 +5452,56 @@ impl Rt {
             // its devices as a track's: drawn automation first, then modulators, racks and
             // effects (with their sidechains) in chain order
             // (read where the sound it gets is from - #1583)
-            drive(&mut tr.devs, &t.devices, self.ring_beat.is_some() && pdc.ret_ready == 0, [from.beat(pdc.ret_ready).map(|b| (&t.auto[..], b, b)), None]);
+            let ready = pdc.ret_ready + pdc.ret_in.get(ri).copied().unwrap_or(0);
+            drive(&mut tr.devs, &t.devices, self.ring_beat.is_some() && ready == 0, [from.beat(ready).map(|b| (&t.auto[..], b, b)), None]);
             // (with the sound card's outputs and input: an External Audio Effect on a return
             // passed its sound through dry - #485)
-            run_devices(tr, t, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
+            let (place, clock) = from.transport(&transport, c0, ready);
+            run_devices(tr, t, &[], &place, &song, frame0, self.sr, n, place.playing, clock, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
             // kept for tracks that take their sound from this return
             if let Some(p) = self.prev_ret.get_mut(ri) {
                 for c in 0..2 {
                     p[c][..n].copy_from_slice(&tr.buf[c][..n]);
                 }
             }
-            let r_auto = from.beat(pdc.ret_fader.get(ri).copied().unwrap_or(0));
-            track_delay(tr, delay_samples(t, self.sr).0 + pdc.ret.get(ri).copied().unwrap_or(0), n);
+            let fader = pdc.ret_fader.get(ri).copied().unwrap_or(0);
+            let r_auto = from.beat(fader);
+            let (own, wait) = (delay_samples(t, self.sr).0, pdc.ret.get(ri).copied().unwrap_or(0));
+            let sends_on = pdc.ret_to.get(ri).filter(|_| feeds(ri, t) != 0);
+            if let Some(to) = sends_on {
+                // (what it sends on goes before its own wait for the slowest return, and waits only for
+                // the rest of what the later one gets: it came late by both - #1740)
+                lag_block(&mut tr.dline, &mut tr.dpos, 0, &mut tr.buf, n);
+                lag_block(&mut tr.tline, &mut tr.tpos, own, &mut tr.buf, n);
+                for c in self.ret_tmp.iter_mut().flatten() {
+                    c[..n].fill(0.0);
+                }
+                // (its own output comes below, and is metered there: not this one)
+                let metered = (tr.peak, tr.sq, tr.sq_n);
+                mix_out(t, tr, n, SoloOut::of(&solo_state, ri, true), self.xfader, &mut self.ret_tmp, &mut self.ext_tmp, [(from.beat(fader - wait), None); 2], &[], 0, None, self.sr);
+                (tr.peak, tr.sq, tr.sq_n) = metered;
+                for k in ri + 1..self.ret_bus.len() {
+                    let (line, pos) = &mut self.ret_lines[ri][k];
+                    lag_block(line, pos, to.get(k).copied().unwrap_or(0), &mut self.ret_tmp[k], n);
+                    for (b, v) in self.ret_bus[k].iter_mut().zip(&self.ret_tmp[k]) {
+                        b[..n].iter_mut().zip(&v[..n]).for_each(|(b, v)| *b += v);
+                    }
+                }
+                lag_block(&mut tr.pline, &mut tr.ppos, wait, &mut tr.buf, n);
+            } else {
+                // (nothing old left in the other lines, should they be used again)
+                lag_block(&mut tr.tline, &mut tr.tpos, 0, &mut tr.buf, n);
+                lag_block(&mut tr.pline, &mut tr.ppos, 0, &mut tr.buf, n);
+                for (line, pos) in &mut self.ret_lines[ri] {
+                    lag_block(line, pos, 0, &mut tr.buf, n);
+                }
+                track_delay(tr, own + wait, n);
+            }
+            let held = if sends_on.is_some() { self.ret_bus.len() } else { ri + 1 };
             // a return sends on to the returns after it (they haven't played yet this block);
             // a send to itself or one before it would feed back, so those buses are held out
             // (swapped with empty places and back: no allocation)
-            for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
+            for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(held) {
                 std::mem::swap(b, h);
             }
             if t.output == EXT_OUT {
@@ -5344,7 +5514,7 @@ impl Rt {
             } else {
                 mix_out(t, tr, n, SoloOut::of(&solo_state, ri, true), self.xfader, &mut self.ret_bus, &mut self.master_buf, [(r_auto, None); 2], &[], 0, song.surround.then_some(&mut self.sur_buf[..]), self.sr);
             }
-            for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(ri + 1) {
+            for (b, h) in self.ret_bus.iter_mut().zip(self.ret_hold.iter_mut()).take(held) {
                 std::mem::swap(b, h);
             }
         }
@@ -5358,7 +5528,8 @@ impl Rt {
             for c in 0..2 {
                 tr.buf[c][..n].copy_from_slice(&self.master_buf[c][..n]);
             }
-            run_devices(tr, &song.master, &[], &transport, &song, frame0, self.sr, n, playing, c0, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
+            let (place, clock) = from.transport(&transport, c0, held);
+            run_devices(tr, &song.master, &[], &place, &song, frame0, self.sr, n, place.playing, clock, &self.sc_bus, Some((&mut self.ext_send, &self.in_buf)));
             for c in 0..2 {
                 self.master_buf[c][..n].copy_from_slice(&tr.buf[c][..n]);
             }
@@ -5554,7 +5725,7 @@ impl Rt {
                 }
             }
         }
-        self.pass(playing, (a0, c0), bpf, count_in);
+        self.pass(playing, (a0, c0, transport.seconds), bpf, count_in);
         self.frame += n as u64;
         if playing {
             self.beat += span;
@@ -5571,6 +5742,9 @@ struct Passed {
     frame: u64,
     beat: f64,
     clock: f64,
+    /// the seconds from the song's start, and those of a frame
+    secs: f64,
+    spf: f64,
     bpf: f64,
     count_in: Option<f64>,
 }
@@ -5590,7 +5764,7 @@ pub struct Heard {
 
 impl Rt {
     /// This block noted for `heard`: `at` its first beat and clock.
-    fn pass(&mut self, playing: bool, (beat, clock): (f64, f64), bpf: f64, count_in: Option<f64>) {
+    fn pass(&mut self, playing: bool, (beat, clock, secs): (f64, f64, f64), bpf: f64, count_in: Option<f64>) {
         if !playing {
             // (kept while a render rings out: what was held back still comes - #1583)
             if self.ring_beat.is_none() {
@@ -5609,7 +5783,7 @@ impl Rt {
         if self.passed.len() >= PASSED_ROOM {
             self.passed.pop_front();
         }
-        self.passed.push_back(Passed { frame: self.frame, beat, clock, bpf, count_in });
+        self.passed.push_back(Passed { frame: self.frame, beat, clock, secs, spf: 1.0 / self.sr as f64, bpf, count_in });
     }
 
     /// The place in the song that is heard now: the transport's own, less Delay Compensation's wait,
@@ -5631,7 +5805,7 @@ fn passed_at(passed: &std::collections::VecDeque<Passed>, at: u64) -> Option<Pas
     let p = passed.iter().rev().find(|p| p.frame <= at).or(passed.front())?;
     let frame = at.max(p.frame);
     let on = (frame - p.frame) as f64 * p.bpf;
-    Some(Passed { frame, beat: p.beat + on, clock: p.clock + on, ..*p })
+    Some(Passed { frame, beat: p.beat + on, clock: p.clock + on, secs: p.secs + (frame - p.frame) as f64 * p.spf, ..*p })
 }
 
 /// How far back from (frame, beat) the transport has played on without a jump, `most` frames at the
@@ -5654,6 +5828,8 @@ fn played_on(passed: &std::collections::VecDeque<Passed>, (frame, beat): (u64, f
 /// clock at this block's first frame, `frame` (None: it stands), `ring` where a render that rings out
 /// ended.
 struct Back<'a> {
+    song: &'a Song,
+    sr: f32,
     passed: &'a std::collections::VecDeque<Passed>,
     now: Option<(f64, f64)>,
     ring: Option<f64>,
@@ -5677,6 +5853,27 @@ impl Back<'_> {
             return Some((p.frame, p.beat.min(end), p.clock));
         }
         self.now.map(|(b, c)| (self.frame, b, c)).or(self.ring.map(|b| (self.frame, b, b)))
+    }
+
+    /// What a device whose sound is held back `lag` frames is told of the transport, and the session
+    /// clock with it: the place its sound is from. A Pump on Main ducked at the transport's beat, before
+    /// the kick it was to make room for had come through (#1753). (A hosted plug-in is told the same, as
+    /// it asks for the place of the sound it is given.)
+    fn transport(&self, now: &Transport, c0: f64, lag: usize) -> (Transport, f64) {
+        if lag == 0 || (self.now.is_none() && self.ring.is_none()) {
+            return (*now, c0);
+        }
+        let Some(p) = passed_at(self.passed, self.frame.saturating_sub(lag as u64)) else { return (*now, c0) };
+        // (ringing out: what comes after the render's end was played with nothing running)
+        if self.now.is_none() && self.ring.is_some_and(|end| p.beat >= end - 1e-9) {
+            return (*now, c0);
+        }
+        let secs = p.secs;
+        let (bar, bar_start, _) = self.song.bar_info(p.beat);
+        let (numerator, denominator) = self.song.sig_at(p.beat);
+        let tempo = p.bpf * 60.0 * self.sr as f64;
+        let tempo = if (tempo - now.tempo).abs() < 1e-6 { now.tempo } else { tempo };
+        (Transport { playing: true, tempo, numerator, denominator, samples: (secs * self.sr as f64).round() as i64, seconds: secs, quarters: p.beat, bar_start, bar, ..*now }, p.clock)
     }
 
     /// The song's beat there.
@@ -6037,12 +6234,15 @@ fn play_part(t: &Track, tr: &mut TrackRt, along: &Along, p: &Place) {
             } else {
                 if chase {
                     // (up to where `emit_notes` starts)
-                    chase_notes(&ac.clip, origin, s, e, (e0, 0), bpf, &mut tr.events, &mut tr.held);
+                    chase_notes(&ac.clip, origin, (s, f64::NEG_INFINITY), e, (e0, 0), bpf, &mut tr.events, &mut tr.held);
                 }
                 // (a piece cut out of a clip: what sounded across the cut goes on in it - #1607)
+                // (on the frame the piece before ends its notes on: a hair's breadth short of a whole
+                // number, the one before it, and the note still counted as sounding. What the clip it
+                // was cut from left out stays out - #1737)
                 if ac.chase && s >= e0 && s < a_lim && !(chase && s == e0) {
-                    let at = (((s - e0) / bpf) as usize).min(n - 1);
-                    chase_notes(&ac.clip, origin, s, e, (s, at), bpf, &mut tr.events, &mut tr.held);
+                    let at = (((s - e0) / bpf + 1e-6) as usize).min(n - 1);
+                    chase_notes(&ac.clip, origin, (s, origin + ac.chase_from), e, (s, at), bpf, &mut tr.events, &mut tr.held);
                 }
                 emit_notes(&ac.clip, origin, s, e, e0, a_lim, bpf, n, 0, &mut tr.events, &mut tr.held);
             }
@@ -6691,20 +6891,24 @@ const LATER_ROOM: usize = 4096;
 /// The way out to the MIDI hardware. What the music waits for - Delay Compensation, a track that plays
 /// sooner than the others - the hardware waits for too: a message is kept until the frame it is due at
 /// (`Rt::out_later`, room made up front), and then sent with its block. With no wait it goes at once.
-/// `now` is this block's first frame.
+/// `now` is this block's first frame, `track` whose messages they are (0: the clock's). What waits lies
+/// in the order it is due: (frame, track, message).
 struct Out<'a> {
     tx: Option<&'a std::sync::mpsc::SyncSender<crate::midi_out::OutMsg>>,
-    later: &'a mut std::collections::VecDeque<(u64, crate::midi_out::OutMsg)>,
+    later: &'a mut std::collections::VecDeque<(u64, u64, crate::midi_out::OutMsg)>,
     now: u64,
+    track: u64,
 }
 
 impl Out<'_> {
-    /// `m` to `port`, `wait` frames from now - never before one to the same channel (or, for the
-    /// clock, the same port) that still waits: a note-off that overtook its note left it hanging.
+    /// `m` to `port`, `wait` frames from now - never before one of the same track's to the same channel
+    /// (or, for the clock, the same port) that still waits: a note-off that overtook its note left it
+    /// hanging. (Another track's wait is its own: a track set to play early came as late as the other
+    /// one on its channel - #1750)
     fn to(&mut self, wait: usize, port: usize, m: [u8; 3]) {
         let Some(tx) = self.tx else { return };
         let line = |m: &[u8; 3]| if m[0] >= 0xF0 { 0xF0 } else { m[0] & 0x0F };
-        let before = self.later.iter().rev().find(|(_, x)| x.0 == port && line(&x.1) == line(&m)).map(|x| x.0);
+        let before = self.later.iter().rev().find(|(_, t, x)| *t == self.track && x.0 == port && line(&x.1) == line(&m)).map(|x| x.0);
         let due = before.unwrap_or(0).max(self.now + wait as u64);
         if due <= self.now && before.is_none() {
             let _ = tx.try_send((port, m));
@@ -6712,21 +6916,28 @@ impl Out<'_> {
         }
         // (no room left: the oldest goes early, nothing is lost or asked for)
         if self.later.len() >= LATER_ROOM
-            && let Some((_, m)) = self.later.pop_front() {
+            && let Some((_, _, m)) = self.later.pop_front() {
                 let _ = tx.try_send(m);
             }
-        self.later.push_back((due, (port, m)));
+        let at = self.later.iter().rposition(|x| x.0 <= due).map_or(0, |k| k + 1);
+        self.later.insert(at, (due, self.track, (port, m)));
     }
 
-    /// Sends what is due before frame `end`, in the order it came.
+    /// Sends what is due before frame `end`, the earliest first.
     fn due(&mut self, end: u64) {
-        for _ in 0..self.later.len() {
-            let Some((due, m)) = self.later.pop_front() else { return };
-            if due >= end {
-                self.later.push_back((due, m));
-            } else if let Some(tx) = self.tx {
+        while self.later.front().is_some_and(|x| x.0 < end) {
+            if let (Some((_, _, m)), Some(tx)) = (self.later.pop_front(), self.tx) {
                 let _ = tx.try_send(m);
             }
+        }
+    }
+
+    /// The outside synth `to` was told of an expression that it won't hear the end of: back at rest, with
+    /// its usual bend range.
+    fn expression_over(&mut self, to: &Option<(usize, u8, usize)>) {
+        let Some((port, ch, wait)) = *to else { return };
+        for m in expression_msgs(None, &mut true).iter() {
+            self.to(wait, port, [m[0] | ch, m[1], m[2]]);
         }
     }
 
@@ -6890,7 +7101,7 @@ fn sync_devices_from(old: &mut Vec<DevRt>, devices: &[Device], sr: f32, offline:
                         let instrument = p.info().is_instrument;
                         let scope = if crate::fx::wants_scope(&d.kind) { vec![0.0; SCOPE_LEN] } else { vec![] };
                         let release = releases(p.info(), sr);
-                        let mut dr = DevRt { release, sounding: Vec::with_capacity(if instrument { 256 } else { 0 }), owed: vec![], retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState { echo_copies: if d.kind == "midi_echo" { Vec::with_capacity(256) } else { vec![] }, pending: if d.kind == "midi_bounce" { Vec::with_capacity(1024) } else { vec![] }, became: if d.kind == "midi_chord" || d.kind == "midi_scale" { Vec::with_capacity(128) } else { vec![] }, taken: if KEEPS_NOTES.contains(&d.kind.as_str()) || d.kind == "midi_chance" { Vec::with_capacity(TAKEN_ROOM) } else { vec![] }, ..Default::default() }, mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
+                        let mut dr = DevRt { release, sounding: Vec::with_capacity(if instrument { 256 } else { 0 }), owed: vec![], retiring: None, quiet: 0, uid: d.uid, kind: d.kind.clone(), hit_chain: None, hits: 0, patch_no: d.patch_no, returns: vec![], kit_sep: vec![], sc_src: None, sc_lag: 0, sc_line: vec![], sc_pos: 0, kit_lag: vec![], work: vec![], faulted: false, bad_out: false, retry_failed: false, hq, plugin: p, instrument, on: true, ran: false, cache: vec![], sample_ptr: 0, scope, scope_pos: 0, gr: 0.0, peak: 0.0, peak_lr: [0.0; 2], points: Vec::with_capacity(96), mfx: MidiFxState::of(&d.kind), mod_targets: vec![], mod_phase: 0.0, mod_env: 0.0, mod_out: 0.0, mod_src: [0.0, 0.0, 0.5, 0.0, 0.0, 0.0], mod_stage: 0, mod_held: 0, automated: [0; 4], driven: [0; 4], rest: vec![], chains: vec![], macro_maps: vec![] };
                         if crate::plugins::is_hosted(&d.kind) {
                             dr.rest = vec![(0.0, None); dr.plugin.info().params.len()];
                         }
@@ -7249,6 +7460,7 @@ fn run_devices(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Transport, 
 fn run_devices_tuned(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Transport, song: &Song, frame0: u64, sr: f32, n: usize, playing: bool, c0: f64, sc_bus: &HashMap<u64, Vec<Vec<f32>>>, ext: Ext) {
     tr.mod_vol = None;
     tr.mod_pan = None;
+    std::mem::swap(&mut tr.mods, &mut tr.mods_before);
     tr.mods.clear();
     run_devices_in_order(tr, t, ctl, transport, song, frame0, sr, n, playing, c0, sc_bus, ext);
 }
@@ -7282,7 +7494,7 @@ fn run_devices_in_order(tr: &mut TrackRt, t: &Track, ctl: &[Ctl], transport: &Tr
             // and mixes them; a MIDI effect rack has done its work already
             // (a rack that failed passes its sound through, as its latency - 0 - says)
             if d.on && !d.faulted && !midi_only_rack(d) {
-                process_rack(d, &tr.events, ctl, NoteCtx { held: &tr.live_held, expr: &tr.note_expr, sc_bus }, &mut tr.buf, n, transport, song, frame0, sr);
+                process_rack(d, &tr.events, ctl, NoteCtx { held: &tr.live_held, mods: [&tr.mods, &tr.mods_before], expr: &tr.note_expr, sc_bus }, &mut tr.buf, n, transport, song, frame0, sr);
                 probe_update(d, &tr.buf, n);
             }
             continue;
@@ -7777,6 +7989,8 @@ fn silence_stopped(devs: &mut [DevRt], here: bool) {
 #[derive(Clone, Copy)]
 struct NoteCtx<'a> {
     held: &'a [(u8, u32)],
+    /// What the track's modulators move this block, and moved the block before (`TrackRt::mods`).
+    mods: [&'a [(u64, u8, f32, f32)]; 2],
     expr: &'a [NoteExpr],
     /// The sidechain keys of this block (by source track), for effects in the rack's chains.
     sc_bus: &'a HashMap<u64, Vec<Vec<f32>>>,
@@ -7813,7 +8027,10 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
         let info = dv.plugin.info();
         let Some(pi) = info.params.get(m.param) else { continue };
         let t = macros.get(m.mac as usize).copied().unwrap_or(0.0) / 127.0;
-        let v = pi.from_normalized((m.lo + (m.hi - m.lo) * t).clamp(0.0, 1.0));
+        // (a modulator mapped to the same control moves it around where the macro has it: the macro's value
+        // was written over it each block - #1754. One after the rack moved it in the block before)
+        let moved = notes.mods.iter().find_map(|l| l.iter().find(|x| x.0 == dv.uid && x.1 as usize == m.param)).map_or(0.0, |x| x.3);
+        let v = pi.from_normalized(((m.lo + (m.hi - m.lo) * t).clamp(0.0, 1.0) + moved).clamp(0.0, 1.0));
         dv.plugin.set_param(pi.id, v);
         if let Some(c) = dv.cache.get_mut(m.param) {
             *c = v;
@@ -7964,9 +8181,10 @@ fn process_rack(d: &mut DevRt, events: &[Ev], ctl: &[Ctl], notes: NoteCtx, buf: 
 }
 
 /// Chase MIDI Notes: the notes of `clip` that started before `t0` and still sound at `t0`
-/// start there (at the block's frame `at`) and end where they would have ended.
+/// start there (at the block's frame `at`) and end where they would have ended. The clip is heard from
+/// `reg_s` to `reg_e`; notes begun before `begun` are left out.
 #[allow(clippy::too_many_arguments)]
-fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, (t0, at): (f64, usize), bpf: f64, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
+fn chase_notes(clip: &Clip, origin: f64, (reg_s, begun): (f64, f64), reg_e: f64, (t0, at): (f64, usize), bpf: f64, ev: &mut Vec<Ev>, held: &mut Vec<(u8, f64, u32)>) {
     if t0 < reg_s || t0 >= reg_e {
         return;
     }
@@ -7987,9 +8205,10 @@ fn chase_notes(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, (t0, at): (f64,
         let g = base + nt.start;
         let off_g = (g + nt.len.min(l - nt.start).max(0.01)).min(reg_e);
         // (one ending now, as the playhead moved off it, doesn't hold the pitch: the long note it
-        // moved into stayed silent - #1215)
+        // moved into stayed silent - #1215. To a frame or two: where a clip was cut, the piece before
+        // ends its note that near the cut, by how the beats fall on the frames - #1607)
         let from = at as f64 * bpf;
-        if g < t0 && off_g > t0 && !held.iter().any(|h| h.0 == nt.pitch && h.1 > from + bpf)
+        if g < t0 && g >= begun - 1e-9 && off_g > t0 && !held.iter().any(|h| h.0 == nt.pitch && h.1 > from + 2.5 * bpf)
             && held.len() < 1024
             && let Some(vel) = note_now(nt, g) {
                 let id = clip_note_id(clip.id, ni);
@@ -8059,9 +8278,97 @@ struct AudPos {
     speed: f64,
 }
 
-/// How many steps a Transposition envelope is added up in at the most when a clip begins to play in the
-/// middle of it (`AudPos::wind_to`).
-const WIND_STEPS: f64 = 2_048.0;
+/// How many pieces a Transposition envelope is added up in at the most when a clip begins to play in the
+/// middle of it (`tape_at`); what is left goes by at the mean speed so far.
+const WIND_PIECES: usize = 4_096;
+
+#[cfg(test)]
+thread_local! {
+    /// For tests: how many points of a Transposition envelope `tape_at` looked at on this thread.
+    static TAPE_POINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many seconds of its sound an unwarped clip has played, from the beginning of its timeline to
+/// `local` beats, `el` beats after it began: its Transposition envelope `lane` followed from point to
+/// point, each once (#1751: searched for each of 2,048 steps, a long one took the callback longer than
+/// it has), and each piece as long as it took at the tempo it was played at (#1739). `at`: the place on
+/// the tempo lane where it is now, None in a slot.
+fn tape_at(clip: &Clip, lane: &AutoLane, local: f64, el: f64, at: Option<f64>, along: &Along) -> f64 {
+    let song = along.song;
+    let from = pass_start(clip, el);
+    let began = at.and_then(|t| Some((t - local, crate::model::tempo_at(song, t - (local - from))?)));
+    let secs = |a: f64, b: f64| match began {
+        Some((zero, _)) if a >= from => crate::model::secs_between(song, zero + a, zero + b),
+        Some((_, bpm)) => (b - a) * 60.0 / bpm.max(1.0),
+        None => (b - a) * 60.0 / song.tempo.max(1.0),
+    };
+    let speed = |v: f32| crate::model::pitch_factor(clip, Some(v));
+    let (pts, u) = (&lane.points[..], lane.unlinked);
+    // (how long it had played at the beginning of its timeline: an envelope of its own length waits for
+    // that)
+    let zero = el - local;
+    let fine = (local / 2_048.0).max(1.0 / 16.0);
+    let (mut b, mut gone, mut sum, mut k) = (0.0, 0.0, 0.0, 0);
+    for _ in 0..WIND_PIECES {
+        if b >= local - 1e-12 {
+            return sum;
+        }
+        let mut d = local - b;
+        if b < from {
+            d = d.min(from - b);
+        }
+        let x = lane.beat_in_clip(b, zero + b);
+        // (round its own loop: from its first point again)
+        if k > 0 && pts[k - 1].beat > x + 1e-9 {
+            k = 0;
+        }
+        while k < pts.len() && pts[k].beat <= x + 1e-9 {
+            k += 1;
+            #[cfg(test)]
+            TAPE_POINTS.with(|n| n.set(n.get() + 1));
+        }
+        if u > 0.0 {
+            d = d.min(if zero + b < 0.0 { -(zero + b) } else { u - x });
+        }
+        if k < pts.len() {
+            d = d.min(pts[k].beat - x);
+        }
+        // the speed from here to there, on the mean: between two points, or before the first or after the
+        // last
+        let mean = match (k.checked_sub(1).map(|k| pts[k]), pts.get(k)) {
+            (Some(p), Some(q)) if p.value != q.value && (u <= 0.0 || zero + b >= 0.0) => {
+                let (span, up) = ((q.beat - p.beat).max(1e-9), q.value - p.value);
+                // (a tempo that moves too: in short pieces; a bend in some for each semitone)
+                if began.is_some() {
+                    d = d.min(fine);
+                }
+                let at = |x: f64| ((x - p.beat) / span).clamp(0.0, 1.0);
+                if p.curve != 0.0 {
+                    d = d.min(span / (up.abs() as f64 * 192.0).ceil().clamp(1.0, 64.0)).max(1e-9);
+                    speed(p.value + up * crate::model::curved_mean(at(x), at(x + d), p.curve) as f32)
+                } else {
+                    // (of a speed that rises by equal steps of pitch)
+                    let (s0, s1) = (speed(p.value + up * at(x) as f32), speed(p.value + up * at(x + d) as f32));
+                    if (s1 / s0 - 1.0).abs() < 1e-6 { s0 } else { (s1 - s0) / (s1 / s0).ln() }
+                }
+            }
+            (Some(p), _) => speed(p.value),
+            (None, Some(q)) => speed(q.value),
+            (None, None) => return secs(0.0, local),
+        };
+        let d = d.max(1e-9);
+        let t = secs(b, b + d);
+        (b, gone, sum) = (b + d, gone + t, sum + t * mean);
+    }
+    sum + secs(b, local.max(b)) * sum / gone.max(1e-12)
+}
+
+/// Where on its own timeline the pass `clip` is in, `el` beats after it began, started: its Start marker,
+/// or its loop's start.
+fn pass_start(clip: &Clip, el: f64) -> f64 {
+    let first = !clip.looping || el < clip.length.max(0.0625) - crate::model::clip_start(clip);
+    if first { crate::model::clip_start(clip) } else { clip.loop_start.clamp(0.0, clip.length.max(0.0625) - 0.0625) }
+}
 
 impl AudPos {
     /// The sound it is at (seconds), at `speed` since it last changed.
@@ -8070,16 +8377,13 @@ impl AudPos {
     }
 
     /// It begins here, `el` beats after its clip did, at `speed`: where its Transposition envelope has
-    /// brought it by now. It was the time gone by at the speed of the moment, so a pitch that rose ran
-    /// ahead through the sound, and one that fell ran back (#1581).
-    fn wind_to(&mut self, clip: &Clip, el: f64, speed: f64) {
+    /// brought it by now (`tape_at`). It was the time gone by at the speed of the moment, so a pitch that
+    /// rose ran ahead through the sound, and one that fell ran back (#1581).
+    fn wind_to(&mut self, clip: &Clip, el: f64, speed: f64, at: Option<f64>, along: &Along) {
         (self.tape, self.turned, self.speed) = (0.0, 0.0, speed);
-        let moves = clip.envelopes.iter().any(|l| l.target == AutoTarget::Transpose && l.points.len() > 1);
-        if grain_len(clip) == 0.0 && !clip.warp && moves && self.local > 0.0 {
-            let steps = (self.local * 64.0).ceil().clamp(16.0, WIND_STEPS);
-            let step = self.local / steps;
-            let sum: f64 = (0..steps as usize).map(|k| (k as f64 + 0.5) * step).map(|b| crate::model::clip_pitch(clip, b, (el - self.local + b).max(0.0))).sum();
-            (self.tape, self.turned) = (self.secs * sum / steps, self.secs);
+        let lane = clip.envelopes.iter().find(|l| l.target == AutoTarget::Transpose).filter(|l| l.points.len() > 1);
+        if let Some(lane) = lane.filter(|_| grain_len(clip) == 0.0 && !clip.warp && self.local > 0.0) {
+            (self.tape, self.turned) = (tape_at(clip, lane, self.local, el, at, along), self.secs);
         }
     }
 
@@ -8124,8 +8428,7 @@ impl AudPos {
 /// The seconds into its sound `clip` is, `el` beats after it began and at `local` on its own
 /// timeline, with the arrangement at `t`: along the tempo lane from where this pass of it began.
 fn secs_into(clip: &Clip, el: f64, local: f64, t: f64, along: &Along) -> f64 {
-    let first = !clip.looping || el < clip.length.max(0.0625) - crate::model::clip_start(clip);
-    let from = if first { crate::model::clip_start(clip) } else { clip.loop_start.clamp(0.0, clip.length.max(0.0625) - 0.0625) };
+    let from = pass_start(clip, el);
     let began = t - (local - from);
     match crate::model::tempo_at(along.song, began) {
         Some(bpm) => from * 60.0 / bpm.max(1.0) + along.secs(began, t),
@@ -8242,7 +8545,7 @@ fn mix_audio_faded(clip: &Clip, origin: f64, reg_s: f64, reg_e: f64, t0: f64, bp
         } else {
             let secs = if arranged { secs_into(clip, t - origin, local, t, along) } else { local * 60.0 / tempo.max(1.0) };
             pos.begin(clip, local, secs, tempo);
-            pos.wind_to(clip, t - origin, pitch);
+            pos.wind_to(clip, t - origin, pitch, arranged.then_some(t), along);
         }
         (pos.next, pos.frame) = (local + bpf, frame + 1);
         let jump = if has_offset { crate::model::clip_offset(clip, local, t - origin) } else { 0.0 };
@@ -9736,7 +10039,7 @@ mod midi_fx_tests {
         for (k, v) in params {
             p.set_param(k, *v);
         }
-        let mut st = MidiFxState::default();
+        let mut st = MidiFxState::of(kind);
         let mut out = vec![];
         for c in 0..chunks {
             let f0 = c * CHUNK as u64;
@@ -10264,7 +10567,7 @@ mod routing_engine_tests {
         let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
         let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
         c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
-        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
+        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 });
         // (the lane's slowest: a quarter of the loop's tempo, so the overshoot the cut leaves is
         // more than two frames' worth at the new tempo about half the time)
         s.master.auto.push(crate::model::tempo_lane(&[(0.0, 233.0, 0.0), (4.0, 233.0, 0.0), (4.0, 60.0, 0.0), (64.0, 60.0, 0.0)]));
@@ -10292,7 +10595,7 @@ mod routing_engine_tests {
         let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
         let mut c = Clip::midi("hats", [0, 0, 0], 16.0);
         c.notes = (0..64).map(|k| crate::model::Note { pitch: 42, start: k as f64 * 0.25, len: 0.1, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }).collect();
-        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
+        s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 });
         s.loop_on = true;
         s.loop_start = 0.0;
         s.loop_len = 16.0;
@@ -11536,7 +11839,7 @@ mod routing_engine_tests {
             let ai = s.tracks.iter().position(|t| t.uid == ua).unwrap();
             let mut c = Clip::midi("loop", [0, 0, 0], 4.0);
             c.notes = vec![crate::model::Note { pitch: 60, start: 0.0, len: 0.5, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false }];
-            s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
+            s.tracks[ai].arrangement.push(crate::model::ArrClip { start: 0.0, len: 4.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 });
             s.loop_on = true;
             s.loop_start = 0.0;
             s.loop_len = 4.0;
@@ -12882,14 +13185,14 @@ mod chase_tests {
     fn a_long_note_sounds_when_playback_starts_inside_it() {
         let clip = long_note_clip();
         let (mut ev, mut held) = (vec![], vec![]);
-        chase_notes(&clip, 0.0, 0.0, 4.0, (1.5, 0), 0.001, &mut ev, &mut held);
+        chase_notes(&clip, 0.0, (0.0, 0.0), 4.0, (1.5, 0), 0.001, &mut ev, &mut held);
         assert_eq!(ev.len(), 1, "the sounding note is chased");
         assert!(ev[0].on && ev[0].pitch == 60 && ev[0].offset == 0);
         // it ends where it would have: 2.5 beats later
         assert_eq!(held[0].1, 2.5);
         // starting exactly on the note is left to the normal note start
         let (mut ev, mut held) = (vec![], vec![]);
-        chase_notes(&clip, 0.0, 0.0, 4.0, (0.0, 0), 0.001, &mut ev, &mut held);
+        chase_notes(&clip, 0.0, (0.0, 0.0), 4.0, (0.0, 0), 0.001, &mut ev, &mut held);
         assert!(ev.is_empty());
     }
 }
@@ -12906,7 +13209,7 @@ mod export_range_tests {
         s.tracks[m].devices.push(synth);
         let mut c = Clip::midi("Pad", [0, 0, 0], 16.0);
         c.notes.push(Note { pitch: 60, start: 0.0, len: 16.0, vel: 110, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
-        s.tracks[m].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false });
+        s.tracks[m].arrangement.push(crate::model::ArrClip { start: 0.0, len: 16.0, clip: c, offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 });
         s.loop_start = 8.0;
         s.loop_len = 4.0;
         s.fix();
@@ -13386,7 +13689,7 @@ mod track_delay_tests {
         let plan = crate::model::routing_plan(&s);
         assert_eq!(plan.audio_to[1], Some(2));
         // hold-ups: track 0 1024, group 1024, return B 512, Main 100
-        let p = pdc_compute(&s, &plan, plan.is_plain(), &[1024, 0, 1024, 0], &[0, 512], 100, &[], &[]);
+        let p = pdc_compute(&s, &plan, plan.is_plain(), &[1024, 0, 1024, 0], &[0, 512], 100, &[], &[], &[]);
         // everything reaches Main at 1024: track 3 waits it all, the group's member nothing
         assert_eq!(p.wait, vec![0, 0, 0, 1024]);
         // the member's sends leave before the group's devices: they wait for them
@@ -13418,7 +13721,7 @@ mod track_delay_tests {
             midi_to: vec![None; 3],
             midi_from: vec![None; 3],
         };
-        let p = pdc_compute(&s, &plan, false, &[300, 50, 0], &[], 0, &[], &[]);
+        let p = pdc_compute(&s, &plan, false, &[300, 50, 0], &[], 0, &[], &[], &[]);
         // track 1's own sound waits for track 0 to arrive; so does what track 2 hears
         assert_eq!(p.pre, vec![0, 300, 300]);
         assert_eq!(p.tap, vec![0, 0, 0]);
@@ -14520,7 +14823,7 @@ mod new_midi_fx_tests {
         for (k, v) in set {
             p.set_param(k, *v);
         }
-        let mut st = MidiFxState::default();
+        let mut st = MidiFxState::of(kind);
         let mut got = vec![];
         for (c, evs) in chunks.iter().enumerate() {
             let mut e = evs.clone();
@@ -15080,13 +15383,13 @@ mod parallel_tests {
         let pool = Pool::new(2);
         let transport = Transport { playing: true, recording: false, tempo: 120.0, numerator: 4, denominator: 4, samples: 0, seconds: 0.0, quarters: 0.0, bar_start: 0.0, bar: 0 };
         let sc_bus: HashMap<u64, Vec<Vec<f32>>> = HashMap::new();
-        let ctx = DevCtx { transport: &transport, song: &s, frame0: 0, sr: 48_000.0, n: CHUNK, playing: true, c0: 0.0, sc_bus: &sc_bus };
+        let ctx = DevCtx { song: &s, frame0: 0, sr: 48_000.0, n: CHUNK, sc_bus: &sc_bus };
         let uid = s.tracks[1].uid;
         rt.tracks.get_mut(&uid).unwrap().ctl.reserve(64);
         let room = rt.tracks[&uid].ctl.capacity();
         let panics0 = rt.tracks[&uid].panics;
         let target = rt.tracks.get_mut(&uid).unwrap() as *mut TrackRt as usize;
-        let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx }).collect();
+        let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx, place: (transport, 0.0) }).collect();
         PANIC_JOB_TR.store(target, Relaxed);
         pool.run(&jobs);
         PANIC_JOB_TR.store(0, Relaxed);
@@ -15109,8 +15412,8 @@ mod parallel_tests {
         let pool = Pool::new(2);
         let transport = Transport { playing: true, recording: false, tempo: 120.0, numerator: 4, denominator: 4, samples: 0, seconds: 0.0, quarters: 0.0, bar_start: 0.0, bar: 0 };
         let sc_bus: HashMap<u64, Vec<Vec<f32>>> = HashMap::new();
-        let ctx = DevCtx { transport: &transport, song: &s, frame0: 0, sr: 48_000.0, n: CHUNK, playing: true, c0: 0.0, sc_bus: &sc_bus };
-        let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx }).collect();
+        let ctx = DevCtx { song: &s, frame0: 0, sr: 48_000.0, n: CHUNK, sc_bus: &sc_bus };
+        let jobs: Vec<DevJob> = s.tracks.iter().map(|t| DevJob { tr: rt.tracks.get_mut(&t.uid).unwrap() as *mut TrackRt, t, ctx: &ctx, place: (transport, 0.0) }).collect();
         // (once to settle the workers, then counted)
         pool.run(&jobs);
         for _ in 0..20 {
@@ -15252,7 +15555,7 @@ mod midi_out_queue_tests {
         // (nobody reads: after the queue fills, the rest are dropped, and nothing waits)
         let mut later = std::collections::VecDeque::with_capacity(LATER_ROOM);
         let (allocs, frees, ()) = crate::alloc_count::count(|| {
-            let mut out = Out { tx: Some(&tx), later: &mut later, now: 0 };
+            let mut out = Out { tx: Some(&tx), later: &mut later, now: 0, track: 1 };
             for _ in 0..20 {
                 send_midi_out(&mut out, (0, 0, 0), &[(0, [0xB0, 7, 100])], &events, &mut ext_on, &mut pedals);
             }
@@ -15558,6 +15861,74 @@ mod playing_alloc_tests {
             }
             assert_eq!(total, (0, 0), "{name}: 60 hand-overs, 2 blocks after each");
         }
+    }
+
+    /// No MIDI effect asks the audio thread for memory the first times it plays thick chords, nor do the live keys held (#1756).
+    #[test]
+    fn midi_effects_have_their_room_before_they_play() {
+        let kinds: Vec<&str> = crate::fx::midi_effects().iter().map(|d| d.id).collect();
+        assert!(kinds.len() > 12 && kinds.contains(&"midi_echo"), "{kinds:?}");
+        for live in [false, true] {
+            for kind in std::iter::once("").chain(kinds.iter().copied()) {
+                let mut s = Song::empty();
+                let t = s.add_track(TrackKind::Midi, 0);
+                let mut devs = vec![];
+                if !kind.is_empty() {
+                    let mut d = s.device(kind).unwrap();
+                    for (id, v) in [("repeats", 8.0), ("octaves", 8.0), ("feedback", 90.0), ("style", 8.0), ("spread", 40.0), ("timing", 80.0), ("trigger", 1.0), ("modwheel", 40.0)] {
+                        if d.info().unwrap().params.iter().any(|p| p.id == id) {
+                            d.set(id, v);
+                        }
+                    }
+                    devs.push(d);
+                }
+                // (nothing to hear: the notes alone are counted, not a synth's voices)
+                s.tracks[t].devices = devs;
+                s.tracks[t].monitor = if live { 0 } else { 1 };
+                let mut c = Clip::midi("thick", [0, 0, 0], 4.0);
+                for k in 0..16 {
+                    for p in 0..(if live { 0 } else { 12u8 }) {
+                        c.notes.push(crate::model::Note { pitch: 40 + p, start: k as f64 * 0.25, len: 0.2, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
+                    }
+                }
+                s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+                s.fix();
+                let uid = s.tracks[t].uid;
+                let mut rt = test_rt("room", &s);
+                rt.render(128);
+                rt.live.reserve(128);
+                let mut total = (0, 0);
+                for block in 0..700u32 {
+                    if live && block % 100 < 80 {
+                        // (100 keys down, two at a time, then up again)
+                        let (k, on) = (block % 40 * 2, block % 100 < 40);
+                        for k in k..k + 2 {
+                            rt.live.push(LiveEv { track: uid, pitch: 20 + k as u8, vel: if on { 90 } else { 0 }, on, id: 1 + block / 100 * 100 + k });
+                        }
+                    }
+                    let (allocs, frees, ()) = crate::alloc_count::count(|| rt.render(128));
+                    total = (total.0 + allocs, total.1 + frees);
+                }
+                assert_eq!(total, (0, 0), "{kind}, live keys: {live}");
+            }
+        }
+        // (fingers of their own each, as an MPE keyboard's or a mapped script's, none of them let go)
+        let mut s = Song::empty();
+        let t = s.add_track(TrackKind::Midi, 0);
+        s.tracks[t].devices.clear();
+        s.tracks[t].monitor = 0;
+        let uid = s.tracks[t].uid;
+        let mut rt = test_rt("room", &s);
+        rt.render(128);
+        rt.live.reserve(128);
+        for block in 0..50u32 {
+            for k in 0..20 {
+                rt.live.push(LiveEv { track: uid, pitch: 40 + k as u8, vel: 90, on: true, id: 1 + block * 20 + k });
+            }
+            let (allocs, frees, ()) = crate::alloc_count::count(|| rt.render(128));
+            assert_eq!((allocs, frees), (0, 0), "block {block}");
+        }
+        assert_eq!(rt.tracks[&uid].live_held.len(), LIVE_HELD);
     }
 
     /// Busy chords through a two-chain MIDI Effect Rack, Strum, CC Control and Latch ask the

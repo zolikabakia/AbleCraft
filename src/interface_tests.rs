@@ -349,6 +349,94 @@ fn added_folders_are_in_samples() {
     }
 }
 
+/// A modulator moves a control that a macro has too, around where the macro puts it, standing in front of
+/// the rack or after it (#1754).
+#[test]
+fn a_modulator_moves_what_a_macro_has() {
+    use crate::model::{Chain, MacroMap};
+    for after in [false, true] {
+        for (knob, moved) in [(64.0, true), (20.0, true), (64.0, false)] {
+            let play = |by_macro: bool| {
+                let mut app = app();
+                let mut gain = app.song.device("stereo_utility").unwrap();
+                let k = gain.info().unwrap().params.iter().position(|p| p.id.contains("gain")).unwrap();
+                let pi = gain.info().unwrap().params[k].clone();
+                // (with no macro the control itself stands where the macro puts it)
+                gain.set(pi.id, pi.from_normalized(if by_macro { 0.9 } else { 0.3 + 0.4 * knob / 127.0 }));
+                let uid = gain.uid;
+                let mut rack = app.song.device("rack").unwrap();
+                rack.chains = vec![Chain { name: "One".into(), devices: vec![gain], ..Default::default() }];
+                rack.set("macro1", knob);
+                if by_macro {
+                    rack.macro_maps = vec![MacroMap { mac: 0, chain: 0, dev: 0, param: k, lo: 0.3, hi: 0.7 }];
+                }
+                let mut lfo = app.song.device("mod_lfo").unwrap();
+                lfo.set("rate", 2.0);
+                lfo.set("depth", 15.0);
+                if moved {
+                    lfo.toggle_mod_target((uid, k as u8));
+                }
+                app.song.tracks[1].devices = if after { vec![rack, lfo] } else { vec![lfo, rack] };
+                app.song.fix();
+                crate::engine::render_track(&app.song, 1, 48_000).unwrap().0
+            };
+            let (want, got) = (play(false), play(true));
+            let level: Vec<f32> = want.chunks(4_800).take(20).map(|c| c.iter().fold(0.0f32, |a, v| a.max(v.abs()))).collect();
+            let (low, high) = level.iter().fold((f32::MAX, 0.0f32), |(a, b), v| (a.min(*v), b.max(*v)));
+            assert!(low > 0.0 && (high > low * 1.2) == moved, "{level:?}");
+            // (from the second block on: the first thing a control does is go where it stands)
+            let off = want.iter().zip(&got).skip(20_000).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(off < 1e-3 * high, "after the rack: {after}, macro at {knob}, mapped: {moved}: {off} of {high}");
+        }
+    }
+}
+
+/// A file in two of the added folders - one inside the other - is in Samples and Drums once, so the Down
+/// arrow goes past it (#1835), and two of a name say where each is (#1839).
+#[test]
+fn samples_are_listed_once_and_told_apart() {
+    let dir = crate::test_dir::TestDir::new("samples-1835");
+    let place = dir.join("zzSounds");
+    for f in ["808/zz Kick.wav", "909/zz Kick.wav", "909/zz Snare.wav", "zz Hat.wav"] {
+        let f = place.join(f);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, b"x").unwrap();
+    }
+    let sep = std::path::MAIN_SEPARATOR;
+    let want = [format!("zzSounds{sep}808{sep}zz Kick"), format!("zzSounds{sep}909{sep}zz Kick"), "zz Hat".into(), "zz Snare".into()];
+    for list in ["Samples", "Drums"] {
+        for first in [0, 1] {
+            let mut app = app();
+            let mut places = vec![place.to_string_lossy().into_owned(), place.join("909").to_string_lossy().into_owned()];
+            places.rotate_left(first);
+            app.prefs.places = places;
+            app.browser_go(list);
+            app.browser_filter = "zz".into();
+            app.main_focus = false;
+            let mut h = Harness::new(900.0, 700.0);
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.browser(ui));
+            h.frame(vec![], &mut |ui: &mut egui::Ui| app.browser(ui));
+            let mut rows: Vec<String> = h.painted.iter().filter(|t| t.contains("zz ")).map(|t| t.trim_end_matches(".wav").to_string()).collect();
+            let shown = rows.clone();
+            rows.sort();
+            let mut sorted = want.to_vec();
+            sorted.sort();
+            assert_eq!(rows, sorted, "{list}");
+            // (from the first to the last, one row a press)
+            app.browser_sel = None;
+            app.browser_sel_key = None;
+            h.click_label(&h.painted.iter().find(|t| t.trim_end_matches(".wav") == shown[0]).unwrap().clone(), &mut |ui: &mut egui::Ui| app.browser(ui));
+            let mut went = vec![app.browser_sel.clone().unwrap_or_default().trim_end_matches(".wav").to_string()];
+            for _ in 1..shown.len() {
+                let key = |pressed| egui::Event::Key { key: Key::ArrowDown, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+                h.frame(vec![key(true), key(false)], &mut |ui: &mut egui::Ui| app.browser(ui));
+                went.push(app.browser_sel.clone().unwrap_or_default().trim_end_matches(".wav").to_string());
+            }
+            assert_eq!(went, shown, "{list}: the arrow key");
+        }
+    }
+}
+
 /// A pad tuned 36 semitones down, as an imported one can be, goes on from there when its Transpose knob
 /// is turned a little: it jumped to 23 down (#1625).
 #[test]
@@ -448,4 +536,60 @@ fn the_auto_pans_display_draws_what_is_heard() {
         let alike = dot(&|a, b| a * b) / (dot(&|a, _| a * a) * dot(&|_, b| b * b)).sqrt();
         assert!(alike > 0.96, "waveform {w}: {alike}");
     }
+}
+
+/// Next and Previous Locator go from what is heard: with Delay Compensation's wait the locator about to
+/// be heard was skipped, and Previous went to one not heard yet (#1822). Pressed again before the jump is
+/// heard, they go on from there.
+#[test]
+fn locators_are_counted_from_what_is_heard() {
+    let mut app = app();
+    app.song.tempo = 120.0;
+    app.song.locators = [4.0, 16.0, 24.0, 32.0].map(|beat| crate::model::Locator { beat, name: "L".into() }).into();
+    app.song.tracks[1].delay_ms = -200.0;
+    app.song.fix();
+    app.finish_edit();
+    app.engine.lock().rebuild_at(48_000.0);
+    app.engine.sync_song(&app.song);
+    // (played up to where beat 15.8 is heard: the transport is at 16.2)
+    let play = |app: &mut App| {
+        app.engine.lock().render(64);
+        app.set_position(12.0);
+        app.play();
+        for _ in 0..(4.2 * 375.0) as usize {
+            app.engine.lock().render(64);
+        }
+        app.engine.lock().publish();
+        app.read_engine(1.0);
+        assert!((app.rv.heard().0 - 15.8).abs() < 0.02 && (app.rv.beat - 16.2).abs() < 0.02, "{} at {}", app.rv.heard().0, app.rv.beat);
+    };
+    let at = |app: &App| app.engine.lock().beat;
+    app.view = View::Arrange;
+    let mut h = Harness::new(1400.0, 700.0);
+    h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    // (its buttons over the track headers)
+    let mut jump = |app: &mut App, which: usize| {
+        let b = h.rect_of(egui::Id::new(("loc_jump", which))).expect("the button").center();
+        h.click(b, false, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    };
+    let (previous, next) = (0, 1);
+    play(&mut app);
+    jump(&mut app, next);
+    assert_eq!(at(&app), 16.0);
+    // (again at once, and a few blocks on, before any of it is heard)
+    jump(&mut app, next);
+    assert_eq!(at(&app), 24.0);
+    for _ in 0..20 {
+        app.engine.lock().render(64);
+    }
+    app.engine.lock().publish();
+    app.read_engine(1.1);
+    jump(&mut app, next);
+    assert_eq!(at(&app), 32.0);
+    app.stop();
+    app.read_engine(1.2);
+    play(&mut app);
+    jump(&mut app, previous);
+    assert_eq!(at(&app), 4.0);
 }

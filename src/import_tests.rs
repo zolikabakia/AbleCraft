@@ -589,9 +589,11 @@ fn a_simpler_keeps_its_crop_loop_and_pitch() {
     // (one with the whole of its sample: nothing cropped, no loop)
     assert_eq!(got(&devs[1], &parts), [0.0, 100.0, 0.0, 0.0, 100.0]);
     assert_eq!(got(&devs[1], &ids[..2]), [-12.0, 15.0]);
-    // several samples: each zone a tuning of the sample's own and the device's
+    // several samples: the device's semitones on its own control, each zone the sample's cents and the
+    // device's (the semitones on both were two octaves for one - #1769)
     assert_eq!(devs[2].kind, "multi_sampler");
-    assert_eq!(devs[2].zones.iter().map(|z| z.tune.round()).collect::<Vec<_>>(), [-1185.0, -1185.0]);
+    assert_eq!(devs[2].get("transpose"), Some(-12.0));
+    assert_eq!(devs[2].zones.iter().map(|z| z.tune.round()).collect::<Vec<_>>(), [15.0, 15.0]);
     // on a drum pad: its tuning, and what a pad can't do is said
     let note = |n: u8| format!(r#"<BranchInfo><ReceivingNote Value="{}"/><SendingNote Value="60"/></BranchInfo>"#, 128 - n);
     let rack = set_rack(
@@ -850,4 +852,113 @@ fn a_drum_racks_macros_are_said() {
     assert!(said.contains(says), "{said}");
     let said = opened(&dir, &set_rack("DrumGroupDevice", &[set_chain("DrumBranch", "Kick", &["<OriginalSimpler/>", &inner, &pedal], &mix, &note(36))])).status;
     assert!(!said.contains("Drum Rack's Macro"), "{said}");
+}
+
+/// The level and pan set in a drum pad's Simpler, and in its sample, are the pad's, on top of its chain's;
+/// its envelope and filter are said when they do something (#1770).
+#[test]
+fn a_drum_pad_is_as_loud_as_its_simpler() {
+    let dir = TestDir::new("als-1770");
+    let wav = tone(&dir, "pad1770.wav", 440.0);
+    let simpler = |vol: &str, part: &str, more: &str| {
+        format!(
+            r#"<OriginalSimpler><Player><MultiSampleMap><SampleParts><MultiSamplePart><RootKey Value="60"/>{part}{}</MultiSamplePart></SampleParts></MultiSampleMap></Player><VolumeAndPan>{}{more}</VolumeAndPan></OriginalSimpler>"#,
+            sample_ref(&wav),
+            value("Volume", vol)
+        )
+    };
+    let note = |n: u8| format!(r#"<BranchInfo><ReceivingNote Value="{}"/><SendingNote Value="60"/></BranchInfo>"#, 128 - n);
+    let env = |attack: &str, sustain: &str| format!("<Envelope>{}{}</Envelope>", value("AttackTime", attack), value("SustainLevel", sustain));
+    let rack = set_rack(
+        "DrumGroupDevice",
+        &[
+            set_chain("DrumBranch", "Kick", &[&simpler("0", "", &env("0.1", "1"))], &mixer("1", "0", true), &note(36)),
+            set_chain("DrumBranch", "Hat", &[&simpler("-18", r#"<Volume Value="0.5011872"/><Panorama Value="0.25"/>"#, &env("0.1", "0.2"))], &mixer("0.5011872", "0.5", true), &note(42)),
+            set_chain("DrumBranch", "Off", &[&simpler("12", "", "")], &mixer("0", "0", true), &note(43)),
+        ],
+    );
+    let app = opened(&dir, &rack);
+    let kit = &app.song.tracks[0].devices[0];
+    let mix = |n: u8| kit.pad_mix[(n - crate::fx::KIT_BASE_NOTE) as usize];
+    assert_eq!((mix(36).vol, mix(36).pan), (0.0, 0.0));
+    assert!((mix(42).vol + 30.0).abs() < 0.05 && (mix(42).pan - 0.75).abs() < 1e-3, "{:?}", mix(42));
+    assert_eq!(mix(43).vol, -70.0, "a chain turned all the way down stays silent");
+    let said = app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    assert!(said.contains("a sampler's volume envelope (on the drum pad Hat)") && !said.contains("drum pad Kick"), "{said}");
+}
+
+/// What a Live Set has that AbleCraft can't take over is said as it opens, once each: follow actions, launch
+/// velocity and grooves (#1771), crossfader sides (#1772), a Drum Rack's returns (#1773), Drum Sampler's
+/// settings (#1774), automation of other controls and its curves (#1775). One without them says nothing.
+#[test]
+fn what_a_live_set_loses_is_said() {
+    let event = |t: f64, v: f64, more: &str| format!(r#"<FloatEvent Time="{t}" Value="{v}"{more}/>"#);
+    let lane = |id: u32, events: &str| format!(r#"<AutomationEnvelope><EnvelopeTarget><PointeeId Value="{id}"/></EnvelopeTarget><Automation><Events>{events}</Events></Automation></AutomationEnvelope>"#);
+    let set = |full: bool| {
+        let pick = |a: &str, b: &str| if full { a.to_string() } else { b.to_string() };
+        let clip = |follow: &str, velocity: &str, groove: &str| format!(r#"<MidiClip Time="0"><CurrentEnd Value="4"/><Loop><LoopStart Value="0"/><LoopEnd Value="4"/></Loop><FollowAction>{follow}</FollowAction><VelocityAmount Value="{velocity}"/><GrooveSettings><GrooveId Value="{groove}"/></GrooveSettings></MidiClip>"#);
+        // (switched on; switched off; an older file's, which has no switch, doing something and doing nothing)
+        let on = r#"<FollowActionA Value="4"/><FollowChanceA Value="100"/><FollowActionEnabled Value="true"/>"#;
+        let off = r#"<FollowActionA Value="4"/><FollowChanceA Value="100"/><FollowActionEnabled Value="false"/>"#;
+        let old = r#"<FollowActionA Value="4"/><FollowChanceA Value="1"/>"#;
+        let none = r#"<FollowActionA Value="0"/><FollowChanceA Value="1"/>"#;
+        let clips: String = [
+            clip(&pick(on, off), &pick("0.5", "0"), &pick("3", "-1")),
+            clip(&pick(old, none), "0", "-1"),
+            clip(off, "0", "-1"),
+        ]
+        .iter()
+        .map(|c| format!("<ClipSlot><ClipSlot><Value>{c}</Value></ClipSlot></ClipSlot>"))
+        .collect();
+        // (the volume's lane is read, the activator's isn't; one that only says the setting isn't counted)
+        let lanes = format!(
+            "{}{}{}",
+            lane(11, &format!("{}{}", event(0.0, 1.0, &pick(r#" CurveControl1X="0.3" CurveControl1Y="0.9""#, "")), event(8.0, 0.1, ""))),
+            pick(&lane(12, &format!("{}{}", event(0.0, 1.0, ""), event(8.0, 0.0, ""))), ""),
+            lane(13, &event(-63072000.0, 1.0, "")),
+        );
+        let (side, returns, cell) = (pick("0", "1"), pick("<ReturnBranches><ReturnBranch/></ReturnBranches>", "<ReturnBranches/>"), pick("DrumCell", "OriginalSimpler"));
+        format!(
+            r#"<Ableton><LiveSet><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="A"/></Name><AutomationEnvelopes><Envelopes>{lanes}</Envelopes></AutomationEnvelopes>
+            <DeviceChain><Mixer><Volume><Manual Value="1"/><AutomationTarget Id="11"/></Volume><CrossFadeState Value="{side}"/></Mixer><MainSequencer><ClipSlotList>{clips}</ClipSlotList></MainSequencer>
+            <DeviceChain><Devices><DrumGroupDevice><Branches><DrumBranch><Name><EffectiveName Value="Tom"/></Name><DeviceChain><MidiToAudioDeviceChain><Devices><{cell}/></Devices></MidiToAudioDeviceChain></DeviceChain><BranchInfo><ReceivingNote Value="90"/></BranchInfo></DrumBranch></Branches>{returns}</DrumGroupDevice></Devices></DeviceChain></DeviceChain></MidiTrack></Tracks>
+            <MainTrack><AutomationEnvelopes><Envelopes>{}</Envelopes></AutomationEnvelopes><DeviceChain><Mixer><TimeSignature><Manual Value="201"/><AutomationTarget Id="21"/></TimeSignature></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"#,
+            lane(21, r#"<EnumEvent Time="0" Value="201"/><EnumEvent Time="8" Value="200"/>"#)
+        )
+    };
+    let read = |full: bool| crate::als::parse_als_with(&set(full), std::path::Path::new("."), &[], false).unwrap();
+    let (song, notes) = read(true);
+    assert_eq!(song.tracks[0].slots.iter().flatten().count(), 3);
+    assert_eq!(song.tracks[0].auto.len(), 1);
+    let said = notes.left_out();
+    for what in [
+        "the follow actions of 2 clips",
+        "the launch velocity amount of 1 clip",
+        "the groove of 1 clip",
+        "the crossfader side of 1 track",
+        "1 return chain inside a Drum Rack",
+        "of Drum Sampler on 1 drum pad",
+        "the automation of 1 control AbleCraft hasn't",
+        "the curves of 1 automation lane",
+    ] {
+        assert!(said.contains(what), "{what}: {said}");
+    }
+    assert_eq!(read(false).1.left_out(), "");
+}
+
+/// A sample that isn't there is counted once, however many clips play it, in a Set and in a preset (#1784).
+#[test]
+fn a_missing_sample_is_counted_once() {
+    let dir = TestDir::new("als-1784");
+    let clip = |file: &str| format!(r#"<AudioClip Time="0"><Loop><LoopEnd Value="4"/></Loop>{}</AudioClip>"#, sample_ref(&format!("{}/{file}", dir.to_string_lossy().replace('\\', "/"))));
+    let clips: String = (0..40).map(|k| format!("<ClipSlot><ClipSlot><Value>{}</Value></ClipSlot></ClipSlot>", clip(if k == 20 { "b.wav" } else { "loop.wav" }))).collect();
+    let set = format!(r#"<Ableton><LiveSet><Tracks><AudioTrack Id="1"><DeviceChain><MainSequencer><ClipSlotList>{clips}</ClipSlotList></MainSequencer></DeviceChain></AudioTrack></Tracks></LiveSet></Ableton>"#);
+    let (song, notes) = crate::als::parse_als(&set, &dir, &[]).unwrap();
+    assert_eq!(song.tracks[0].slots.iter().flatten().count(), 40);
+    assert!(notes.left_out().contains("2 sample(s) not found (first: loop.wav"), "{}", notes.left_out());
+    let chain = |name: &str| set_chain("InstrumentBranch", name, &["<Tunerish/>", &format!("<OriginalSimpler><Player><MultiSampleMap><SampleParts><MultiSamplePart>{}</MultiSamplePart></SampleParts></MultiSampleMap></Player></OriginalSimpler>", sample_ref("C:/no/where1784.wav"))], "", "");
+    let preset = format!("<Ableton>{}</Ableton>", set_rack("InstrumentGroupDevice", &[chain("a"), chain("b")]));
+    let (d, notes) = crate::als::parse_preset_device(&preset, &dir, &[], true, &mut Song::empty()).unwrap();
+    assert!(d.is_some_and(|d| d.chains.len() == 2));
+    assert_eq!((notes.missing_samples.len(), notes.skipped_devices.iter().filter(|s| s.contains("Tunerish")).count()), (1, 1), "{:?} {:?}", notes.missing_samples, notes.skipped_devices);
 }

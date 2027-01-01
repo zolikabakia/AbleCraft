@@ -991,7 +991,8 @@ fn stop_ends_a_slot_take_and_the_song() {
         let rt = app.engine.lock();
         assert!(!rt.playing && rt.slot_rec.is_empty() && rt.tracks[&uid].playing.is_none(), "{what}: the song plays on");
     }
-    let on: [(&str, fn(&mut App, usize, u64), bool); 4] = [
+    type End = fn(&mut App, usize, u64);
+    let on: [(&str, End, bool); 4] = [
         ("its button again", |a, t, _| a.audio_record_into_slot(t, 0), true),
         ("disarmed", |a, t, _| a.song.tracks[t].arm = false, true),
         ("the track's Stop", |a, _, u| a.stop_track_or_group(u), false),
@@ -1018,7 +1019,8 @@ fn stop_ends_a_slot_take_and_the_song() {
 #[test]
 fn a_copied_take_without_a_file_is_not_lost() {
     let fail = |ends: &[&str]| crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = ends.iter().map(|s| s.to_string()).collect());
-    let copies: [(&str, bool, fn(&mut App, usize)); 5] = [
+    type Copy = fn(&mut App, usize);
+    let copies: [(&str, bool, Copy); 5] = [
         ("a slot's clip", true, |a, t| {
             a.view = View::Session;
             a.sel.set_clip(Some(ClipSel::Slot(t, 0)));

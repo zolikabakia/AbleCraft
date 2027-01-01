@@ -227,6 +227,45 @@ fn fitting_to_the_scale_doubles_no_note() {
     }
 }
 
+/// A note that sounds takes the place of a switched-off one it lands on - Fit to Scale by the button and
+/// as a command, and Add Interval - and isn't taken away for it; a switched-off one never takes that of
+/// one that sounds (#1836).
+#[test]
+fn a_switched_off_note_makes_way() {
+    let off = |pitch: u8, start: f64| Note { off: true, vel: 50, ..note(pitch, start, 1.0) };
+    for what in ["the button", "the command", "Add Interval"] {
+        let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+        // (C and C sharp: the C switched off at 0, the C sharp at 1, both at 2)
+        c.notes = if what == "Add Interval" {
+            vec![off(72, 0.0), note(60, 0.0, 1.0), note(72, 1.0, 1.0), off(60, 1.0), off(72, 2.0), off(60, 2.0), note(60, 3.0, 1.0)]
+        } else {
+            vec![off(60, 0.0), note(61, 0.0, 1.0), note(60, 1.0, 1.0), off(61, 1.0), off(60, 2.0), off(61, 2.0), note(61, 3.0, 1.0)]
+        };
+        let (mut app, mut h) = editor(c);
+        (app.song.key, app.song.scale) = (0, 0);
+        app.sel.set_notes(vec![1, 3, 5, 6]);
+        match what {
+            "the button" => h.click_id(Id::new("cp_fit"), false, &mut |ui: &mut egui::Ui| {
+                app.detail_view(ui);
+                app.run_later();
+            }),
+            "the command" => app.snap_notes_to_scale(),
+            _ => {
+                let clip = app.clip_mut(ClipSel::Slot(0, 0)).unwrap();
+                crate::clippanel::add_interval(&mut clip.notes, &[1, 3, 5, 6], 12);
+            }
+        }
+        let high = if what == "Add Interval" { 72 } else { 60 };
+        let mut got: Vec<(f64, bool)> = slot(&app).notes.iter().filter(|n| n.pitch == high).map(|n| (n.start, n.off)).collect();
+        got.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(got, [(0.0, false), (1.0, false), (2.0, true), (3.0, false)], "{what}: {:?}", slot(&app).notes);
+        if what != "Add Interval" {
+            let picked: Vec<(u8, f64)> = app.sel.notes().iter().map(|&i| (slot(&app).notes[i].pitch, slot(&app).notes[i].start)).collect();
+            assert_eq!(picked, [(60, 0.0), (60, 3.0)], "{what}: the picked notes that are left");
+        }
+    }
+}
+
 /// The End field pulled down on a clip shorter than it would let one be leaves it as it is: half a beat
 /// became a whole one (#1638).
 #[test]

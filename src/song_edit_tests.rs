@@ -574,6 +574,92 @@ fn pan_kept(dir: &crate::test_dir::TestDir, at: f32) {
     assert!(a.song.tracks[2].arrangement[0].clip.envelopes.is_empty());
 }
 
+/// Frozen or bounced in place, a track's Pan, its Send and their automation still work where no clip had an
+/// envelope for them, and the clip that had one keeps it, at the same place and with no seam heard (#1814).
+#[test]
+fn a_frozen_tracks_pan_still_works() {
+    let dir = crate::test_dir::TestDir::new("pan-1814");
+    for keep in [true, false] {
+        for (from, drawn) in [(4.0, false), (4.0, true), (0.0, false), (8.0, false)] {
+            let mut app = app();
+            app.path = Some(dir.join("Set.ablecraft"));
+            // (three clips of a tone, the one at `from` hard left)
+            let tone = |envelopes| {
+                let mut c = clip("tone", 4.0, true);
+                c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![(0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()])));
+                c.looping = false;
+                c.envelopes = envelopes;
+                c
+            };
+            let t = &mut app.song.tracks[1];
+            t.arrangement = [0.0, 4.0, 8.0].map(|b| ArrClip::new(b, 4.0, tone(if b == from { vec![lane(AutoTarget::Pan, &[(0.0, 0.0), (4.0, 0.0)]), lane(AutoTarget::Send(0), &[(0.0, 0.2), (4.0, 0.8)])] } else { vec![] }))).to_vec();
+            // (the returns are heard dry)
+            app.song.returns.iter_mut().for_each(|r| r.devices.clear());
+            app.view = View::Arrange;
+            app.changed();
+            app.finish_edit();
+            let before = [sides(&app, 0.5, 3.5), sides(&app, 4.5, 7.5), sides(&app, 8.5, 11.5)];
+            app.freeze_track(1, keep);
+            let what = format!("frozen {keep}, the envelope at {from}, drawn {drawn}: {}", app.status);
+            let t = &app.song.tracks[1];
+            assert_eq!(t.frozen.is_some(), keep, "{what}");
+            let has: Vec<(f64, usize)> = t.arrangement.iter().map(|a| (a.start, a.clip.envelopes.len())).collect();
+            assert!(has.iter().all(|(b, n)| (*b == from) == (*n == 2) && (*b == from || *n == 0)), "{what}: {has:?}");
+            let same = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() < 0.03;
+            for (k, was) in before.iter().enumerate() {
+                let now = sides(&app, k as f64 * 4.0 + 0.5, k as f64 * 4.0 + 3.5);
+                assert!(same(now, *was), "{what}: part {k}: {now:?}, not {was:?}");
+            }
+            // now the knob, or its automation, goes hard right
+            let t = &mut app.song.tracks[1];
+            if drawn {
+                t.set_auto_lane(lane(AutoTarget::Pan, &[(0.0, 1.0), (16.0, 1.0)]));
+            } else {
+                t.pan = 1.0;
+            }
+            app.changed();
+            app.finish_edit();
+            for b in [0.0, 4.0, 8.0] {
+                let [l, r] = sides(&app, b + 0.5, b + 3.5);
+                assert!(if b == from { l > 0.1 && r < 1e-3 } else { r > 0.1 && l < 1e-3 }, "{what}: at {b}: {l} {r}");
+            }
+        }
+    }
+    // (no clip with an envelope: one clip, as before; and where there is one the sound runs on through the
+    // cuts as through one clip)
+    let render = |envelope: bool| {
+        let mut app = app();
+        app.path = Some(dir.join("Set.ablecraft"));
+        let mut c = clip("tone", 12.0, true);
+        c.audio.as_mut().unwrap().data = Some(Arc::new(AudioData::new(48_000.0, vec![(0..288_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()])));
+        c.looping = false;
+        let (a, rest) = ArrClip::new(0.0, 12.0, c).split(3.3);
+        let (mut b, c) = rest.split(7.7);
+        if envelope {
+            b.clip.envelopes = vec![lane(AutoTarget::Pan, &[(0.0, 0.5), (12.0, 0.5)])];
+        }
+        app.song.tracks[1].arrangement = vec![a, b, c];
+        app.view = View::Arrange;
+        app.changed();
+        app.finish_edit();
+        app.freeze_track(1, true);
+        assert_eq!(app.song.tracks[1].arrangement.len(), if envelope { 3 } else { 1 }, "{}", app.status);
+        let mut rt = crate::engine::Rt::new_offline(&app.song, 48_000.0);
+        rt.back_to_arrangement();
+        rt.sync(&app.song);
+        rt.playing = true;
+        let mut out = vec![];
+        for _ in 0..4_400 {
+            rt.render(64);
+            out.extend_from_slice(&rt.out[..128]);
+        }
+        out
+    };
+    let (one, cut) = (render(false), render(true));
+    let off = one.iter().zip(&cut).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(off < 2e-3, "{off}");
+}
+
 /// Slices of a Repitch clip are tuned as the clip is heard: by the tempo it plays at - a marker's
 /// stretch of it on its own pads -, not its Transpose, which Repitch has no use for (#1609).
 #[test]

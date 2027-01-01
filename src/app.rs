@@ -772,6 +772,8 @@ pub struct App {
     /// Recordings no folder would take yet, by the file each clip names: kept until they are
     /// written (`write_unsaved_takes`), tried again from `next_take_try` on.
     pub(crate) unsaved_takes: Vec<(PathBuf, Arc<crate::model::AudioData>)>,
+    /// Where Next / Previous Locator last sent the playing song, and the session clock then.
+    jumped: Option<(f64, f64)>,
     next_take_try: f64,
     /// What to say with "Recorded ..." of a take whose file isn't where it belongs.
     take_note: Option<String>,
@@ -1186,6 +1188,7 @@ impl App {
             allow_close: false,
             last_autosave: 0.0,
             unsaved_takes: vec![],
+            jumped: None,
             next_take_try: 0.0,
             take_note: None,
             autosave_rev: 0,
@@ -5050,7 +5053,7 @@ impl App {
         self.arr_sel = None;
         self.sel_scene = None;
         self.sel_locator = None;
-        self.stopped_at = None;
+        (self.stopped_at, self.jumped) = (None, None);
         self.sel.set_device(None);
         self.head_sel_at = None;
         self.sel.set_editor(None);
@@ -6206,7 +6209,14 @@ impl App {
     /// Previous / Next Locator: the nearest locator before or after the play position; with
     /// none there, the song start (previous) or the song end (next), as in the original.
     pub fn jump_locator(&mut self, dir: i32) {
-        let cur = if self.rv.playing { self.rv.beat } else { self.start_marker };
+        // (from what is heard, as they are set: with Delay Compensation's wait the one about to be heard
+        // was skipped - #1822. Until a jump just made is heard, from where it went)
+        let (beat, clock) = self.rv.heard();
+        let cur = match self.jumped {
+            _ if !self.rv.playing => self.start_marker,
+            Some((to, at)) if clock < at && self.rv.clock >= at - 1e-6 => to,
+            _ => beat,
+        };
         let mut beats: Vec<f64> = self.song.locators.iter().map(|l| l.beat).collect();
         beats.sort_by(|a, b| a.total_cmp(b));
         let target = if dir > 0 {
@@ -6219,7 +6229,9 @@ impl App {
         };
         if let Some(b) = target {
             if self.rv.playing {
-                self.engine.lock().locate(b);
+                let mut rt = self.engine.lock();
+                rt.locate(b);
+                self.jumped = Some((b, rt.clock));
             } else {
                 self.set_position(b);
             }
@@ -6261,6 +6273,7 @@ impl App {
         let panner_ids = t.panner_ids();
         let panners: Vec<Device> = t.devices.iter().filter(|d| panner_ids.contains(&d.uid)).cloned().collect();
         let kept = |target| matches!(target, AutoTarget::Device { dev, .. } if panner_ids.contains(&dev));
+        let goes_on = |target| kept(target) || matches!(target, AutoTarget::Pan | AutoTarget::Send(_));
         // writes one render and reads it back as an audio clip shaped like `like`
         let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
             let path = dir.join(file).to_string_lossy().to_string();
@@ -6270,7 +6283,7 @@ impl App {
             let audio = AudioRef { path, data: Some(audio) };
             // (the sends and the pan its clips' envelopes moved go on moving: neither is in the
             // render - #1049, #1608)
-            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, |t| kept(t) || matches!(t, AutoTarget::Pan | AutoTarget::Send(_)));
+            let sends = |over: &[ArrClip]| t.heard_envelopes(over, 0.0, beats, goes_on);
             let mut c = match like {
                 // a session clip keeps its name, colour and launch settings; it plays the audio
                 Some(l) => {
@@ -6293,7 +6306,7 @@ impl App {
         if !t.arrangement.is_empty() {
             let r = crate::engine::render_track(&self.song, ti, sr).and_then(|(data, beats)| to_clip(&data, beats, format!("{} {word} {} {stamp}.wav", safe.trim(), t.uid), None).map(|c| (c, beats)));
             match r {
-                Ok((clip, beats)) => arr.push(ArrClip::new(0.0, beats, clip)),
+                Ok((clip, beats)) => arr = with_envelopes_of(ArrClip::new(0.0, beats, clip), &t, goes_on),
                 Err(e) => {
                     self.renders_made.extend(written.take());
                     self.notify(&e);
@@ -8612,6 +8625,9 @@ impl App {
             self.probes.clear();
         }
         self.rv.playing = g.playing;
+        if !g.playing {
+            self.jumped = None;
+        }
         self.rv.beat = g.beat;
         self.rv.clock = g.clock;
         self.rv.heard_at = g.heard;
@@ -9281,6 +9297,24 @@ fn rendered_clip(like: &Clip, audio: AudioRef, beats: f64, loop_start: f64) -> C
     c.groove = None;
     c.audio = Some(audio);
     c
+}
+
+/// The render `whole` of track `t`'s Arrangement, its envelopes only where a clip had them: cut there, each
+/// piece with those of the clip it stands for. In one clip they went on through all of it, and the track's
+/// pan, its sends and their automation did nothing more anywhere on it (#1814).
+fn with_envelopes_of(whole: ArrClip, t: &Track, goes_on: impl Fn(AutoTarget) -> bool) -> Vec<ArrClip> {
+    let has = |a: &ArrClip, target: AutoTarget| a.clip.envelopes.iter().any(|l| l.target == target && !l.points.is_empty());
+    let moved: Vec<&ArrClip> = t.arrangement.iter().filter(|a| a.clip.active && a.clip.envelopes.iter().any(|l| goes_on(l.target) && !l.points.is_empty())).collect();
+    let mut out = vec![whole];
+    for a in &moved {
+        crate::model::split_clips_at(&mut out, a.start);
+        crate::model::split_clips_at(&mut out, a.start + a.len);
+    }
+    for piece in &mut out {
+        let middle = piece.start + piece.len / 2.0;
+        piece.clip.envelopes.retain(|l| moved.iter().any(|a| a.start <= middle && middle < a.start + a.len && has(a, l.target)));
+    }
+    out
 }
 
 /// The loop start of a session clip's render (`session_loop`), 0 for one that doesn't loop.

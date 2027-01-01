@@ -6,7 +6,8 @@
 //! saved Set finds its zones' sounds like any other sample's.
 //!
 //! What a SoundFont has that a zone has no place for is left out: its filter, its LFOs and its
-//! modulation envelope (and craft-sf2 already leaves out modulators). Each zone's volume
+//! modulation envelope (and craft-sf2 already leaves out modulators). Keys that all play one pitch and
+//! zones that cut each other off are left out too, and said (`left_by_the_reader`). Each zone's volume
 //! envelope folds into the device's one Attack and Release (the longest of them).
 
 use crate::model::{AudioRef, Device, Song, Zone};
@@ -71,6 +72,42 @@ fn load_into(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path) -> Result<(
     load_up_to(song, path, bytes, dir, craft_sf2::MAX_POOL_FRAMES)
 }
 
+/// What the zones of a font say that craft-sf2 passes over and a Multi Sampler hasn't, in words: a pitch that
+/// follows the keys otherwise than by semitones (scaleTuning), and zones that cut each other off
+/// (exclusiveClass) (#1781). Found in the font's generator lists, of four bytes each: which, and how much.
+fn left_by_the_reader(bytes: &[u8]) -> Vec<&'static str> {
+    let word = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+    let size = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let (mut scaled, mut exclusive) = (false, false);
+    // (the lists stand in `LIST pdta`, among the font's three lists)
+    let mut at = 12;
+    while let (Some(id), Some(len)) = (bytes.get(at..at + 4), size(at + 4)) {
+        let end = (at + 8).saturating_add(len).min(bytes.len());
+        if id == b"LIST" && bytes.get(at + 8..at + 12) == Some(b"pdta") {
+            let mut k = at + 12;
+            while let (Some(id), Some(len)) = (bytes.get(k..k + 4), size(k + 4)) {
+                let to = (k + 8).saturating_add(len).min(end);
+                if matches!(id, b"igen" | b"pgen") {
+                    for g in bytes[(k + 8).min(to)..to].as_chunks::<4>().0 {
+                        scaled |= word(&g[..2]) == 56 && word(&g[2..]) != if id == b"igen" { 100 } else { 0 };
+                        exclusive |= word(&g[..2]) == 57 && word(&g[2..]) != 0;
+                    }
+                }
+                k = (k + 8).saturating_add(len).saturating_add(len % 2);
+            }
+        }
+        at = (at + 8).saturating_add(len).saturating_add(len % 2);
+    }
+    let mut out = vec![];
+    if scaled {
+        out.push("some of its zones don't follow the keys by semitones, as AbleCraft's do");
+    }
+    if exclusive {
+        out.push("some of its zones cut each other off (an open and a closed hi-hat), which AbleCraft's don't");
+    }
+    out
+}
+
 /// `load_into`, `most` the frames of samples the reader takes: it says nothing of a font with more.
 fn load_up_to(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path, most: usize) -> Result<(Device, Vec<String>), String> {
     let font = craft_sf2::read(bytes).map_err(|e| format!("{}: not a SoundFont ({e})", path.display()))?;
@@ -86,6 +123,7 @@ fn load_up_to(song: &mut Song, path: &Path, bytes: &[u8], dir: &Path, most: usiz
     if font.presets.len() > 1 {
         notes.push(format!("{} has {} presets; its first, {}, was loaded", path.display(), font.presets.len(), dev.preset));
     }
+    notes.extend(left_by_the_reader(bytes).into_iter().map(|what| format!("{}: {what}", path.display())));
     // each stretch of the pool once, as a 32-bit float WAV at its recorded rate
     let mut written: HashMap<(usize, usize, u32), String> = HashMap::new();
     let mut envelopes = vec![];
@@ -218,6 +256,29 @@ mod tests {
         assert!(load_into(&mut Song::empty(), Path::new("Big.sf2"), &bytes, &dir).unwrap().1.is_empty());
         let text = crate::test_dir::repo_text("src/sf2.rs").expect("this file");
         assert!(text.contains(concat!("load_up_to(song, path, bytes, dir, craft_sf2::", "MAX_POOL_FRAMES)")));
+    }
+
+    /// Zones that keep one pitch over the keys, and zones that cut each other off, are said (#1781); the usual
+    /// values of both aren't.
+    #[test]
+    fn what_the_reader_passes_over_is_said() {
+        use craft_sf2::fixture::{Sample, range};
+        let said = |gens: Vec<(u16, i16)>| {
+            let gens = gens.into_iter().chain([(43, range(0, 127))]).collect();
+            let bytes = craft_sf2::fixture::build(&[Sample { data: vec![8_000; 400], rate: 44_100, pitch: 60, gens }], &[], 1);
+            let dir = crate::test_dir::TestDir::new("sf2-1781");
+            let notes = load_into(&mut Song::empty(), Path::new("Drums.sf2"), &bytes, &dir).unwrap().1;
+            (notes.iter().any(|n| n.contains("don't follow the keys")), notes.iter().any(|n| n.contains("cut each other off")), notes.len())
+        };
+        assert_eq!(said(vec![]), (false, false, 0));
+        assert_eq!(said(vec![(56, 100), (57, 0)]), (false, false, 0));
+        assert_eq!(said(vec![(56, 0)]), (true, false, 1));
+        assert_eq!(said(vec![(57, 3)]), (false, true, 1));
+        // (a file cut anywhere is no trouble)
+        let bytes = craft_sf2::fixture::build(&[Sample { data: vec![8_000; 40], rate: 44_100, pitch: 60, gens: vec![(56, 0)] }], &[], 1);
+        for n in 0..bytes.len() {
+            left_by_the_reader(&bytes[..n]);
+        }
     }
 
     /// Two fonts of one name get folders of their own; the same font, the same folder (#41).

@@ -1476,8 +1476,9 @@ fn note_place(n: &Note) -> (u8, i64) {
 }
 
 /// Moves the notes `tgt` (indexes into `notes`) onto the scale. One that lands on a note already at
-/// its start and pitch goes: two at once look like one and need deleting twice (#1634). Returns how
-/// many moved, and which went (their indexes before).
+/// its start and pitch goes: two at once look like one and need deleting twice (#1634); of a
+/// switched-off note and one that sounds, the switched-off one. Returns how many moved, and which went
+/// (their indexes before).
 pub(crate) fn fit_to_scale(notes: &mut Vec<Note>, tgt: &[usize], scale: &crate::model::KeyScale) -> (usize, std::collections::BTreeSet<usize>) {
     let mut moved: std::collections::BTreeSet<usize> = Default::default();
     for &k in tgt {
@@ -1489,8 +1490,25 @@ pub(crate) fn fit_to_scale(notes: &mut Vec<Note>, tgt: &[usize], scale: &crate::
             }
         }
     }
-    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().enumerate().filter(|(k, _)| !moved.contains(k)).map(|(_, n)| note_place(n)).collect();
-    let gone: std::collections::BTreeSet<usize> = moved.iter().copied().filter(|&k| !there.insert(note_place(&notes[k]))).collect();
+    // (a switched-off note gives way to one that sounds: it is silent, and took that one's place - #1836)
+    let mut there: std::collections::HashMap<(u8, i64), usize> = notes.iter().enumerate().filter(|(k, _)| !moved.contains(k)).map(|(k, n)| (note_place(n), k)).collect();
+    for (k, n) in notes.iter().enumerate().filter(|(k, n)| !moved.contains(k) && !n.off) {
+        there.insert(note_place(n), k);
+    }
+    let mut gone: std::collections::BTreeSet<usize> = Default::default();
+    for &k in &moved {
+        match there.entry(note_place(&notes[k])) {
+            std::collections::hash_map::Entry::Occupied(mut e) if notes[*e.get()].off && !notes[k].off => {
+                gone.insert(e.insert(k));
+            }
+            std::collections::hash_map::Entry::Occupied(_) => {
+                gone.insert(k);
+            }
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(k);
+            }
+        }
+    }
     let mut k = 0;
     notes.retain(|_| {
         k += 1;
@@ -1502,11 +1520,13 @@ pub(crate) fn fit_to_scale(notes: &mut Vec<Note>, tgt: &[usize], scale: &crate::
 /// Add Interval: a copy of each of the notes `tgt` (indexes into `notes`), `iv` semitones
 /// above or below. A copy that would leave the note range, or land on a note already at that
 /// start and pitch, is left out: clamped, it doubled a note - two at once, the stacked one hard
-/// to see or pick (#759). Returns how many were added: up to the note limit every tool keeps to,
+/// to see or pick (#759). A switched-off note there gives way to a copy that sounds (#1836), which takes
+/// its place. Returns how many were added: up to the note limit every tool keeps to,
 /// each looked up once - comparing each with every note froze the window on a clip of 100,000
 /// (#1299).
-fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
-    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().map(note_place).collect();
+pub(crate) fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
+    let mut there: std::collections::HashSet<(u8, i64)> = notes.iter().filter(|n| !n.off).map(note_place).collect();
+    let mut silent: std::collections::HashMap<(u8, i64), usize> = notes.iter().enumerate().filter(|(_, n)| n.off).map(|(k, n)| (note_place(n), k)).collect();
     let room = crate::transform::MAX_GEN_NOTES.saturating_sub(notes.len());
     let extra: Vec<Note> = tgt
         .iter()
@@ -1515,11 +1535,16 @@ fn add_interval(notes: &mut Vec<Note>, tgt: &[usize], iv: i32) -> usize {
             let p = n.pitch as i32 + iv;
             (0..=127).contains(&p).then_some(Note { pitch: p.clamp(0, 127) as u8, ..*n })
         })
-        .filter(|n| there.insert(note_place(n)))
+        .filter(|n| !(n.off && silent.contains_key(&note_place(n))) && there.insert(note_place(n)))
         .take(room)
         .collect();
     let added = extra.len();
-    notes.extend(extra);
+    for n in extra {
+        match silent.remove(&note_place(&n)) {
+            Some(k) => notes[k] = n,
+            None => notes.push(n),
+        }
+    }
     added
 }
 

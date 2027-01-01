@@ -388,7 +388,7 @@ fn disclosure(p: &egui::Painter, c: egui::Pos2, open: bool, col: Color32) {
 // a folder's samples, kits and presets, scanned once per folder (the list is rebuilt every
 // frame), and sample files' sizes; both forgotten when a section is opened from the sidebar
 thread_local! {
-    static FOLDER_CACHE: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Vec<crate::library::LibItem>>> = Default::default();
+    static FOLDER_CACHE: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, (Vec<crate::library::LibItem>, bool)>> = Default::default();
     static SIZES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, u64>> = Default::default();
     static DATES: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Option<std::time::SystemTime>>> = Default::default();
     static WAVS: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Vec<std::path::PathBuf>>> = Default::default();
@@ -407,7 +407,16 @@ fn file_date(p: &std::path::Path) -> Option<std::time::SystemTime> {
 }
 
 fn folder_items(dir: &std::path::Path) -> Vec<crate::library::LibItem> {
-    FOLDER_CACHE.with(|c| c.borrow_mut().entry(dir.to_path_buf()).or_insert_with(|| crate::library::scan_dir(dir)).clone())
+    FOLDER_CACHE.with(|c| c.borrow_mut().entry(dir.to_path_buf()).or_insert_with(|| crate::library::scan_up_to(dir, crate::library::SCAN_MOST)).0.clone())
+}
+
+/// What the browser says under a list with more files than it shows (#1778).
+const LISTED_IN_PART: &str = "This folder is too big to list whole: only its first 4,000 files are shown. Add the folders inside it with File > Add Folder to Browser to see the others.";
+
+/// Whether `folder_items` left files of `dir` out.
+fn listed_in_part(dir: &std::path::Path) -> bool {
+    folder_items(dir);
+    FOLDER_CACHE.with(|c| c.borrow().get(dir).is_some_and(|f| f.1))
 }
 
 /// The open-folder keys for a list row's folder path in section `cat`: one for every level
@@ -618,12 +627,49 @@ impl App {
     }
 
     /// The Core Library plus every folder the person added to Places.
+    /// (Each file once: one in two of the folders, or in one inside another, came twice, and the
+    /// arrow keys stuck on it - #1835.)
     fn all_lib_items(&self) -> Vec<crate::library::LibItem> {
         let mut v: Vec<crate::library::LibItem> = crate::library::core_index().to_vec();
         for f in &self.prefs.places {
             v.extend(folder_items(std::path::Path::new(f)));
         }
+        let mut seen: HashSet<std::path::PathBuf> = HashSet::new();
+        v.retain(|it| seen.insert(it.path.clone()));
         v
+    }
+
+    /// For tests: how many rows `loc` lists, and what is said under them.
+    #[cfg(test)]
+    pub(crate) fn listed(&self, loc: &str) -> (usize, Option<&'static str>) {
+        let (rows, note) = self.rows_for(loc);
+        (rows.len(), note)
+    }
+
+    /// Whether one of the folders the person added is too big to be listed whole.
+    fn places_listed_in_part(&self) -> bool {
+        self.prefs.places.iter().any(|f| listed_in_part(std::path::Path::new(f)))
+    }
+
+    /// What to call each of `items` in a list of them all: its name, or, where another has the same one,
+    /// its path in the added folder it is in (with that folder's name) - two rows named Kick said nothing
+    /// of which is which (#1839).
+    fn told_apart(&self, items: &[&crate::library::LibItem]) -> Vec<String> {
+        let mut named: HashMap<String, usize> = HashMap::new();
+        for it in items {
+            *named.entry(it.name.to_lowercase()).or_default() += 1;
+        }
+        let places: Vec<&std::path::Path> = self.prefs.places.iter().map(std::path::Path::new).collect();
+        let shown = |it: &crate::library::LibItem| {
+            if named[&it.name.to_lowercase()] < 2 {
+                return it.name.clone();
+            }
+            // (the outermost of the folders it is in)
+            let place = places.iter().filter(|p| it.path.starts_with(p)).min_by_key(|p| p.components().count());
+            let Some(at) = place.and_then(|p| it.path.strip_prefix(p.parent().unwrap_or(p)).ok()) else { return it.name.clone() };
+            at.with_file_name(&it.name).to_string_lossy().into_owned()
+        };
+        items.iter().map(|it| shown(it)).collect()
     }
 
     /// Instrument devices, each with its presets inside (shown when the device is opened).
@@ -831,9 +877,11 @@ impl App {
                 for (i, p) in DRUM_PRESETS.iter().enumerate() {
                     rows.push(row(None, p.0, BrowserItem::Drum(i), &[("Drums", "Drum Kit"), ("Drums", &synth_fine), own]));
                 }
-                for it in self.all_lib_items().into_iter().filter(|i| !i.is_kit && (crate::library::guess_category(&i.name.to_lowercase()).is_some() || i.is_loop)) {
+                let all = self.all_lib_items();
+                let hits: Vec<_> = all.iter().filter(|i| !i.is_kit && (crate::library::guess_category(&i.name.to_lowercase()).is_some() || i.is_loop)).collect();
+                for (it, name) in hits.iter().zip(self.told_apart(&hits)) {
                     let (ty, cat) = if it.is_loop { ("Loop", "Drum Loop".to_string()) } else { ("One Shot", it.category.clone()) };
-                    let mut r = row(None, it.name.clone(), BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &cat)]);
+                    let mut r = row(None, name, BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &cat)]);
                     r.size = Some(file_size(&it.path));
                     rows.push(r);
                 }
@@ -841,6 +889,9 @@ impl App {
                     if c.0.contains("Drum") {
                         rows.push(row(None, c.1.clone(), BrowserItem::Clip(i), &[("Clips", "Drum Clip"), ("Drums", "Drum Loop"), own]));
                     }
+                }
+                if self.places_listed_in_part() {
+                    note = Some(LISTED_IN_PART);
                 }
             }
             "Instruments" => rows = self.instrument_rows(true),
@@ -930,19 +981,21 @@ impl App {
                 // the person added, as the Sound Libraries window says (#1624)
                 let core = crate::library::core_index().len();
                 let listed: HashSet<&std::path::PathBuf> = self.sample_files.iter().collect();
-                for (k, it) in self.all_lib_items().iter().enumerate() {
-                    if it.is_kit || listed.contains(&it.path) || !matches!(file_item(&it.path), Some(BrowserItem::Sample(_))) {
-                        continue;
-                    }
+                let all = self.all_lib_items();
+                let more: Vec<_> = all.iter().enumerate().filter(|(_, it)| !it.is_kit && !listed.contains(&it.path) && matches!(file_item(&it.path), Some(BrowserItem::Sample(_)))).collect();
+                let names = self.told_apart(&more.iter().map(|m| m.1).collect::<Vec<_>>());
+                for ((k, it), name) in more.into_iter().zip(names) {
                     let ty = if it.is_loop { "Loop" } else { "One Shot" };
                     let by = if k < core { "AbleCraft" } else { "You" };
-                    let mut r = row(None, it.name.clone(), BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &it.category), ("Creator", by)]);
+                    let mut r = row(None, name, BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &it.category), ("Creator", by)]);
                     add_genre_key(&mut r, &it.name);
                     r.size = Some(file_size(&it.path));
                     rows.push(r);
                 }
                 if rows.is_empty() {
                     note = Some("No WAV files found. Choose a folder with File > Add Folder to Browser, or drag WAV files onto the window.");
+                } else if self.places_listed_in_part() {
+                    note = Some(LISTED_IN_PART);
                 }
             }
             "Grooves" => {
@@ -1145,6 +1198,8 @@ impl App {
                 rows.extend(folder_rows(&dir, &dir, None));
                 if rows.is_empty() {
                     note = Some("No WAV files or kit files in this folder.");
+                } else if listed_in_part(&dir) {
+                    note = Some(LISTED_IN_PART);
                 }
             }
             _ => {}
@@ -2267,6 +2322,7 @@ impl App {
 
     /// Adds `d` to the browser's Places and looks for the Set's missing samples in every Place.
     pub(crate) fn relink_from(&mut self, d: std::path::PathBuf) {
+        crate::library::look_again();
         let s = d.to_string_lossy().to_string();
         if !self.prefs.places.contains(&s) {
             self.prefs.places.push(s);
