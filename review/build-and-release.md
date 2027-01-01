@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
+progress and the Work list of every finding are in [`ISSUES(119).md`](../ISSUES(119).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -253,3 +253,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 `tools/ablecraft-setup.iss:156`: CurStepChanged deletes the old program, but the old `AbleCraft.Set` registry command and the desktop shortcut are rewritten only when their tasks are ticked this time. Example: The first install has 'Open .ablecraft Sets with AbleCraft' and the desktop shortcut ticked. The update picks a new folder and the person unticks both. The old ablecraft.exe is deleted, while HKCU\Software\Classes\AbleCraft.Set\shell\open\command and the shortcut still name it, so both fail with a missing program.
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
+
+### - [ ] 1785. On Linux a changed AbleCraft icon never reaches people who already have an older one (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/desktop.rs:168`: `register` says it writes files that are 'missing or out of date', but for the icon it checks only `!icon.exists()`, while the MIME file is compared by content. Example: A release ships a new icon: after the update the app menu still shows the old one until the person deletes ~/.local/share/icons/hicolor/256x256/apps/ablecraft.png.
+
+**Fix:** Compare the icon's bytes with ICON_256, or correct the comment if this is meant.

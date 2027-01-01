@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(85).md`](../ISSUES(85).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(119).md`](../ISSUES(119).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 06:19 UTC: every finding of `ISSUES(85).md` in its group.
+As of 2027-01-01 06:31 UTC: every finding of `ISSUES(119).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (5 High, 8 Medium, 5 Low)
+## 2. Release packaging (5 High, 8 Medium, 6 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -32,6 +32,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
+- #1785 (Low): On Linux a changed AbleCraft icon never reaches people who already have an older one
 
 ## 46. Imported and collected files (1 High)
 
@@ -138,12 +139,20 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1748 (Low): Each run of the tests leaves empty files in the temp folder for good: 19 single-*.lock on Windows, 16 and some 15 ablecraft-test-*.sock on Linux
 - #1749 (Low): The Sample End test still takes NaN for silence (f32::max over the device's own output), as do some silence checks on the engine's output, though #1652's Fixed line says all such tests were changed
 
-## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
+## 96. Live Sets, racks and presets come in whole (8 Medium, 2 Low)
 
 **Shared fix:** Read what the file holds in every layout it uses, and name in the notes what is left out.
 
 - #1530 (Medium): The clip envelopes of an unwarped audio clip may run at the wrong speed
 - #1531 (Low): Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows
+- #1769 (Medium): A Sampler with several samples from a Live Set plays transposed twice as far as in Live
+- #1770 (Medium): Drum Rack pads from a Live Set lose the volume, pan and envelope set in each pad's Simpler, and nothing says so
+- #1771 (Medium): Follow actions in a Live Set are dropped without a word, so Session clips that chained into each other just loop
+- #1772 (Medium): Crossfader assignments in a Live Set are lost silently, so a track assigned to A or B is heard wherever the crossfader stands
+- #1773 (Medium): A Live Drum Rack's return chains (a shared reverb or delay inside the rack) and the pads' sends to them vanish, with no note
+- #1774 (Medium): Tuning on a pad that uses Live 12's Drum Sampler (the DrumCell element) is ignored, so the pad plays at the sample's own pitch
+- #1775 (Medium): Automation that can't be carried over from a Live Set disappears without being listed
+- #1784 (Low): Opening a Live Set can overstate how many samples are missing
 
 ## 91. Recording keeps the take (1 Medium)
 
@@ -166,7 +175,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
 - #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
 - #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
-- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(85).md forbids ('The audio thread never allocates')
+- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(119).md forbids ('The audio thread never allocates')
 
 ## 67. Delay Compensation for keys and cue (2 Medium)
 
@@ -184,11 +193,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1763 (Low): A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off
 - #1766 (Low): `ablecraft --mcp` still refuses requests that the running app takes since #1691
 
-## 104. Export from the command line (1 Low)
+## 104. Export from the command line (1 Medium, 1 Low)
 
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
 - #1747 (Low): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
+- #1782 (Medium): --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed
 
 ## 99. Commands act on what is shown and picked (1 Low)
 
@@ -223,11 +233,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1752 (Medium): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
 
-## 90. Copies and stranded comments (1 Low)
+## 90. Copies and stranded comments (2 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
 - #1757 (Low): The description of `publish` stands on the wrong function
+- #1802 (Low): A few comments and lines no longer match the code and can mislead the next person
 
 ## 73. Tool arguments (2 Medium, 1 Low)
 
@@ -249,3 +260,61 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** The editor keeps the text safe and shows what matters.
 
 - #1768 (Low): A script's error can be shown cut short and with the wrong line marked
+
+## 79. Files keep everything and say what is missing (3 Medium, 1 Low)
+
+**Shared fix:** Keep the path of what is missing and name what is left out.
+
+- #1776 (Medium): A Drum Kit's macro mappings are lost by Save Kit and Load Kit, and loading another kit leaves the old kit's mappings moving the new pads
+- #1777 (Medium): Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder
+- #1778 (Medium): A big sample folder added to Places is listed only in part, and nothing says so
+- #1783 (Low): If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed
+
+## 78. SFZ and SoundFont playback rules (3 Medium)
+
+**Shared fix:** Read the opcodes as the format says.
+
+- #1779 (Medium): SFZ instruments that put a #define or #include on a line with something else load with parts missing
+- #1780 (Medium): SFZ instruments that balance their layers with `amplitude`, `group_volume`, `master_volume` or `global_volume` play with the wrong levels
+- #1781 (Medium): SoundFont zones that are meant to keep one pitch over several keys, or to cut each other off, load without either and without a note. craft-sf2 ignores scaleTuning and exclusiveClass, so its regions don't carry them; `load_up_to` can't tell, and this comment lists only the filter, LFOs and modulation envelope as left out
+
+## 82. Voices, tails and state in devices (6 Medium, 1 Low)
+
+**Shared fix:** Release and level followers behave as their settings say.
+
+- #1786 (Medium): In Grain Cloud, reversed grains at Position 0 % play the end of the sample instead of its start
+- #1788 (Medium): Turning up Grain Delay's Frequency from a low value can leave a hole in the delayed sound for up to about a second
+- #1790 (Medium): Switching the Auto Filter back to its Comb type plays a moment of old sound
+- #1791 (Medium): With At the End on Loop, a held Cycle Blend note can click each time its curves come round
+- #1792 (Medium): With every voice in use, a new note cuts the oldest one off dead, which can click
+- #1793 (Medium): Key pressure (polyphonic aftertouch) from a keyboard does nothing on the granular instruments
+- #1801 (Low): Resetting the Saturating Limiter leaves a little of the old sound in its Color filters
+
+## 81. Filters, gain and tuning in devices (4 Medium, 1 Low)
+
+**Shared fix:** Account for loop delay and gain.
+
+- #1787 (Medium): Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled
+- #1794 (Medium): At high sample rates the Frequency Shifter no longer shifts bass cleanly: a second copy, shifted the other way, is heard with it
+- #1795 (Medium): High notes on the FM Synth can carry harsh, out-of-tune tones
+- #1796 (Medium): An impulse response recorded at a higher sample rate than the Set can sound harsher than the file
+- #1800 (Low): Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings
+
+## 97. Effects: held sound, tails and stereo (1 Medium)
+
+**Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
+
+- #1789 (Medium): Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples
+
+## 98. Musical time in devices and the window kept free (1 Medium)
+
+**Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
+
+- #1797 (Medium): In long bars at a slow tempo, bar-synced times are cut short and fall out of time
+
+## 85. Note, envelope and marker editing (2 Medium)
+
+**Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
+
+- #1798 (Medium): Generate > Seed can write notes of the same pitch that overlap each other, so the later note may be cut short
+- #1799 (Medium): Generate > Stacks writes wrong chords when the Set's scale does not have seven notes
