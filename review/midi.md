@@ -54,37 +54,45 @@ progress and the Work list of every finding are in [`ISSUES(200).md`](../ISSUES(
 
 **Fix:** Hold back clock, Start, Song Position and external notes by `pdc.total`. Leave out External Instrument, whose return is already counted as latency.
 
-### - [ ] 1589. AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port (Medium)
+### - [x] 1589. AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:09 UTC. `ClockFollow` (`midi_in.rs`) starts its count again only at a gap of over 125 ms or a stamp that goes back: ticks closer together than 2 ms come in a bunch and count. The tempo is the line that fits all the stamps best, and bunched ticks need two beats of them before the first tempo. A steady clock follows after one beat, as before.
+- **To verify:** `app::outside_tests::a_clock_in_bunches_is_followed` (through `App::follow_clock`, as MIDI input gives it; 93 to 174 BPM, buffers of 1,024 to 4,096 samples, a steady clock, and a pause), and the row in docs/TRY-OUTS.md
 
 `src/midi_in.rs:208`: `ClockFollow::tick` throws away every collected tick when two come less than 2 ms apart, so it never gathers the 25 it needs. Example: A program sends clock at 140 BPM once per 1024-sample audio buffer at 44.1 kHz (23 ms). Ticks are 17.9 ms apart, so some buffers hold two ticks with nearly the same time stamp. Each such pair clears the history, the count never reaches 25, and the Set's tempo stays where it was.
 
 **Fix:** Clear only on a long gap or a time that goes backwards, keep short gaps, and average over the whole span (guarding against a zero span).
 
-### - [ ] 1682. Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing (Low)
+### - [x] 1682. Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:09 UTC. `MidiFile::missing` holds what the reader says it could not read, and Import MIDI File and a dropped file add "Part of the file is missing: ..." to their message; a file with nothing left to read says so too.
+- **To verify:** `app::outside_tests::a_midi_import_says_what_it_leaves_out`
 
 `src/midifile.rs:40`: `parse` only writes the reader's warnings to the log and drops its over-limit flag, so the import message can't pass them on. Example: A .mid file whose download stopped half way is imported. The lenient reader keeps the notes before the cut and warns that a track is shorter than its length says. The person reads "Imported 4 parts from song" and finds out only later that the second half of the song isn't there.
 
 **Fix:** Return the warnings with the file and add the first one to the "Imported ..." message.
 
-### - [ ] 1683. Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo (Low)
+### - [x] 1683. Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:09 UTC. The import's message names the file's time signature beside its tempo where the Set's is another. The Set's own isn't changed, as with the tempo.
+- **To verify:** `app::outside_tests::a_midi_import_says_what_it_leaves_out`
 
 `src/midifile.rs:46`: `parse` reads the signature into `sig`, but the import in `src/editops.rs` uses only the tempo. Example: A 3/4 waltz is imported into a new 4/4 Set. The message gives the file's tempo but says nothing of 3/4, so the notes run across the wrong bar lines and the person isn't told why.
 
 **Fix:** Name the file's signature in the import message beside its tempo, or offer to use it.
 
-### - [ ] 1692. A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4 (Low)
+### - [x] 1692. A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4 (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2026-12-31 20:32 UTC, commit `5d937348` (Cycle 19 medium review)
+- **Fixed:** 2027-01-01 01:09 UTC. `midifile::write` is given the time signature: the clip's own, else the Set's at the place of the clip in the Arrangement. `export_midi` has no other caller.
+- **To verify:** `app::outside_tests::an_exported_midi_clip_has_its_time_signature` (the menu command through its file dialog)
 
 `src/midifile.rs:85`: The export leaves the file's signature list empty, although the import side reads one. Example: A 3/4 clip of four bars is exported and opened in another DAW or a notation program. With no signature in the file it is taken as 4/4, so the bar lines fall in the wrong places and the clip shows as three bars.
 

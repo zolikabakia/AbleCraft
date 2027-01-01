@@ -190,9 +190,11 @@ mod scan_guard {
         dir.join("plugin-skip.json")
     }
 
+    /// The locks this copy holds, by folder.
+    static HELD: std::sync::Mutex<Vec<(PathBuf, std::fs::File)>> = std::sync::Mutex::new(Vec::new());
+
     /// Takes this copy's lock in `dir` (once; it is held until the copy ends).
     fn hold_lock(dir: &Path) {
-        static HELD: std::sync::Mutex<Vec<(PathBuf, std::fs::File)>> = std::sync::Mutex::new(Vec::new());
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
         if held.iter().any(|(d, _)| d == dir) {
             return;
@@ -244,7 +246,7 @@ mod scan_guard {
     pub fn take_hung(dir: &Path) -> Vec<PathBuf> {
         let mut hung: Vec<String> = vec![];
         let entries: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
-        for m in entries {
+        for m in &entries {
             let Some(name) = m.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
             let Some(mid) = name.strip_prefix("plugin-scan-").and_then(|n| n.strip_suffix(".loading")) else { continue };
             // (an older AbleCraft's note, of no copy: its owner has gone)
@@ -256,16 +258,25 @@ mod scan_guard {
             if owner.is_some_and(|pid| owner_alive(dir, pid)) {
                 continue;
             }
-            if let Ok(p) = std::fs::read_to_string(&m) {
+            if let Ok(p) = std::fs::read_to_string(m) {
                 let p = p.trim().to_string();
                 if !p.is_empty() {
                     log::warn!("plug-in scan: {p} never finished loading last time (it hung or crashed the scan): left out of scans until Rescan");
                     hung.push(p);
                 }
             }
-            let _ = std::fs::remove_file(&m);
+            let _ = std::fs::remove_file(m);
             if let Some(pid) = owner {
                 let _ = std::fs::remove_file(lock_file(dir, pid));
+            }
+        }
+        // the lock files copies that have gone left behind: one a run, for good (#1685). (Not one made
+        // just now: its copy may be about to lock it)
+        for f in &entries {
+            let pid = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("plugin-scan-")?.strip_suffix(".lock")?.parse::<u32>().ok());
+            let old = || std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= LOCK_SETTLED);
+            if pid.is_some_and(|pid| !owner_alive(dir, pid)) && old() {
+                let _ = std::fs::remove_file(f);
             }
         }
         // (the list read again right before it is written: another copy may have added to it)
@@ -288,6 +299,9 @@ mod scan_guard {
         let _ = std::fs::remove_file(skip_file(dir));
     }
 
+    /// How old a lock file is before it can be one left behind.
+    pub const LOCK_SETTLED: std::time::Duration = std::time::Duration::from_secs(60);
+
     /// How long a bundle may take to load before an orderly quit counts it as hung.
     pub const HUNG_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -306,6 +320,15 @@ mod scan_guard {
             let fresh = std::fs::metadata(&m).and_then(|md| md.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < HUNG_AFTER);
             if fresh {
                 let _ = std::fs::remove_file(&m);
+            }
+        }
+        // (and this copy's lock with them: only a note that stays - a bundle that hung - needs an owner
+        // to be looked for)
+        if HOSTS.iter().all(|host| !marker(dir, host, std::process::id()).exists()) {
+            let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(k) = held.iter().position(|(d, _)| d == dir) {
+                drop(held.remove(k));
+                let _ = std::fs::remove_file(lock_file(dir, std::process::id()));
             }
         }
     }
@@ -1038,6 +1061,37 @@ mod tests {
         // Rescan tries it again
         scan_guard::forget(&home);
         assert!(scan_guard::take_hung(&home).is_empty(), "Rescan: nothing left out");
+    }
+
+    /// A copy that quits takes its lock file with it, and those of copies that have gone (one crashed, an
+    /// older AbleCraft) go at the next start; one just made, and a running copy's, stay (#1685).
+    #[test]
+    fn no_lock_file_stays_behind() {
+        let td = crate::test_dir::TestDir::new("scan-locks");
+        let home = td.path().to_path_buf();
+        let locks = || {
+            let mut v: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".lock")).collect();
+            v.sort();
+            v
+        };
+        let (_, old) = scan_guard::names(&home, "vst3", GONE);
+        let (_, new) = scan_guard::names(&home, "vst3", GONE + 1);
+        for (p, age) in [(&old, scan_guard::LOCK_SETTLED * 2), (&new, std::time::Duration::ZERO)] {
+            let f = std::fs::File::create(p).unwrap();
+            f.set_modified(std::time::SystemTime::now() - age).unwrap();
+        }
+        // this copy's scan: its lock is there while it runs, also past another's start
+        let (_, mine) = scan_guard::names(&home, "vst3", std::process::id());
+        scan_guard::note(&home, "vst3", Some(&home.join("A.vst3")));
+        scan_guard::note(&home, "vst3", None);
+        std::fs::File::options().write(true).open(&mine).unwrap().set_modified(std::time::SystemTime::now() - scan_guard::LOCK_SETTLED * 2).unwrap();
+        assert!(scan_guard::take_hung(&home).is_empty());
+        let name = |p: &std::path::Path| p.file_name().unwrap().to_string_lossy().into_owned();
+        let mut left = vec![name(&new), name(&mine)];
+        left.sort();
+        assert_eq!(locks(), left, "the one left behind is gone, no other");
+        finish_at(&home, 0);
+        assert_eq!(locks(), [name(&new)], "a quit takes its own");
     }
 
     /// Rescan runs on a thread of its own, under the scanning flag: the window isn't held up

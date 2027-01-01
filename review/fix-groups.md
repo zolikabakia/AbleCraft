@@ -122,7 +122,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1587 (Medium): The first CLAP or VST3 plug-in used in each run freezes the window while every installed plug-in of that format is loaded, not just the one needed
-- #1685 (Low): Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good
+- #1685 (Low - fixed, not yet verified): Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good
 - #1714 (Low): A plug-in added inside a rack chain or a kit doesn't open its own window, though one added on the track does
 
 ## 89. Release publishing (4 Low)
@@ -208,7 +208,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
 
 - #1584 (Medium - fixed, not yet verified): Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait
-- #1589 (Medium): AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port
+- #1589 (Medium - fixed, not yet verified): AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port
 - #1679 (Low - fixed, not yet verified): The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames
 
 ## 66. Session launch, stop and recording state (1 Medium)
@@ -230,9 +230,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Compare positions in a unit both sides share.
 
-- #1588 (Medium): With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself
-- #1684 (Low): An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting
-- #1691 (Low): A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: "
+- #1588 (Medium - fixed, not yet verified): With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself
+- #1684 (Low - fixed, not yet verified): An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting
+- #1691 (Low - fixed, not yet verified): A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: "
 
 ## 104. Export from the command line (1 Medium, 2 Low)
 
@@ -253,9 +253,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1639 (Low): Changing the Autosaves folder in Settings doesn't move this run's autosaves, and nothing says so
 - #1641 (Low): Locate Missing Samples reports success when nothing was missing
 - #1642 (Low): Every audio file under Current Project is tagged as WAV. The rows get a fixed Format tag "WAV"; check whether `wav_files_cached` also returns the other audio types AbleCraft reads (`is_audio_ext`)
-- #1682 (Low): Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing
-- #1683 (Low): Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo
-- #1692 (Low): A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4
+- #1682 (Low - fixed, not yet verified): Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing
+- #1683 (Low - fixed, not yet verified): Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo
+- #1692 (Low - fixed, not yet verified): A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4
 - #1694 (Low): On Linux, a relative `XDG_DATA_HOME` or an empty `HOME` makes AbleCraft write its file-type files into whatever folder it was started from
 - #1715 (Low): Save a Copy says it worked although the copy names recordings that have no file
 
@@ -414,13 +414,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument check on every path, nested values too.
 
-- #1686 (Low): On the stdio MCP server, a settings tool called with nothing to change still reports success and adds an undo step, so the next `undo` appears to do nothing
-- #1687 (Low): When an assistant adds a clip to a scene slot that already holds one, the old clip is replaced and the answer only says the new one was put there
-- #1688 (Low): `add_clip` ignores `length_bars` when a `scene` is given and does not say so
-- #1689 (Low): `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25
+- #1686 (Low - fixed, not yet verified): On the stdio MCP server, a settings tool called with nothing to change still reports success and adds an undo step, so the next `undo` appears to do nothing
+- #1687 (Low - fixed, not yet verified): When an assistant adds a clip to a scene slot that already holds one, the old clip is replaced and the answer only says the new one was put there
+- #1688 (Low - fixed, not yet verified): `add_clip` ignores `length_bars` when a `scene` is given and does not say so
+- #1689 (Low - fixed, not yet verified): `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25
 
 ## 103. Assistant and script requests (1 Low)
 
 **Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
 
-- #1690 (Low): Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done
+- #1690 (Low - fixed, not yet verified): Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done

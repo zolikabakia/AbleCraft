@@ -18,6 +18,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 1222 | With a drum machine on MIDI clock from AbleCraft, play a click on beat 1 in both, from bar 1 and from bar 5. | Both sound together; the drum machine isn't a clock tick (about 21 ms at 120 BPM) behind. |
 | 1330 | On a MIDI track with MIDI To set to a hardware synth's port, play a chord, hold the sustain pedal and let the keys go; then move the pitch wheel and the mod wheel, and press Stop with the pedal still down. The same through an External Instrument. | The chord rings on with the pedal, the wheels are heard on the synth, and at Stop it is silent. |
 | 1059 | With a drum machine on MIDI clock from AbleCraft, record from bar 1 with a 2-bar count-in. | The drum machine starts at bar 1, not with the count-in. |
+| 1589 | Make a virtual MIDI port (loopMIDI on Windows, IAC on a Mac), let another music program send MIDI clock to it with an audio buffer of 1,024 samples or more, and turn Sync on for that port in AbleCraft. Start the other program, then change its tempo. | AbleCraft starts with it, shows its tempo to about half a BPM within two beats, and follows the change. |
 | 1584 | With a drum machine on MIDI clock from AbleCraft and a hardware synth on a track's MIDI To, set another track's Track Delay to -100 ms and play a click on every beat in all of them. | The drum machine, the synth, AbleCraft's own tracks and the metronome sound together. |
 
 ## With a sound card

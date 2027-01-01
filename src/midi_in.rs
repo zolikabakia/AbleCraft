@@ -167,6 +167,9 @@ pub fn parse(m: [u8; 3]) -> Msg {
 /// two of the slowest ticks, 20 BPM) before another port's clock is followed instead.
 const CLOCK_QUIET: u64 = 250_000;
 
+/// The shortest a tick of a clock can be (microseconds: 1250 BPM).
+const SHORTEST_TICK: u64 = 2_000;
+
 /// Follows an external MIDI clock: the tempo from the time between ticks (24 a beat, smoothed
 /// so a jittery clock does not make it wobble).
 #[derive(Default)]
@@ -203,10 +206,10 @@ impl ClockFollow {
         }
         self.last_at = Some(at);
         if let Some(&last) = self.stamps.back() {
-            // 2 ms to 125 ms a tick is 1250 down to 20 BPM; anything else is a gap (the clock
-            // stopped and started again)
-            let dt = stamp.saturating_sub(last);
-            if !(2_000..=125_000).contains(&dt) {
+            // (more than 125 ms, 20 BPM, is a gap: the clock stopped and started again. Ticks closer
+            // than any tempo's came in a bunch, as from a program that sends them once a buffer: they
+            // started the count again each time, and the tempo never followed - #1589)
+            if stamp < last || stamp - last > 125_000 {
                 self.stamps.clear();
             }
         }
@@ -214,13 +217,29 @@ impl ClockFollow {
         while self.stamps.len() > 97 {
             self.stamps.pop_front();
         }
-        let n = self.stamps.len();
-        if n < 25 {
+        // (ticks in bunches say less each: two beats of them before the first tempo)
+        let bunched = self.stamps.iter().zip(self.stamps.iter().skip(1)).any(|(a, b)| b - a < SHORTEST_TICK);
+        if self.stamps.len() < if bunched { 49 } else { 25 } {
             return None;
         }
-        let span = (self.stamps[n - 1] - self.stamps[0]) as f64;
-        Some(60_000_000.0 * (n - 1) as f64 / 24.0 / span)
+        let tick = self.tick_length();
+        (tick >= SHORTEST_TICK as f64).then(|| 60_000_000.0 / 24.0 / tick)
     }
+
+    /// How long a tick is (microseconds): the line that fits all the stamps best, so where in a bunch
+    /// the first and the last one lie hardly matters.
+    fn tick_length(&self) -> f64 {
+        let (n, first) = (self.stamps.len() as f64, self.stamps[0]);
+        let (mid, mean) = ((n - 1.0) / 2.0, self.stamps.iter().map(|s| (s - first) as f64).sum::<f64>() / n);
+        let (mut up, mut over) = (0.0, 0.0);
+        for (k, s) in self.stamps.iter().enumerate() {
+            let x = k as f64 - mid;
+            up += x * ((s - first) as f64 - mean);
+            over += x * x;
+        }
+        up / over
+    }
+
     pub fn reset(&mut self) {
         *self = Self::default();
     }

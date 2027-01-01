@@ -1326,6 +1326,9 @@ impl App {
     /// the chain when it started lower down (#619).
     pub fn follow_action_chain(&mut self, ti: usize, s: usize) {
         let Some(t) = self.song.tracks.get_mut(ti) else { return };
+        if t.slots.get(s).is_none_or(|c| c.is_none()) {
+            return;
+        }
         let mut end = s;
         while end + 1 < t.slots.len() && t.slots[end + 1].is_some() {
             end += 1;

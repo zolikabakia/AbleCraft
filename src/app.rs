@@ -5720,6 +5720,11 @@ impl App {
     }
 
     pub fn export_midi_clip(&mut self) {
+        // (the bars its notes lie in: its own signature, else the Set's where it is)
+        let at = match self.sel.clip() {
+            Some(ClipSel::Arr(t, k)) => self.song.tracks.get(t).and_then(|t| t.arrangement.get(k)).map_or(0.0, |a| a.start),
+            _ => 0.0,
+        };
         let Some(c) = self.sel.clip().and_then(|c| self.clip_ref(c)).cloned() else {
             self.notify("Select a MIDI clip first");
             return;
@@ -5729,7 +5734,8 @@ impl App {
             return;
         }
         let dialog = craft_dialogs::FileDialog::save().filter("MIDI file", &["mid"]).file_name(format!("{}.mid", c.name));
-        self.ask_file(dialog, move |app, _, p| match crate::engine::export_midi(&c, app.song.tempo, &p.to_string_lossy()) {
+        let sig = c.sig.unwrap_or_else(|| self.song.sig_at(at));
+        self.ask_file(dialog, move |app, _, p| match crate::engine::export_midi(&c, app.song.tempo, sig, &p.to_string_lossy()) {
             Ok(()) => app.notify(&format!("Exported {}", p.display())),
             Err(e) => app.notify(&format!("MIDI export failed: {e}")),
         });
@@ -9776,6 +9782,9 @@ mod picks_tests;
 #[path = "cut_tests.rs"]
 mod cut_tests;
 #[cfg(test)]
+#[path = "outside_tests.rs"]
+mod outside_tests;
+#[cfg(test)]
 #[path = "limits_tests.rs"]
 mod limits_tests;
 #[cfg(test)]
@@ -12687,7 +12696,7 @@ mod app_tests {
         std::fs::write(dir.join("many.mid"), &many).unwrap();
         let mut c = crate::model::Clip::midi("one", [0, 0, 0], 4.0);
         c.notes.push(crate::model::Note { pitch: 60, start: 0.0, len: 1.0, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
-        std::fs::write(dir.join("one.mid"), crate::midifile::write(&c, 120.0).unwrap()).unwrap();
+        std::fs::write(dir.join("one.mid"), crate::midifile::write(&c, 120.0, (4, 4)).unwrap()).unwrap();
         let mut app = App::for_tests();
         let tracks = app.song.tracks.len();
         app.import_midi_path(&dir.join("many.mid"));

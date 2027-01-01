@@ -26,8 +26,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-/// The largest request body accepted.
-const MAX_BODY: usize = 1 << 20;
+/// The largest request body accepted: room for the most notes one call may hold (100,000, about 100
+/// characters each; at 1 MiB the note limit couldn't be reached - #1691).
+const MAX_BODY: usize = 16 << 20;
 /// Most messages in one batch.
 const MAX_BATCH: usize = 100;
 /// The largest request head (request line and headers) accepted.
@@ -410,7 +411,7 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
         Some(body)
     } else {
         // (too large to keep: read past it, up to a bound, so the 413 still arrives)
-        let _ = std::io::copy(&mut reader.by_ref().take(len.min(MAX_BODY * 8) as u64), &mut std::io::sink());
+        let _ = std::io::copy(&mut reader.by_ref().take(len.min(MAX_BODY * 2) as u64), &mut std::io::sink());
         None
     };
     if method == "DELETE" {
@@ -424,7 +425,8 @@ fn serve(mut stream: TcpStream, token: &str, port: u16, tx: &mpsc::Sender<McpReq
         return respond(&mut stream, "411 Length Required", "text/plain", "", "");
     }
     let Some(body) = body else {
-        return respond(&mut stream, "413 Payload Too Large", "text/plain", "", "");
+        let why = format!("the request is {len} bytes, and AbleCraft takes at most {MAX_BODY} (16 MiB): send it in smaller parts, such as the notes over several calls");
+        return respond(&mut stream, "413 Payload Too Large", "text/plain", &why, "");
     };
     let header_version = header("mcp-protocol-version").map(str::to_string);
     if let Some(v) = &header_version
@@ -587,43 +589,106 @@ pub fn app_is_listening() -> bool {
 /// AbleCraft (its port and token come from the saved settings, read for every message, so
 /// turning MCP on or a new token works without restarting the assistant).
 pub fn stdio_bridge() -> i32 {
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout();
-    let mut link = Link::default();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let msg = serde_json::from_str::<Value>(&line).ok();
-        let id = msg.as_ref().and_then(|v| v.get("id").cloned());
-        if msg.as_ref().and_then(|m| m.get("method")).and_then(|m| m.as_str()) == Some("initialize") {
-            link = Link::default();
-        }
+    bridge(std::io::stdin().lock(), std::io::stdout(), || {
         let p = crate::prefs::read_saved();
-        let answer = if !p.mcp_enabled {
-            id.map(|id| rpc_error(&id, -32000, "MCP is off in AbleCraft: turn it on in Settings > MCP").to_string())
-        } else {
-            let mut r = post_in(p.mcp_port, &p.mcp_token, &line, &mut link);
-            if matches!(r, Ok((404, _))) && link.session.is_some() {
-                // AbleCraft was restarted and does not know the old session: carry on without
-                link.session = None;
-                r = post_in(p.mcp_port, &p.mcp_token, &line, &mut link);
-            }
-            let is_rpc = |b: &str| serde_json::from_str::<Value>(b).is_ok_and(|v| v.is_array() || v.get("jsonrpc").is_some());
-            match r {
-                Ok((_, body)) if is_rpc(&body) => Some(body),
-                Ok((202, _)) => None,
-                Ok((code, body)) => id.map(|id| rpc_error(&id, -32000, &format!("AbleCraft answered {code}: {body}")).to_string()),
-                Err(e) => id.map(|id| rpc_error(&id, -32000, &format!("{e} (is AbleCraft running with MCP on?)")).to_string()),
-            }
-        };
-        if let Some(a) = answer {
-            let _ = writeln!(out, "{a}");
-            let _ = out.flush();
-        }
-    }
+        p.mcp_enabled.then_some((p.mcp_port, p.mcp_token))
+    });
     0
+}
+
+/// How many calls the bridge has waiting for their answers at once (less than `MAX_CONNECTIONS`, so
+/// another assistant still gets through).
+const BRIDGE_CALLS: usize = 6;
+/// How long the bridge lets a call be answered before it passes the next one on.
+const BRIDGE_HOLD: Duration = Duration::from_millis(250);
+
+/// The bridge: each line of `lines` passed on, each answer written to `out` as a line as it comes.
+/// `app`: AbleCraft's port and token, or None with MCP off. Calls answered at once go one after
+/// another, so each finds what the one before did; while one waits - a long export, `wait_for_change` -
+/// the next are passed on beside it: they weren't read until it was answered, and a ping got none
+/// (#1684).
+fn bridge(lines: impl BufRead, out: impl Write + Send, app: impl Fn() -> Option<(u16, String)> + Sync) {
+    let (out, link, app) = (Mutex::new(out), Mutex::new(Link::default()), &app);
+    let (out, link) = (&out, &link);
+    let open = |l: &Mutex<Link>| l.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let waiting = &AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for line in lines.lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            let init = serde_json::from_str::<Value>(&line).is_ok_and(|m| m.get("method").and_then(Value::as_str) == Some("initialize"));
+            if init {
+                *link.lock().unwrap_or_else(|e| e.into_inner()) = Link::default();
+            }
+            let (done, answered) = mpsc::channel::<()>();
+            waiting.fetch_add(1, Ordering::AcqRel);
+            let call = Arc::new(line);
+            let pass = {
+                let call = call.clone();
+                move || {
+                    let mut l = open(link);
+                    let had = l.session.clone();
+                    let answer = pass_on(&call, app(), &mut l);
+                    {
+                        // (what the answer said of the session, unless another began meanwhile)
+                        let mut now = link.lock().unwrap_or_else(|e| e.into_inner());
+                        if now.session == had {
+                            *now = l;
+                        }
+                    }
+                    if let Some(a) = answer {
+                        let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+                        let _ = writeln!(out, "{a}");
+                        let _ = out.flush();
+                    }
+                    waiting.fetch_sub(1, Ordering::AcqRel);
+                    drop(done);
+                }
+            };
+            match std::thread::Builder::new().name("ablecraft-mcp-bridge".into()).spawn_scoped(scope, pass) {
+                // (the others need the session initialize begins; and not too many at once)
+                Ok(_) if init => {
+                    let _ = answered.recv();
+                }
+                Ok(_) => {
+                    let _ = answered.recv_timeout(BRIDGE_HOLD);
+                    while waiting.load(Ordering::Acquire) >= BRIDGE_CALLS {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                }
+                Err(e) => {
+                    waiting.fetch_sub(1, Ordering::AcqRel);
+                    if let Some(id) = serde_json::from_str::<Value>(&call).ok().and_then(|m| m.get("id").cloned()) {
+                        let _ = writeln!(out.lock().unwrap_or_else(|e| e.into_inner()), "{}", rpc_error(&id, -32000, &format!("the bridge couldn't start a thread: {e}")));
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// One line of the bridge's, passed on to AbleCraft within `link`'s session: what to answer, if
+/// anything.
+fn pass_on(line: &str, app: Option<(u16, String)>, link: &mut Link) -> Option<String> {
+    let id = serde_json::from_str::<Value>(line).ok().and_then(|v| v.get("id").cloned());
+    let Some((port, token)) = app else {
+        return id.map(|id| rpc_error(&id, -32000, "MCP is off in AbleCraft: turn it on in Settings > MCP").to_string());
+    };
+    let mut r = post_in(port, &token, line, link);
+    if matches!(r, Ok((404, _))) && link.session.is_some() {
+        // AbleCraft was restarted and does not know the old session: carry on without
+        link.session = None;
+        r = post_in(port, &token, line, link);
+    }
+    let is_rpc = |b: &str| serde_json::from_str::<Value>(b).is_ok_and(|v| v.is_array() || v.get("jsonrpc").is_some());
+    match r {
+        Ok((_, body)) if is_rpc(&body) => Some(body),
+        Ok((202, _)) => None,
+        Ok((code, body)) => id.map(|id| rpc_error(&id, -32000, &format!("AbleCraft answered {code}: {body}")).to_string()),
+        Err(e) => id.map(|id| rpc_error(&id, -32000, &format!("{e} (is AbleCraft running with MCP on?)")).to_string()),
+    }
 }
 
 /// A change waiting for the person's Allow / Deny.
@@ -2545,6 +2610,82 @@ mod tests {
         assert_eq!(code, 200, "{answer}");
         assert!(link.session.is_some(), "initialize starts a session");
         drop(worker.join());
+    }
+
+    /// What the bridge writes for `lines`, AbleCraft being `server`.
+    fn bridged(lines: &[Value], port: u16, token: &str) -> Vec<Value> {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let mut out: Vec<u8> = vec![];
+        bridge(std::io::Cursor::new(text), &mut out, || Some((port, token.to_string())));
+        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    /// The stdio bridge passes calls on while one waits for its answer: a ping sent during a long export
+    /// is answered first, and the export when it is done (#1684). Calls answered at once keep their order.
+    #[test]
+    fn the_bridge_answers_others_while_one_waits() {
+        let token = new_token();
+        let sv = McpServer::start(0, token.clone(), None).expect("listens");
+        let port = sv.port;
+        let call = |id: u64, method: &str| json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"protocolVersion": "2025-06-18"}});
+        let worker = std::thread::spawn(move || {
+            // (the export is answered only once all the others were)
+            let (mut export, mut seen) = (None, vec![]);
+            while seen.len() < 7 {
+                let Ok(req) = sv.rx.recv_timeout(Duration::from_secs(60)) else { break };
+                let id = req.msg["id"].as_u64().unwrap();
+                seen.push(id);
+                if id == 2 {
+                    export = Some(req);
+                } else {
+                    let _ = req.reply.send(Some(json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18"}})));
+                }
+            }
+            if let Some(req) = export {
+                let _ = req.reply.send(Some(json!({"jsonrpc": "2.0", "id": 2, "result": {}})));
+            }
+            (sv, seen)
+        });
+        let lines: Vec<Value> = std::iter::once(call(1, "initialize")).chain((2..8).map(|id| call(id, "ping"))).collect();
+        let ids: Vec<u64> = bridged(&lines, port, &token).iter().map(|a| a["id"].as_u64().unwrap()).collect();
+        let (sv, seen) = worker.join().unwrap();
+        assert_eq!(seen[0], 1, "the session first: {seen:?}");
+        // (the last ping's answer and the export's are sent at the same moment)
+        assert!(ids.iter().position(|id| *id == 2) >= Some(5), "the others didn't wait for it: {ids:?}");
+        let mut all = ids.clone();
+        all.sort_unstable();
+        assert_eq!(all, [1, 2, 3, 4, 5, 6, 7], "each answered once");
+        drop(sv);
+        // (with nobody there each call still gets an answer)
+        let gone = bridged(&lines[1..3], port, &token);
+        assert!(gone.len() == 2 && gone.iter().all(|a| a["error"]["message"].as_str().unwrap().contains("is AbleCraft running")), "{gone:?}");
+    }
+
+    /// As many notes as a call may hold get through, and a request past the size limit is told what the
+    /// limit is - through the bridge too (#1691).
+    #[test]
+    fn a_request_past_the_limit_says_the_limit() {
+        let token = new_token();
+        let sv = McpServer::start(0, token.clone(), None).expect("listens");
+        let port = sv.port;
+        let worker = std::thread::spawn(move || {
+            let n = sv.rx.recv_timeout(Duration::from_secs(60)).map(|req| {
+                let _ = req.reply.send(Some(json!({"jsonrpc": "2.0", "id": 1, "result": {}})));
+                req.msg["params"]["arguments"]["notes"].as_array().map_or(0, Vec::len)
+            });
+            (sv, n)
+        });
+        let notes: Vec<Value> = (0..100_000).map(|k| json!({"pitch": 60 + k % 12, "start": k as f64 * 0.123_456_789_012, "length": 0.123_456_789_012_345, "velocity": 100})).collect();
+        let dense = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_clip_notes", "arguments": {"notes": notes}}});
+        let got = bridged(&[dense], port, &token);
+        assert!(got.len() == 1 && got[0]["result"].is_object(), "{got:?}");
+        let (sv, n) = worker.join().unwrap();
+        assert_eq!(n, Ok(100_000));
+        let huge = json!({"jsonrpc": "2.0", "id": 9, "method": "ping", "params": {"x": "y".repeat(MAX_BODY)}});
+        let got = bridged(&[huge], port, &token);
+        let said = got[0]["error"]["message"].as_str().unwrap_or_default();
+        assert!(said.contains("413") && said.contains("16 MiB") && said.contains("smaller parts"), "{got:?}");
+        drop(sv);
     }
 
     /// Every action is either offered to assistants at a level or held back on purpose: those

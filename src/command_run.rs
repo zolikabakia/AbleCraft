@@ -280,12 +280,13 @@ impl App {
                 self.arr_triplet = !self.arr_triplet;
                 self.status = format!("Triplet grid {}", if self.arr_triplet { "on" } else { "off" });
             }
-            "arrange.zoom_back" => {
-                if let Some((z, s)) = self.arr_zoom_back.take() {
+            "arrange.zoom_back" => match self.arr_zoom_back.take() {
+                Some((z, s)) => {
                     self.arr_zoom = z;
                     self.arr_scroll = s;
                 }
-            }
+                None => did = false,
+            },
             "view.take_lanes" => self.toggle_take_lanes(),
             // (only while working in the note editor with notes picked: else the key is left to
             // the others)
@@ -298,6 +299,7 @@ impl App {
             "clip.crop" | "clip.follow_chain" => {
                 // (with no Session clip picked the key is left to the key handler, as before)
                 let Some(ClipSel::Slot(t, s)) = self.shown_clip() else { return None };
+                let before = self.act_mark();
                 if id == "clip.crop" {
                     if self.song.tracks.get(t).and_then(|tr| tr.slots.get(s)).and_then(|c| c.as_ref()).is_some_and(|c| c.is_audio()) {
                         return None;
@@ -306,6 +308,8 @@ impl App {
                 } else {
                     self.follow_action_chain(t, s);
                 }
+                // (an empty slot has nothing to crop or to chain - #1690)
+                did = self.act_mark() != before;
             }
             _ => return None,
         }

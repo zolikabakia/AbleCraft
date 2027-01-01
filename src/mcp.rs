@@ -436,6 +436,9 @@ impl Studio {
                 self.replace_song(song);
                 Ok(format!("Opened {}{note}.", p.display()))
             }
+            // (with nothing to change it is refused, as set_clip does: it made an undo step that undid
+            // nothing - #1686)
+            "set_tempo_key" if f("tempo").is_none() && text("key").is_none() && text("scale").is_none() => Err("give what to change: tempo, key or scale".into()),
             "set_tempo_key" => self.edit(|s| {
                 if let Some(t) = f("tempo") {
                     s.tempo = clamp_tempo(t);
@@ -540,6 +543,10 @@ impl Studio {
                 if scene.is_some() && at_bar.is_some() {
                     return Err("give a scene (Session View) or a bar (Arrangement), not both".into());
                 }
+                // (taken without a word, it changed nothing - #1688)
+                if scene.is_some() && length_bars.is_some() {
+                    return Err("length_bars is how long the clip plays in the Arrangement: in a scene give bars, the clip's own length".into());
+                }
                 self.edit(|s| {
                     // (in the Arrangement, bars as they are there)
                     let long = |bars: f64| at_bar.filter(|_| scene.is_none()).map_or(bars * s.bar_len(), |b| s.bar_beat(b.max(0.0) + bars) - s.bar_beat(b.max(0.0)));
@@ -552,8 +559,10 @@ impl Studio {
                                 s.scenes.push(Scene::new(format!("{}", s.scenes.len() + 1)));
                             }
                             s.sanitize();
-                            *s.tracks[ti].slots.get_mut(sc).ok_or("too many scenes")? = Some(c);
-                            Ok(format!("Put {cname} ({count} notes) in scene {sc} of track {ti}."))
+                            // (what was there is named, as in the Arrangement - #1687)
+                            let was = s.tracks[ti].slots.get_mut(sc).ok_or("too many scenes")?.replace(c);
+                            let was = was.map(|c| format!("; it replaced the clip {} there", c.name)).unwrap_or_default();
+                            Ok(format!("Put {cname} ({count} notes) in scene {sc} of track {ti}{was}."))
                         }
                         (None, Some(b)) => {
                             let b = b.max(0.0);
@@ -659,6 +668,10 @@ impl Studio {
             }
             "set_mix" => {
                 let ti = self.track(a)?;
+                let on = a.get("mute").and_then(Value::as_bool);
+                if ["volume_db", "pan", "send_a", "send_b"].iter().all(|k| f(k).is_none()) && on.is_none() {
+                    return Err("give what to change: volume_db, pan, mute, send_a or send_b".into());
+                }
                 self.edit(|s| {
                     let t = &mut s.tracks[ti];
                     if let Some(v) = f("volume_db") {
@@ -667,12 +680,12 @@ impl Studio {
                     if let Some(p) = f("pan") {
                         t.pan = (p as f32).clamp(-1.0, 1.0);
                     }
-                    if let Some(m) = a.get("mute").and_then(Value::as_bool) {
+                    if let Some(m) = on {
                         t.mute = m;
                     }
                     for (k, key) in ["send_a", "send_b"].iter().enumerate() {
-                        if let (Some(v), Some(slot)) = (f(key), t.sends.get_mut(k)) {
-                            *slot = (v as f32).clamp(0.0, 1.0);
+                        if let Some(v) = f(key) {
+                            *t.sends.get_mut(k).ok_or_else(|| format!("{key}: the Set has no return track {}", ["A", "B"][k]))? = (v as f32).clamp(0.0, 1.0);
                         }
                     }
                     Ok(format!("{}: {:.1} dB, pan {:.2}{}", t.name, t.volume_db, t.pan, if t.mute { ", muted" } else { "" }))
@@ -785,7 +798,8 @@ impl Studio {
                 let add = text("mode").is_some_and(|m| m.eq_ignore_ascii_case("add"));
                 let (scene, arr) = scene_or_clip(a)?;
                 // (held to 256 bars as add_clip does: 1e12 was taken - #495)
-                let bars = f("bars").filter(|b| b.is_finite() && *b >= 0.25).map(|b| b.min(256.0));
+                // (and up to a quarter of a bar: less was dropped without a word - #1689)
+                let bars = f("bars").filter(|b| b.is_finite()).map(|b| b.clamp(0.25, 256.0));
                 self.edit(|s| {
                     // (an Arrangement clip's bars as long as they are where it lies, and the room
                     // it has there)
@@ -1104,6 +1118,42 @@ mod tests {
         }
         let kept: usize = st.undo.iter().map(|s| set_size(s).0).sum();
         assert!(kept <= MAX_UNDO_NOTES && !st.undo.is_empty(), "{} undo steps hold {kept} notes", st.undo.len());
+    }
+
+    /// A settings tool with nothing to change is refused, and leaves no undo step (#1686); a clip put in a
+    /// slot names the one it replaced (#1687); `length_bars` in a scene is refused, not left out (#1688);
+    /// and a very short `bars` is a quarter of a bar for both note tools (#1689).
+    #[test]
+    fn an_assistant_is_told_what_happened() {
+        let dir = crate::test_dir::TestDir::new("mcp-1686");
+        let mut st = Studio::new(dir.to_path_buf());
+        st.run("new_set", &json!({"tempo": 120})).unwrap();
+        st.run("add_track", &json!({"name": "Keys"})).unwrap();
+        let t = st.song.tracks.len() - 1;
+        st.run("add_clip", &json!({"track": t, "scene": 0, "name": "Bass", "bars": 1})).unwrap();
+        let steps = st.undo.len();
+        for (tool, args) in [("set_tempo_key", json!({})), ("set_mix", json!({"track": t})), ("set_clip", json!({"track": t, "scene": 0}))] {
+            let e = st.run(tool, &args).unwrap_err();
+            assert!(e.contains("give what to change"), "{tool}: {e}");
+        }
+        let e = st.run("add_clip", &json!({"track": t, "scene": 0, "length_bars": 8})).unwrap_err();
+        assert!(e.contains("length_bars") && e.contains("bars"), "{e}");
+        assert_eq!(st.undo.len(), steps, "no undo step for what was refused");
+        // (each on its own is enough)
+        for (tool, args) in [("set_tempo_key", json!({"key": "D"})), ("set_tempo_key", json!({"scale": "minor"})), ("set_mix", json!({"track": t, "mute": false})), ("set_mix", json!({"track": t, "pan": 0.5}))] {
+            st.run(tool, &args).unwrap_or_else(|e| panic!("{tool} {args}: {e}"));
+        }
+        let said = st.run("add_clip", &json!({"track": t, "scene": 0, "name": "Lead", "bars": 1})).unwrap();
+        assert!(said.contains("replaced") && said.contains("Bass"), "{said}");
+        let said = st.run("add_clip", &json!({"track": t, "scene": 1, "name": "Pad", "bars": 0.125})).unwrap();
+        assert!(!said.contains("replaced"), "{said}");
+        let short = st.song.tracks[t].slots[1].as_ref().unwrap().length;
+        st.run("set_clip_notes", &json!({"track": t, "scene": 0, "notes": [], "bars": 0.125})).unwrap();
+        assert_eq!((short, st.song.tracks[t].slots[0].as_ref().unwrap().length), (1.0, 1.0));
+        // a send the Set has no return for
+        st.song.returns.truncate(1);
+        st.song.fix();
+        assert!(st.run("set_mix", &json!({"track": t, "send_b": 0.5})).unwrap_err().contains("no return track B"));
     }
 
     /// An assistant can't flood the Set in one call: effects on a new track, devices on a track,

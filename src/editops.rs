@@ -1010,7 +1010,7 @@ impl App {
             }
         };
         if f.parts.is_empty() {
-            self.notify("The MIDI file has no notes");
+            self.notify(&format!("The MIDI file has no notes{}", f.missing.map(|m| format!(" that could be read ({m})")).unwrap_or_default()));
             return;
         }
         // (each part becomes a track: a small file can name tens of thousands)
@@ -1053,8 +1053,14 @@ impl App {
         if let Some(ti) = first_new {
             self.sel.set_track(TrackRef::Track(ti));
         }
-        let tempo_note = f.tempo.filter(|bpm| (bpm - self.song.tempo).abs() > 0.01).map(|bpm| format!(" (the file's tempo is {bpm:.2})")).unwrap_or_default();
-        self.notify(&format!("Imported {} part{} from {}{tempo_note}", f.parts.len(), if f.parts.len() == 1 { "" } else { "s" }, stem));
+        // (what of the file the Set doesn't take over, where they differ: its time signature too, as the
+        // notes then run across other bar lines - #1683)
+        let tempo = f.tempo.filter(|bpm| (bpm - self.song.tempo).abs() > 0.01).map(|bpm| format!("tempo is {bpm:.2}"));
+        let sig = f.sig.filter(|s| *s != self.song.sig_at(0.0)).map(|(n, d)| format!("time signature is {n}/{d}"));
+        let differs: Vec<String> = tempo.into_iter().chain(sig).collect();
+        let note = if differs.is_empty() { String::new() } else { format!(" (the file's {})", differs.join(" and its ")) };
+        let missing = f.missing.map(|m| format!(". Part of the file is missing: {m}")).unwrap_or_default();
+        self.notify(&format!("Imported {} part{} from {stem}{note}{missing}", f.parts.len(), if f.parts.len() == 1 { "" } else { "s" }));
         self.changed();
     }
 

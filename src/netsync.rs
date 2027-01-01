@@ -213,6 +213,10 @@ pub struct State {
     pub error: Option<String>,
     /// nothing heard yet: the first copy heard from gives its tempo (joining a session)
     fresh: bool,
+    /// still joining, as to starts and stops: no copy that already is the session heard (another
+    /// newcomer isn't one), the join window not passed and nothing done here yet. What the session's
+    /// transport does is taken over then, not acted on (#1588)
+    joining: bool,
     /// send now
     dirty: bool,
 }
@@ -232,6 +236,7 @@ impl State {
             port: 0,
             error: None,
             fresh: true,
+            joining: true,
             dirty: true,
         }
     }
@@ -241,6 +246,7 @@ impl State {
     /// tie on its id and switch the session to its own tempo (#601).
     fn now_the_session(&mut self) {
         self.fresh = false;
+        self.joining = false;
         if self.tempo_st.0 == 0 {
             // (whose tempo it is stays: copies that agreed on one go on agreeing)
             self.tempo_st = Stamp(1, self.tempo_st.1);
@@ -255,8 +261,10 @@ impl State {
             // (a copy still joining - it hasn't heard the session, and the join window hasn't
             // passed - keeps its tempo's stamp at 0: its first message can't win over the
             // session's tempo, whatever its id; never past what other copies accept either)
+            // (never the stamp a copy gives itself as its join window passes (`now_the_session`): of
+            // copies started together, one that got there just then won over the change by its id)
             if !self.fresh {
-                self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1).min(MAX_STAMP), self.id);
+                self.tempo_st = Stamp(self.tempo_st.0.saturating_add(1).clamp(2, MAX_STAMP), self.id);
             }
             self.dirty = true;
         }
@@ -266,6 +274,7 @@ impl State {
     pub fn set_run(&mut self, run: bool) {
         if run != self.run {
             self.run = run;
+            self.joining = false;
             self.run_st = Stamp(self.run_st.0.max(self.tempo_st.0).saturating_add(1).min(MAX_STAMP), self.id);
             self.dirty = true;
         }
@@ -288,7 +297,7 @@ impl State {
         }
         if p.run_st > self.run_st && near(self.run_st, p.run_st) {
             // joining: the session's start/stop is known but not acted on
-            if !fresh && self.start_stop && p.run != self.run {
+            if !self.joining && self.start_stop && p.run != self.run {
                 self.run_events += 1;
             }
             // (the session's transport is always kept - only acting on it waits for Start/Stop
@@ -296,6 +305,10 @@ impl State {
             // state and sent nothing - #648)
             self.run = p.run;
             self.run_st = p.run_st;
+        }
+        // (a copy that is the session says so by its stamps: a newcomer's are 0)
+        if p.tempo_st.0.max(p.run_st.0) > 0 {
+            self.joining = false;
         }
     }
 }
@@ -496,7 +509,7 @@ fn run(state: Arc<Mutex<State>>, stop: Arc<AtomicBool>, readout: Arc<Readout>, p
         // tempo of one that joined later - #1515)
         if now.duration_since(started) > JOIN_WINDOW {
             let mut st = lock();
-            if st.fresh || st.tempo_st.0 == 0 {
+            if st.fresh || st.joining || st.tempo_st.0 == 0 {
                 st.now_the_session();
             }
         }
@@ -579,10 +592,11 @@ fn targets(fixed: &[SocketAddr], peers: &HashMap<u64, Peer>, known: &HashMap<Soc
 mod tests {
     use super::*;
 
-    /// Whether `f` comes true within 5 seconds (asked every 10 ms).
+    /// Whether `f` comes true within a minute (asked every 10 ms; it does at once, but on a busy
+    /// computer).
     fn wait(f: impl Fn() -> bool) -> bool {
         let t = std::time::Instant::now();
-        while !f() && t.elapsed() < std::time::Duration::from_secs(5) {
+        while !f() && t.elapsed() < std::time::Duration::from_secs(60) {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         f()
@@ -923,6 +937,67 @@ mod tests {
         }
         a.take(&msg(&c));
         assert!(!a.run && a.run_events == 1, "a stops with c");
+    }
+
+    /// `s`'s message, taken in by `to` as its thread does.
+    fn says(s: &State, to: &Mutex<State>) {
+        let p = Packet { id: s.id, tempo: s.tempo, tempo_st: s.tempo_st, run: s.run, run_st: s.run_st, ..packet() };
+        handle(to, &mut HashMap::new(), &mut HashMap::new(), &Readout::default(), &p, "192.168.1.2:9".parse().unwrap(), Instant::now());
+    }
+
+    /// A copy joining a session that plays doesn't start by itself when it hears another newcomer
+    /// first, nor when that one passes the session's start on (#1588). What starts or stops after it
+    /// joined it follows, and so do copies started together, once their join window is over.
+    #[test]
+    fn joining_beside_another_newcomer_starts_nothing() {
+        for relayed in [false, true] {
+            let mut a = State::new(1);
+            a.now_the_session();
+            (a.run, a.run_st) = (true, Stamp(5, 1));
+            let b = Mutex::new(State::new(2));
+            let c = Mutex::new(State::new(3));
+            c.lock().unwrap().start_stop = true;
+            says(&b.lock().unwrap(), &c);
+            if relayed {
+                says(&a, &b);
+                says(&b.lock().unwrap(), &c);
+            }
+            says(&a, &c);
+            {
+                let c = c.lock().unwrap();
+                assert!(c.run && c.run_events == 0, "relayed {relayed}: joined, not started: {c:?}");
+            }
+            a.set_run(false);
+            says(&a, &c);
+            let c = c.into_inner().unwrap();
+            assert!(!c.run && c.run_events == 1, "a stop after that is followed: {c:?}");
+        }
+        // two started together: the one's start reaches the other after the window
+        let mut a = State::new(1);
+        let b = Mutex::new(State::new(2));
+        b.lock().unwrap().start_stop = true;
+        says(&a, &b);
+        b.lock().unwrap().now_the_session();
+        a.set_run(true);
+        says(&a, &b);
+        assert_eq!(b.lock().unwrap().run_events, 1);
+    }
+
+    /// A tempo changed by hand stays when another copy's join window ends just then, whichever of them
+    /// has the higher id: both changes had the same count, and the id decided (a test of two copies that
+    /// failed once on a busy computer).
+    #[test]
+    fn a_tempo_set_by_hand_wins_over_a_join_window_ending() {
+        for (ida, idb) in [(1, 2), (2, 1)] {
+            let (a, b) = (Mutex::new(State::new(ida)), Mutex::new(State::new(idb)));
+            says(&a.lock().unwrap(), &b);
+            says(&b.lock().unwrap(), &a);
+            a.lock().unwrap().set_tempo(133.0);
+            b.lock().unwrap().now_the_session();
+            says(&a.lock().unwrap(), &b);
+            says(&b.lock().unwrap(), &a);
+            assert_eq!((a.lock().unwrap().tempo, b.lock().unwrap().tempo), (133.0, 133.0), "ids {ida} and {idb}");
+        }
     }
 
     #[test]

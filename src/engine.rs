@@ -9343,9 +9343,9 @@ fn write_flac_ch(data: &[f32], ch: usize, path: &str, sr: u32, bits: u16) -> Res
 }
 
 /// Writes a MIDI clip as a standard MIDI file (format 0, 960 ticks per quarter, craft-midi).
-pub fn export_midi(clip: &Clip, tempo: f64, path: &str) -> Result<(), String> {
+pub fn export_midi(clip: &Clip, tempo: f64, sig: (u32, u32), path: &str) -> Result<(), String> {
     // (craft-midi writes the file: src/midifile.rs)
-    crate::files::write_atomic(path, crate::midifile::write(clip, tempo)?)
+    crate::files::write_atomic(path, crate::midifile::write(clip, tempo, sig)?)
 }
 
 #[cfg(test)]

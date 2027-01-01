@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1530 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 55 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 144 | Nothing to verify yet |
+| Open, not fixed (here) | 131 | Nothing to verify yet |
 | Numbered findings | 1730 | 1530 fully verified (88 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 144 open, 1 fixed in part and 55 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 67 Medium and 124 Low findings and 0 Info: 131 open, 1 fixed in part and 68 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -293,25 +293,25 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1679 | Audio engine | Low | The Tempo Follower hears a damaged input when the sound card's buffer isn't a multiple of 64 frames | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1680 | Audio engine | Low | CC Control inside an instrument rack's chain sends its messages in the reverse order from one on the track | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
 | 1681 | Audio engine | Low | A burst of controller messages can make the audio thread ask the system for memory, which can cause a dropout | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 00:24 |  |
-| 1588 | Security and network | Medium | With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself | Open | 2026-12-31 20:32 |  |  |
+| 1588 | Security and network | Medium | With Start/Stop Sync on, a copy that is only joining a Network Sync session can start playing by itself | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
-| 1684 | Security and network | Low | An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting | Open | 2026-12-31 20:32 |  |  |
-| 1685 | Security and network | Low | Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good | Open | 2026-12-31 20:32 |  |  |
-| 1686 | Security and network | Low | On the stdio MCP server, a settings tool called with nothing to change still reports success and adds an undo step, so the next `undo` appears to do nothing | Open | 2026-12-31 20:32 |  |  |
-| 1687 | Security and network | Low | When an assistant adds a clip to a scene slot that already holds one, the old clip is replaced and the answer only says the new one was put there | Open | 2026-12-31 20:32 |  |  |
-| 1688 | Security and network | Low | `add_clip` ignores `length_bars` when a `scene` is given and does not say so | Open | 2026-12-31 20:32 |  |  |
-| 1689 | Security and network | Low | `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25 | Open | 2026-12-31 20:32 |  |  |
-| 1690 | Security and network | Low | Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done | Open | 2026-12-31 20:32 |  |  |
-| 1691 | Security and network | Low | A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: " | Open | 2026-12-31 20:32 |  |  |
+| 1684 | Security and network | Low | An assistant connected through `--mcp-stdio` gets no answer to anything else while one call is waiting | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1685 | Security and network | Low | Each run that scans plug-ins leaves an empty `plugin-scan-<process id>.lock` file in AbleCraft's folder for good | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1686 | Security and network | Low | On the stdio MCP server, a settings tool called with nothing to change still reports success and adds an undo step, so the next `undo` appears to do nothing | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1687 | Security and network | Low | When an assistant adds a clip to a scene slot that already holds one, the old clip is replaced and the answer only says the new one was put there | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1688 | Security and network | Low | `add_clip` ignores `length_bars` when a `scene` is given and does not say so | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1689 | Security and network | Low | `set_clip_notes` drops a `bars` value below 0.25 without saying so and leaves the clip's length as it was, while `add_clip` raises such a value to 0.25 | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1690 | Security and network | Low | Assistants and the control channel are told that Crop Clip and Create Follow Action Chain ran when the picked Session slot is empty and nothing was done | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1691 | Security and network | Low | A request over 1 MiB is turned down with an empty 413 answer, so through the bridge the assistant reads only "AbleCraft answered 413: " | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 1584 | MIDI | Medium | Hardware following MIDI clock, and synths played through MIDI To, run ahead of the music by Delay Compensation's whole wait | Fixed, not yet verified | 2026-12-31 20:32 | 2026-12-31 23:38 |  |
-| 1589 | MIDI | Medium | AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port | Open | 2026-12-31 20:32 |  |  |
+| 1589 | MIDI | Medium | AbleCraft may never follow the tempo of MIDI clock that arrives in bunches, as it can from another program over a virtual MIDI port | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1682 | MIDI | Low | Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing | Open | 2026-12-31 20:32 |  |  |
-| 1683 | MIDI | Low | Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo | Open | 2026-12-31 20:32 |  |  |
-| 1692 | MIDI | Low | A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4 | Open | 2026-12-31 20:32 |  |  |
+| 1682 | MIDI | Low | Importing a damaged or cut-off MIDI file, or one past the reader's event limit, says it was imported and doesn't mention that part of it is missing | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1683 | MIDI | Low | Import MIDI File never mentions a file's time signature when it differs from the Set's, although it does mention a different tempo | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
+| 1692 | MIDI | Low | A clip exported with Export MIDI Clip carries no time signature, so other programs open a 3/4 or 7/8 clip as 4/4 | Fixed, not yet verified | 2026-12-31 20:32 | 2027-01-01 01:09 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |

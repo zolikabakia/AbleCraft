@@ -24,6 +24,8 @@ pub struct MidiFile {
     pub parts: Vec<Part>,
     pub tempo: Option<f64>,
     pub sig: Option<(u32, u32)>,
+    /// What of the file could not be read, in words (the first of what the reader says).
+    pub missing: Option<String>,
 }
 
 fn note(pitch: u8, start: f64, len: f64, vel: u8) -> Note {
@@ -40,8 +42,11 @@ pub fn parse(data: &[u8]) -> Result<MidiFile, String> {
     for w in &read.warnings {
         log::warn!("MIDI file: {w}");
     }
+    // (said with the import too: a file cut off half way read as imported whole - #1682)
+    let missing = read.warnings.first().cloned().or_else(|| read.over_limit.then(|| "it is longer than AbleCraft reads".into()));
     let smf = read.smf;
     let mut out = MidiFile {
+        missing,
         parts: vec![],
         tempo: smf.tempos.first().map(|t| t.1).filter(|t| t.is_finite() && *t > 0.0),
         sig: smf.meters.first().map(|m| (m.1 as u32, m.2 as u32)).filter(|s| s.0 > 0 && s.1 > 0),
@@ -67,8 +72,9 @@ pub fn parse(data: &[u8]) -> Result<MidiFile, String> {
     Ok(out)
 }
 
-/// A MIDI clip as a file (format 0): its notes at `tempo`, named after the clip.
-pub fn write(clip: &crate::model::Clip, tempo: f64) -> Result<Vec<u8>, String> {
+/// A MIDI clip as a file (format 0): its notes at `tempo` in the time signature `sig`, named after the
+/// clip.
+pub fn write(clip: &crate::model::Clip, tempo: f64, sig: (u32, u32)) -> Result<Vec<u8>, String> {
     let tick = |b: f64| (b * PPQ as f64).round().max(0.0) as i64;
     let mut track = SmfTrack { name: clip.name.clone(), ..Default::default() };
     // (what the clip plays: from its start marker to its end - the loop's end for a looping
@@ -82,7 +88,13 @@ pub fn write(clip: &crate::model::Clip, tempo: f64) -> Result<Vec<u8>, String> {
         track.sequence.notes.push(craft_midi::Note { pitch: n.pitch & 0x7f, velocity: n.vel.clamp(1, 127), release_velocity: 0, channel: 0, start, length: end - start });
     }
     track.sequence.sort();
-    let smf = Smf { format: 0, tracks: vec![track], tempos: vec![(0, tempo.clamp(1.0, 999.0))], ..Default::default() };
+    // (without one other programs take the file for 4/4 - #1692; the format can only hold a beat of a
+    // half, a quarter, an eighth...)
+    let meters = match (u8::try_from(sig.0), u8::try_from(sig.1)) {
+        (Ok(n), Ok(d)) if n > 0 && d.is_power_of_two() => vec![(0, n, d)],
+        _ => vec![],
+    };
+    let smf = Smf { format: 0, tracks: vec![track], tempos: vec![(0, tempo.clamp(1.0, 999.0))], meters, ..Default::default() };
     craft_midi::write_smf(&smf).map_err(|e| format!("could not write the MIDI file: {e}"))
 }
 
@@ -96,7 +108,7 @@ mod tests {
         let mut c = crate::model::Clip::midi("Riff", [255, 0, 0], 8.0);
         c.start_marker = 4.0;
         c.notes = vec![note(60, 0.0, 1.0, 100), note(64, 4.0, 1.0, 90), note(67, 6.0, 1.0, 80)];
-        let smf = craft_midi::read_smf(&write(&c, 120.0).unwrap()).unwrap();
+        let smf = craft_midi::read_smf(&write(&c, 120.0, (4, 4)).unwrap()).unwrap();
         let notes: Vec<(u8, i64)> = smf.tracks.iter().flat_map(|t| t.sequence.notes.iter().map(|n| (n.pitch, n.start))).collect();
         assert_eq!(notes, vec![(64, 0), (67, 2 * PPQ as i64)], "the skipped bar left out, the rest from tick 0");
     }
@@ -107,7 +119,7 @@ mod tests {
         let mut c = crate::model::Clip::midi("Riff", [255, 0, 0], 4.0);
         c.notes = vec![note(60, 0.0, 1.0, 100), note(62, 1.0, 1.0, 100), note(64, 2.0, 1.0, 100)];
         c.notes[1].off = true;
-        let smf = craft_midi::read_smf(&write(&c, 120.0).unwrap()).unwrap();
+        let smf = craft_midi::read_smf(&write(&c, 120.0, (4, 4)).unwrap()).unwrap();
         let pitches: Vec<u8> = smf.tracks.iter().flat_map(|t| t.sequence.notes.iter().map(|n| n.pitch)).collect();
         assert_eq!(pitches, vec![60, 64], "the switched-off note is left out");
     }
@@ -119,7 +131,7 @@ mod tests {
         c.notes = vec![note(60, 0.0, 1.0, 100), note(64, 1.0, 0.5, 90), note(67, 2.5, 1.5, 80)];
         let dir = crate::test_dir::TestDir::new("mid");
         let path = dir.join("riff.mid");
-        crate::engine::export_midi(&c, 96.0, &path.to_string_lossy()).unwrap();
+        crate::engine::export_midi(&c, 96.0, (4, 4), &path.to_string_lossy()).unwrap();
         let data = std::fs::read(&path).unwrap();
         let f = parse(&data).unwrap();
         assert_eq!(f.parts.len(), 1);
