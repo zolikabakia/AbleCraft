@@ -255,10 +255,11 @@ fn a_folder_listed_in_part_says_so() {
         }
         let place = place.to_string_lossy().into_owned();
         app.prefs.places = vec![place.clone()];
-        for list in ["Samples", "Drums", &format!("folder:{place}")] {
+        // (the sampled instruments in it are in Instruments and All too)
+        for list in ["Samples", "Drums", "Instruments", "All", &format!("folder:{place}")] {
             app.browser_go(list);
             let (rows, note) = app.listed(list);
-            assert!(rows >= if big { crate::library::SCAN_MOST } else { 30 } || list == "Drums", "{list}: {rows}");
+            assert!(rows >= if big { crate::library::SCAN_MOST } else { 30 } || ["Drums", "Instruments", "All"].contains(&list), "{list}: {rows}");
             assert_eq!(note.is_some_and(|n| n.contains("only its first 4,000")), big, "{list}: {note:?}");
         }
     }

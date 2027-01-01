@@ -65,10 +65,8 @@ fn drag_steps(ui: &mut egui::Ui, id: Id, name: &str, r: Rect, px_per_step: f32) 
     let dy = crate::widgets::endless_drag_dy(ui, &resp, id);
     let mut steps = crate::widgets::drag_step_count(ui, &resp, id.with("acc"), dy * crate::widgets::drag_speed(dy), px_per_step);
     if resp.hovered() {
-        let scroll: f32 = ui.input(|i| i.raw.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
-        if scroll != 0.0 {
-            steps += scroll.signum() as i32;
-        }
+        // (a step a notch: a light swipe on a touchpad is many events, and was a step each - #1842)
+        steps += crate::widgets::wheel_notches(ui, id.with("wheel"), r);
     }
     (resp, steps)
 }

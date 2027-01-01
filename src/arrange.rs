@@ -671,7 +671,12 @@ impl App {
             }
 
         // clips
-        let pointer_beat = hover.map(|p| x2b(p.x)).unwrap_or(0.0);
+        // (the last place known while a button is held: with the pointer out of the window there is none
+        // it is over, and what was being dragged went to the start of the song - #1821)
+        let pointer_beat = hover.or(ui.input(|i| i.pointer.interact_pos())).map(|p| x2b(p.x)).unwrap_or(0.0);
+        // (where a drag that begins now was pressed: what is dragged goes as far as the pointer does, from
+        // there and not from where a quick flick had got to - #1823)
+        let press_beat = ui.input(|i| i.pointer.press_origin()).map_or(pointer_beat, |p| x2b(p.x));
         for (tr, kind, ly, h) in lanes.clone() {
             let TrackRef::Track(ti) = tr else { continue };
             if kind != LaneKind::Clips {
@@ -846,7 +851,7 @@ impl App {
                             self.sel.multi_mut().clear();
                             self.changed();
                         }
-                        self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: pointer_beat - self.song.tracks[ti].arrangement[ci].start, copy, clip: self.song.tracks[ti].arrangement[ci].clip.id });
+                        self.drag = Some(Drag::ArrMove { track: ti, idx: ci, grab: press_beat - self.song.tracks[ti].arrangement[ci].start, copy, clip: self.song.tracks[ti].arrangement[ci].clip.id });
                         let (s0, l0) = (self.song.tracks[ti].arrangement[ci].start, self.song.tracks[ti].arrangement[ci].len);
                         self.record_clip_automation(ti, s0, l0);
                         // (and under the other clips picked with it, on their own tracks - #723)
@@ -1466,7 +1471,7 @@ impl App {
         self.hint(&ls, "Loop Start / Punch-In Point", "Drag to move where the loop starts; with Punch-In on, recording starts here too.");
         self.hint(&le, "Loop End / Punch-Out Point", "Drag to move where the loop ends; with Punch-Out on, recording stops here too.");
         if lresp.drag_started() {
-            self.drag = Some(Drag::LoopMove { grab: pointer_beat - self.song.loop_start });
+            self.drag = Some(Drag::LoopMove { grab: press_beat - self.song.loop_start });
         }
         if ls.drag_started() {
             self.drag = Some(Drag::LoopStart);
@@ -1635,7 +1640,7 @@ impl App {
                 self.pick_locator(li);
             }
             if tresp.drag_started() {
-                self.drag = Some(Drag::LocatorMove { idx: li, grab: pointer_beat - l.beat });
+                self.drag = Some(Drag::LocatorMove { idx: li, grab: press_beat - l.beat });
             }
             if tresp.clicked() && !self.rv.playing {
                 self.set_position(l.beat);
@@ -1819,8 +1824,9 @@ impl App {
             let uid = t.uid;
             let resp = ui.interact(r, Id::new(("take_lane", uid, k)), Sense::click_and_drag());
             let did = Id::new(("take_drag", uid, k));
+            // (from where the mouse went down, not where a quick flick has taken it - #1823)
             if resp.drag_started()
-                && let Some(p) = resp.interact_pointer_pos() {
+                && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
                     ui.ctx().data_mut(|d| d.insert_temp(did, snap(x2b(p.x)).max(0.0)));
                 }
             let from: Option<f64> = ui.ctx().data(|d| d.get_temp(did));

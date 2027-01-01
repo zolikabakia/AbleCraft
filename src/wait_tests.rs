@@ -388,6 +388,56 @@ fn tracks_on_one_channel_keep_their_own_time() {
     }
 }
 
+/// Back to Arrangement, for one track or for all, just after another track's Track Delay made the wait
+/// shorter: a session clip's notes that still wait for their outside synth are ended after they begin. The
+/// note-offs went out first, and the notes hung (#1750).
+#[test]
+fn back_to_arrangement_leaves_no_outside_note_on() {
+    let song = |early: f32| {
+        let mut s = Song::empty();
+        s.tempo = 120.0;
+        s.add_track(TrackKind::Midi, 0);
+        s.add_track(TrackKind::Audio, 1);
+        let notes: Vec<(u8, f64, f64)> = (0..32).map(|i| (60 + i as u8 % 5, i as f64 * 0.125, 0.3)).collect();
+        s.tracks[0].slots[0] = Some(super::cycle14_tests::clip("c", &notes, 4.0));
+        s.tracks[0].devices.clear();
+        s.tracks[0].output = "Synth".into();
+        s.tracks[1].delay_ms = early;
+        s.fix();
+        // (the same tracks in both)
+        (s.tracks[0].uid, s.tracks[1].uid) = (71, 72);
+        s
+    };
+    let (long, short) = (song(-500.0), song(0.0));
+    for one in [false, true] {
+        for blocks in 0..40 {
+            let mut rt = Rt::new_offline(&long, SR);
+            let (tx, rx) = std::sync::mpsc::sync_channel(100_000);
+            rt.midi_out = Some(tx);
+            rt.out_ports = vec!["Synth".into()];
+            rt.launch(71, 0);
+            (0..800 + blocks * 3).for_each(|_| rt.render(64));
+            rt.sync_with(&short, Arc::new(crate::model::grooved(&short)));
+            (0..blocks * 9).for_each(|_| rt.render(64));
+            if one { rt.back_to_arrangement_track(71) } else { rt.back_to_arrangement() }
+            (0..1_500).for_each(|_| rt.render(64));
+            let mut on: Vec<u8> = vec![];
+            let mut heard = 0;
+            for (_, m) in rx.try_iter() {
+                match m[0] & 0xF0 {
+                    0x90 => {
+                        heard += 1;
+                        on.push(m[1]);
+                    }
+                    0x80 => on.retain(|p| *p != m[1]),
+                    _ => {}
+                }
+            }
+            assert!(heard > 10 && on.is_empty(), "one track {one}, {} blocks after: {on:?} of {heard} left on", blocks * 9);
+        }
+    }
+}
+
 /// Effects and modulators that follow the song's position work on the sound they are given, however long
 /// it has waited: on a group, a return, Main and a track that takes another's sound, with one thread and
 /// with several, in an export too (#1753).

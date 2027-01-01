@@ -846,12 +846,21 @@ impl App {
     }
 
     /// The tracks and time a command works on: the arrangement's time selection (its tracks), or
-    /// a picked arrangement clip (its track and its time).
+    /// the picked arrangement clips (their tracks and their time).
     fn arr_target(&self) -> Option<(Vec<usize>, f64, f64)> {
         if let Some((a, b, t0, t1)) = self.arr_sel
             && (b - a).abs() > 1e-6 {
                 return Some((self.arr_sel_tracks(t0, t1), a.min(b).max(0.0), (b - a).abs()));
             }
+        // (several picked with Ctrl+click: from the first one's start to the last one's end - #1808)
+        let picked = || self.sel.multi().iter().filter_map(|&(t, k)| Some((t, self.song.tracks.get(t)?.arrangement.get(k)?)));
+        if picked().nth(1).is_some() {
+            let (a, b) = picked().fold((f64::MAX, 0.0f64), |(a, b), (_, c)| (a.min(c.start), b.max(c.start + c.len)));
+            let mut tracks: Vec<usize> = picked().map(|p| p.0).collect();
+            tracks.sort_unstable();
+            tracks.dedup();
+            return Some((tracks, a, b - a));
+        }
         if let Some(ClipSel::Arr(ti, k)) = self.shown_clip() {
             let c = self.song.tracks.get(ti)?.arrangement.get(k)?;
             return Some((vec![ti], c.start, c.len));

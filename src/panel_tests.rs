@@ -820,3 +820,227 @@ fn a_picture_that_isnt_written_is_said() {
     assert!(!dir.join("no kind").exists());
     assert!(save_shot([2, 2], &dots, &dir.join("c.png")).is_err(), "a picture cut short");
 }
+
+/// Hot-Swap ends when its device is put in a rack, and says so: the preset replaced the whole rack
+/// (#1817).
+#[test]
+fn hot_swap_ends_when_its_device_is_grouped() {
+    for (kind, item) in [("fm_synth", BrowserItem::Instrument(0)), ("room_reverb", BrowserItem::Effect("chorus"))] {
+        let mut app = app();
+        let d = app.song.device(kind).unwrap();
+        let (uid, title) = (d.uid, d.display_name());
+        app.song.tracks[0].devices = vec![d];
+        app.changed();
+        app.finish_edit();
+        app.hot_swap = Some(uid);
+        app.sel.set_track(TrackRef::Track(0));
+        let d = app.song.tracks[0].devices.clone();
+        let mut h = shown_devices(&mut app, 0, d, 420.0);
+        let mut view = |ui: &mut egui::Ui| app.detail_view(ui);
+        let title = h.placed.iter().find(|(t, _)| *t == title).unwrap_or_else(|| panic!("{:?}", h.placed)).1.center();
+        h.click(title, true, &mut view);
+        // (with its keys: Group to Drum Kit is another)
+        let group = format!("Group {}", crate::commands::keys("edit.group"));
+        assert!(h.click_label(&group, &mut view), "{:?}", h.labels());
+        app.finish_edit();
+        let before = serde_json::to_string(&app.song.tracks[0].devices).unwrap();
+        assert!(app.song.tracks[0].devices[0].kind == "rack" && app.song.find_device(uid).is_some(), "{kind}: {} {}", app.song.tracks[0].devices[0].kind, app.status);
+        app.add_item(&item, DropTarget::Chain);
+        assert!(app.status.contains("Nothing was added"), "{}", app.status);
+        assert_eq!((serde_json::to_string(&app.song.tracks[0].devices).unwrap(), app.hot_swap), (before, None), "{kind}");
+        // (the next one is added as without Hot-Swap)
+        app.add_item(&BrowserItem::Effect("chorus"), DropTarget::Chain);
+        assert!(app.song.tracks[0].devices.iter().any(|d| d.kind == "chorus"), "{}", app.status);
+    }
+}
+
+/// A note's start stops at the end of the note before it on its key, as its end stops at the next one
+/// (#1819).
+#[test]
+fn a_notes_start_stops_at_the_note_before() {
+    for (pitch, len, want) in [(60, 1.0, 1.0), (62, 1.0, 0.0), (60, 2.5, 2.0)] {
+        let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+        c.notes = vec![note(pitch, 0.0, len), note(60, 2.0, 1.0)];
+        let (mut app, mut h) = editor(c);
+        let px = app.pr_view.map(|(g, len, _)| g.width() / len as f32).expect("the editor");
+        let at = h.rect_of(Id::new(("note_l", 1usize))).expect("the left edge").center();
+        h.drag(at, at - vec2(px * 2.2, 0.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        let n = app.song.tracks[0].slots[0].as_ref().unwrap().notes.iter().find(|n| (n.start + n.len - 3.0).abs() < 1e-9).copied().expect("its end stays");
+        assert!((n.start - want).abs() < 1e-9, "before it {pitch}, {len} long: {n:?}");
+    }
+}
+
+/// A quick flick takes what was pressed in the note editor - its selection rectangle and its keys - and
+/// on a take lane, where only the last part was comped (#1823).
+#[test]
+fn a_flick_selects_and_comps_from_where_it_was_pressed() {
+    let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+    c.notes = vec![note(60, 1.0, 0.5), note(60, 2.0, 0.5), note(64, 3.5, 0.25)];
+    let (mut app, mut h) = editor(c);
+    let px = app.pr_view.map(|(g, len, _)| g.width() / len as f32).expect("the editor");
+    let first = h.rect_of(Id::new(("note_e", 0usize))).expect("a note").center();
+    let from = first + vec2(-px * 0.8, 24.0);
+    h.flick(from, first + vec2(px * 1.2, -4.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+    let mut got = app.sel.notes().clone();
+    got.sort_unstable();
+    assert_eq!(got, [0, 1], "the rectangle");
+    app.sel.notes_mut().clear();
+    let (key, other) = (h.rect_of(Id::new("pr_keys")).expect("the keys").center().x, h.rect_of(Id::new(("note_e", 2usize))).expect("a note").center().y);
+    h.flick(pos2(key, first.y), pos2(key, other), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+    let mut got = app.sel.notes().clone();
+    got.sort_unstable();
+    assert_eq!(got, [0, 1], "the keys");
+
+    let mut app = self::app();
+    app.view = View::Arrange;
+    (app.arr_scroll, app.arr_snap, app.arr_fixed, app.arr_zoom) = (0.0, true, Some(1.0), 40.0);
+    let take = app.song.tracks[1].arrangement[0].clone();
+    app.song.tracks[1].new_take_lane();
+    app.song.tracks[1].takes[0].clips = vec![take];
+    app.changed();
+    app.finish_edit();
+    let mut h = Harness::new(1400.0, 700.0);
+    (0..2).for_each(|_| h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui)));
+    let lane = h.rect_of(Id::new(("take_lane", app.song.tracks[1].uid, 0usize))).expect("the take lane");
+    let left = app.drop_zones.iter().find(|(_, t)| matches!(t, DropTarget::ArrLane(1, _))).expect("the lane").0.left();
+    let at = |b: f32| pos2(left + b * 40.0, lane.center().y);
+    h.flick(at(2.0), at(6.0), &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    assert_eq!(app.song.tracks[1].takes[0].comped, [(2.0, 6.0)]);
+}
+
+/// What is dragged in the Arrangement stays where it was when the pointer leaves the window: it went to
+/// the start of the song (#1821).
+#[test]
+fn a_drag_out_of_the_window_stays_where_it_was() {
+    for what in ["a clip", "a time selection"] {
+        let mut app = app();
+        app.view = View::Arrange;
+        (app.arr_scroll, app.arr_snap, app.arr_fixed, app.arr_zoom) = (0.0, true, Some(1.0), 40.0);
+        app.song.tracks[1].arrangement[0].start = 12.0;
+        app.changed();
+        app.finish_edit();
+        let mut h = Harness::new(1400.0, 700.0);
+        let mut show = |app: &mut App, ev: Vec<Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        (0..2).for_each(|_| show(&mut app, vec![]));
+        let lane = app.drop_zones.iter().find(|(_, t)| matches!(t, DropTarget::ArrLane(1, _))).expect("the lane").0;
+        let at = |b: f32| pos2(lane.left() + b * 40.0, lane.top() + 7.0);
+        let from = if what == "a clip" { 13.0 } else { 4.0 };
+        for ev in [Event::PointerMoved(at(from)), button(at(from), true), Event::PointerMoved(at(from + 1.0)), Event::PointerMoved(at(from + 3.0)), Event::PointerMoved(at(from + 4.0))] {
+            show(&mut app, vec![ev]);
+        }
+        let look = |app: &App| (app.song.tracks[1].arrangement[0].start, app.arr_sel.map(|s| (s.0, s.1)));
+        let there = look(&app);
+        assert_eq!(there, if what == "a clip" { (16.0, None) } else { (12.0, Some((4.0, 8.0))) }, "{what}");
+        show(&mut app, vec![Event::PointerGone]);
+        assert_eq!(look(&app), there, "{what}, outside");
+        show(&mut app, vec![button(at(from + 4.0), false)]);
+        show(&mut app, vec![]);
+        assert_eq!(look(&app), there, "{what}, let go");
+    }
+}
+
+/// A light swipe on a touchpad moves the control bar's numbers by the notches it is worth, not by one
+/// for each of its events (#1842).
+#[test]
+fn a_swipe_over_the_tempo_moves_it_by_notches() {
+    let mut app = app();
+    let mut h = Harness::new(1600.0, 120.0);
+    let show = |app: &mut App, h: &mut Harness, ev: Vec<Event>| h.frame(ev, &mut |ui: &mut egui::Ui| { let ctx = ui.ctx().clone(); app.control_bar(ui, &ctx) });
+    (0..2).for_each(|_| show(&mut app, &mut h, vec![]));
+    let at = h.rect_of(Id::new("cb_tempo").with("int")).expect("the tempo").center();
+    show(&mut app, &mut h, vec![Event::PointerMoved(at)]);
+    for _ in 0..30 {
+        show(&mut app, &mut h, vec![wheel(4.0)]);
+    }
+    assert_eq!(app.song.tempo, 123.0);
+    let notch = Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, -1.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+    show(&mut app, &mut h, vec![notch]);
+    assert_eq!(app.song.tempo, 122.0, "a notch of a wheel");
+}
+
+/// The folder open in the browser taken off Places: another section opens, and Back doesn't lead to it
+/// (#1845).
+#[test]
+fn a_removed_place_isnt_left_open() {
+    for (way, open) in [("browser", true), ("libraries", true), ("browser", false)] {
+        let mut app = app();
+        app.prefs.places = vec!["nowhere-1845/drums".into()];
+        app.browser_go("Audio Effects");
+        app.browser_go("folder:nowhere-1845/drums");
+        if !open {
+            app.browser_go("Drums");
+        }
+        let mut h = Harness::new(900.0, 900.0);
+        if way == "browser" {
+            let mut view = |ui: &mut egui::Ui| app.browser(ui);
+            (0..2).for_each(|_| h.frame(vec![], &mut view));
+            h.click_id(Id::new(("bside", "folder:nowhere-1845/drums")), true, &mut view);
+            assert!(h.click_label("Remove from Places", &mut view));
+        } else {
+            app.show_libraries = true;
+            let mut view = |ui: &mut egui::Ui| { let ctx = ui.ctx().clone(); app.libraries_window(&ctx) };
+            (0..3).for_each(|_| h.frame(vec![], &mut view));
+            h.frame(vec![Event::PointerMoved(pos2(450.0, 450.0))], &mut view);
+            (0..12).for_each(|_| h.frame(vec![wheel(-400.0)], &mut view));
+            (0..20).for_each(|_| h.frame(vec![], &mut view));
+            assert!(h.click_label("Remove", &mut view), "{:?}", h.labels());
+        }
+        assert!(app.prefs.places.is_empty(), "{way}");
+        assert_eq!(app.browser_cat, if open { "Samples" } else { "Drums" }, "{way}");
+        assert!(!app.browser_hist.iter().any(|l| l.starts_with("folder:")));
+        assert_eq!(app.browser_hist[app.browser_hist_i], app.browser_cat);
+    }
+}
+
+/// A handle grabbed beside its middle moves as far as the pointer does: it jumped under the pointer
+/// first (#1846).
+#[test]
+fn a_handle_moves_as_far_as_the_pointer() {
+    for (kind, id, params) in [("eq_7band", "eqh", ["mid_freq", "mid_gain"]), ("auto_filter", "afh", ["freq", "res"]), ("grain_player", "grain_flag", ["region_start", "region_end"])] {
+        let moved = |grab: f32| {
+            let mut app = app();
+            let mut d = app.song.device(kind).unwrap();
+            if kind == "grain_player" {
+                d.sample = Some(AudioRef { path: "pad.wav".into(), data: Some(Arc::new(AudioData::new(8_000.0, vec![vec![0.2; 8_000]]))) });
+                d.set("region_start", 30.0);
+                d.set("region_end", 80.0);
+            }
+            let uid = d.uid;
+            let mut h = shown_devices(&mut app, 0, vec![d], 420.0);
+            let wid = match id {
+                "eqh" => Id::new((id, uid, "mid_freq")),
+                "afh" => Id::new((id, uid)),
+                _ => Id::new((id, uid, "S")),
+            };
+            let at = h.rect_of(wid).unwrap_or_else(|| panic!("{kind}")).center() + vec2(grab, 0.0);
+            let was = params.map(|p| app.song.tracks[0].devices[0].get(p).unwrap());
+            h.drag(at, at + vec2(12.0, -12.0), &mut |ui: &mut egui::Ui| app.detail_view(ui));
+            let now = params.map(|p| app.song.tracks[0].devices[0].get(p).unwrap());
+            assert!(now != was, "{kind} moved");
+            now
+        };
+        let (a, b) = (moved(0.0), moved(4.0));
+        assert!((a[0] / b[0] - 1.0).abs() < 1e-3 && (a[1] - b[1]).abs() < 0.05, "{kind}: {a:?}, grabbed beside its middle {b:?}");
+    }
+}
+
+/// Session Record from a stopped song begins in step with the other copies of AbleCraft, the song with
+/// its clips (#1820).
+#[test]
+fn session_record_starts_in_step() {
+    for (phase, marker, want) in [(Some(1.5), 0.0, -2.5), (None, 8.0, 8.0)] {
+        let mut app = app();
+        app.sel.set_track(TrackRef::Track(0));
+        app.set_position(marker);
+        {
+            let rt = app.engine.lock();
+            rt.readout.set_session(phase.map(|p| (p, 1_000, 2.0, 4.0)));
+            rt.readout.test_now.store(1_000, std::sync::atomic::Ordering::Relaxed);
+        }
+        run(&mut app, "playback.record_session");
+        let rt = app.engine.lock();
+        assert_eq!((rt.playing, rt.beat, rt.clock), (true, want, want), "{}", app.status);
+        drop(rt);
+        assert!(app.record);
+    }
+}

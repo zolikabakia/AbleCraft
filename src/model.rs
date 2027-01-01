@@ -848,6 +848,28 @@ fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
+impl Clip {
+    /// Its Jump follow action to the row `f` gives for its own, or none when that row is gone.
+    pub fn follow_row(&mut self, f: &impl Fn(usize) -> Option<usize>) {
+        if let FollowAction::Jump(k) = self.follow_action {
+            self.follow_action = f(k).map_or(FollowAction::None, FollowAction::Jump);
+        }
+    }
+
+    /// Its Send envelopes by the numbers the returns `now` have, of those of `was`; a gone return's go.
+    pub fn follow_returns(&mut self, was: &[u64], now: &[u64]) {
+        self.envelopes.retain_mut(|l| follow_return(&mut l.target, was, now));
+    }
+}
+
+/// A Send lane's return by its number in `now`, from the one it had in `was`; false when it is gone.
+fn follow_return(target: &mut AutoTarget, was: &[u64], now: &[u64]) -> bool {
+    let AutoTarget::Send(i) = target else { return true };
+    let at = was.get(*i).and_then(|u| now.iter().position(|r| r == u));
+    *i = at.unwrap_or(*i);
+    at.is_some()
+}
+
 impl ArrClip {
     /// `clip` placed at `start` for `len` beats, from its beginning, with no fades.
     pub fn new(start: f64, len: f64, clip: Clip) -> Self {
@@ -868,6 +890,8 @@ impl ArrClip {
             return c;
         }
         c.start_marker = from;
+        // (an unlinked envelope runs on the time since the launch: from where it was at the cut - #1803)
+        c.envelopes.iter_mut().for_each(|l| l.begin_at(self.offset));
         if to < end + 1e-9 || !c.looping {
             for n in &held {
                 c.notes.retain(|o| (o.pitch, o.start) != (n.0.pitch, n.0.start));
@@ -1175,6 +1199,27 @@ impl AutoLane {
     /// gives the one before the step (#719).
     pub fn value_after(&self, beat: f64) -> f32 {
         self.points.iter().rev().find(|p| (p.beat - beat).abs() < 1e-9).map_or_else(|| self.value_at(beat), |p| p.value)
+    }
+
+    /// An unlinked envelope begun `by` beats into its own loop, as loud and as bent as it was from there.
+    fn begin_at(&mut self, by: f64) {
+        let len = self.unlinked;
+        let by = if len > 0.0 { by.rem_euclid(len) } else { 0.0 };
+        if by < 1e-9 || len - by < 1e-9 || self.points.is_empty() {
+            return;
+        }
+        // (the stretch `a` to `b` of its loop, `shift` beats later)
+        let part = |a: f64, b: f64, shift: f64| {
+            let mut v = vec![AutoPoint { beat: a, value: self.value_after(a), curve: 0.0 }];
+            v.extend(self.points.iter().filter(|p| p.beat > a + 1e-9 && p.beat < b - 1e-9).cloned());
+            v.push(AutoPoint { beat: b, value: self.value_at(b), curve: 0.0 });
+            for k in 0..v.len() - 1 {
+                v[k].curve = self.piece_curve(v[k].beat, v[k + 1].beat);
+            }
+            v.iter_mut().for_each(|p| p.beat += shift);
+            v
+        };
+        self.points = [part(by, len, -by), part(0.0, by, len - by)].concat();
     }
 
     /// The bend of the lane between `from` and `to` (within one segment) as a curve of its own,
@@ -2560,7 +2605,14 @@ pub fn bpm_from_name(name: &str) -> Option<f64> {
 /// The tempo written just before byte `at` of `low`, if one is.
 fn bpm_before(low: &str, at: usize) -> Option<f64> {
     let digits: String = low[..at].trim_end_matches([' ', '_', '-']).chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<Vec<_>>().into_iter().rev().collect();
-    digits.parse::<f64>().ok().filter(|b| (40.0..=300.0).contains(b))
+    // (a dot before it may belong to the name: "Loop.128bpm", "Kit 01.128bpm" - #1807)
+    let mut left = digits.as_str();
+    loop {
+        if let Some(b) = left.parse::<f64>().ok().filter(|b| (40.0..=300.0).contains(b)) {
+            return Some(b);
+        }
+        left = left.split_once('.')?.1;
+    }
 }
 
 /// The tempos a Set (and a warped clip) can have, in BPM: every place that sets or takes one
@@ -4390,13 +4442,9 @@ impl Song {
                 }
         }
         // a Jump follow action keeps its clip: to its new row, or none when that row went
+        // (the clips in the Arrangement and the take lanes too, which may be put in a slot - #1806)
         for t in self.tracks.iter_mut() {
-            let kept = t.frozen.as_deref_mut().map(|fz| &mut fz.slots);
-            for c in t.slots.iter_mut().chain(kept.into_iter().flat_map(|s| s.iter_mut())).flatten() {
-                if let FollowAction::Jump(k) = c.follow_action {
-                    c.follow_action = f(k).map_or(FollowAction::None, FollowAction::Jump);
-                }
-            }
+            t.each_clip_mut(&mut |c| c.follow_row(&f));
         }
     }
 
@@ -4562,7 +4610,7 @@ impl Song {
 pub type ChunkTrack = (u64, Vec<ArrClip>, Vec<(AutoTarget, Vec<AutoPoint>)>);
 
 /// One take lane's part of a `TimeChunk`: its clips and comped ranges (relative to the start).
-pub type ChunkTake = (Vec<ArrClip>, Vec<(f64, f64)>);
+pub type ChunkTake = (Vec<ArrClip>, Vec<(f64, f64)>, (u64, String));
 
 /// Puts `v` in `x`; whether that changed it. A drag asks this every frame: held still, it is no
 /// edit - no undo step, Redo kept (#978, #1166). So is a tempo set to what it is (#1273).
@@ -4604,19 +4652,11 @@ impl TimeChunk {
     fn sends_to(&mut self, returns: &[u64]) {
         let was = std::mem::take(&mut self.returns);
         if was != returns {
-            let still = |target: &mut AutoTarget| match target {
-                AutoTarget::Send(i) => {
-                    let now = was.get(*i).and_then(|u| returns.iter().position(|r| r == u));
-                    *i = now.unwrap_or(*i);
-                    now.is_some()
-                }
-                _ => true,
-            };
             for t in self.tracks.iter_mut().chain(self.frozen.iter_mut()) {
-                t.2.retain_mut(|l| still(&mut l.0));
+                t.2.retain_mut(|l| follow_return(&mut l.0, &was, returns));
             }
             for c in self.clips_mut() {
-                c.clip.envelopes.retain_mut(|l| still(&mut l.target));
+                c.clip.follow_returns(&was, returns);
             }
         }
         self.returns = returns.to_vec();
@@ -4647,7 +4687,7 @@ pub struct TimeChunk {
     /// The range's time signature changes and locators (relative to its start)
     pub sigs: Vec<SigChange>,
     /// Each track's take lanes in the range: per lane, its clips and comped ranges (relative to
-    /// the range start), by track uid
+    /// the range start) and which lane it is, by its id and its name; by track uid
     pub takes: Vec<(u64, Vec<ChunkTake>)>,
     pub locators: Vec<Locator>,
 }
@@ -4657,6 +4697,9 @@ pub struct TimeChunk {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct TakeLane {
     pub name: String,
+    /// Which lane this is while AbleCraft runs (not saved), as `Scene::id`; 0 when it was never asked.
+    #[serde(skip)]
+    pub id: u64,
     #[serde(default)]
     pub clips: Vec<ArrClip>,
     #[serde(default)]
@@ -4714,6 +4757,14 @@ impl Track {
         }
     }
 
+    /// Its sends, and its and its clips' Send lanes, by the numbers the returns `now` have, of those of
+    /// `was` when it was copied; those of a return that is gone go with it (#1804).
+    pub fn follow_returns(&mut self, was: &[u64], now: &[u64]) {
+        let set = std::mem::take(&mut self.sends);
+        self.sends = now.iter().map(|r| was.iter().position(|w| w == r).and_then(|k| set.get(k)).copied().unwrap_or(0.0)).collect();
+        every_lane_list(self, &mut |lanes| lanes.retain_mut(|l| follow_return(&mut l.target, was, now)));
+    }
+
     /// Gives every clip on the track a new id (`Clip::id`): for a copy of a track, whose
     /// clips are new clips.
     pub fn fresh_clip_ids(&mut self) {
@@ -4727,7 +4778,7 @@ impl Track {
         // (one past the highest number there: by how many there are, one came twice once another
         // lane was deleted - #1711)
         let n = self.takes.iter().filter_map(|l| l.name.strip_prefix("Take ")?.trim().parse::<u32>().ok()).max().unwrap_or(0).saturating_add(1);
-        self.takes.push(TakeLane { name: format!("Take {n}"), ..Default::default() });
+        self.takes.push(TakeLane { name: format!("Take {n}"), id: new_clip_id(), ..Default::default() });
         self.show_takes = true;
         self.takes.len() - 1
     }
@@ -5215,7 +5266,7 @@ impl Song {
                             let (s, e) = (s.max(a), e.min(b));
                             (e > s + 1e-9).then_some((s - a, e - a))
                         });
-                        (clips_in(&l.clips, a, b), comped.collect())
+                        (clips_in(&l.clips, a, b), comped.collect(), (l.id, l.name.clone()))
                     })
                     .collect();
                 (t.uid, lanes)
@@ -5285,10 +5336,18 @@ impl Song {
         for (uid, lanes) in &chunk.takes {
             // (flattened since, a MIDI track's takes have nowhere to play - #1457)
             let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid).filter(|t| chunk.of_its_kind(t)) else { continue };
-            for (k, (clips, comped)) in lanes.iter().enumerate() {
-                while t.takes.len() <= k {
-                    t.new_take_lane();
-                }
+            // (onto the lanes they came from, and a new one of that name for a lane deleted since: by
+            // their places a take went on the next lane up - #1809)
+            let mut put: Vec<usize> = vec![];
+            for (clips, comped, (id, name)) in lanes {
+                let here = |is: &dyn Fn(&TakeLane) -> bool| (0..t.takes.len()).find(|k| !put.contains(k) && is(&t.takes[*k]));
+                let at_id = here(&|l| *id != 0 && l.id == *id);
+                let k = at_id.or_else(|| here(&|l| l.name == *name)).unwrap_or_else(|| {
+                    let k = t.new_take_lane();
+                    t.takes[k].name = name.clone();
+                    k
+                });
+                put.push(k);
                 let lane = &mut t.takes[k];
                 for c in clips {
                     lane.clips.push(pasted_clip(c, at, &t.devices));
@@ -5476,7 +5535,7 @@ mod time_tests {
         // (and a take lane's recording with its comped range in the range, #381)
         let ta = s.add_track(TrackKind::Audio, 0);
         let take = ArrClip { start: 40.0, len: 4.0, clip: Clip::midi("take", [0, 0, 0], 4.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 };
-        s.tracks[ta].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![take], comped: vec![(40.0, 44.0)] }];
+        s.tracks[ta].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![take], comped: vec![(40.0, 44.0)], ..Default::default() }];
         let chunk = s.copy_time(32.0, 16.0);
         s.delete_time(32.0, 16.0);
         s.paste_time(64.0, &chunk);
@@ -5513,7 +5572,7 @@ mod time_tests {
         s.master.auto.push(AutoLane { target: AutoTarget::Tempo, points: vec![AutoPoint { beat: 0.0, value: 0.2, curve: 0.0 }, AutoPoint { beat: 128.0, value: 0.8, curve: 0.0 }], unlinked: 0.0 });
         s.sig_changes.push(SigChange { beat: 64.0, num: 3, den: 4 });
         let clip = ArrClip { start: 40.0, len: 8.0, clip: Clip::midi("t", [0, 0, 0], 8.0), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 };
-        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![clip], comped: vec![(40.0, 48.0)] }];
+        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![clip], comped: vec![(40.0, 48.0)], ..Default::default() }];
         s.delete_time(32.0, 32.0);
         assert_eq!(s.master.auto[0].points.last().map(|p| p.beat), Some(96.0), "the tempo ramp moves");
         assert_eq!(s.sig_changes.last().map(|c| c.beat), Some(32.0), "the 3/4 change moves");
@@ -7968,7 +8027,7 @@ mod reload_tests {
         };
         let mut s = Song::empty();
         let a = s.add_track(TrackKind::Audio, 0);
-        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 }], comped: vec![] }];
+        s.tracks[a].takes = vec![TakeLane { name: "Take 1".into(), clips: vec![ArrClip { start: 0.0, len: 4.0, clip: clip(), offset: 0.0, fade_in: 0.0, fade_out: 0.0, fade_in_from: 0.0, fade_out_to: 0.0, chase: false, chase_from: 0.0 }], comped: vec![], ..Default::default() }];
         let m = s.add_track(TrackKind::Midi, 1);
         let mut kit = s.device("drum_kit").unwrap();
         kit.pads = vec![None; crate::fx::KIT_PADS];

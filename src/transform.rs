@@ -523,8 +523,9 @@ fn seed(c: &mut Clip, tgt: &[usize], v: &[i32], ctx: &Ctx) -> String {
             let pitch = pool[((r.next() * pool.len() as f64) as usize).min(pool.len() - 1)];
             let len = step * (1.0 + (r.next() * 2.0).floor());
             // (the same note again: the one before ends here, or the two lay on each other and its
-            // note-off ended this one - #1798)
-            if let Some(before) = c.notes[kept..].iter_mut().rev().find(|n| n.pitch == pitch && n.start + n.len > t) {
+            // note-off ended this one - #1798. None is longer than two steps: looked for among them all, a long clip
+            // took most of a minute)
+            if let Some(before) = c.notes[kept..].iter_mut().rev().take_while(|n| n.start > t - 2.5 * step).find(|n| n.pitch == pitch && n.start + n.len > t) {
                 before.len = t - before.start;
             }
             c.notes.push(Note { pitch, start: t, len: len.min(clip_end(c) - t).max(0.03), vel: (70.0 + r.next() * 50.0) as u8, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });

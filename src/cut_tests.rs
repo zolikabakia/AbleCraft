@@ -295,3 +295,31 @@ fn each_tracks_file_has_its_sound_wherever_it_goes() {
         assert!((level(k) / one - want).abs() < 0.01, "track {k}: {}, not {want}", level(k) / one);
     }
 }
+
+/// Stretch x2 and /2 on a split piece of a trimmed clip: what was silent there stays silent, and what was
+/// held across the cut sounds on (#1737).
+#[test]
+fn a_stretched_piece_keeps_what_it_holds() {
+    for (button, k) in [("cp_x2", 2.0), ("cp_d2", 0.5)] {
+        let mut c = clip("c", 12.0, false);
+        c.notes = vec![note(60, 2.0, 8.0), note(62, 3.5, 6.0)];
+        // (trimmed to its beat 3, split at its beat 5)
+        let mut app = app_with(ArrClip { offset: 3.0, ..ArrClip::new(0.0, 9.0, c) });
+        app.start_marker = 2.0;
+        app.split_at_marker();
+        app.finish_edit();
+        let heard = |app: &App| {
+            // (from before the cut: played from the cut itself, Chase MIDI Notes brings in both)
+            let v = played(&app.song, 0, None, 0.0, 4.0);
+            [60, 62].map(|p| sounds(&v, p, 2.3))
+        };
+        assert_eq!(heard(&app), [false, true], "before");
+        let k_right = app.song.tracks[0].arrangement.iter().position(|a| a.start == 2.0).expect("the right piece");
+        let mut h = crate::testui::shown_clip(&mut app, 0, k_right);
+        h.click_id(egui::Id::new(button), false, &mut |ui: &mut egui::Ui| app.detail_view(ui));
+        app.finish_edit();
+        let a = &app.song.tracks[0].arrangement[k_right];
+        assert!((a.offset - 5.0 * k).abs() < 1e-9 && a.clip.notes[0].start == 2.0 * k, "stretched: {a:?}");
+        assert_eq!(heard(&app), [false, true], "{button}");
+    }
+}

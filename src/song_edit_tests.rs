@@ -775,3 +775,208 @@ fn a_new_take_lane_has_a_name_of_its_own() {
     assert_eq!(t.takes.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Best", "Take 3", "Take 4"]);
     assert_eq!(k, 2);
 }
+
+/// A piece cut from a clip and pasted into a slot goes on with its unlinked envelope from where it was,
+/// its bends and jumps as they were: it began the envelope anew (#1803).
+#[test]
+fn a_piece_in_a_slot_keeps_its_unlinked_envelopes_place() {
+    let mut app = app();
+    app.view = View::Arrange;
+    let mut c = clip("c", 16.0, false);
+    let mut env = lane(AutoTarget::Pan, &[(0.0, 0.1), (3.0, 0.9), (3.0, 0.2), (8.0, 1.0)]);
+    (env.unlinked, env.points[0].curve, env.points[2].curve) = (8.0, 0.6, -0.5);
+    c.envelopes = vec![env.clone()];
+    app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 16.0, c)];
+    app.changed();
+    app.finish_edit();
+    for at in [6.0, 9.5] {
+        app.view = View::Arrange;
+        app.sel.set_clip(Some(ClipSel::Arr(0, app.song.tracks[0].arrangement.len() - 1)));
+        app.set_position(at);
+        app.split_at_marker();
+        app.sel.set_clip(Some(ClipSel::Arr(0, app.song.tracks[0].arrangement.len() - 1)));
+        assert_eq!(app.song.tracks[0].arrangement.last().unwrap().start, at, "{}", app.status);
+        run(&mut app, "edit.copy");
+        app.view = View::Session;
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(Some(ClipSel::Slot(0, 1)));
+        run(&mut app, "edit.paste");
+        let got = &app.song.tracks[0].slots[1].as_ref().expect("pasted").envelopes[0];
+        for k in 0..200 {
+            let t = k as f64 * 0.0997 + 0.01;
+            let (a, b) = (got.value_in_clip(0.0, t), env.value_in_clip(0.0, at + t));
+            assert!((a - b).abs() < 0.03, "cut at {at}, {t} beats on: {a}, not {b}");
+        }
+    }
+}
+
+/// What is copied goes on to the returns, tracks and scenes it named, wherever they have gone by the
+/// time it is pasted, and back again after an undo; in another Set it goes by its numbers as before
+/// (#1804, #1805, #1806).
+#[test]
+fn a_copy_follows_what_it_names() {
+    let set = || {
+        let mut app = app();
+        app.song.add_track(TrackKind::Audio, 2);
+        app.song.returns.clear();
+        (0..3).for_each(|_| app.song.add_return());
+        app.song.scenes = (0..6).map(|k| crate::model::Scene::new(format!("s{k}"))).collect();
+        app.song.fix();
+        app.view = View::Arrange;
+        app.changed();
+        app.finish_edit();
+        app
+    };
+    // a clip's Send envelope and its Jump
+    let paste = |app: &mut App| {
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(Some(ClipSel::Slot(0, 5)));
+        app.view = View::Session;
+        run(app, "edit.paste");
+        let c = app.song.tracks[0].slots[5].take().expect("pasted");
+        (c.envelopes.iter().map(|l| l.target).collect::<Vec<_>>(), c.follow_action)
+    };
+    for arr in [false, true] {
+        let mut app = set();
+        let mut c = clip("c", 4.0, false);
+        c.envelopes = vec![lane(AutoTarget::Send(0), &[(0.0, 0.5)]), lane(AutoTarget::Send(1), &[(0.0, 0.5)])];
+        c.follow_action = crate::model::FollowAction::Jump(2);
+        app.song.tracks[0].slots[0] = Some(c.clone());
+        app.song.tracks[0].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
+        app.changed();
+        app.finish_edit();
+        app.view = if arr { View::Arrange } else { View::Session };
+        app.sel.set_track(TrackRef::Track(0));
+        app.sel.set_clip(Some(if arr { ClipSel::Arr(0, 0) } else { ClipSel::Slot(0, 0) }));
+        run(&mut app, "edit.copy");
+        app.delete_track(TrackRef::Return(0));
+        app.finish_edit();
+        app.insert_scene_at(1);
+        app.changed();
+        app.finish_edit();
+        assert_eq!(app.song.tracks[0].arrangement[0].clip.follow_action, crate::model::FollowAction::Jump(3), "the Arrangement's own");
+        assert_eq!(paste(&mut app), (vec![AutoTarget::Send(0)], crate::model::FollowAction::Jump(3)), "Arrangement {arr}");
+        app.song.delete_scene(3);
+        assert_eq!(paste(&mut app).1, crate::model::FollowAction::None);
+        app.song.add_return();
+        let other = app.song.clone();
+        app.replace_song(other, None);
+        assert_eq!(paste(&mut app), (vec![AutoTarget::Send(0), AutoTarget::Send(1)], crate::model::FollowAction::Jump(2)), "another Set");
+    }
+    // after an undo
+    let mut app = set();
+    app.song.tracks[0].slots[0].as_mut().unwrap().envelopes = vec![lane(AutoTarget::Send(1), &[(0.0, 0.5)])];
+    app.changed();
+    app.finish_edit();
+    app.view = View::Session;
+    app.sel.set_clip(Some(ClipSel::Slot(0, 0)));
+    run(&mut app, "edit.copy");
+    app.delete_track(TrackRef::Return(0));
+    app.finish_edit();
+    run(&mut app, "edit.undo");
+    assert_eq!((app.song.returns.len(), paste(&mut app).0), (3, vec![AutoTarget::Send(1)]));
+
+    // a track's sends, and the track it hears
+    let tag = |app: &App, uid: u64| crate::model::route_tags(&app.song).into_iter().find(|t| t.0 == uid).unwrap().1;
+    for (gone, undo) in [(false, false), (true, false), (false, true)] {
+        let mut app = set();
+        let heard = app.song.tracks[1].uid;
+        app.song.tracks[2].input = tag(&app, heard);
+        app.song.tracks[2].sends = vec![0.1, 0.5, 0.3];
+        app.song.tracks[2].auto = vec![lane(AutoTarget::Send(2), &[(0.0, 0.5)])];
+        app.changed();
+        app.finish_edit();
+        app.copy_tracks(&[2], false);
+        app.delete_track(TrackRef::Return(0));
+        app.finish_edit();
+        if gone {
+            app.delete_track(TrackRef::Track(1));
+        } else {
+            app.sel.set_track(TrackRef::Track(0));
+            app.insert_track(TrackKind::Audio);
+        }
+        app.finish_edit();
+        if undo {
+            run(&mut app, "edit.undo");
+        }
+        let last = app.song.tracks.len() - 1;
+        app.sel.set_track(TrackRef::Track(last));
+        run(&mut app, "edit.paste");
+        app.finish_edit();
+        let t = &app.song.tracks[last + 1];
+        assert_eq!(t.input, if gone { String::new() } else { tag(&app, heard) }, "gone {gone}, undo {undo}: {}", app.status);
+        assert_eq!(t.input, app.song.tracks[last].input, "as the one it was copied from");
+        assert_eq!((t.sends.clone(), t.auto[0].target), (vec![0.5, 0.3], AutoTarget::Send(1)));
+    }
+    // two tracks cut together, one hearing the other
+    let mut app = set();
+    let heard = app.song.tracks[1].uid;
+    app.song.tracks[2].input = tag(&app, heard);
+    app.changed();
+    app.finish_edit();
+    app.copy_tracks(&[1, 2], true);
+    app.finish_edit();
+    app.sel.set_track(TrackRef::Track(0));
+    run(&mut app, "edit.paste");
+    app.finish_edit();
+    assert_eq!(app.song.tracks.len(), 3, "{}", app.status);
+    assert_eq!(app.song.tracks[2].input, tag(&app, app.song.tracks[1].uid));
+}
+
+/// The tempo in a sample's name is read past a dot that belongs to the name (#1807).
+#[test]
+fn a_tempo_after_a_dot_is_read() {
+    for (name, want) in [("Drum.Loop.128bpm", Some(128.0)), ("Kit 01.128bpm", Some(128.0)), ("Loop 120.5bpm", Some(120.5)), ("v2.120.5 BPM", Some(120.5)), ("a...90bpm", Some(90.0)), ("x.5bpm", None), ("bpm", None), (".bpm", None)] {
+        assert_eq!(crate::model::bpm_from_name(name), want, "{name}");
+    }
+}
+
+/// Consolidate takes every clip picked with Ctrl+click: only the last one was (#1808).
+#[test]
+fn consolidate_joins_the_clips_picked() {
+    let mut app = app();
+    app.view = View::Arrange;
+    app.song.add_track(TrackKind::Midi, 2);
+    for t in [0, 2] {
+        app.song.tracks[t].arrangement = [0.0, 4.0, 8.0].map(|b| ArrClip::new(b, 4.0, clip("c", 4.0, false))).to_vec();
+    }
+    app.changed();
+    app.finish_edit();
+    app.sel.set_track(TrackRef::Track(2));
+    app.sel.set_clip(Some(ClipSel::Arr(2, 1)));
+    *app.sel.multi_mut() = vec![(0, 0), (2, 1)];
+    run(&mut app, "edit.consolidate");
+    for t in [0, 2] {
+        let got: Vec<(f64, f64, usize)> = app.song.tracks[t].arrangement.iter().map(|a| (a.start, a.len, a.clip.notes.len())).collect();
+        assert_eq!(got, [(0.0, 8.0, 8), (8.0, 4.0, 4)], "track {t}: {}", app.status);
+    }
+}
+
+/// Copied time puts each take back on the lane it came from, renamed or not, and on a new one of that
+/// name when it was deleted (#1809).
+#[test]
+fn pasted_time_finds_its_take_lanes() {
+    for (what, want) in [("delete", vec!["Take 2: b b", "Take 1: a"]), ("rename", vec!["Best: a a", "Take 2: b b"]), ("as it was", vec!["Take 1: a a", "Take 2: b b"])] {
+        let mut app = app();
+        app.view = View::Arrange;
+        for (k, name) in ["a", "b"].iter().enumerate() {
+            app.song.tracks[0].new_take_lane();
+            app.song.tracks[0].takes[k].clips = vec![ArrClip::new(0.0, 4.0, clip(name, 4.0, false))];
+        }
+        app.changed();
+        app.finish_edit();
+        let chunk = app.song.copy_time(0.0, 4.0);
+        app.set_clipboard(Clipboard::Time(chunk));
+        match what {
+            "delete" => drop(app.song.tracks[0].takes.remove(0)),
+            "rename" => app.song.tracks[0].takes[0].name = "Best".into(),
+            _ => {}
+        }
+        app.changed();
+        app.finish_edit();
+        app.set_position(8.0);
+        run(&mut app, "edit.paste_time");
+        let got: Vec<String> = app.song.tracks[0].takes.iter().map(|l| format!("{}: {}", l.name, l.clips.iter().map(|c| c.clip.name.as_str()).collect::<Vec<_>>().join(" "))).collect();
+        assert_eq!(got, want, "{what}");
+    }
+}

@@ -305,7 +305,7 @@ impl App {
             if fr.hovered() || fr.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
-            if let (true, Some(pp)) = (fr.dragged(), fr.interact_pointer_pos()) {
+            if let Some(pp) = crate::widgets::handle_drag(ui, &fr, pos2(fx, wave.top())) {
                 let v = x2f(pp.x) * 100.0;
                 let v = match tag {
                     _ if ds => (v - pv("start")).max(0.5),

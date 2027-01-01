@@ -316,6 +316,8 @@ impl App {
             && let Some(c) = self.song.tracks.get_mut(t).and_then(|t| t.arrangement.get_mut(i))
         {
             c.offset *= k;
+            // (and where the clip it was cut from began to play in it - #1737)
+            c.chase_from *= k;
         }
     }
 

@@ -205,7 +205,14 @@ impl Analysis {
 
 /// The pitch of `y` (at `sr`) in a window from `at`: YIN's cumulative mean normalised
 /// difference, its first dip below the threshold (between samples by a parabola).
-fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) -> Option<(f32, f32)> {
+fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) -> Option<f32> {
+    let c = misfit(y, at, w, tau_hi)?;
+    first_dip(&c, tau_lo, tau_hi).map(|tau| sr / dip(&c, tau).0)
+}
+
+/// How badly `y` from `at` (`w` samples) fits itself a little later, for each lag to `tau_hi`: 0 for a whole
+/// period, about 1 for no likeness.
+fn misfit(y: &[f32], at: usize, w: usize, tau_hi: usize) -> Option<Vec<f32>> {
     if at + w + tau_hi >= y.len() {
         return None;
     }
@@ -229,23 +236,36 @@ fn yin(y: &[f32], at: usize, w: usize, tau_lo: usize, tau_hi: usize, sr: f32) ->
         run += d[tau];
         cmnd[tau] = if run > 0.0 { d[tau] * tau as f32 / run } else { 1.0 };
     }
-    let mut pick = None;
+    Some(cmnd)
+}
+
+/// The bottom of the first dip of `cmnd` that is a fit, from lag `tau_lo`.
+fn first_dip(cmnd: &[f32], tau_lo: usize, tau_hi: usize) -> Option<usize> {
     let mut tau = tau_lo.max(2);
     while tau < tau_hi {
         if cmnd[tau] < 0.2 {
             while tau + 1 < tau_hi && cmnd[tau + 1] < cmnd[tau] {
                 tau += 1;
             }
-            pick = Some(tau);
-            break;
+            return Some(tau);
         }
         tau += 1;
     }
-    let tau = pick?;
+    None
+}
+
+/// The dip at lag `tau` between samples: its lag and how low it is there.
+fn dip(cmnd: &[f32], tau: usize) -> (f32, f32) {
     let (a, b, c) = (cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]);
     let den = a - 2.0 * b + c;
     let shift = if den.abs() > 1e-9 { (0.5 * (a - c) / den).clamp(-0.5, 0.5) } else { 0.0 };
-    Some((sr / (tau as f32 + shift), b))
+    (tau as f32 + shift, (b - 0.25 * (a - c) * shift).max(0.0))
+}
+
+/// The best fit of `cmnd` from lag `lo` to `hi`.
+fn best_fit(cmnd: &[f32], lo: usize, hi: usize) -> f32 {
+    let at = |t: usize| if cmnd[t] <= cmnd[t - 1] && cmnd[t] <= cmnd[t + 1] { dip(cmnd, t).1 } else { cmnd[t] };
+    (lo.max(1)..hi.min(cmnd.len() - 1)).map(at).fold(f32::MAX, f32::min)
 }
 
 /// Analyses a sound (mono, at `sr`): its cycles, pitch curve, amp curve and attack.
@@ -265,31 +285,37 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
     // on E1 was cut as if it were near 110 Hz, and a bell at 2 kHz two waves at a time - #1787)
     let fine = ((sr / 48_000.0).round() as usize).max(1);
     let (yf, sr_f) = (slower(fine), sr / fine as f32);
-    let pitch = |at: usize, (w, lo, hi): (usize, usize, usize)| -> Option<f32> {
-        let mid = yin(&y, at, w, lo, hi, sr_d);
-        let high = yin(&yf, at * dec / fine, 512, (sr_f / 4_000.0) as usize, (sr_f / 900.0) as usize, sr_f);
-        if let Some((f, off)) = high.filter(|(f, _)| *f > 1_000.0) {
-            // (as good a fit as the longest wave found: a loud overtone of a lower note fits worse)
-            if mid.is_none_or(|(_, m)| off <= m * 1.5 + 0.005) {
-                return Some(f);
-            }
-        }
-        if mid.is_none_or(|(_, m)| m > 0.1)
-            && let Some((f, off)) = yin(&y, at, 512, (sr_d / 52.0) as usize, (sr_d / 25.0) as usize, sr_d)
-            && mid.is_none_or(|(_, m)| off < m * 0.5)
-        {
-            return Some(f);
-        }
-        mid.map(|m| m.0)
-    };
     let (tau_lo, tau_hi) = ((sr_d / 1000.0) as usize, (sr_d / 50.0) as usize);
     let (hop, w) = (128usize, 256usize);
-    let mut track: Vec<(f32, Option<f32>)> = vec![];
-    let mut at = 0;
-    while at + w + tau_hi < y.len() {
-        track.push(((at + w / 2) as f32 / sr_d, pitch(at, (w, tau_lo, tau_hi))));
-        at += hop;
-    }
+    let places: Vec<usize> = (0..).map(|k| k * hop).take_while(|at| at + w + tau_hi < y.len()).collect();
+    // (which of the three it is, settled once for the whole sound, over up to 24 places in it. High: a
+    // fit above 1 kHz that no longer period, down to 50 Hz, betters - a resonance rings at its own pitch
+    // in every period of a lower note, and is no pitch. Low: none above 50 Hz fits, and one below does)
+    let mostly = |is: &dyn Fn(usize) -> Option<bool>| {
+        let votes: Vec<bool> = places.iter().step_by(places.len().div_ceil(24).max(1)).filter_map(|at| is(*at)).collect();
+        votes.iter().filter(|v| **v).count() * 2 > votes.len()
+    };
+    let (high_lo, high_hi) = ((sr_f / 4_000.0) as usize, (sr_f / 900.0) as usize);
+    let high = |at: usize| {
+        let at = at * dec / fine;
+        let Some(tau) = first_dip(&misfit(&yf, at, 512, high_hi)?, high_lo, high_hi).filter(|t| *t as f32 * 1_000.0 < sr_f) else { return Some(false) };
+        let (w, hi) = (1_024, (sr_f / 50.0) as usize);
+        let c = misfit(&yf, at, w, hi.min(yf.len().saturating_sub(at + w + 1)).max(high_hi))?;
+        Some(best_fit(&c, tau.saturating_sub(1), tau + 2) <= best_fit(&c, tau * 3 / 2, c.len()) + 0.01)
+    };
+    let (low_lo, low_hi) = ((sr_d / 52.0) as usize, (sr_d / 25.0) as usize);
+    let low = |at: usize| {
+        let c = misfit(&y, at, 512, low_hi)?;
+        let (short, long) = (best_fit(&c, tau_lo, low_lo), best_fit(&c, low_lo, low_hi));
+        Some(short > 0.1 && long < short * 0.5)
+    };
+    let range = if mostly(&high) { 2 } else if mostly(&low) { 1 } else { 0 };
+    let pitch = |at: usize| match range {
+        2 => yin(&yf, at * dec / fine, 512, high_lo, high_hi, sr_f),
+        1 => yin(&y, at, 512, low_lo, low_hi, sr_d),
+        _ => yin(&y, at, w, tau_lo, tau_hi, sr_d),
+    };
+    let track: Vec<(f32, Option<f32>)> = places.iter().map(|&at| ((at + w / 2) as f32 / sr_d, pitch(at))).collect();
     let voiced: Vec<f32> = track.iter().filter_map(|t| t.1).collect();
     let fallback = if voiced.is_empty() {
         110.0
@@ -908,6 +934,33 @@ mod tests {
 
     /// Held with At the End on Loop, a decaying sound comes round without a click: its level went from
     /// almost nothing to its loudest between two samples (#1791).
+    /// A note with a strong resonance, as a synth's filter gives, is cut into its own cycles, not those of
+    /// the resonance or two at a time (#1787).
+    #[test]
+    fn a_resonance_is_not_the_pitch() {
+        let sr = 48_000.0f32;
+        let mut wrong = vec![];
+        for f in [55.0f32, 65.4, 73.4, 82.4, 110.0, 164.8, 220.0, 330.0] {
+            for cut in [500.0f32, 1_100.0, 1_800.0, 2_700.0, 3_600.0] {
+                // (sharper still near the note, little but the resonance is left of it)
+                for q in [0.7f32, 2.0, 4.0, 10.0, 20.0].into_iter().filter(|q| *q < 20.0 || cut > 1_500.0) {
+                    let mut lp = soundcraft_dsp::biquad::Biquad::design(soundcraft_dsp::biquad::FilterType::LowPass, cut, q, 0.0, sr);
+                    // (a saw of the partials it has room for)
+                    let n = (16_000.0 / f) as usize;
+                    let x: Vec<f32> = (0..24_000).map(|i| {
+                        let ph = i as f64 * f as f64 / sr as f64 * std::f64::consts::TAU;
+                        lp.process_sample((1..=n).map(|k| ((ph * k as f64).sin() / k as f64) as f32).sum::<f32>() * 0.2)
+                    }).collect();
+                    let got = analyse(&x, sr).median;
+                    if (got / f - 1.0).abs() > 0.015 {
+                        wrong.push(format!("{f} Hz, cutoff {cut}, Q {q}: {got}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+    }
+
     #[test]
     fn a_looped_note_comes_round_without_a_click() {
         let sr = 48_000.0f32;

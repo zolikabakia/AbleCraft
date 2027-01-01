@@ -490,6 +490,21 @@ fn wav_files_in(dir: &std::path::Path, limit: usize) -> Vec<std::path::PathBuf> 
 }
 
 impl App {
+    /// Takes `folder` off the browser's Places. Its files don't stay listed: another section opens when
+    /// it was the open one (#1845).
+    pub(crate) fn remove_place(&mut self, folder: &str) {
+        self.prefs.places.retain(|x| x != folder);
+        self.prefs.save();
+        let loc = format!("folder:{folder}");
+        // (Back and Forward don't lead there either)
+        let before = self.browser_hist.iter().take(self.browser_hist_i + 1).filter(|l| **l == loc).count();
+        self.browser_hist.retain(|l| *l != loc);
+        self.browser_hist_i = self.browser_hist_i.saturating_sub(before);
+        if self.browser_cat == loc {
+            self.browser_go("Samples");
+        }
+    }
+
     /// Opens a browser section and records it in the back/forward history.
     pub fn browser_go(&mut self, loc: &str) {
         self.browser_similar = None;
@@ -653,23 +668,41 @@ impl App {
 
     /// What to call each of `items` in a list of them all: its name, or, where another has the same one,
     /// its path in the added folder it is in (with that folder's name) - two rows named Kick said nothing
-    /// of which is which (#1839).
-    fn told_apart(&self, items: &[&crate::library::LibItem]) -> Vec<String> {
+    /// of which is which (#1839). Where that is another's too, with the folders above it, as many as it
+    /// takes. `beside`: the other rows of the list, as they are shown.
+    fn told_apart(&self, items: &[&crate::library::LibItem], beside: &[String]) -> Vec<String> {
         let mut named: HashMap<String, usize> = HashMap::new();
-        for it in items {
-            *named.entry(it.name.to_lowercase()).or_default() += 1;
+        let others = beside.iter().filter_map(|n| std::path::Path::new(n).file_name()).map(|n| n.to_string_lossy().to_lowercase());
+        for n in items.iter().map(|it| it.name.to_lowercase()).chain(others) {
+            *named.entry(n).or_default() += 1;
         }
         let places: Vec<&std::path::Path> = self.prefs.places.iter().map(std::path::Path::new).collect();
-        let shown = |it: &crate::library::LibItem| {
-            if named[&it.name.to_lowercase()] < 2 {
-                return it.name.clone();
+        // (the outermost of the folders each is in, and how many folders of its path are shown: none of
+        // them, that one, or more above it - past the last, the whole path)
+        let place = |it: &crate::library::LibItem| places.iter().copied().filter(|p| it.path.starts_with(p)).min_by_key(|p| p.components().count());
+        let mut up: Vec<usize> = items.iter().map(|it| usize::from(named[&it.name.to_lowercase()] > 1 && place(it).is_some())).collect();
+        loop {
+            let shown = |it: &crate::library::LibItem, up: usize| {
+                let Some(p) = place(it).filter(|_| up > 0) else { return it.name.clone() };
+                let at = p.ancestors().nth(up).filter(|a| !a.as_os_str().is_empty()).and_then(|a| it.path.strip_prefix(a).ok()).unwrap_or(&it.path);
+                at.with_file_name(&it.name).to_string_lossy().into_owned()
+            };
+            let names: Vec<String> = items.iter().zip(&up).map(|(it, u)| shown(it, *u)).collect();
+            let mut uses: HashMap<String, usize> = HashMap::new();
+            for n in names.iter().chain(beside) {
+                *uses.entry(n.to_lowercase()).or_default() += 1;
             }
-            // (the outermost of the folders it is in)
-            let place = places.iter().filter(|p| it.path.starts_with(p)).min_by_key(|p| p.components().count());
-            let Some(at) = place.and_then(|p| it.path.strip_prefix(p.parent().unwrap_or(p)).ok()) else { return it.name.clone() };
-            at.with_file_name(&it.name).to_string_lossy().into_owned()
-        };
-        items.iter().map(|it| shown(it)).collect()
+            let mut more = false;
+            for (k, it) in items.iter().enumerate() {
+                let deep = place(it).map_or(0, |p| p.ancestors().count());
+                if up[k] > 0 && up[k] < deep && uses[&names[k].to_lowercase()] > 1 {
+                    (up[k], more) = (up[k] + 1, true);
+                }
+            }
+            if !more {
+                return names;
+            }
+        }
     }
 
     /// Instrument devices, each with its presets inside (shown when the device is opened).
@@ -879,7 +912,7 @@ impl App {
                 }
                 let all = self.all_lib_items();
                 let hits: Vec<_> = all.iter().filter(|i| !i.is_kit && (crate::library::guess_category(&i.name.to_lowercase()).is_some() || i.is_loop)).collect();
-                for (it, name) in hits.iter().zip(self.told_apart(&hits)) {
+                for (it, name) in hits.iter().zip(self.told_apart(&hits, &[])) {
                     let (ty, cat) = if it.is_loop { ("Loop", "Drum Loop".to_string()) } else { ("One Shot", it.category.clone()) };
                     let mut r = row(None, name, BrowserItem::Sample(it.path.clone()), &[("Type", ty), ("Drums", &cat)]);
                     r.size = Some(file_size(&it.path));
@@ -894,7 +927,12 @@ impl App {
                     note = Some(LISTED_IN_PART);
                 }
             }
-            "Instruments" => rows = self.instrument_rows(true),
+            "Instruments" => {
+                rows = self.instrument_rows(true);
+                if self.places_listed_in_part() {
+                    note = Some(LISTED_IN_PART);
+                }
+            }
             // (the modulators - LFO, Envelope Follower... - are listed with the effects too, under
             // Modulators, where people look for them; they have their own section as well)
             "Audio Effects" => {
@@ -983,7 +1021,7 @@ impl App {
                 let listed: HashSet<&std::path::PathBuf> = self.sample_files.iter().collect();
                 let all = self.all_lib_items();
                 let more: Vec<_> = all.iter().enumerate().filter(|(_, it)| !it.is_kit && !listed.contains(&it.path) && matches!(file_item(&it.path), Some(BrowserItem::Sample(_)))).collect();
-                let names = self.told_apart(&more.iter().map(|m| m.1).collect::<Vec<_>>());
+                let names = self.told_apart(&more.iter().map(|m| m.1).collect::<Vec<_>>(), &rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
                 for ((k, it), name) in more.into_iter().zip(names) {
                     let ty = if it.is_loop { "Loop" } else { "One Shot" };
                     let by = if k < core { "AbleCraft" } else { "You" };
@@ -1085,6 +1123,10 @@ impl App {
                 // out (#1179)
                 let mut seen = std::collections::HashSet::new();
                 rows.retain(|r| seen.insert((r.parent.clone(), fav_key(r))));
+                // (the sampled instruments in the added folders are in it - #1778)
+                if self.places_listed_in_part() {
+                    note = Some(LISTED_IN_PART);
+                }
             }
             "Favorites" => {
                 // (by identity, from every list: the built-in ones from the lists that hold them,
@@ -1411,8 +1453,7 @@ impl App {
                 let r = entry(self, ui, &mut y, format!("folder:{f}"), &label, "folder", false);
                 egui::Popup::context_menu(&r).style(crate::menus::dark_menu).show(|ui| {
                     if ui.button("Remove from Places").clicked() {
-                        self.prefs.places.retain(|x| *x != f);
-                        self.prefs.save();
+                        self.remove_place(&f);
                         ui.close();
                     }
                 });
@@ -2185,8 +2226,7 @@ impl App {
             });
         });
         if let Some(f) = remove {
-            self.prefs.places.retain(|x| *x != f);
-            self.prefs.save();
+            self.remove_place(&f);
         }
         if add {
             self.add_browser_folder();

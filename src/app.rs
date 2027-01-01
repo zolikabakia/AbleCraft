@@ -161,6 +161,67 @@ pub enum Pending2 {
     Demo3,
 }
 
+/// What was in the Set when something was copied: what the clipboard names by number or by tag - a
+/// return, a scene's row, a track - is found by these wherever it is when it is pasted.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CopiedFrom {
+    tags: Vec<(u64, String)>,
+    returns: Vec<u64>,
+    scenes: Vec<u64>,
+}
+
+/// A copied track's input (or, false, output) that names a track copied and cut with it: its place in
+/// the block, and that one's.
+type CutRoute = (usize, bool, usize);
+
+impl CopiedFrom {
+    fn of(song: &Song) -> Self {
+        Self { tags: crate::model::route_tags(song), returns: song.returns.iter().map(|r| r.uid).collect(), scenes: song.scenes.iter().map(|s| s.id).collect() }
+    }
+
+    /// Brings `cb` up to the Set as it is now: Send envelopes and sends follow their returns (#1804), the
+    /// copied tracks' inputs and outputs the tracks they named (#1805), a clip's Jump its row (#1806).
+    /// What named something gone goes, as in the Set itself.
+    fn follow(&self, cb: &mut Clipboard, song: &Song) -> Vec<CutRoute> {
+        let now = Self::of(song);
+        let row = |k: usize| now.scenes.iter().position(|s| Some(s) == self.scenes.get(k));
+        let clip = |c: &mut Clip| {
+            c.follow_row(&row);
+            c.follow_returns(&self.returns, &now.returns);
+        };
+        let mut cut = vec![];
+        match cb {
+            Clipboard::Clip(c) | Clipboard::Arr(ArrClip { clip: c, .. }) => clip(c),
+            // (its Send lanes: `Song::paste_time`)
+            Clipboard::Time(t) => t.clips_mut().for_each(|a| a.clip.follow_row(&row)),
+            Clipboard::Track(t) => self.follow_tracks(std::slice::from_mut(t), &now, &mut cut),
+            Clipboard::Tracks(ts) => self.follow_tracks(ts, &now, &mut cut),
+            Clipboard::Notes(_) | Clipboard::Device(_) => {}
+        }
+        cut
+    }
+
+    /// (A track's clips keep their rows when it is pasted, so their Jumps do too.)
+    fn follow_tracks(&self, block: &mut [Track], now: &Self, cut: &mut Vec<CutRoute>) {
+        let uids: Vec<u64> = block.iter().map(|t| t.uid).collect();
+        for (k, t) in block.iter_mut().enumerate() {
+            if self.returns != now.returns {
+                t.follow_returns(&self.returns, &now.returns);
+            }
+            for (input, tag) in [(true, &mut t.input), (false, &mut t.output)] {
+                let Some((uid, _)) = self.tags.iter().find(|(_, s)| s == tag) else { continue };
+                match now.tags.iter().find(|(u, _)| u == uid) {
+                    Some((_, s)) => *tag = s.clone(),
+                    None => {
+                        cut.extend(uids.iter().position(|u| u == uid).map(|to| (k, input, to)));
+                        tag.clear();
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Clipboard {
     Clip(Clip),
@@ -370,6 +431,8 @@ pub struct App {
     sel_locator_picks: u64,
     /// The Groove Pool the clipboard's clips name their grooves in (`set_clipboard`).
     pub(crate) clip_pool: Vec<crate::model::PoolGroove>,
+    /// What the clipboard names was this in the Set it was copied in; None once another Set is open.
+    pub(crate) copied_from: Option<CopiedFrom>,
     /// The edit count when the Rename dialog opened: an edit or undo from elsewhere meanwhile
     /// closes it, so OK never names what has moved into its target's place.
     pub(crate) renaming_gen: Option<u64>,
@@ -964,6 +1027,7 @@ impl App {
             sel_locator_seen: None,
             sel_locator_picks: 0,
             clip_pool: Vec::new(),
+            copied_from: None,
             renaming_gen: None,
             controller_pending: false,
             song,
@@ -2824,9 +2888,16 @@ impl App {
         self.song.tracks[ti].slots[slot] = Some(Clip::midi("Recording", color, len));
         self.changed();
         self.engine.sync_song(&self.song);
-        self.launch_clip(ti, slot);
-        if !self.rv.playing {
-            self.play();
+        // (the launch starts a stopped transport, in step with the other copies under Network Sync; started
+        // once more from what the screen showed, the song was put back to the marker without them - #1820)
+        {
+            let uid = self.song.tracks[ti].uid;
+            let mut rt = self.engine.lock();
+            if !rt.playing {
+                (rt.beat, rt.metronome) = (self.start_marker, self.metronome);
+            }
+            rt.launch(uid, slot);
+            rt.play();
         }
         self.record = true;
         self.sel.set_clip(Some(ClipSel::Slot(ti, slot)));
@@ -3863,6 +3934,7 @@ impl App {
             _ => {}
         }
         self.clip_pool = self.song.groove_pool.clone();
+        self.copied_from = Some(CopiedFrom::of(&self.song));
         self.clipboard = Some(cb);
         self.copies += 1;
     }
@@ -4143,7 +4215,11 @@ impl App {
         // Hot-Swap, and the preset went on the selected track - #1717)
         let Some((tr, i)) = self.song.chain_place(uid) else {
             self.hot_swap = None;
-            return false;
+            // (grouped since: nothing is added - put on the track, an instrument took the place of the
+            // whole rack the one being swapped is in - #1817)
+            let Some(old) = self.song.find_device(uid) else { return false };
+            self.status = format!("Hot-swap has ended: {} is in a rack now. Nothing was added.", old.display_name());
+            return true;
         };
         let Some(t) = self.song.track_mut(tr) else { return false };
         let (old, name) = (t.devices[i].display_name(), d.display_name());
@@ -4983,6 +5059,8 @@ impl App {
         self.take_note = None;
         self.song = s;
         self.route_snapshot = None;
+        // (what is on the clipboard goes by its numbers and tags in another Set, as it always did)
+        self.copied_from = None;
         // (a Set from anywhere: unique ids, and every note and point checked once, as it comes in)
         self.song.fix();
         self.song.sanitize();
@@ -6001,10 +6079,11 @@ impl App {
     pub fn paste(&mut self) {
         // (a clipboard can hold what came from anywhere: the full check before the engine has it)
         self.outside_edit = true;
-        let Some(cb) = self.clipboard.clone() else {
+        let Some(mut cb) = self.clipboard.clone() else {
             self.notify("The clipboard is empty");
             return;
         };
+        let cut = self.copied_from.as_ref().map(|from| from.follow(&mut cb, &self.song)).unwrap_or_default();
         let pool = self.clip_pool.clone();
         match cb {
             Clipboard::Track(t) => {
@@ -6043,6 +6122,18 @@ impl App {
                 block.iter_mut().for_each(|t| t.each_clip_mut(&mut |c| self.own_groove(c, &pool)));
                 let name = block.first().map(|t| t.name.clone()).unwrap_or_default();
                 let n = self.song.insert_track_block(at, block, root);
+                // (one that was cut with the track it took its sound from takes it from there again)
+                if !cut.is_empty() {
+                    if let Some(before) = self.route_snapshot.replace(vec![]) {
+                        crate::model::retag_routes(&mut self.song, &before);
+                    }
+                    let tags = crate::model::route_tags(&self.song);
+                    for (k, input, to) in cut {
+                        let t = &mut self.song.tracks[at + k];
+                        *(if input { &mut t.input } else { &mut t.output }) = tags[at + to].1.clone();
+                    }
+                    self.route_snapshot = Some(tags);
+                }
                 self.sel.set_track(TrackRef::Track(at));
                 self.notify(&format!("Pasted {name} ({n} tracks)"));
                 self.changed();

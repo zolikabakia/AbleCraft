@@ -193,7 +193,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Compare positions in a unit both sides share.
 
 - #1732 (Low): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
-- #1820 (Medium): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
+- #1820 (Medium - fixed, not yet verified): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
 
 ## 104. Export from the command line (2 Low)
 
@@ -208,7 +208,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1731 (Low): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
 - #1810 (Low): Automation Mode can stay switched on with no automation lane showing
-- #1817 (Medium): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
+- #1817 (Medium - fixed, not yet verified): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
 - #1850 (Low): Edit > Solo Track is greyed while a return track is selected, although the command works there
 
 ## 100. Panels: readable, scrolling and only edits count (2 Medium, 6 Low)
@@ -216,8 +216,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
 - #1746 (Low): Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697)
-- #1842 (Medium): A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps
-- #1846 (Medium): Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts
+- #1842 (Medium - fixed, not yet verified): A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps
+- #1846 (Medium - fixed, not yet verified): Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts
 - #1849 (Low): Slice can give the wrong reason when it does nothing
 - #1854 (Low): On a Mac the control bar shows the wrong shortcut keys
 - #1855 (Low): Export can say a short loop is "0 bars" long
@@ -271,7 +271,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1879 (Low): Brought in by #1779's fix: an SFZ file with very many #define or #include on ONE line takes time that grows with the square of its length, and holds the window up
+- #1879 (Low - fixed, not yet verified): Brought in by #1779's fix: an SFZ file with very many #define or #include on ONE line takes time that grows with the square of its length, and holds the window up
 - #1881 (Low): The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded
 
 ## 82. Voices, tails and state in devices (1 Medium, 1 Low)
@@ -305,7 +305,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1818 (Low): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
-- #1819 (Medium): Dragging a note's left edge earlier can run it over the note before it on the same pitch
+- #1819 (Medium - fixed, not yet verified): Dragging a note's left edge earlier can run it over the note before it on the same pitch
 - #1843 (Low): Invert can leave two notes stacked on the same pitch and start
 - #1844 (Low): Dragging Length down on a very short loop makes the loop longer
 
@@ -313,18 +313,18 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Use the clip as it is heard.
 
-- #1803 (Medium): A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot
-- #1807 (Medium): The tempo in a sample's file name is missed when a dot comes right before the number
+- #1803 (Medium - fixed, not yet verified): A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot
+- #1807 (Medium - fixed, not yet verified): The tempo in a sample's file name is missed when a dot comes right before the number
 
 ## 84. Selection, clipboard and paste (5 Medium)
 
 **Shared fix:** Act on exactly what is picked, in the view on screen.
 
-- #1804 (Medium): A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted
-- #1805 (Medium): A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted
-- #1806 (Medium): A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted
-- #1808 (Medium): Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click
-- #1809 (Medium): Paste Time can put a take's recording on the wrong take lane after a take lane was deleted
+- #1804 (Medium - fixed, not yet verified): A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted
+- #1805 (Medium - fixed, not yet verified): A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted
+- #1806 (Medium - fixed, not yet verified): A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted
+- #1808 (Medium - fixed, not yet verified): Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click
+- #1809 (Medium - fixed, not yet verified): Paste Time can put a take's recording on the wrong take lane after a take lane was deleted
 
 ## 65. Renders for freeze, bounce, export and consolidate (1 Low)
 
@@ -336,8 +336,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
-- #1821 (Medium): A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window
-- #1823 (Medium): A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down
+- #1821 (Medium - fixed, not yet verified): A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window
+- #1823 (Medium - fixed, not yet verified): A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down
 - #1848 (Low): The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops
 
 ## 93. Panels: everything can be reached (2 Medium, 2 Low)
@@ -345,7 +345,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
 
 - #1839 (Medium - fixed, not yet verified): Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart
-- #1845 (Medium): Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar
+- #1845 (Medium - fixed, not yet verified): Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar
 - #1851 (Low): Samples may make the window slow with big sample folders
 - #1853 (Low): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads
 

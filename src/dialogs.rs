@@ -745,7 +745,8 @@ impl App {
                                 });
                             }
                             if let Some(k) = gone {
-                                self.prefs.places.remove(k);
+                                let f = self.prefs.places[k].clone();
+                                self.remove_place(&f);
                                 changed = true;
                             }
                             if crate::craftdlg::button(ui, "Add Folder...") {

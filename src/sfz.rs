@@ -175,8 +175,17 @@ fn directive(line: &str) -> Option<(usize, &'static str)> {
         let after = line[at + tag.len()..].chars().next();
         line[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || c == '>') && after.is_none_or(|c| c.is_whitespace() || c == '"')
     };
-    ["#define", "#include"].into_iter().filter_map(|tag| line.match_indices(tag).map(|m| m.0).find(|at| word(*at, tag)).map(|at| (at, tag))).min()
+    // (looked at up to the one found and no further: the rest of the line read for each of them, a line of
+    // very many took time by the square of its length)
+    let found = line.match_indices('#').find_map(|(at, _)| ["#define", "#include"].into_iter().find(|tag| line[at..].starts_with(tag) && word(at, tag)).map(|tag| (at, tag)));
+    #[cfg(test)]
+    LOOKED.with(|l| l.set(l.get() + found.map_or(line.len(), |(at, tag)| at + tag.len())));
+    found
 }
+
+// How many bytes `directive` has looked at on this thread.
+#[cfg(test)]
+thread_local!(static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
 /// The next word of `text` and what comes after it.
 fn next_word(text: &str) -> Option<(&str, &str)> {
@@ -755,6 +764,19 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, LoadNotes), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line of very many `#define`s or `#include`s is read once, not once for each of them (#1779).
+    #[test]
+    fn a_line_of_many_directives_is_read_once() {
+        for what in ["#define $A{} 1 ", "#include \"x{}.sfz\" ", "sample=C#{}.wav #define $B 2 "] {
+            let line: String = (0..5_000).map(|k| what.replace("{}", &k.to_string())).collect();
+            let before = LOOKED.get();
+            let got = parse(&format!("{line} <region> sample=a.wav key=60"));
+            assert_eq!(got.len(), 1, "{what}");
+            let looked = LOOKED.get() - before;
+            assert!(looked <= line.len() + 100, "{what}: {looked} bytes looked at, of {}", line.len());
+        }
+    }
 
     /// A test tone of `frames` samples (mono, 48 kHz, 16-bit) as a WAV file at `path`.
     fn write_tone(path: &Path, frames: usize) {

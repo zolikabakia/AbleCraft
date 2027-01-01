@@ -437,6 +437,46 @@ fn samples_are_listed_once_and_told_apart() {
     }
 }
 
+/// Two added folders of one name, and the Settings sample folder's own files beside them: no two rows of
+/// a list read the same (#1839).
+#[test]
+fn samples_of_folders_with_one_name_are_told_apart() {
+    let dir = crate::test_dir::TestDir::new("samples-1839");
+    let p = |parts: &str| parts.replace('/', std::path::MAIN_SEPARATOR_STR);
+    let file = |f: &str| {
+        let f = dir.join(p(f));
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, b"x").unwrap();
+        f
+    };
+    for f in ["A/Drums/zz Kick.wav", "B/Drums/zz Kick.wav", "B/Drums/zz Hat.wav"] {
+        file(f);
+    }
+    let own = [file("Mine/zz Kick.wav"), file("Mine/Drums/zz Kick.wav")];
+    for (places, mine, want) in [
+        (vec!["A/Drums", "B/Drums"], 0, vec!["A/Drums/zz Kick", "B/Drums/zz Kick", "zz Hat"]),
+        (vec!["A/Drums"], 1, vec!["Drums/zz Kick", "zz Kick"]),
+        (vec!["A/Drums"], 2, vec!["A/Drums/zz Kick", "Drums/zz Kick", "zz Kick"]),
+    ] {
+        for list in ["Samples", "Drums"] {
+            let mut app = app();
+            app.prefs.places = places.iter().map(|f| dir.join(p(f)).to_string_lossy().into_owned()).collect();
+            app.sample_dir = Some(dir.join("Mine"));
+            app.sample_files = own[..mine].to_vec();
+            app.browser_go(list);
+            app.browser_filter = "zz".into();
+            let mut h = Harness::new(900.0, 700.0);
+            (0..2).for_each(|_| h.frame(vec![], &mut |ui: &mut egui::Ui| app.browser(ui)));
+            let mut rows: Vec<String> = h.painted.iter().filter(|t| t.contains("zz ")).map(|t| t.trim_end_matches(".wav").to_string()).collect();
+            rows.sort();
+            // (Drums lists the added folders' alone)
+            let want: Vec<String> = if list == "Samples" || mine == 0 { want.iter().map(|w| p(w)).collect() } else { vec!["zz Kick".into()] };
+            let ends = |r: &String, w: &String| r == w || r.ends_with(w.as_str()) && mine == 0;
+            assert!(rows.len() == want.len() && rows.iter().zip(&want).all(|(r, w)| ends(r, w)), "{list}, {places:?} and {mine}: {rows:?}, not {want:?}");
+        }
+    }
+}
+
 /// A pad tuned 36 semitones down, as an imported one can be, goes on from there when its Transpose knob
 /// is turned a little: it jumped to 23 down (#1625).
 #[test]

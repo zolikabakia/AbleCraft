@@ -317,8 +317,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 p.text(c, Align2::CENTER_CENTER, *lab, egui::FontId::proportional(9.0), crate::theme::on_fill(if hot { crate::theme::g(255) } else { shade(col, 0.85) }));
                 if resp.double_clicked() {
                     push_defaults(d, &[*fi, *gi], &mut edits);
-                } else if resp.dragged()
-                    && let Some(pp) = resp.interact_pointer_pos() {
+                } else if let Some(pp) = crate::widgets::handle_drag(ui, &resp, c) {
                         if let Some(k) = pidx(d, fi) {
                             edits.push((k, x2f(inner, pp.x)));
                         }
@@ -371,8 +370,7 @@ pub fn device_display(ui: &mut egui::Ui, r: Rect, d: &Device, probe: Option<&cra
                 push_defaults(d, &["freq", "res"], &mut edits);
             }
             p.circle_filled(hc, 6.0, if rsp.hovered() || rsp.dragged() { crate::theme::g(255) } else { col });
-            if rsp.dragged()
-                && let Some(pp) = rsp.interact_pointer_pos() {
+            if let Some(pp) = crate::widgets::handle_drag(ui, &rsp, hc) {
                     if let Some(k) = pidx(d, "freq") {
                         edits.push((k, x2f(inner, pp.x).clamp(26.0, 19900.0)));
                     }

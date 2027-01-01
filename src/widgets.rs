@@ -208,6 +208,19 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// Where a handle drawn at `at` goes while `resp` drags it: as far from the pointer as where it was
+/// grabbed was from its middle. Put under the pointer, it jumped as the drag began (#1846).
+pub fn handle_drag(ui: &Ui, resp: &egui::Response, at: Pos2) -> Option<Pos2> {
+    let id = resp.id.with("grabbed");
+    if resp.drag_started()
+        && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos())
+    {
+        ui.ctx().data_mut(|m| m.insert_temp(id, p - at));
+    }
+    let off = ui.ctx().data(|m| m.get_temp::<egui::Vec2>(id)).unwrap_or_default();
+    resp.interact_pointer_pos().filter(|_| resp.dragged()).map(|p| p - off)
+}
+
 /// The whole notches the wheel has turned over `area` this frame, up counted above 0: from the wheel's
 /// own events (a line is a notch, 40 points of a touchpad one, a page four), the rest carried to the
 /// next frame under `id`. The smoothed scroll spreads a notch over several frames, under the threshold

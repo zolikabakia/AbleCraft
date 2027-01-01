@@ -893,6 +893,10 @@ impl Granular {
 
     /// One new grain for voice `vi` (none while it holds its share, `grain_share`).
     fn spawn(&mut self, vi: usize, frames: usize, ssr: f64) {
+        // (a voice another note took only fades: no new ones for it)
+        if self.voices[vi].cut != 0.0 {
+            return;
+        }
         if self.grains.iter().filter(|g| g.on && g.voice == vi).count() >= self.grain_share() {
             return;
         }
@@ -984,7 +988,14 @@ impl Granular {
             Kind::Studio => st.shape,
             Kind::Stream => self.g("window").round(),
         };
-        if let Some(gr) = self.grains.iter_mut().find(|g| !g.on) {
+        // (with none free, the quietest one of a voice that fades out: all of them in use, the new note's
+        // first grains were dropped and it began late - #1792)
+        let free = self.grains.iter().position(|g| !g.on).or_else(|| {
+            let level = |g: &Grain| self.window(g.shape, g.age as f32 / g.len as f32) * g.amp * self.voices[g.voice].cut;
+            let fades = self.grains.iter().enumerate().filter(|(_, g)| self.voices[g.voice].cut != 0.0);
+            fades.min_by(|a, b| level(a.1).total_cmp(&level(b.1))).map(|f| f.0)
+        });
+        if let Some(gr) = free.and_then(|k| self.grains.get_mut(k)) {
             *gr = Grain { on: true, voice: vi, pos, step, age: 0, len, gl: a.cos(), gr: a.sin(), amp, shape };
         }
     }
@@ -1445,6 +1456,41 @@ mod tests {
 
     /// A key pressed harder on a keyboard that says which one (polyphonic aftertouch) moves that note, as
     /// channel pressure moves them all: it was passed over (#1793).
+    /// With every grain in use, a note that takes a voice begins at once, in the place of that voice's
+    /// grains: it began tens of milliseconds late (#1792).
+    #[test]
+    fn a_note_begins_at_once_with_every_grain_in_use() {
+        let mut g = Granular::player();
+        g.prepare(48_000.0, 64, 2);
+        g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![(0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()] })));
+        for (k, v) in [("size", 1_000.0), ("density", 40.0)] {
+            assert!(g.set_param(k, v), "{k}");
+        }
+        let own = g.max_voices() as u8;
+        (0..own).for_each(|n| g.note_on(0, 50 + n, 100));
+        let play = |g: &mut Granular, blocks: usize| (0..blocks).for_each(|_| g.process(&mut [vec![0.0f32; 64], vec![0.0; 64]], 64));
+        play(&mut g, 900);
+        assert!(g.grains.iter().filter(|g| g.on).count() > MAX_GRAINS - 20, "{}", g.grains.iter().filter(|g| g.on).count());
+        for n in 0..8u8 {
+            g.note_on(0, 70 + n, 100);
+            play(&mut g, 1);
+            let k = g.voices[..MAX_VOICES].iter().position(|v| v.on && v.note == 70 + n).expect("it has a voice");
+            assert!(g.grains.iter().any(|g| g.on && g.voice == k), "note {n} has a grain at once");
+            play(&mut g, 1);
+        }
+        // (none is begun for a voice that fades: with shorter grains, so that it holds less than its share)
+        g.set_param("size", 100.0);
+        play(&mut g, 900);
+        for round in 0..8 {
+            (0..own).for_each(|n| g.note_on(0, 50 + n + round % 2 * 20, 100));
+            for _ in 0..4 {
+                play(&mut g, 1);
+                assert!(!g.grains.iter().any(|x| x.on && x.age <= 64 && g.voices[x.voice].cut > 0.0), "round {round}");
+            }
+            play(&mut g, 30);
+        }
+    }
+
     #[test]
     fn key_pressure_moves_its_own_note() {
         let pressed = |msgs: &[[u8; 3]]| {

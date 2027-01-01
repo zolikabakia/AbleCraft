@@ -164,6 +164,7 @@ struct Ctx {
     clipboard: Option<crate::app::Clipboard>,
     /// The Groove Pool the clipboard's clips name their grooves in.
     clip_pool: Vec<crate::model::PoolGroove>,
+    copied_from: Option<crate::app::CopiedFrom>,
     clip_src: Option<u64>,
     arr_sel: Option<(f64, f64, usize, usize)>,
     sel_scene: Option<(usize, crate::model::TrackRef)>,
@@ -330,6 +331,7 @@ impl App {
             detail: self.detail,
             clipboard: self.clipboard.clone(),
             clip_pool: self.clip_pool.clone(),
+            copied_from: self.copied_from.clone(),
             clip_src: self.clip_src,
             arr_sel: self.arr_sel,
             sel_scene: self.sel_scene,
@@ -541,6 +543,7 @@ impl App {
             swap(&mut app.detail, &mut c.detail);
             swap(&mut app.clipboard, &mut c.clipboard);
             swap(&mut app.clip_pool, &mut c.clip_pool);
+            swap(&mut app.copied_from, &mut c.copied_from);
             swap(&mut app.clip_src, &mut c.clip_src);
             swap(&mut app.arr_sel, &mut c.arr_sel);
             swap(&mut app.sel_scene, &mut c.sel_scene);

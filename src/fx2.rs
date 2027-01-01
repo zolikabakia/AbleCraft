@@ -662,6 +662,8 @@ impl Plugin for Erode {
         // rate - #1789)
         let depth = self.p.g(3) / 100.0 * 12.0;
         let (per, len) = (self.sr / 48_000.0, self.buf[0].len());
+        // (the noise too: made a sample at a time, its band holds less of it the higher the rate)
+        let shake = 3.0 * per.sqrt();
         for i in 0..n {
             self.phase = crate::inst::fr(self.phase + f / self.sr);
             let sine = (self.phase * std::f32::consts::TAU).sin();
@@ -670,8 +672,8 @@ impl Plugin for Erode {
             for c in 0..nc {
                 let m = match mode {
                     2 => sine,
-                    1 => self.band[c].process_sample(if c == 0 { n0 } else { n1 }) * 3.0,
-                    _ => self.band[c].process_sample(n0) * 3.0,
+                    1 => self.band[c].process_sample(if c == 0 { n0 } else { n1 }) * shake,
+                    _ => self.band[c].process_sample(n0) * shake,
                 };
                 self.buf[c][self.w] = io[c][i];
                 let d = (2.0 + depth * (1.0 + m.clamp(-1.0, 1.0))) * per;
@@ -972,7 +974,23 @@ mod rate_tests {
             assert!(want > 0.05, "{id}: {want}");
             for sr in [44_100.0, 96_000.0, 192_000.0] {
                 let got = change(id, hz, sr, still, set);
-                assert!((got / want - 1.0).abs() < 0.2, "{id} at {sr}: {got} against {want}");
+                assert!((got / want - 1.0).abs() < 0.12, "{id} {still:?} at {sr}: {got} against {want}");
+            }
+        }
+        // (Erode's Noise and Wide Noise: how much of what comes out isn't the tone that went in)
+        for mode in [0.0, 1.0] {
+            let shaken = |sr: f32| {
+                let mut p = crate::fx::create("erode").unwrap();
+                for (k, v) in [("mode", mode), ("freq", 1_000.0), ("amount", 100.0)] {
+                    assert!(p.set_param(k, v), "{k}");
+                }
+                let y = run_at(&mut *p, sr, &sine(300.0, sr, (sr * 1.5) as usize)).split_off((sr * 0.5) as usize);
+                (1.0 - crate::dsp_common::test_util::part_at(&y, 300.0, sr).powi(2) / 2.0 / rms(&y).powi(2)).max(0.0).sqrt()
+            };
+            let want = shaken(48_000.0);
+            assert!(want > 0.03, "{want}");
+            for sr in [44_100.0, 96_000.0, 192_000.0] {
+                assert!((shaken(sr) / want - 1.0).abs() < 0.12, "mode {mode} at {sr}: {} against {want}", shaken(sr));
             }
         }
     }

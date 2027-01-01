@@ -138,10 +138,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Count only ids of tracks that are in the Set, in `automation_mode` and in `toggle_automation_mode`; keep the id itself so Undo still brings the lane back.
 
-### - [ ] 1817. Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack (Medium)
+### - [x] 1817. Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. With its device in a rack Hot-Swap ends, says so and adds nothing
+- **To verify:** `app::panel_tests::hot_swap_ends_when_its_device_is_grouped`
 
 `src/app.rs:4129`: `hot_swap_with` finds the device with `Song::chain_place`, which looks only at the tracks' own chains. Inside a rack it is not found, so Hot-Swap ends silently and `add_item` goes on to `place_device`. This is what #1717 fixed for moved tracks. Example: Press Q on a synth, group it (title menu > Group), then double-click another synth preset in the browser. `chain_place` returns None and `hot_swap_with` returns false. `Track::put_device` then removes every instrument on the track, the rack holding the synth included, along with its automation. For an effect, the preset is added at the end of the chain and the device being swapped stays.
 
@@ -156,49 +158,58 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use the same check here and add nothing when the step already has a note of that pitch.
 
-### - [ ] 1819. Dragging a note's left edge earlier can run it over the note before it on the same pitch (Medium)
+### - [x] 1819. Dragging a note's left edge earlier can run it over the note before it on the same pitch (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. A start dragged earlier stops at the end of the note before it on its key
+- **To verify:** `app::panel_tests::a_notes_start_stops_at_the_note_before`
 
 `src/detail.rs:2628`: `Drag::NoteResize` stops a right edge at the next note of that pitch, but `Drag::NoteStart` only keeps the start above 0 and before the note's own end. Example: Two C3 notes lie at beats 0-1 and 2-3. Drag the second note's left edge to beat 0. It now covers 0-3 on top of the first note, so the same pitch is triggered twice at once and the overlap is hard to see. Dragging the first note's right edge the other way is stopped at beat 2.
 
 **Fix:** Also stop the new start at the end of the nearest earlier note of the same pitch.
 
-### - [ ] 1820. With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies (Medium)
+### - [x] 1820. With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. Session Record launches its clip and starts the transport under one look at the engine, so the song isn't put back after it was lined up
+- **To verify:** `app::panel_tests::session_record_starts_in_step`
 
 `src/app.rs:2812`: `session_record` launches the clip, which already starts the transport and lines it up with the session. It then sees the old `self.rv.playing` and calls `self.play()`, which puts `rt.beat` back to the insert marker without moving the clock. Example: Another copy is playing, half a bar into its bar. Press Session Record here while stopped. `Rt::play` moves both beat and clock back by the wait so the bars meet. `App::play` then sets beat = start_marker, and the second `Rt::play` does nothing because it is already playing. The Arrangement and its automation run ahead of the session clips and the other copy by that wait until the next stop.
 
 **Fix:** Ask the engine's own `playing` after the launch, or drop the second `play()`.
 
-### - [ ] 1821. A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window (Medium)
+### - [x] 1821. A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. The last place of the pointer is used while it is outside the window
+- **To verify:** `app::panel_tests::a_drag_out_of_the_window_stays_where_it_was` (a clip, a time selection)
 
 `src/arrange.rs:674`: `pointer_beat` falls back to 0.0 when `hover_pos()` is None, and egui clears that on PointerGone even with the button held. `AutoPoint` is guarded against this; ArrMove, LocatorMove, LoopMove, TimeSel, RangeMove and a fade already moving are not. Example: On a system that reports the pointer leaving during a drag (X11 is the likely one), drag a clip at bar 20 out past the window's edge. In that frame pointer_beat = 0, so the clip goes to beat 0 with its automation. If the button is let go before another move event arrives, it lands there and `land_arr_clip` cuts away what was at the start of the song.
 
 **Fix:** Use `interact_pos()` (kept after PointerGone), or skip the frame when there is no position. Check on Linux and macOS which systems send the leave event during a drag.
 
-### - [ ] 1823. A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down (Medium)
+### - [x] 1823. A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. Take lanes, the note editor's rectangle and its keys begin where the mouse went down; so do moved clips, locators and the loop brace. Dragged notes still begin where the drag is seen, on purpose (rows are a few pixels high)
+- **To verify:** `app::panel_tests::a_flick_selects_and_comps_from_where_it_was_pressed`, `a_drag_out_of_the_window_stays_where_it_was`
 
 `src/arrange.rs:1823`: #1558 fixed this for time selections and automation with `press_origin()`, but not here. The note editor's selection rectangle (src/detail.rs:2141) and the piano keys' note selection (src/detail.rs:2293, whose comment says "from its first key") have the same mistake. Example: Press on a take at bar 5 and flick quickly to bar 9. If the pointer is already at bar 7 in the frame where egui reports the drag, only bars 7 to 9 are comped into the track, and bars 5 to 7 keep the old take. In the note editor, the same flick draws a selection rectangle that misses the notes near the press.
 
 **Fix:** Start each from `press_origin()`, falling back to `interact_pointer_pos()`.
 
-### - [ ] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
+### - [x] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2027-01-01 (separate reviewer), partial:** The write-up's example works (test `app::interface_tests::samples_are_listed_once_and_told_apart` fails with bare names), but two cases in `told_apart` (src/browser.rs) still give identical rows, both tried: added folders of one name (A\Drums and B\Drums, each with Kick.wav, both show `Drums\Kick.wav`), and a Kick.wav right in the Settings sample folder beside one in an added folder (both show `Kick.wav`), as the sample folder's own rows aren't counted. Fix: count the names of `sample_files` too, and where the shown path is still shared add more of the folders above, or the whole path; add both cases to the test.
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 08:14 UTC. Files of one name in Samples and Drums are shown with their folder
-- **To verify:** `app::interface_tests::samples_are_listed_once_and_told_apart`
+- **Fixed again:** 2027-01-01 10:26 UTC. Second round: the Settings sample folder's files are counted with the others, and where the path shown is still another row's, as many of the folders above are added as it takes, to the whole path
+- **To verify:** `app::interface_tests::samples_are_listed_once_and_told_apart`; for the last fix: `app::interface_tests::samples_of_folders_with_one_name_are_told_apart`
 
 `src/browser.rs:940`: The new rows in `rows_for` use `it.name`, while the sample folder's own files show their path within it. Example: A Place holds 808/Kick.wav and 909/Kick.wav. Samples lists two identical "Kick" rows with nothing to say which is which.
 
@@ -222,10 +233,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Clear those three there.
 
-### - [ ] 1842. A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps (Medium)
+### - [x] 1842. A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. The control bar's numbers go by notches of the wheel, as the lists do
+- **To verify:** `app::panel_tests::a_swipe_over_the_tempo_moves_it_by_notches`
 
 `src/controlbar.rs:68`: `drag_steps` counts one whole step for every frame that has a wheel event, however small the movement. This change fixed the same fault in the chain and pad lists with `wheel_notches`, but not here. Example: With the pointer over the tempo, a light two-finger swipe sends small scroll events over about 30 frames. The tempo moves by about 30 BPM, where a mouse wheel notch moves it by 1.
 
@@ -249,19 +262,23 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use `0.25_f64.min(span)` as the lower limit.
 
-### - [ ] 1845. Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar (Medium)
+### - [x] 1845. Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. One function takes a place off, for the sidebar, Sound Libraries and Settings: Samples opens when the folder was the open one, and Back doesn't lead to it
+- **To verify:** `app::panel_tests::a_removed_place_isnt_left_open` (the sidebar and Sound Libraries; Settings calls the same function)
 
 `src/browser.rs:1359`: Remove from Places takes the folder out of the settings but leaves `browser_cat` on it. Remove in Sound Libraries (line 2133) and in Settings (`src/dialogs.rs` 748) do the same. Example: Open a Place, right-click it and choose Remove from Places. It leaves the sidebar, but the list goes on showing its files.
 
 **Fix:** In one shared function, go to another section when the removed folder is the open one.
 
-### - [ ] 1846. Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts (Medium)
+### - [x] 1846. Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 10:26 UTC. A handle keeps the distance it was grabbed at: EQ bands, Auto Filter and the sample view's flags (`widgets::handle_drag`)
+- **To verify:** `app::panel_tests::a_handle_moves_as_far_as_the_pointer`
 
 `src/devview.rs:323`: The frequency and gain are set straight from the pointer, without the distance between the press and the handle's centre. The Auto Filter handle (line 377) and the sample view's flags (`src/grainview.rs` 309) do the same. Example: Press about 6 px to the right of a band's dot and drag straight up to change only its gain. The frequency also moves by 6 px as soon as the drag begins.
 

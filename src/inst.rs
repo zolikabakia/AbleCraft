@@ -310,8 +310,9 @@ impl Ages {
     }
 }
 
-/// How many voices an instrument has beside its own, for those a new note took.
-pub(crate) const TAKEN: usize = 4;
+/// How many voices an instrument has beside its own, for those a new note took: as many as the most any
+/// has, so a chord that takes every one of them cuts none off (with four, a fifth note's was).
+pub(crate) const TAKEN: usize = 16;
 
 /// A voice as `Ages::take` sees it.
 pub(crate) trait Voiced {
@@ -2072,7 +2073,8 @@ mod voice_steal_tests {
     fn a_taken_voice_fades_out() {
         let ids = ["fm_synth", "wavetable_synth", "epiano", "mallet_synth", "string_synth", "duo_synth", "cycle_blend", "grain_player", "grain_cloud", "grain_stream", "grain_studio", "kick_synth", "tom_synth"];
         let tone: Vec<f32> = (0..96_000).map(|i| (i as f32 * 0.02).sin() * 0.6).collect();
-        for id in ids {
+        // (and a chord of eight, every voice in use: the fifth and later ones cut theirs off dead)
+        for (id, chord) in ids.into_iter().flat_map(|id| [(id, 1u8), (id, 8)]) {
             let make = || {
                 let mut p = crate::fx::create(id).unwrap_or_else(|| panic!("{id}"));
                 p.prepare(48_000.0, 64, 2);
@@ -2104,7 +2106,7 @@ mod voice_steal_tests {
                     let mut out = vec![];
                     for b in 0..blocks + 16 {
                         if more && b == blocks {
-                            p.note_on(b % 50, 80, 1);
+                            (0..chord).for_each(|k| p.note_on(b % 50, 80 + k, 1));
                         }
                         let mut io = vec![vec![0.0f32; 64]; 2];
                         p.process(&mut io, 64);
@@ -2117,8 +2119,8 @@ mod voice_steal_tests {
                 let old = crate::dsp_common::test_util::largest(&heard[0][at..at + 400]);
                 worst = (worst.0.max(d(at)), worst.1.max(old), worst.2.max((at + 480..at + 800).map(d).fold(0.0, f32::max)));
             }
-            assert!(worst.1 > 1e-3 && worst.0 < worst.1 * 0.05, "{id}: the sound stepped by {} of {}", worst.0, worst.1);
-            assert!(worst.2 > worst.1 * 0.2, "{id}: the old note went on ({} of {})", worst.2, worst.1);
+            assert!(worst.1 > 1e-3 && worst.0 < worst.1 * 0.05, "{id}, {chord} notes: the sound stepped by {} of {}", worst.0, worst.1);
+            assert!(worst.2 > worst.1 * 0.2, "{id}, {chord} notes: the old note went on ({} of {})", worst.2, worst.1);
         }
     }
 

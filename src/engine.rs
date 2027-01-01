@@ -4071,15 +4071,16 @@ impl Rt {
     }
 
     pub fn back_to_arrangement(&mut self) {
-        for tr in self.tracks.values_mut() {
-            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 });
+        // (each in its own name, so its note-offs come after its notes still waiting - #1750)
+        for (uid, tr) in self.tracks.iter_mut() {
+            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: *uid });
         }
     }
 
     /// One track goes back to playing the arrangement (its session clip stops).
     pub fn back_to_arrangement_track(&mut self, uid: u64) {
         if let Some(tr) = self.tracks.get_mut(&uid) {
-            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: 0 });
+            tr.hand_back(self.playing, &mut Out { tx: self.midi_out.as_ref(), later: &mut self.out_later, now: self.frame, track: uid });
         }
     }
 

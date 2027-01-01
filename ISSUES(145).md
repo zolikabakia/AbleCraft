@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1740 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 8 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 97 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 63 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 81 | Nothing to verify yet |
 | Numbered findings | 1885 | 1740 fully verified (92 %) |
 
 Separately:
@@ -266,8 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 6 High, 48 Medium and 91 Low findings
-and 0 Info: 97 open, 8 fixed in part and 40 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 6 High, 48 Medium and 91 Low findings and 0 Info: 81 open, 1 fixed in part and 63 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -292,22 +291,22 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
 | 1732 | Security and network | Low | The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested | Open | 2026-12-31 22:59 |  |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
-| 1750 | MIDI | Medium | A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait | Fixed in part | 2027-01-01 06:19 | 2027-01-01 08:14 |  |
+| 1750 | MIDI | Medium | A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait | Fixed, not yet verified | 2027-01-01 06:19 | 2027-01-01 10:26 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1817 | Interface | Medium | Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack | Open | 2027-01-01 06:38 |  |  |
-| 1819 | Interface | Medium | Dragging a note's left edge earlier can run it over the note before it on the same pitch | Open | 2027-01-01 06:38 |  |  |
-| 1820 | Interface | Medium | With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies | Open | 2027-01-01 06:38 |  |  |
-| 1821 | Interface | Medium | A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window | Open | 2027-01-01 06:38 |  |  |
-| 1823 | Interface | Medium | A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down | Open | 2027-01-01 06:38 |  |  |
-| 1839 | Interface | Medium | Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart | Fixed in part | 2027-01-01 06:51 | 2027-01-01 08:14 |  |
-| 1842 | Interface | Medium | A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps | Open | 2027-01-01 06:51 |  |  |
-| 1845 | Interface | Medium | Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar | Open | 2027-01-01 06:51 |  |  |
-| 1846 | Interface | Medium | Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts | Open | 2027-01-01 06:51 |  |  |
+| 1817 | Interface | Medium | Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1819 | Interface | Medium | Dragging a note's left edge earlier can run it over the note before it on the same pitch | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1820 | Interface | Medium | With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1821 | Interface | Medium | A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1823 | Interface | Medium | A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1839 | Interface | Medium | Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 10:26 |  |
+| 1842 | Interface | Medium | A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 10:26 |  |
+| 1845 | Interface | Medium | Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 10:26 |  |
+| 1846 | Interface | Medium | Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 10:26 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -333,9 +332,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1857 | Interface | Low | In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control | Open | 2027-01-01 06:51 |  |  |
 | 1880 | Interface | Low | With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut | Open | 2027-01-01 10:00 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed in part | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
-| 1789 | Instruments and effects | Medium | Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples | Fixed in part | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
-| 1792 | Instruments and effects | Medium | With every voice in use, a new note cuts the oldest one off dead, which can click | Fixed in part | 2027-01-01 06:31 | 2027-01-01 09:07 |  |
+| 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
+| 1789 | Instruments and effects | Medium | Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
+| 1792 | Instruments and effects | Medium | With every voice in use, a new note cuts the oldest one off dead, which can click | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
 | 1800 | Instruments and effects | Low | Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings | Open | 2027-01-01 06:31 |  |  |
 | 1801 | Instruments and effects | Low | Resetting the Saturating Limiter leaves a little of the old sound in its Color filters | Open | 2027-01-01 06:31 |  |  |
 | 1885 | Instruments and effects | Low | Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved | Open | 2027-01-01 10:00 |  |  |
@@ -395,20 +394,20 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1871 | CI | Low | A compiler help text of several lines breaks the fix list's layout | Open | 2027-01-01 06:51 |  |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
-| 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Fixed in part | 2027-01-01 06:31 | 2027-01-01 08:14 |  |
-| 1807 | Files | Medium | The tempo in a sample's file name is missed when a dot comes right before the number | Open | 2027-01-01 06:38 |  |  |
+| 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
+| 1807 | Files | Medium | The tempo in a sample's file name is missed when a dot comes right before the number | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1747 | Files | Low | --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences | Open | 2027-01-01 06:11 |  |  |
-| 1879 | Files | Low | Brought in by #1779's fix: an SFZ file with very many #define or #include on ONE line takes time that grows with the square of its length, and holds the window up | Open | 2027-01-01 10:00 |  |  |
+| 1879 | Files | Low | Brought in by #1779's fix: an SFZ file with very many #define or #include on ONE line takes time that grows with the square of its length, and holds the window up | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 10:26 |  |
 | 1881 | Files | Low | The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded | Open | 2027-01-01 10:00 |  |  |
-| 1737 | Song model and editing | Medium | Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before | Fixed in part | 2027-01-01 06:11 | 2027-01-01 08:14 |  |
-| 1803 | Song model and editing | Medium | A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot | Open | 2027-01-01 06:38 |  |  |
-| 1804 | Song model and editing | Medium | A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted | Open | 2027-01-01 06:38 |  |  |
-| 1805 | Song model and editing | Medium | A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted | Open | 2027-01-01 06:38 |  |  |
-| 1806 | Song model and editing | Medium | A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted | Open | 2027-01-01 06:38 |  |  |
-| 1808 | Song model and editing | Medium | Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click | Open | 2027-01-01 06:38 |  |  |
-| 1809 | Song model and editing | Medium | Paste Time can put a take's recording on the wrong take lane after a take lane was deleted | Open | 2027-01-01 06:38 |  |  |
+| 1737 | Song model and editing | Medium | Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 10:26 |  |
+| 1803 | Song model and editing | Medium | A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1804 | Song model and editing | Medium | A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1805 | Song model and editing | Medium | A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1806 | Song model and editing | Medium | A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1808 | Song model and editing | Medium | Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1809 | Song model and editing | Medium | Paste Time can put a take's recording on the wrong take lane after a take lane was deleted | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
 | 1802 | Code quality | Low | A few comments and lines no longer match the code and can mislead the next person | Open | 2027-01-01 06:31 |  |  |
 | 1811 | Code quality | Low | The demo Set's 'Chords' clip has a note outside the Set's own scale | Open | 2027-01-01 06:38 |  |  |
 | 1812 | Code quality | Low | A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do | Open | 2027-01-01 06:38 |  |  |

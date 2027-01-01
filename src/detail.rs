@@ -2137,8 +2137,9 @@ impl App {
         }
         // pressing on empty grid and dragging draws a selection rectangle; the notes
         // it touches are selected as you go (Shift or Ctrl adds to the selection)
+        // (from where the mouse went down, not where a quick flick has taken it - #1823)
         if !draw && bresp.drag_started()
-            && let Some(pp) = bresp.interact_pointer_pos() {
+            && let Some(pp) = ui.input(|i| i.pointer.press_origin()).or(bresp.interact_pointer_pos()) {
                 let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 let base = if add { self.sel.notes().clone() } else { Vec::new() };
                 self.pr_marquee = Some((x2b(pp.x), y2row(pp.y), base));
@@ -2290,7 +2291,7 @@ impl App {
         // (a drag from its first key, a click from wherever it was let go: one whose press had sounded
         // already selected nothing - #1617)
         if (kresp.drag_started() || kresp.clicked())
-            && let Some(pp) = kresp.interact_pointer_pos() {
+            && let Some(pp) = ui.input(|i| i.pointer.press_origin()).filter(|_| kresp.drag_started()).or(kresp.interact_pointer_pos()) {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let of_pitch: Vec<usize> = clip.notes.iter().enumerate().filter(|(_, n)| n.pitch == pitch).map(|(i, _)| i).collect();
                 if !ui.input(|i| i.modifiers.shift) {
@@ -2630,9 +2631,13 @@ impl App {
                 Drag::NoteStart { grab, orig } if down => {
                     let d = x2b(pp.x) - grab;
                     for (k, s, l) in orig {
+                        // (it stops at the end of the one before it on its key, as an end stops at the next
+                        // one; one they overlapped by already stays - #1819)
+                        let Some(pitch) = clip.notes.get(k).map(|n| n.pitch) else { continue };
+                        let free = clip.notes.iter().enumerate().filter(|(i, o)| *i != k && o.pitch == pitch && o.start < s - 1e-9).map(|(_, o)| o.start + o.len).fold(0.0, f64::max).min(s);
                         if let Some(n) = clip.notes.get_mut(k) {
                             let end = s + l;
-                            let ns = snap_edge(s, s + d, g).max(0.0).min(end - MIN_NOTE_LEN);
+                            let ns = snap_edge(s, s + d, g).max(free).min(end - MIN_NOTE_LEN);
                             if (n.start - ns).abs() > 1e-9 {
                                 n.start = ns;
                                 n.len = end - ns;
