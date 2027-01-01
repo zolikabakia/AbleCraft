@@ -1,16 +1,16 @@
 # Fix groups
 
-The open findings of [`ISSUES(151).md`](../ISSUES(151).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(188).md`](../ISSUES(188).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 06:45 UTC: every finding of `ISSUES(151).md` in its group.
+As of 2027-01-01 06:51 UTC: every finding of `ISSUES(188).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
-## 2. Release packaging (5 High, 8 Medium, 7 Low)
+## 2. Release packaging (5 High, 12 Medium, 9 Low)
 
 **Shared fix:** Signing, notarization, runtime and file associations per platform.
 
@@ -34,6 +34,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
 - #1785 (Low): On Linux a changed AbleCraft icon never reaches people who already have an older one
 - #1825 (Low): A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again
+- #1858 (Medium): The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15
+- #1859 (Medium): An install into a new folder that stops half way is forgotten, and a later update makes a second copy
+- #1866 (Medium): Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing
+- #1867 (Medium): An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now)
+- #1868 (Low): One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release
+- #1869 (Low): A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away
 
 ## 46. Imported and collected files (1 High)
 
@@ -121,14 +127,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1736 (Medium): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
 - #1767 (Low): Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart
 
-## 89. Release publishing (2 Low)
+## 89. Release publishing (3 Low)
 
 **Shared fix:** Each commit gets its own release, published and marked Latest by a check that fails loudly.
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
+- #1871 (Low): A compiler help text of several lines breaks the fix list's layout
 
-## 88. Checks that measure or pass on nothing (14 Low)
+## 88. Checks that measure or pass on nothing (2 Medium, 18 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
@@ -146,6 +153,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1830 (Low): `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound
 - #1831 (Low): `two_notes_on_one_frame_both_end` passes when one of the two notes is never played
 - #1832 (Low): `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half
+- #1860 (Medium): An export that fails can pass the Linux check
+- #1861 (Medium): A hang counts as a pass in the check that an unwritable picture fails
+- #1862 (Low): On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters
+- #1863 (Low): A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does
+- #1864 (Low): When the Escape after a click isn't carried out, the run still ends well
+- #1865 (Low): A check given a wrong program path leaves its temporary home behind, with the token in its config.toml
 
 ## 96. Live Sets, racks and presets come in whole (8 Medium, 2 Low)
 
@@ -185,7 +198,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
 - #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
 - #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
-- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(151).md forbids ('The audio thread never allocates')
+- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(188).md forbids ('The audio thread never allocates')
 
 ## 67. Delay Compensation for keys and cue (4 Medium)
 
@@ -214,21 +227,29 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1782 (Medium): --export can refuse a Set over a sample or plug-in that isn't heard because another rack chain or drum pad is soloed
 - #1824 (Low): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
 
-## 99. Commands act on what is shown and picked (1 Medium, 2 Low)
+## 99. Commands act on what is shown and picked (1 Medium, 3 Low)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1731 (Low): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
 - #1810 (Low): Automation Mode can stay switched on with no automation lane showing
 - #1817 (Medium): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
+- #1850 (Low): Edit > Solo Track is greyed while a return track is selected, although the command works there
 
-## 100. Panels: readable, scrolling and only edits count (1 Low)
+## 100. Panels: readable, scrolling and only edits count (2 Medium, 6 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
 - #1746 (Low): Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697)
+- #1842 (Medium): A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps
+- #1846 (Medium): Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts
+- #1849 (Low): Slice can give the wrong reason when it does nothing
+- #1854 (Low): On a Mac the control bar shows the wrong shortcut keys
+- #1855 (Low): Export can say a short loop is "0 bars" long
+- #1856 (Low): When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there"
+- #1857 (Low): In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control
 
-## 95. Tests that fail by chance or only on GitHub (4 Low)
+## 95. Tests that fail by chance or only on GitHub (5 Low)
 
 **Shared fix:** A test depends on nothing but what it sets itself.
 
@@ -236,6 +257,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1734 (Low): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
 - #1735 (Low): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock
 - #1833 (Low): `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy'
+- #1870 (Low): mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port
 
 ## 69. MIDI clock, metronome and position (2 Medium)
 
@@ -275,13 +297,17 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1764 (Medium): Settings > MCP promises that assistants never open AbleCraft's dialogs, but at 'Play & navigate' they can
 - #1765 (Low): The Allow window tells the person the wrong way to take back an assistant's undo
 
-## 86. Script editor (1 Low)
+## 86. Script editor (5 Low)
 
 **Shared fix:** The editor keeps the text safe and shows what matters.
 
 - #1768 (Low): A script's error can be shown cut short and with the wrong line marked
+- #1837 (Low): A script that doesn't compile now shows its error in the dim colour instead of red
+- #1838 (Low): The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked
+- #1840 (Low): A script just opened can be shown as failed, or as done, because of the script that was running before it
+- #1841 (Low): After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text
 
-## 79. Files keep everything and say what is missing (3 Medium, 1 Low)
+## 79. Files keep everything and say what is missing (3 Medium, 2 Low)
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
@@ -289,6 +315,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1777 (Medium): Locate Missing Samples can keep saying a sample is missing just after the person has copied it into the folder
 - #1778 (Medium): A big sample folder added to Places is listed only in part, and nothing says so
 - #1783 (Low): If accepting a hand-over connection keeps failing, AbleCraft uses a whole processor core until it is closed
+- #1852 (Low): Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened
 
 ## 78. SFZ and SoundFont playback rules (3 Medium)
 
@@ -332,7 +359,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1797 (Medium): In long bars at a slow tempo, bar-synced times are cut short and fall out of time
 
-## 85. Note, envelope and marker editing (3 Medium, 1 Low)
+## 85. Note, envelope and marker editing (4 Medium, 3 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
@@ -340,6 +367,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1799 (Medium): Generate > Stacks writes wrong chords when the Set's scale does not have seven notes
 - #1818 (Low): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1819 (Medium): Dragging a note's left edge earlier can run it over the note before it on the same pitch
+- #1836 (Medium): Fit to Scale can delete a note you hear because a switched-off note is in its way
+- #1843 (Low): Invert can leave two notes stacked on the same pitch and start
+- #1844 (Low): Dragging Length down on a very short loop makes the loop longer
 
 ## 80. Audio to notes, grooves and tempo lanes (2 Medium)
 
@@ -364,9 +394,26 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1814 (Medium): After Freeze, Flatten or Bounce Track in Place, a track's Pan knob and Pan automation do nothing in the whole Arrangement if just one of its clips had a Pan envelope
 
-## 92. Clips and views drawn (2 Medium)
+## 92. Clips and views drawn (2 Medium, 1 Low)
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
 - #1821 (Medium): A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window
 - #1823 (Medium): A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down
+- #1848 (Low): The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops
+
+## 93. Panels: everything can be reached (3 Medium, 2 Low)
+
+**Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
+
+- #1835 (Medium): In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it
+- #1839 (Medium): Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart
+- #1845 (Medium): Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar
+- #1851 (Low): Samples may make the window slow with big sample folders
+- #1853 (Low): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads
+
+## 83. Song model checks and references (1 Low)
+
+**Shared fix:** Range-check what files hold; scale every beat a clip stores.
+
+- #1847 (Low): A new macro variation can get a name that is already in use

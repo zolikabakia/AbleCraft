@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
+progress and the Work list of every finding are in [`ISSUES(188).md`](../ISSUES(188).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -51,3 +51,12 @@ the Rust install or the cache step fails, the annotation reads
 `.github/workflows/review.yml:100`: The delete run has its own concurrency group, so it doesn't stop a review of that branch still running, and that review then reopens or creates the issue without checking that the branch exists. Example: Someone pushes to a branch and deletes it a minute later. close-branch-list closes the issue within seconds. The review job, still in clippy, finishes minutes later and runs `gh issue reopen` (or `gh issue create`), so a list for a branch that no longer exists stays open for good.
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
+
+### - [ ] 1871. A compiler help text of several lines breaks the fix list's layout (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`.github/review-report.py:62`: The suggested replacement is checked for line breaks, but `c["message"]` and the finding's own message go into the one-line list item as they are. Example: An error in the project's own code has the help 'the following other types implement trait `X`:' followed by a list of types. The item is split over several lines in the issue, and its closing bracket ends up on a line of its own.
+
+**Fix:** Join their whitespace with `" ".join(text.split())` before building the line.

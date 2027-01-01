@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(151).md`](../ISSUES(151).md).
+progress and the Work list of every finding are in [`ISSUES(188).md`](../ISSUES(188).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -245,3 +245,210 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/arrange.rs:1823`: #1558 fixed this for time selections and automation with `press_origin()`, but not here. The note editor's selection rectangle (src/detail.rs:2141) and the piano keys' note selection (src/detail.rs:2293, whose comment says "from its first key") have the same mistake. Example: Press on a take at bar 5 and flick quickly to bar 9. If the pointer is already at bar 7 in the frame where egui reports the drag, only bars 7 to 9 are comped into the track, and bars 5 to 7 keep the old take. In the note editor, the same flick draws a selection rectangle that misses the notes near the press.
 
 **Fix:** Start each from `press_origin()`, falling back to `interact_pointer_pos()`.
+
+### - [ ] 1835. In the browser's Samples list a file can appear twice, and the Down arrow then sticks on it (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/browser.rs:933`: `rows_for` adds files from every added folder but checks only against `sample_files`, not paths it has already added, so overlapping folders repeat them. The Drums list (lines 824 and 834) has the same duplicates, from before this change. Example: Add D:\Sounds and D:\Sounds\Drums as Places and open Samples. Each file in Drums has two rows with the same `row_key`, so both look picked. Down goes to the twin, then looks up the first matching position and returns to the twin, never getting past it.
+
+**Fix:** Keep a `seen` set of paths while building both lists, as All does.
+
+### - [ ] 1836. Fit to Scale can delete a note you hear because a switched-off note is in its way (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/clippanel.rs:1492`: `fit_to_scale` removes a moved note that lands on any note with the same pitch and start, and doesn't check whether that note is switched off. Snap Notes to Scale (`src/app.rs` 2877) uses the same code, and Add Interval (line 1509) skips copies in the same way. Example: In C major a clip has a switched-off C3 and a sounding C#3 at the same start. Fit to Scale moves C#3 to C3, finds the switched-off note there and deletes the sounding one. That beat is now silent.
+
+**Fix:** Let only notes that are on block a moved note that is on, and drop the switched-off one instead.
+
+### - [ ] 1837. A script that doesn't compile now shows its error in the dim colour instead of red (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/scripteditor.rs:327`: The status line is red only while `note` is none, but `script_go` (line 508) sets `note` to "Not run: ..." for every start error, compile errors included. Example: Type `local x =` and press Run. `script_start` stores the error, `script_go` then sets the note, and the red condition fails, so the message looks like ordinary status text.
+
+**Fix:** Set the note only when `script_start` left no `result`, or draw a "Not run" note in red.
+
+### - [ ] 1838. The Script window can keep saying "Not run: ..." after an AI assistant's later run has worked (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/scriptview.rs:273`: `script_start` clears `error` and `result` but not `note`, and the status line shows the note before the result. Example: The person presses Run and it is refused, which leaves a note. An assistant then runs the same script over MCP (line 756) without changing the text. It succeeds, but the window still shows the old refusal.
+
+**Fix:** Clear `note` in `script_start` too.
+
+### - [ ] 1839. Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/browser.rs:940`: The new rows in `rows_for` use `it.name`, while the sample folder's own files show their path within it. Example: A Place holds 808/Kick.wav and 909/Kick.wav. Samples lists two identical "Kick" rows with nothing to say which is which.
+
+**Fix:** Show the path within the Place, at least when a name is shared.
+
+### - [ ] 1840. A script just opened can be shown as failed, or as done, because of the script that was running before it (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/scriptview.rs:587`: `script_finish` writes its `result` and `error` whatever text is in the editor now, and `script_put` can replace the text during a run. Example: Run a long script, then pick an example from the menu while it runs. When the first script fails, "Failed: ..." appears under the example, which was never run.
+
+**Fix:** When `run.version` differs from the document's version, name the script the outcome belongs to, or don't show it under the new one.
+
+### - [ ] 1841. After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/scripteditor.rs:541`: `Ask::Beside` calls only `use_proposal()` and, unlike `script_put`, clears none of `result`, `error` and `note`. Example: A script fails, the assistant proposes a corrected version and the person clicks Use It. The window still says "Failed: ..." over the corrected text, which has not been run.
+
+**Fix:** Clear those three there.
+
+### - [ ] 1842. A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/controlbar.rs:68`: `drag_steps` counts one whole step for every frame that has a wheel event, however small the movement. This change fixed the same fault in the chain and pad lists with `wheel_notches`, but not here. Example: With the pointer over the tempo, a light two-finger swipe sends small scroll events over about 30 frames. The tempo moves by about 30 BPM, where a mouse wheel notch moves it by 1.
+
+**Fix:** Use `wheel_notches` in `drag_steps`.
+
+### - [ ] 1843. Invert can leave two notes stacked on the same pitch and start (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/clippanel.rs:917`: It flips only the picked notes and doesn't check whether one lands on a note that wasn't picked. Example: A chord has C3, E3 and G3, with only C3 and E3 picked, and another unpicked C3 starts with them. Invert moves E3 to C3, on top of the unpicked C3, leaving a double that is hard to see.
+
+**Fix:** After flipping, drop a moved note that lands on one already there, as Fit to Scale does.
+
+### - [ ] 1844. Dragging Length down on a very short loop makes the loop longer (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/clippanel.rs:540`: The Loop Length field holds the result to at least 0.25 beat even when the loop is already shorter. The End field was fixed for this, but Length was not. Example: A clip has a loop of 0.125 beat. Dragging Length down one step works out to less than 0.25 and is raised to 0.25, so the loop doubles.
+
+**Fix:** Use `0.25_f64.min(span)` as the lower limit.
+
+### - [ ] 1845. Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/browser.rs:1359`: Remove from Places takes the folder out of the settings but leaves `browser_cat` on it. Remove in Sound Libraries (line 2133) and in Settings (`src/dialogs.rs` 748) do the same. Example: Open a Place, right-click it and choose Remove from Places. It leaves the sidebar, but the list goes on showing its files.
+
+**Fix:** In one shared function, go to another section when the removed folder is the open one.
+
+### - [ ] 1846. Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/devview.rs:323`: The frequency and gain are set straight from the pointer, without the distance between the press and the handle's centre. The Auto Filter handle (line 377) and the sample view's flags (`src/grainview.rs` 309) do the same. Example: Press about 6 px to the right of a band's dot and drag straight up to change only its gain. The frequency also moves by 6 px as soon as the drag begins.
+
+**Fix:** Keep that distance from the press and take it off while dragging.
+
+### - [ ] 1847. A new macro variation can get a name that is already in use (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/rackview.rs:388`: New names it from the number of variations plus one, which repeats after one has been deleted. Example: Store Variation 1 and Variation 2, delete Variation 1, then click New. The rack now has two called "Variation 2".
+
+**Fix:** Use the first "Variation N" that isn't taken.
+
+### - [ ] 1848. The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/devview.rs:573`: Its phase is the app's running time multiplied by the current rate, so a small change of rate moves it a long way. Example: With AbleCraft open for 10 minutes, turning Rate from 1.0 to 1.1 Hz moves the phase by 60 cycles at once, so the picture flickers through the whole drag.
+
+**Fix:** Add up the phase frame by frame, as the other LFO pictures do.
+
+### - [ ] 1849. Slice can give the wrong reason when it does nothing (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/zoneview.rs:240`: Every result of one piece or none says "no hits found (try 1/16 or 1/8)", including a missing sample file or a beat size longer than the zone. Example: A zone's sample file has been moved away. Slicing it by 1/16 says no hits were found and suggests 1/16, which can't help.
+
+**Fix:** Say that the sample is missing, or that the zone is shorter than one slice, in those cases.
+
+### - [ ] 1850. Edit > Solo Track is greyed while a return track is selected, although the command works there (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/menus.rs:509`: The entry is enabled only for ordinary tracks (`track_sel`), but `solo_selected` solos returns too. This change corrected Duplicate and Delete for returns, but not Solo Track. Example: Select return A and open the Edit menu: Solo Track is grey. The command behind the entry, `edit.solo_track`, would solo the return.
+
+**Fix:** Enable it for a selected return as well.
+
+### - [ ] 1851. Samples may make the window slow with big sample folders (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/browser.rs:933`: The new loop builds a row for every sample in every added folder on each frame, searching each name for genre and key. This was not measured. Example: Add three Places of about 4,000 samples each and open Samples. About 12,000 rows are built on every drawn frame, even when nothing changed.
+
+**Fix:** Time it with a few thousand samples and, if it shows, keep the rows until the folders change.
+
+### - [ ] 1852. Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/dialogs.rs:720`: The new line shows whenever this run's autosaves go somewhere other than the chosen folder, and that is also so after AbleCraft fell back to its own folder at the start. Example: Autosaves are set to a USB drive that isn't plugged in when AbleCraft starts. Settings then says "The new Autosaves folder is used from the next start", though nothing was changed and the next start fails the same way without the drive.
+
+**Fix:** Remember that the chosen folder failed to open, and say that here instead.
+
+### - [ ] 1853. Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/browser.rs:945`: They are the empty Samples note, the empty folder note (line 1147) and the Sound Libraries window's text (line 2118). Example: Someone with a folder of FLAC files reads "WAV files and .ackit drum kits in these folders show up" and thinks the folder can't be used.
+
+**Fix:** Say "audio files" in all three, as Current Project now does.
+
+### - [ ] 1854. On a Mac the control bar shows the wrong shortcut keys (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/controlbar.rs:339`: Its right-click menu has "Ctrl+M" and "Ctrl+K" written in, while the main menus take the same shortcuts from `commands::keys`, which shows the Mac keys. Groove Pool (line 408), the two map buttons' hints (lines 1003 and 1021) and the launch quantization list also have them written in. Example: On macOS, right-click Play: the menu says Ctrl+M for Edit MIDI Map, while the Options menu shows the Command key for the same command.
+
+**Fix:** Take them from `commands::keys`.
+
+### - [ ] 1855. Export can say a short loop is "0 bars" long (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/dialogs.rs:1009`: The length is rounded to whole bars, so anything under half a bar becomes 0. Example: Set a one-beat loop in 4/4 and pick Loop region in Export. The Length row starts with "0 bars".
+
+**Fix:** Show a part of a bar with a decimal, or show beats when it is under one bar.
+
+### - [ ] 1856. When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/zoneview.rs:236`: The text in the slice button's code has only a plural form. Example: Slice a zone into one more piece than there are keys left. The status line shows the ungrammatical sentence.
+
+**Fix:** Add wording for one slice.
+
+### - [ ] 1857. In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/dialogs.rs:101`: The key and MIDI lists share this one text. Example: Open MIDI Mappings with a knob mapped and hold the pointer over its ✕. The hint talks about a key.
+
+**Fix:** Say "Unmap this control" for MIDI mappings.
