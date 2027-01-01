@@ -182,6 +182,20 @@ struct Ctx {
     edit_gen: u64,
 }
 
+impl ScriptState {
+    /// Every sample a running script's copy of the Set and of the clipboard refers to
+    /// (`Song::audio_refs_mut`): what the Set is once the script ends.
+    pub(crate) fn audio_refs_mut(&mut self, f: &mut dyn FnMut(&mut crate::model::AudioRef)) {
+        if let Some(run) = &mut self.run {
+            run.studio.song.audio_refs_mut(f);
+            run.ctx.committed.audio_refs_mut(f);
+            if let Some(cb) = &mut run.ctx.clipboard {
+                cb.audio_refs_mut(f);
+            }
+        }
+    }
+}
+
 /// What the script itself chose or used: only that reaches the person when it ends (#1168).
 #[derive(Default)]
 struct Chose {

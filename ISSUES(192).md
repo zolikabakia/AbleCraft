@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1683 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 40 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 42 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 150 | Nothing to verify yet |
+| Open, not fixed (here) | 148 | Nothing to verify yet |
 | Numbered findings | 1875 | 1683 fully verified (89 %) |
 
 Separately:
@@ -266,8 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings
-and 0 Info: 150 open, 2 fixed in part and 40 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-01 the list holds 9 High, 90 Medium and 93 Low findings and 0 Info: 148 open, 2 fixed in part and 42 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -311,8 +310,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
 | 491 | MIDI | Low | A MIDI output plugged in or out while the outputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-09 07:05 | 2026-12-09 14:20 |  |
-| 1813 | Interface | High | Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once | Open | 2027-01-01 06:38 |  |  |
-| 1815 | Interface | High | A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard | Open | 2027-01-01 06:38 |  |  |
+| 1813 | Interface | High | Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 07:12 |  |
+| 1815 | Interface | High | A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-01 07:12 |  |
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |

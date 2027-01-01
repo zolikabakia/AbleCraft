@@ -147,10 +147,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Count only ids of tracks that are in the Set, in `automation_mode` and in `toggle_automation_mode`; keep the id itself so Undo still brings the lane back.
 
-### - [ ] 1813. Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once (High)
+### - [x] 1813. Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 07:12 UTC. A slot's take ending asks the engine itself whether the song plays, not the screen's copy a frame old, before it launches its clip; the slot's record button asks it too. Looked at every caller (the tick, the slot's button, Stop, Stop All Clips, closing and another Set, a changed output rate): none asks the screen's copy any more
+- **To verify:** `app::recording_tests::stop_ends_a_slot_take_and_the_song` (Space, the Stop button, a mapped key, a control surface, the audio engine off, MIDI clock Stop, Network Sync, another Set; and the takes that end while the song plays on: the slot's button, disarming, the track's Stop, Stop All Clips)
 
 `src/app.rs:7846`: Since #1618, `audio_input_tick` ends the take on the engine's own `playing`, but `place_slot_take` (line 8015) still asks the screen's copy `self.rv.playing`, which is a frame old. Its `launch_clip` then restarts the stopped transport. Example: Arm an audio track, record into an empty slot, then press Space. In that frame `read_engine` has set rv.playing = true, `handle_keys` stops the engine, and `audio_input_tick` sees playing == false and calls `finish_slot_take`. `place_slot_take` sees rv.playing == true and calls `launch_clip`, whose `start_if_stopped` calls `play()`. The song plays on with the new clip instead of stopping. `finish_recording` avoids this by setting rv.playing = false itself. The on-screen Stop button is not affected, because it is drawn after the tick.
 
@@ -165,10 +167,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Keep the pan envelope only over the parts that had one (for example one rendered clip per stretch), or write those parts into the track's Pan lane.
 
-### - [ ] 1815. A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard (High)
+### - [x] 1815. A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-01 07:12 UTC. A recording without a file stays kept when another Set opens as long as the clipboard names it, and once written it is renamed on the clipboard (a clip, a track, tracks, copied time, a device) and in a running script's copy of the Set too. Saving and closing count the recordings this Set or its undo steps name, so a new Set doesn't ask for one only the clipboard has, and asks once it is pasted
+- **To verify:** `app::recording_tests::a_copied_take_without_a_file_is_not_lost`, `app::interface_tests::a_take_with_no_file_goes_with_its_set`, `app::files_tests::a_copy_says_what_has_no_file`
 
 `src/app.rs:4961`: Since #1613, `replace_song` clears `unsaved_takes`, but the clipboard outlives the Set and still holds a clip naming that unwritten file. `write_unsaved_takes` (line 5508) has the same gap: when a take lands in another folder it renames the path in the Set and its undo steps, not in the clipboard. Example: The disk is full, so a take stays only in memory. Copy its clip, choose File > New without saving, then paste and save. Nothing warns, because `unsaved_takes` is empty, but the clip names a file that was never written, so it is missing when the Set is reopened. Likewise in one Set: cut the clip, let the retry every 30 seconds write the take to AbleCraft's own folder, then paste. The pasted clip names the old path.
 

@@ -4422,32 +4422,8 @@ impl Song {
     /// devices' samples, pads and zones - inside racks and kit returns too, at any depth - and
     /// the same inside a frozen track's kept original (for Unfreeze).
     pub fn audio_refs_mut(&mut self, f: &mut dyn FnMut(&mut AudioRef)) {
-        fn devices(ds: &mut [Device], f: &mut dyn FnMut(&mut AudioRef)) {
-            each_device(ds, &mut |d| {
-                if let Some(a) = &mut d.sample {
-                    f(a);
-                }
-                for a in d.pads.iter_mut().flatten() {
-                    f(a);
-                }
-                for z in d.zones.iter_mut() {
-                    f(&mut z.sample);
-                }
-            });
-        }
-        fn track(t: &mut Track, f: &mut dyn FnMut(&mut AudioRef)) {
-            for c in t.clips_mut() {
-                if let Some(a) = &mut c.audio {
-                    f(a);
-                }
-            }
-            devices(&mut t.devices, f);
-            if let Some(fz) = t.frozen.as_deref_mut() {
-                track(fz, f);
-            }
-        }
         for t in self.all_tracks_mut() {
-            track(t, f);
+            t.audio_refs_mut(f);
         }
     }
 
@@ -4769,6 +4745,19 @@ impl Track {
         true
     }
 
+    /// Every sample the track refers to, its kept original's too (`Song::audio_refs_mut`).
+    pub(crate) fn audio_refs_mut(&mut self, f: &mut dyn FnMut(&mut AudioRef)) {
+        for c in self.clips_mut() {
+            if let Some(a) = &mut c.audio {
+                f(a);
+            }
+        }
+        device_audio_refs(&mut self.devices, f);
+        if let Some(fz) = self.frozen.as_deref_mut() {
+            fz.audio_refs_mut(f);
+        }
+    }
+
     /// The ids of the Surround Panners in the track's chain: Freeze leaves them at work, moved by
     /// their own lanes (#1337).
     pub fn panner_ids(&self) -> Vec<u64> {
@@ -4841,6 +4830,21 @@ fn each_device(ds: &mut [Device], f: &mut dyn FnMut(&mut Device)) {
     for d in ds {
         d.each_deep(f);
     }
+}
+
+/// Every sample the devices `ds` refer to, at any depth (`Song::audio_refs_mut`).
+pub(crate) fn device_audio_refs(ds: &mut [Device], f: &mut dyn FnMut(&mut AudioRef)) {
+    each_device(ds, &mut |d| {
+        if let Some(a) = &mut d.sample {
+            f(a);
+        }
+        for a in d.pads.iter_mut().flatten() {
+            f(a);
+        }
+        for z in d.zones.iter_mut() {
+            f(&mut z.sample);
+        }
+    });
 }
 
 /// Modulators in `ds` (inside racks and kit returns too) pointed by `map`'s (old, new) ids: at

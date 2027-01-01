@@ -180,8 +180,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1738 (Medium): An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506)
-- #1813 (High): Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once
-- #1815 (High): A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard
+- #1813 (High - fixed, not yet verified): Pressing Stop (Space, a mapped key, a control surface, MIDI clock Stop or Network Sync) while recording audio into a Session slot starts playback again at once
+- #1815 (High - fixed, not yet verified): A recording that couldn't be written to disk can be lost for good when its clip is on the clipboard
 
 ## 68. Notes and controllers in the engine (1 High, 2 Medium)
 

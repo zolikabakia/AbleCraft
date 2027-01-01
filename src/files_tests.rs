@@ -140,6 +140,9 @@ fn a_copy_says_what_has_no_file() {
     for (k, (name, written)) in [("take\0one.wav", false), ("take1715.wav", true)].into_iter().enumerate() {
         let mut app = App::for_tests();
         let at = dir.join(name);
+        let mut c = Clip::midi("Take", [0, 0, 0], 1.0);
+        c.audio = Some(crate::model::AudioRef { path: at.to_string_lossy().into(), data: Some(take()) });
+        app.song.tracks[0].slots[0] = Some(c);
         app.unsaved_takes = vec![(at.clone(), take())];
         let copy = dir.join(format!("Copy {k}.ablecraft"));
         answer(&mut app, k as u64, &copy);

@@ -176,6 +176,20 @@ pub enum Clipboard {
     Tracks(Vec<Track>),
 }
 
+impl Clipboard {
+    /// Every sample what was copied refers to, as `Song::audio_refs_mut` for a Set.
+    pub(crate) fn audio_refs_mut(&mut self, f: &mut dyn FnMut(&mut AudioRef)) {
+        match self {
+            Clipboard::Clip(c) | Clipboard::Arr(ArrClip { clip: c, .. }) => c.audio.iter_mut().for_each(f),
+            Clipboard::Notes(_) => {}
+            Clipboard::Time(t) => t.clips_mut().filter_map(|a| a.clip.audio.as_mut()).for_each(f),
+            Clipboard::Device(d) => crate::model::device_audio_refs(std::slice::from_mut(d), f),
+            Clipboard::Track(t) => t.audio_refs_mut(f),
+            Clipboard::Tracks(ts) => ts.iter_mut().for_each(|t| t.audio_refs_mut(f)),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Rename {
     Track(TrackRef),
@@ -2432,8 +2446,6 @@ impl App {
             return;
         }
         self.stop();
-        // (the screen's copy too: a finished slot take plays on while the transport runs)
-        self.rv.playing = false;
         self.place_waiting_takes();
         let slots: Vec<u64> = self.engine.lock().slot_rec.keys().copied().collect();
         for uid in slots {
@@ -4883,7 +4895,7 @@ impl App {
         // (what is being recorded goes into the Set first, so the question counts it - #1265)
         self.finish_recording();
         self.write_unsaved_takes();
-        if (self.modified && self.prefs.ask_save_on_close || !self.unsaved_takes.is_empty()) && self.screenshot.is_none() {
+        if (self.modified && self.prefs.ask_save_on_close || self.takes_without_file() > 0) && self.screenshot.is_none() {
             self.pending = Some(a);
         } else {
             self.do_action(a);
@@ -4899,7 +4911,7 @@ impl App {
             self.finish_recording();
             self.write_unsaved_takes();
         }
-        let unsaved = (self.modified && self.prefs.ask_save_on_close || !self.unsaved_takes.is_empty()) && !goes;
+        let unsaved = asked && (self.modified && self.prefs.ask_save_on_close || self.takes_without_file() > 0);
         if craft_quit::intercept_close(ctx, unsaved) {
             self.pending = Some(Pending2::Quit);
         } else if asked {
@@ -4957,8 +4969,14 @@ impl App {
         self.peak_hold.clear();
         self.rides.clear();
         // (takes of the Set before that couldn't be written yet: they kept this one asking to be
-        // saved - #1613)
-        self.unsaved_takes.clear();
+        // saved - #1613. Those on the clipboard can still be pasted here, and are kept - #1815)
+        let mut copied = HashSet::new();
+        if let (false, Some(cb)) = (self.unsaved_takes.is_empty(), &mut self.clipboard) {
+            cb.audio_refs_mut(&mut |a| {
+                copied.insert(PathBuf::from(&a.path));
+            });
+        }
+        self.unsaved_takes.retain(|(p, _)| copied.contains(p));
         self.take_note = None;
         self.song = s;
         self.route_snapshot = None;
@@ -5433,7 +5451,7 @@ impl App {
         match self.write_set(&p) {
             // (the Set is written, the recordings it names aren't: it still counts as unsaved, so
             // closing asks - #1553)
-            Ok(()) if !self.unsaved_takes.is_empty() => {
+            Ok(()) if self.takes_without_file() > 0 => {
                 self.path = Some(p);
                 self.modified = true;
                 self.notify(&format!("The Set is saved, but {}", self.unsaved_said()));
@@ -5463,7 +5481,7 @@ impl App {
             // (the copy names the recordings too: one without a file is written first, or said - #1715)
             app.write_unsaved_takes();
             match app.write_set(&p) {
-                Ok(()) if !app.unsaved_takes.is_empty() => app.notify(&format!("Saved a copy as {}, but {}", p.display(), app.unsaved_said())),
+                Ok(()) if app.takes_without_file() > 0 => app.notify(&format!("Saved a copy as {}, but {}", p.display(), app.unsaved_said())),
                 Ok(()) => app.notify(&format!("Saved a copy as {}", p.display())),
                 Err(e) => app.notify(&format!("Could not save: {e}")),
             }
@@ -5505,16 +5523,22 @@ impl App {
             let data: Vec<f32> = (0..audio.frames()).flat_map(|i| [ch[0][i], ch[ch.len() - 1][i]]).collect();
             match write_take(&path, &data, audio.sr as u32) {
                 Ok(at) if at == path => {}
-                // (the clips that name it, in the undo steps too, name the file it is in now)
+                // (the clips that name it - in the undo steps, on the clipboard and in a running
+                // script's copy of the Set too - name the file it is in now)
                 Ok(at) => {
                     let (from, to) = (path.to_string_lossy(), at.to_string_lossy().to_string());
+                    let mut moved = |a: &mut AudioRef| {
+                        if a.path == from {
+                            a.path.clone_from(&to);
+                        }
+                    };
                     for s in [&mut self.song, &mut self.committed].into_iter().chain(&mut self.undo).chain(&mut self.redo) {
-                        s.audio_refs_mut(&mut |a| {
-                            if a.path == from {
-                                a.path.clone_from(&to);
-                            }
-                        });
+                        s.audio_refs_mut(&mut moved);
                     }
+                    if let Some(cb) = &mut self.clipboard {
+                        cb.audio_refs_mut(&mut moved);
+                    }
+                    self.script.audio_refs_mut(&mut moved);
                 }
                 Err(_) => self.unsaved_takes.push((path, audio)),
             }
@@ -5524,9 +5548,21 @@ impl App {
         }
     }
 
+    /// How many recordings without a file this Set names, its undo steps included: with one the Set
+    /// isn't all saved. (One only the clipboard still holds is of a Set opened before.)
+    fn takes_without_file(&self) -> usize {
+        if self.unsaved_takes.is_empty() {
+            return 0;
+        }
+        let sets = [&self.song, &self.committed].into_iter().chain(&self.undo).chain(&self.redo);
+        let named: HashSet<&str> = sets.flat_map(|s| s.audio_refs()).map(|(_, a)| a.path.as_str()).collect();
+        self.unsaved_takes.iter().filter(|(p, _)| named.contains(&*p.to_string_lossy())).count()
+    }
+
     /// What a notice says while recordings couldn't be written.
     fn unsaved_said(&self) -> String {
-        let what = match self.unsaved_takes.len() {
+        // (a take just made isn't in the Set yet)
+        let what = match self.takes_without_file().max(1) {
             1 => "a recording has no file yet and is".to_string(),
             n => format!("{n} recordings have no files yet and are"),
         };
@@ -7943,7 +7979,7 @@ impl App {
             }
         // recording starts on the next launch quantization step (at once when the transport
         // starts for it)
-        let stopped = !self.rv.playing;
+        let stopped = !self.engine.lock().playing;
         if stopped {
             self.play();
         }
@@ -7996,7 +8032,10 @@ impl App {
             self.song.tracks[ti].slots[slot] = Some(clip);
             self.changed();
             self.engine.sync_song(&self.song);
-            if self.rv.playing {
+            // (the engine's own word, as for the take's end: the screen's copy still said playing
+            // when Stop had just ended the take, and the launch started the song again - #1813)
+            let playing = self.engine.lock().playing;
+            if playing {
                 self.launch_clip(ti, slot);
             }
             self.took("Recorded an audio clip");

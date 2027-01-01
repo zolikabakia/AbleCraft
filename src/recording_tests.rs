@@ -914,3 +914,184 @@ fn a_wait_that_changes_leaves_the_take_in_step() {
     }).collect();
     assert!(hits.len() >= 7 && hits.iter().all(|h| (h - h.round()).abs() < 0.004), "{hits:?}");
 }
+
+/// A take going on into the first slot of the armed audio track, its sound come in through the input:
+/// half a second of it from beat 0, as the record button in the slot starts it.
+fn slot_take_running(dir: &crate::test_dir::TestDir) -> (App, usize, u64) {
+    let (mut app, _, a) = recording(dir, 0.0);
+    let uid = app.song.tracks[a].uid;
+    app.record = false;
+    app.engine.stand_in_input = Some((Ok(()), 0));
+    app.engine.lock().stop();
+    app.rv.playing = false;
+    app.engine.lock().rebuild_at(48_000.0);
+    app.engine.sync_song(&app.song);
+    let ring = Arc::new(crate::engine::InputRing::new(4_096));
+    app.engine.lock().input_fifo = Some(ring.clone());
+    app.audio_record_into_slot(a, 0);
+    for _ in 0..375 {
+        for _ in 0..64 {
+            ring.push([0.2, 0.2]);
+        }
+        app.engine.lock().render(64);
+    }
+    // (the frame so far: the screen has read the transport, which plays, and the take goes on)
+    app.rv.playing = true;
+    app.audio_input_tick();
+    assert!(app.engine.lock().slot_rec.contains_key(&uid) && app.song.tracks[a].slots[0].is_none(), "still recording");
+    (app, a, uid)
+}
+
+/// Stop while audio is recorded into a session slot stops: the take goes into its slot, and the song
+/// stays stopped, whatever stopped it (#1813). A take that ends while the song plays on - the slot's
+/// button again, its track disarmed - plays on in its slot; the track's Stop and Stop All Clips leave it
+/// there.
+#[test]
+fn stop_ends_a_slot_take_and_the_song() {
+    let ways: [Way; 9] = [
+        ("Space", |a| assert!(a.run_command(&egui::Context::default(), "playback.play"))),
+        ("the Stop button", |a| a.stop_pressed()),
+        ("a mapped key", |a| a.run_mapping(MapTarget::Stop)),
+        ("a control surface", |a| a.surface_act(crate::surface::Act::Stop)),
+        ("the audio engine off", |a| a.toggle_audio_engine()),
+        ("the engine itself", |a| a.engine.lock().stop()),
+        ("MIDI clock Stop", |a| {
+            a.ext_sync = true;
+            for k in 0..50u64 {
+                let t = 1_000_000 + k * 20_833;
+                a.follow_clock(0, [0xF8, 0, 0], t, t);
+            }
+            a.follow_clock(0, [0xFC, 0, 0], 2_050_000, 2_050_000);
+        }),
+        ("Network Sync", |a| {
+            a.netsync = Some(crate::netsync::NetSync::start(a.engine.readout(), 0, true));
+            (a.prefs.net_sync, a.prefs.net_start_stop) = (true, true);
+            a.net_new_session();
+            a.net_frame();
+            {
+                let mut st = a.netsync.as_ref().unwrap().state();
+                st.run = false;
+                st.run_events += 1;
+            }
+            a.net_frame();
+        }),
+        ("another Set asked for", |a| a.request(Pending2::New)),
+    ];
+    for (what, stop) in ways {
+        let dir = crate::test_dir::TestDir::new("rec-1813");
+        let (mut app, a, uid) = slot_take_running(&dir);
+        stop(&mut app);
+        for _ in 0..3 {
+            app.audio_input_tick();
+            app.engine.lock().render(64);
+        }
+        let clip = app.song.tracks[a].slots[0].as_ref().unwrap_or_else(|| panic!("{what}: {}", app.status));
+        let secs = clip.audio.as_ref().and_then(|a| a.data.as_ref()).expect("its sound").seconds();
+        assert!((secs - 0.5).abs() < 0.01, "{what}: {secs} s");
+        let rt = app.engine.lock();
+        assert!(!rt.playing && rt.slot_rec.is_empty() && rt.tracks[&uid].playing.is_none(), "{what}: the song plays on");
+    }
+    let on: [(&str, fn(&mut App, usize, u64), bool); 4] = [
+        ("its button again", |a, t, _| a.audio_record_into_slot(t, 0), true),
+        ("disarmed", |a, t, _| a.song.tracks[t].arm = false, true),
+        ("the track's Stop", |a, _, u| a.stop_track_or_group(u), false),
+        ("Stop All Clips", |a, _, _| a.stop_all_clips(), false),
+    ];
+    for (what, end, plays) in on {
+        let dir = crate::test_dir::TestDir::new("rec-1813");
+        let (mut app, a, uid) = slot_take_running(&dir);
+        app.song.quant = 0.0;
+        app.engine.sync_song(&app.song);
+        end(&mut app, a, uid);
+        app.audio_input_tick();
+        app.engine.lock().render(64);
+        assert!(app.song.tracks[a].slots[0].is_some(), "{what}: {}", app.status);
+        let rt = app.engine.lock();
+        assert_eq!((rt.playing, rt.tracks[&uid].playing.is_some()), (true, plays), "{what}");
+    }
+}
+
+/// A recording no folder took is followed wherever its clip was copied to (#1815): another Set opened,
+/// it can be pasted there, and then counts as having no file; once it is written, what is pasted names
+/// the file - copied as a clip from a slot or the Arrangement, with its track, or with its time, or used
+/// by a script that was running meanwhile.
+#[test]
+fn a_copied_take_without_a_file_is_not_lost() {
+    let fail = |ends: &[&str]| crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = ends.iter().map(|s| s.to_string()).collect());
+    let copies: [(&str, bool, fn(&mut App, usize)); 5] = [
+        ("a slot's clip", true, |a, t| {
+            a.view = View::Session;
+            a.sel.set_clip(Some(ClipSel::Slot(t, 0)));
+            a.copy(false);
+        }),
+        ("the Arrangement's clip", false, |a, t| {
+            a.view = View::Arrange;
+            a.sel.set_clip(Some(ClipSel::Arr(t, 0)));
+            a.copy(false);
+        }),
+        ("the track", true, |a, t| a.set_clipboard(Clipboard::Track(a.song.tracks[t].clone()))),
+        ("the track in its group", true, |a, t| a.set_clipboard(Clipboard::Tracks(vec![a.song.tracks[t].clone()]))),
+        ("the time", false, |a, _| {
+            let chunk = a.song.copy_time(0.0, 16.0);
+            a.set_clipboard(Clipboard::Time(chunk));
+        }),
+    ];
+    let paths = |app: &App| app.song.audio_refs().iter().map(|(_, a)| a.path.clone()).collect::<Vec<_>>();
+    for (what, session, copy) in copies {
+        for other_set in [false, true] {
+            let what = format!("{what}, another Set {other_set}");
+            let dir = crate::test_dir::TestDir::new("rec-1815");
+            std::fs::write(dir.join("Samples"), b"x").unwrap();
+            let (mut app, _, a) = recording(&dir, 5.0);
+            fail(&[".wav"]);
+            take(&mut app, a, session.then_some(0));
+            app.finish_recording();
+            app.finish_edit();
+            copy(&mut app, a);
+            assert_eq!(app.unsaved_takes.len(), 1, "{what}");
+            let lost = app.unsaved_takes[0].0.to_string_lossy().to_string();
+            if other_set {
+                app.request(Pending2::New);
+                assert!(app.pending.take().is_some(), "{what}: it asks");
+                app.replace_song(Song::empty(), None);
+                assert!(app.take_note.is_none());
+                app.request(Pending2::New);
+                assert!(app.pending.take().is_none(), "{what}: the new Set has nothing to save");
+                app.song.add_track(TrackKind::Audio, 0);
+                app.song.fix();
+                app.changed();
+                app.finish_edit();
+                app.view = if session { View::Session } else { View::Arrange };
+                app.sel.set_track(TrackRef::Track(0));
+                if session {
+                    app.sel.set_clip(Some(ClipSel::Slot(0, 1)));
+                }
+                // (pasted while it has no file: the Set can't be saved whole yet)
+                if !what.contains("time") {
+                    app.paste();
+                    app.finish_edit();
+                    assert!(paths(&app).contains(&lost), "{what}: {} {:?}", app.status, paths(&app));
+                    let set = dir.join("Other.ablecraft");
+                    assert!(!app.save_to(set) && app.status.contains("no file yet"), "{what}: {}", app.status);
+                }
+            }
+            app.script.doc.replace("app.add_track{name = 'AI'}");
+            app.script_start(false, crate::script::Author::Person).expect("it starts");
+            // the disk is back
+            fail(&[]);
+            app.takes_tick(1e9);
+            assert!(app.unsaved_takes.is_empty(), "{what}: {}", app.status);
+            for _ in 0..1000 {
+                app.script_slice();
+            }
+            let mut copied = vec![];
+            app.clipboard.as_mut().unwrap().audio_refs_mut(&mut |r| copied.push(r.path.clone()));
+            let set: Vec<String> = paths(&app);
+            assert!(!copied.is_empty(), "{what}");
+            for p in copied.iter().chain(&set) {
+                assert!(*p != lost && std::path::Path::new(p).is_file(), "{what}: {p}");
+            }
+            let _ = std::fs::remove_file(&copied[0]);
+        }
+    }
+}

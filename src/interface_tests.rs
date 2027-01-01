@@ -52,7 +52,11 @@ fn a_take_with_no_file_goes_with_its_set() {
     let mut app = app();
     // (a name no folder can hold, then one that can be written once the other Set is open)
     let at = dir.join("gone\0.wav");
-    app.unsaved_takes = vec![(at, Arc::new(AudioData::new(48_000.0, vec![vec![0.1; 480]; 2])))];
+    let sound = Arc::new(AudioData::new(48_000.0, vec![vec![0.1; 480]; 2]));
+    let mut c = clip("Take", 1.0, false);
+    c.audio = Some(AudioRef { path: at.to_string_lossy().into(), data: Some(sound.clone()) });
+    app.song.tracks[0].slots[0] = Some(c);
+    app.unsaved_takes = vec![(at, sound)];
     app.take_note = Some("But a recording has no file yet".into());
     app.screenshot = None;
     app.request(Pending2::New);
