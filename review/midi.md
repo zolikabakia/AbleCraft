@@ -1,7 +1,7 @@
 # Code review findings: MIDI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
 
 ### - [x] 369. A MIDI port plugged in while the inputs open can be opened twice or skipped (Low)
 
@@ -42,3 +42,30 @@ progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(6
 `src/midi_out.rs:33`: the thread counts the ports, then makes a new `MidiOutput` for each index `k` and takes `ports().get(k)`, so a device plugged in or out while the loop runs shifts the indexes and the port names stop matching the connections. With [A, B, C] counted and a new device plugged in at index 1, A, New and B open and C is dropped, so a track whose MIDI To is C sends nothing; on some backends a port that comes back at a new index is opened twice. The inputs had the same bug (#369).
 
 **Fix:** List the ports once, as `MidiIn::open` already does, and connect each one from that list.
+
+### - [ ] 1750. A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:6705`: `Out::to` makes every message due no sooner than the last one still waiting on that port and channel, whichever track or note it belongs to. This came in with #1584's waiting queue. Example: Tracks A and B both play port 'Synth', channel 1, through MIDI To. A has Track Delay -100 ms, so pdc.total is 4,800 samples, A's wait is 0 and B's is 4,800. While any message from B is queued, A's note gets `due = max(B's due, now)` and sounds up to 100 ms late, in step with B instead of 100 ms ahead. An External Instrument (wait 0) sharing the channel with a MIDI To track is delayed the same way, though Delay Compensation has already counted its round trip, so its returned sound is late in the mix.
+
+**Fix:** Keep the order only where it matters (a note-off after its own note-on, and controllers within one track), for example by ordering per track, and insert each message by its due time.
+
+### - [ ] 1755. Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:5160`: `expr_on` and `expr_sent` are kept per track, not per destination: the range goes out only when expression starts, and the reset goes only to the destination in force when it ends. Notes and the pedal do remember where they went (`ext_on`, `ext_pedal`). Example: A clip's long note bends up 7 semitones on 'Synth A', which was sent the 12-semitone range. MIDI To is changed to 'Synth B' during the note. Synth B gets the next bend values without the range message, so at its usual 2 semitones it bends about 1.2 instead of 7. When the note ends, only Synth B is sent the centred bend and the 2-semitone range, so Synth A stays detuned and its bend wheel stays six times too strong until it is reset by hand.
+
+**Fix:** Remember the port and channel the expression went to; when they change, send the reset there and start the expression afresh on the new one.
+
+### - [ ] 1758. An external MIDI clock at the slowest tempos is never followed (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/midi_in.rs:212`: `ClockFollow::tick` clears its count when two ticks are more than 125 ms apart, but 125 ms is exactly one tick at 20 BPM, the lowest tempo AbleCraft accepts. Any jitter, or a sender that emits ticks once per audio buffer (the case #1589 added), goes over it. Example: A drum machine sends clock at 20 BPM with 1 ms of jitter: about every second gap is over 125,000 us, `stamps` is cleared each time, the 25 ticks needed are never reached, and the Set's tempo never changes. The same happens at 30 BPM (83 ms ticks) from a program that sends on 46 ms buffer edges, where gaps reach about 129 ms.
+
+**Fix:** Allow a gap well above the slowest tick, for example 200 ms (still under CLOCK_QUIET), and test 20 BPM with jitter and 30 BPM in buffer-sized steps.

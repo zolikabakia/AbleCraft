@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -104,3 +104,48 @@ count a busy lock as an input underrun.
 `src/engine.rs:5330`: Example: Return C has Spectral Blur (1,024 samples) or Track Delay -100 ms. Return A sends to Return B: A's sound through B comes 21 ms (or 100 ms) after everything else.
 
 **Fix:** Work out the returns in order in `pdc_compute` (as tracks feeding tracks), with a wait for what goes on to a later return of its own.
+
+### - [ ] 1751. Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:8081`: `AudPos::wind_to` adds the envelope up in as many as 2,048 steps in the audio callback, and each step's `clip_pitch` searches the envelope's points from the start and takes a `powf`. It runs again each time a clip begins or its loop comes round; it came in with #1581's fix. Example: An unwarped clip has a Transposition envelope of about 1,000 points, and the arrangement loop starts 32 or more beats into it. Each wrap does 2,048 x about 500 comparisons plus 2,048 powf calls, roughly a million operations (an estimate, not measured), inside one 64-frame block of 1.3 ms. Several such clips under the loop start multiply that, and the callback can miss its deadline at every wrap.
+
+**Fix:** Walk the envelope's segments once (cost in points, not steps times points), or prepare the running sum when the Set syncs.
+
+### - [ ] 1752. A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:5150`: `out_wait` is `pdc.total` less the track's lead (`delay_samples(..).1`) and never adds its delay (`.0`), which is applied only to the track's audio in `post_stage`. The manual (docs/07-mixing-and-routing.md) says Track Delay shifts a track earlier or later. Example: A MIDI track has MIDI To 'Synth' and Track Delay +100 ms, to push a hardware part behind the beat. Its notes leave after `pdc.total` frames exactly as at 0 ms, so the synth plays on the beat and the control has no effect.
+
+**Fix:** Add `delay_samples(t, self.sr).0` to `out_wait`, and add a case with a positive own delay to `hardware_waits_with_the_music`, which tests only 0 and negative ones.
+
+### - [ ] 1753. Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:5320`: `run_devices` gets the transport's own place (`transport`, `c0`) for every track, here for returns and likewise at lines 5237 and 5361 and in the worker pool's `DevCtx`. #1583 moved only drawn automation to the place the sound is from. Example: Pump at 1/4 sits on Main and some track has Track Delay -100 ms, so the sound reaching Main is 100 ms behind the transport. Pump ducks at the transport's beat, 100 ms before the kick is heard, and has partly swelled back when the kick arrives. Without the Track Delay it ducks on the kick. An export has the same fault.
+
+**Fix:** Give each of these a Transport, and the modulators a clock, read at `from.at(lag)` with the same lag `drive` uses (`pdc.ready`, `pdc.ret_ready`, `held`). Check first what hosted plug-ins should be told.
+
+### - [ ] 1754. A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:7817`: `process_rack` writes the macro's value to every mapped control at the start of each block, over the value `modulate` has just set there. #1615 made modulators reach devices inside racks but left this case out. Example: A rack holds a filter whose Frequency is mapped to Macro 1, and an LFO before the rack is mapped to the same Frequency. Each block `modulate` sets Frequency around its setting, then `process_rack` runs and sets it back to what Macro 1 says before the filter plays. The sweep is never heard. Unmapping the macro makes the LFO work.
+
+**Fix:** Let the macro's value be the base the modulator moves around, for example by applying the macros before the modulators run and having `modulate` read the value in force for a macro-mapped control.
+
+### - [ ] 1756. Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(85).md forbids ('The audio thread never allocates') (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/engine.rs:6893`: Only Bounce gets room for `MidiFxState::pending`; for Echo, Note Length, Strum, Humanize, Arpeggiator, Note Repeat and Latch, `pending`, `held`, `chord`, `latched`, `down`, `scratch` and the arpeggiator's lists start empty and grow in `midi_fx_timed_apply`. `TrackRt::live_held` (line 1412) likewise has room for 32 notes and is pushed to without a limit. Example: Put MIDI Echo with 8 repeats on a track and play a six-note chord. 48 echoes are pushed into a list with no room, which is reallocated several times inside the callback, and again at each denser chord. If the system allocator is busy on another thread, the block can come late and click. `midi_effects_on_busy_chords_ask_for_no_memory` may miss it if it counts only after a warm-up; check that test.
+
+**Fix:** Reserve room for each kind's lists when the device is made, as is done for `echo_copies` and `taken`, and bound `live_held` or give it 128.

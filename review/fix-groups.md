@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(66).md`](../ISSUES(66).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(85).md`](../ISSUES(85).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 06:11 UTC: every finding of `ISSUES(66).md` in its group.
+As of 2027-01-01 06:19 UTC: every finding of `ISSUES(85).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -111,12 +111,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (2 Medium)
+## 76. Plug-in hosting (2 Medium, 1 Low)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1736 (Medium): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
+- #1767 (Low): Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart
 
 ## 89. Release publishing (2 Low)
 
@@ -150,30 +151,38 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1738 (Medium): An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506)
 
-## 68. Notes and controllers in the engine (1 High, 1 Medium)
+## 68. Notes and controllers in the engine (1 High, 2 Medium)
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
 - #1607 (High - fixed in part): Splitting a MIDI clip in the middle of a held note silences the note after the cut, though the doc comment on `ArrClip::split` says both pieces 'play exactly as the whole did'
 - #1737 (Medium): Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before
+- #1755 (Medium): Changing a track's MIDI To port or channel while a note with expression plays leaves the old hardware synth bent and with a 12-semitone bend range, and the new one plays the bends at the wrong size
 
-## 71. Per-block work and modulation (1 Medium)
+## 71. Per-block work and modulation (4 Medium)
 
 **Shared fix:** No allocation per block.
 
 - #1739 (Medium): `AudPos::wind_to` takes the mean of the Transposition envelope over the beats and multiplies it by all the seconds, which is right only at one tempo
+- #1751 (Medium): Starting, looping or moving the playhead in an unwarped audio clip with a detailed Transposition envelope can cause a dropout
+- #1754 (Medium): A modulator mapped to a control inside a rack does nothing when that control is also mapped to one of the rack's macros
+- #1756 (Medium): Most timed MIDI effects ask for memory on the audio thread the first times they play, which the project's audio-thread rule in ISSUES(85).md forbids ('The audio thread never allocates')
 
-## 67. Delay Compensation for keys and cue (1 Medium)
+## 67. Delay Compensation for keys and cue (2 Medium)
 
 **Shared fix:** Work the lags out for every path, kit returns too.
 
 - #1740 (Medium): Older than these fixes: a return's send to a later return is taken after the return's own Delay Compensation wait, and the later return waits again, so that sound comes late by the slowest return's hold-up
+- #1753 (Medium): Effects and modulators that follow the song's position (Pump, synced Auto Filter, Stutter, synced LFO) move ahead of the sound on groups, returns, Main and tracks taking audio from another, whenever Delay Compensation makes that sound wait
 
-## 74. Network Sync and assistant connection (1 Low)
+## 74. Network Sync and assistant connection (1 Medium, 3 Low)
 
 **Shared fix:** Compare positions in a unit both sides share.
 
 - #1732 (Low): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
+- #1762 (Medium): One line that isn't valid UTF-8 ends the `--mcp-stdio` bridge for good
+- #1763 (Low): A batch sent through the bridge gets no answer when AbleCraft can't be reached or MCP is off
+- #1766 (Low): `ablecraft --mcp` still refuses requests that the running app takes since #1691
 
 ## 104. Export from the command line (1 Low)
 
@@ -200,3 +209,43 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1733 (Low): Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice
 - #1734 (Low): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
 - #1735 (Low): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock
+
+## 69. MIDI clock, metronome and position (2 Medium)
+
+**Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
+
+- #1750 (Medium): A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait
+- #1758 (Medium): An external MIDI clock at the slowest tempos is never followed
+
+## 101. Track Delay (1 Medium)
+
+**Shared fix:** The wait for a track that plays early is counted once on every path, and in the click and the export.
+
+- #1752 (Medium): A positive Track Delay does nothing to a track that plays a hardware synth through MIDI To, although a negative one works
+
+## 90. Copies and stranded comments (1 Low)
+
+**Shared fix:** One helper for each copy; each comment above what it describes.
+
+- #1757 (Low): The description of `publish` stands on the wrong function
+
+## 73. Tool arguments (2 Medium, 1 Low)
+
+**Shared fix:** One argument check on every path, nested values too.
+
+- #1759 (Medium): An assistant or script that gives `add_clip` a negative bar overwrites what is at the start of the Arrangement
+- #1760 (Medium): An assistant or script that selects an empty Session slot gets no slot selected, so its next action works on something else
+- #1761 (Low): Notes written past a clip's end are counted as written but never play, and the answer doesn't say so
+
+## 103. Assistant and script requests (1 Medium, 1 Low)
+
+**Shared fix:** What is asked is what happens: nothing given is ignored or taken for something else.
+
+- #1764 (Medium): Settings > MCP promises that assistants never open AbleCraft's dialogs, but at 'Play & navigate' they can
+- #1765 (Low): The Allow window tells the person the wrong way to take back an assistant's undo
+
+## 86. Script editor (1 Low)
+
+**Shared fix:** The editor keeps the text safe and shows what matters.
+
+- #1768 (Low): A script's error can be shown cut short and with the wrong line marked

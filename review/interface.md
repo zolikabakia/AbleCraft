@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(66).md`](../ISSUES(66).md).
+progress and the Work list of every finding are in [`ISSUES(85).md`](../ISSUES(85).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -128,3 +128,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/rackview.rs:189`: Example: With a screen reader on, go through a rack of four chains: it says Chain Activator and Chain Solo four times, never whose.
 
 **Fix:** Name each with what it belongs to, as #1646 did for the others.
+
+### - [ ] 1767. Two plug-ins can still have the same name in the browser, though the doc comment on `plugin_labels` says copies can be told apart (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-01 06:19 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+
+`src/plugins.rs:400`: When name, format and folder name are shared, the version is used without checking that it differs, and the id is used only when there is no version. Example: Two different VST3 plug-ins both called 'Comp', version 1.0.0, sit in the system and the per-user folder, both named 'VST3'. Both show as 'Comp (VST3, v1.0.0)', and the person can't tell which one they are adding.
+
+**Fix:** Use the version only when no other entry in that group has it, else fall back to the id part.
