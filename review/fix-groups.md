@@ -178,4 +178,4 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** One argument check on every path, nested values too.
 
-- #1922 (Low): The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees)
+- #1922 (Low - fixed, not yet verified): The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees)

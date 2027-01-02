@@ -19,10 +19,12 @@ practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
 
-### - [ ] 1922. The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees) (Low)
+### - [x] 1922. The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 14:04 UTC, commit `a2ba36de2` (Validation of the fixes of 2027-01-02)
+- **Fixed:** 2027-01-02 14:52 UTC. The greeting names the keys of the person's computer (`commands::in_text`). It is the only text in src/mcp.rs that names keys; those in src/mcp_live.rs went through it already
+- **To verify:** `mcp::tests::edits_take_only_what_they_need`, which reads the greeting as on a Mac and fails with Ctrl+Z written out
 
 `src/mcp.rs:908`: Example: On a Mac an assistant tells the person to press Ctrl+Z.
 

@@ -905,13 +905,14 @@ impl Tools for Studio {
     fn instructions(&self) -> String {
         if self.live {
             return format!(
-                "AbleCraft, a music workstation. You work on the Set open in AbleCraft: the person sees every change and can undo it with Ctrl+Z, and some changes wait for them to allow it. \
+                "AbleCraft, a music workstation. You work on the Set open in AbleCraft: the person sees every change and can undo it with {}, and some changes wait for them to allow it. \
                  What you may do depends on the permission they chose in Settings > MCP (a refused call says which one it needs). \
                  Tracks are numbered from 0 (set_info lists them). Sounds are AbleCraft's own presets (list_sounds). \
                  Clips go in the Session View (a scene) or the Arrangement (a bar); notes are MIDI pitches, start and length in beats (a 4/4 bar is 4 beats). \
                  It is live: transport plays, stops and moves the playhead, launch starts and stops clips and scenes, live_state tells what is playing now, and wait_for_change waits for the person's next edit or move so you can work along with them. \
                  For a whole edit at once (loops, conditions) write a Luau script into the Script window with script_write and run it with script_run: the person sees it and can change it, and its edits are one undo step. \
                  save_project saves the open Set to its own file; other files are written inside {}.",
+                crate::commands::in_text("Ctrl+Z"),
                 self.dir.display()
             );
         }
@@ -1459,5 +1460,7 @@ mod tests {
         assert_eq!(st.undo.len(), 100);
         st.live = true;
         assert!(!st.instructions().contains("  "), "{}", st.instructions());
+        // (the keys of the person's computer - #1922)
+        crate::commands::as_on_a_mac(|| assert!(st.instructions().contains("can undo it with \u{2318}Z, and"), "{}", st.instructions()));
     }
 }
