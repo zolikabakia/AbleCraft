@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1759 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 69 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 64 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 85 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 52 | Nothing to verify yet |
 | Numbered findings | 1897 | 1759 fully verified (92 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings and 0 Info: 64 open, 5 fixed in part and 69 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings and 0 Info: 52 open, 1 fixed in part and 85 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -297,7 +297,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1821 | Interface | Medium | A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window | Fixed in part | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1821 | Interface | Medium | A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-02 09:18 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -322,16 +322,16 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1856 | Interface | Low | When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
 | 1857 | Interface | Low | In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-01 12:28 |  |
 | 1880 | Interface | Low | With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
-| 1890 | Interface | Low | Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame | Open | 2027-01-02 08:24 |  |  |
-| 1891 | Interface | Low | After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing | Open | 2027-01-02 08:24 |  |  |
-| 1892 | Interface | Low | With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards | Open | 2027-01-02 08:24 |  |  |
-| 1897 | Interface | Low | Double-clicking an empty place in the note editor can now do nothing, with no word why | Open | 2027-01-02 07:36 |  |  |
+| 1890 | Interface | Low | Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
+| 1891 | Interface | Low | After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
+| 1892 | Interface | Low | With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
+| 1897 | Interface | Low | Double-clicking an empty place in the note editor can now do nothing, with no word why | Fixed, not yet verified | 2027-01-02 07:36 | 2027-01-02 09:18 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed in part | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
-| 1893 | Instruments and effects | Medium | In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time | Open | 2027-01-02 07:36 |  |  |
-| 1894 | Instruments and effects | Medium | After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent | Open | 2027-01-02 07:36 |  |  |
-| 1895 | Instruments and effects | Medium | A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own | Open | 2027-01-02 07:36 |  |  |
-| 1896 | Instruments and effects | Medium | Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0 | Open | 2027-01-02 07:36 |  |  |
+| 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-02 09:18 |  |
+| 1893 | Instruments and effects | Medium | In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time | Fixed, not yet verified | 2027-01-02 07:36 | 2027-01-02 09:18 |  |
+| 1894 | Instruments and effects | Medium | After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent | Fixed, not yet verified | 2027-01-02 07:36 | 2027-01-02 09:18 |  |
+| 1895 | Instruments and effects | Medium | A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own | Fixed, not yet verified | 2027-01-02 07:36 | 2027-01-02 09:18 |  |
+| 1896 | Instruments and effects | Medium | Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0 | Fixed, not yet verified | 2027-01-02 07:36 | 2027-01-02 09:18 |  |
 | 1800 | Instruments and effects | Low | Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings | Open | 2027-01-01 06:31 |  |  |
 | 1801 | Instruments and effects | Low | Resetting the Saturating Limiter leaves a little of the old sound in its Color filters | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 11:58 |  |
 | 1885 | Instruments and effects | Low | Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
@@ -359,8 +359,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1882 | Tests and startup | Low | `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there | Open | 2027-01-01 10:00 |  |  |
 | 1883 | Tests and startup | Low | The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about | Open | 2027-01-01 10:00 |  |  |
 | 1884 | Tests and startup | Low | The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played | Open | 2027-01-01 10:00 |  |  |
-| 1886 | Tests and startup | Low | The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too | Open | 2027-01-02 08:24 |  |  |
-| 1888 | Tests and startup | Low | No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too) | Open | 2027-01-02 08:24 |  |  |
+| 1886 | Tests and startup | Low | The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
+| 1888 | Tests and startup | Low | No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too) | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -393,13 +393,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1871 | CI | Low | A compiler help text of several lines breaks the fix list's layout | Open | 2027-01-01 06:51 |  |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
-| 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Fixed in part | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
+| 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-02 09:18 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1747 | Files | Low | --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-01 11:58 |  |
 | 1881 | Files | Low | The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
-| 1887 | Files | Low | An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one | Open | 2027-01-02 08:24 |  |  |
-| 1809 | Song model and editing | Medium | Paste Time can put a take's recording on the wrong take lane after a take lane was deleted | Fixed in part | 2027-01-01 06:38 | 2027-01-01 10:26 |  |
+| 1887 | Files | Low | An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
+| 1809 | Song model and editing | Medium | Paste Time can put a take's recording on the wrong take lane after a take lane was deleted | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-02 09:18 |  |
 | 1802 | Code quality | Low | A few comments and lines no longer match the code and can mislead the next person | Open | 2027-01-01 06:31 |  |  |
 | 1811 | Code quality | Low | The demo Set's 'Chords' clip has a note outside the Set's own scale | Open | 2027-01-01 06:38 |  |  |
 | 1812 | Code quality | Low | A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do | Open | 2027-01-01 06:38 |  |  |
@@ -408,7 +408,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1873 | Code quality | Low | The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914 | Open | 2027-01-01 06:55 |  |  |
 | 1874 | Code quality | Low | answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit() | Open | 2027-01-01 06:55 |  |  |
 | 1875 | Code quality | Low | Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames | Open | 2027-01-01 06:55 |  |  |
-| 1889 | Code quality | Low | Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both | Open | 2027-01-02 08:24 |  |  |
+| 1889 | Code quality | Low | Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
 | 1860 | Tools and check scripts | Medium | An export that fails can pass the Linux check | Open | 2027-01-01 06:51 |  |  |
 | 1861 | Tools and check scripts | Medium | A hang counts as a pass in the check that an unwritable picture fails | Open | 2027-01-01 06:51 |  |  |
 | 1862 | Tools and check scripts | Low | On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters | Open | 2027-01-01 06:51 |  |  |

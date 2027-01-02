@@ -272,7 +272,15 @@ impl GuiLink {
     /// instance whose editor nobody drives: one that hears of a new latency in `process` asks for
     /// its restart from there. Added by AbleCraft (AbleCraft #1736).
     pub fn service_callback(&self) {
-        if !self.host.callback.load(Ordering::Relaxed) || !on_main_thread() {
+        if on_main_thread() {
+            self.service_callback_here();
+        }
+    }
+
+    /// `service_callback` on this thread, whichever it is: for an instance only this thread uses, as an
+    /// offline render's. Added by AbleCraft (AbleCraft #1893).
+    pub fn service_callback_here(&self) {
+        if !self.host.callback.load(Ordering::Relaxed) {
             return;
         }
         let g = self.lock();
@@ -281,7 +289,8 @@ impl GuiLink {
         }
     }
 
-    /// Runs a requested `on_main_thread` (main thread, with the plugin alive).
+    /// Runs a requested `on_main_thread` (main thread, or the only one that uses the instance; with the
+    /// plugin alive).
     fn answer_callback(&self, g: &GuiInner) {
         if self.host.callback.swap(false, Ordering::Relaxed) {
             // SAFETY: `plugin` is valid while `alive`; we copy its vtable struct.

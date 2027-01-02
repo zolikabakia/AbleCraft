@@ -2176,7 +2176,7 @@ impl App {
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
                 let start = (x2b(pp.x) / g).floor() * g;
                 // (none on top of one of that pitch in the step: it played doubled - #1818)
-                if start >= 0.0 && !note_in_step(&clip.notes, pitch, start, g, None) {
+                if start >= 0.0 && !note_in_step(&clip.notes, pitch, (start, g), x2b(pp.x), None) {
                     clip.notes.push(Note { pitch, start, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
                     self.sel.set_notes(vec![clip.notes.len() - 1]);
                     changed = true;
@@ -2190,7 +2190,7 @@ impl App {
             && let Some(pp) = ui.input(|i| i.pointer.interact_pos()) {
                 let col = (x2b(pp.x) / g).floor() as i64;
                 let pitch = y2p(pp.y).clamp(0.0, 127.0) as u8;
-                if col >= 0 && note_in_step(&clip.notes, pitch, col as f64 * g, g, None) {
+                if col >= 0 && note_in_step(&clip.notes, pitch, (col as f64 * g, g), x2b(pp.x), None) {
                     self.drag = Some(Drag::NoteDraw { cols: vec![(col, NO_NOTE)] });
                 } else if col >= 0 {
                     clip.notes.push(Note { pitch, start: col as f64 * g, len: g, vel: 100, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
@@ -2651,7 +2651,7 @@ impl App {
                     if col >= 0 {
                         if let Some(&(_, idx)) = cols.iter().find(|(c, _)| *c == col) {
                             // the step already has its note: it follows the pointer's row
-                            let taken = note_in_step(&clip.notes, pitch, col as f64 * g, g, Some(idx));
+                            let taken = note_in_step(&clip.notes, pitch, (col as f64 * g, g), x2b(pp.x), Some(idx));
                             if let Some(n) = clip.notes.get_mut(idx)
                                 && n.pitch != pitch && !taken {
                                     n.pitch = pitch;
@@ -2671,7 +2671,7 @@ impl App {
                                 }
                                 // (a note of that pitch is there already: a second one on top of it
                                 // played doubled, and deleting one left the other - #1719)
-                                if note_in_step(&clip.notes, pitch, c as f64 * g, g, None) {
+                                if note_in_step(&clip.notes, pitch, (c as f64 * g, g), if c == col { x2b(pp.x) } else { (c as f64 + 0.5) * g }, None) {
                                     cols.push((c, NO_NOTE));
                                     continue;
                                 }
@@ -2966,9 +2966,12 @@ impl App {
 /// A step painted over in Draw Mode that got no note of its own.
 const NO_NOTE: usize = usize::MAX;
 
-/// Whether a note of `pitch` (not the one at `but`) sounds within the step of `g` beats at `at`.
-fn note_in_step(notes: &[Note], pitch: u8, at: f64, g: f64, but: Option<usize>) -> bool {
-    notes.iter().enumerate().any(|(i, n)| Some(i) != but && n.pitch == pitch && n.start < at + g - 1e-6 && n.start + n.len > at + 1e-6)
+/// Whether a note of `pitch` (not the one at `but`) begins in the step at beat `at`, `g` beats long, or
+/// lies under `there`, the place pointed at. The tail of the one before it, or a note switched off, leaves
+/// the step free: nothing happened there, and nothing said why (#1897).
+fn note_in_step(notes: &[Note], pitch: u8, (at, g): (f64, f64), there: f64, but: Option<usize>) -> bool {
+    let takes = |n: &Note| (n.start > at - 1e-6 && n.start < at + g - 1e-6) || (n.start <= there && n.start + n.len > there);
+    notes.iter().enumerate().any(|(i, n)| Some(i) != but && n.pitch == pitch && !n.off && takes(n))
 }
 
 /// The shortest a note can be made by dragging its edges (in beats); about what

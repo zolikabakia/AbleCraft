@@ -155,13 +155,14 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Use the same check here and add nothing when the step already has a note of that pitch.
 
-### - [ ] 1821. A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window (Medium)
+### - [x] 1821. A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2027-01-02 (separate reviewer), partial:** It holds for one frame only. src/arrange.rs:676 falls back to `interact_pos()`, but egui sets that to the (now empty) latest position at the start of the next frame, so from the second frame outside the window `pointer_beat` is 0 again. Tried: a clip dragged from beat 12 to 16, pointer gone, one more frame with the button held: the clip is at beat 0 and stays there when let go; a locator and the loop brace go to 0 too, and a time selection 4 to 8 becomes 0 to 4. Test `app::panel_tests::a_drag_out_of_the_window_stays_where_it_was` lets go in the frame right after PointerGone, so it misses this. Fix: keep the last beat the pointer was at (in the App or egui's memory) while the button is held, or change nothing in a frame without a position; give the test an empty frame or more before the button is let go, and add a locator and the loop brace.
 - **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 10:26 UTC. The last place of the pointer is used while it is outside the window
-- **To verify:** `app::panel_tests::a_drag_out_of_the_window_stays_where_it_was` (a clip, a time selection)
+- **Fixed again:** 2027-01-02 09:18 UTC. Second round: the last beat the pointer was at is kept while the button is held (egui's memory), so it holds for as many frames as the pointer is outside. Everything dragged along the timeline goes by this one value (clips, locators, the loop brace, time selections, fades)
+- **To verify:** `app::panel_tests::a_drag_out_of_the_window_stays_where_it_was` (a clip, a time selection); for the last fix: the same test, with several frames outside the window before the button is let go, and with a locator and the loop brace
 
 `src/arrange.rs:674`: `pointer_beat` falls back to 0.0 when `hover_pos()` is None, and egui clears that on PointerGone even with the button held. `AutoPoint` is guarded against this; ArrMove, LocatorMove, LoopMove, TimeSel, RangeMove and a fade already moving are not. Example: On a system that reports the pointer leaving during a drag (X11 is the likely one), drag a clip at bar 20 out past the window's edge. In that frame pointer_beat = 0, so the clip goes to beat 0 with its automation. If the button is let go before another move event arrives, it lands there and `land_arr_clip` cuts away what was at the start of the song.
 
@@ -343,37 +344,45 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Have both reckon the same way, or cross-fade the cuts.
 
-### - [ ] 1890. Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame (Low)
+### - [x] 1890. Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+- **Fixed:** 2027-01-02 09:18 UTC. The folder of each row is found once, not once for each folder name added to tell rows apart
+- **To verify:** `browser::list_tests::many_folders_of_the_same_names_are_told_apart`, which counts how often
 
 `src/browser.rs:674`: It names every row again for each folder added, and works out each row's place several times. Example: Measured with folders all called Drums holding 4,000 files of the same names each: two folders, 80 ms a frame for the names (13 before) of a 343 ms frame; five folders, 322 ms (49 before) of a 1,016 ms frame, in Samples and in Drums. One folder: 12 ms (6 before) of 141 ms, so the list was slow already.
 
 **Fix:** Work the place out once a row, and keep the names until the folders are read again (or the whole list, which alone takes most of the frame).
 
-### - [ ] 1891. After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing (Low)
+### - [x] 1891. After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+- **Fixed:** 2027-01-02 09:18 UTC. Taking a place out of the browser, and going to a section, leaves no section twice in a row in Back's list
+- **To verify:** `app::panel_tests::a_removed_place_isnt_left_open`, extended
 
 `src/browser.rs:505`: Example: Open Drums, the folder, Drums again, then remove the folder: the history is Drums, Drums, and the first Back stays in Drums.
 
 **Fix:** Drop a section that comes right after itself in `remove_place`.
 
-### - [ ] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
+### - [x] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+- **Fixed:** 2027-01-02 09:18 UTC. Rows are told apart by the names as they are shown: two samples that differ only in their extension, with extensions hidden, say their folders too
+- **To verify:** `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`
 
 `src/browser.rs:678`: Example: E\Snare.wav and F\Snare.aif in two added folders, extensions off: Samples and Drums list two rows named Snare.
 
 **Fix:** Compare the names as they will be shown.
 
-### - [ ] 1897. Double-clicking an empty place in the note editor can now do nothing, with no word why (Low)
+### - [x] 1897. Double-clicking an empty place in the note editor can now do nothing, with no word why (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
+- **Fixed:** 2027-01-02 09:18 UTC. A double click (and Draw Mode) takes only a playing note that begins in the step, or lies under the pointer, for the one that is there: a note reaching into the step from before, or a muted one, no longer stops a new one
+- **To verify:** `app::panel_tests::a_double_click_doubles_no_note`, extended, which fails with each of the three parts taken out
 
 `src/detail.rs:2179`: The new `note_in_step` check refuses the note if any note of that pitch overlaps the step at all, including the last few ticks of the note before it, or one that is switched off. Example: A recorded C3 runs from beat 0 to 1.02 and the grid is 1/4. The person double-clicks at beat 1.5 on the C3 row, which is visibly empty. The step is 1.0 to 2.0, the old note's tail ends at 1.02, so `note_in_step` is true: no note appears and nothing is said. Before this change the note was added at beat 1.
 

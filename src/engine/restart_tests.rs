@@ -246,6 +246,25 @@ fn a_request_during_an_export_keeps_the_file_in_place() {
     together(&data.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0, 0, 6, "in the file");
 }
 
+/// The same on a worker thread, as an export of each track renders, with a plug-in that asks for a call on
+/// the main thread first: it gets it there, and is started again (#1893).
+#[test]
+fn an_export_on_another_thread_starts_it_again() {
+    for calls in [false, true] {
+        let mut s = set(0.0);
+        s.tracks[0].devices[0].state = Some(if calls { ahead::patch_that_calls(0.0) } else { ahead::patch(0.0) });
+        let p = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+        s.tracks[0].auto = vec![AutoLane { target: AutoTarget::Device { dev: uid(&s), param: 0 }, points: vec![p(0.0, 0.0), p(2.0, 0.0), p(2.0, 0.5), p(8.0, 0.5)], unlinked: 0.0 }];
+        let files = crate::par::map(&[s.clone(), stem_song(&s, 0)], |s| ahead::starts(|| render_until(&mut started(Rt::new_offline(s, SR)), 6.0, 6 * BEAT, 2, None).unwrap()));
+        for (f, (starts, file)) in files.iter().enumerate() {
+            // (once as it is made, once as it asks: left alone it goes on as it was, in time too)
+            assert_eq!(*starts, 2, "file {f}, by a call: {calls}");
+            let places: Vec<usize> = clicks(&file.chunks(2).map(|f| f[0]).collect::<Vec<_>>()).into_iter().map(|c| c.0).collect();
+            assert_eq!(places, (0..6).map(|b| b * BEAT + AT).collect::<Vec<_>>(), "file {f}, by a call: {calls}");
+        }
+    }
+}
+
 /// What the engine told the plug-in, in the order it came.
 type Heard = Arc<Mutex<Vec<String>>>;
 
@@ -281,7 +300,8 @@ impl Plugin for Writes {
         480
     }
     fn note_on(&mut self, _: usize, n: u8, v: u8) {
-        self.note(format!("on {n} {v}"));
+        let cents = soundcraft_dsp::tune_cents(n);
+        self.note(format!("on {n} {v}{}", if cents == 0.0 { String::new() } else { format!(", {cents:+.0} cents") }));
     }
     fn note_off(&mut self, _: usize, n: u8) {
         self.note(format!("off {n}"));
@@ -360,6 +380,33 @@ fn what_comes_while_a_plug_in_is_away_reaches_it_after() {
     work_on(&engine, d, stop, |_, _| ());
     assert_eq!(*heard.lock().unwrap(), ["all off", "reset"], "its control stays where the plug-in had it");
     assert_eq!(engine.lock().unwrap().device_mut(d).unwrap().rest[0].0, 9.0, "and the envelope knows where that is");
+}
+
+/// A note begun while its plug-in is away is struck in its track's own tuning (#1895), and the controllers
+/// come in the order they were moved last: a pedal pressed again after Reset All Controllers is down (#1894).
+#[test]
+fn a_note_begun_meanwhile_is_in_tune() {
+    let mut s = set(480.0);
+    s.tracks[0].tuning = "Just Intonation".into();
+    let want = crate::model::track_tuning_table(&s, &s.tracks[0]).unwrap()[64];
+    assert!(want.abs() > 5.0);
+    let d = uid(&s);
+    let mut rt = Rt::new(&s, SR);
+    let heard = Heard::default();
+    assert!(rt.put_plugin(d, Box::new(Writes(heard.clone(), 4.0, Default::default()))));
+    let engine = Mutex::new(rt);
+    heard.lock().unwrap().clear();
+    let away = |_: &mut dyn Plugin| {
+        let mut rt = engine.lock().unwrap();
+        let p = &mut rt.device_mut(d).unwrap().plugin;
+        p.note_on(0, 64, 100);
+        for m in [[0xB0, 64, 127], [0xB0, 121, 0], [0xB0, 64, 90]] {
+            p.midi(0, m);
+        }
+        true
+    };
+    work_on(&engine, d, away, |_, _| ());
+    assert_eq!(*heard.lock().unwrap(), ["midi [176, 121, 0]".to_string(), "midi [176, 64, 90]".into(), format!("on 64 100, {want:+.0} cents")]);
 }
 
 /// A Set closed, or the plug-in's device taken out, while it asks: nothing waits, nothing is started;

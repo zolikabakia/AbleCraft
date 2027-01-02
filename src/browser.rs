@@ -582,7 +582,16 @@ fn folder_items(dir: &std::path::Path) -> Vec<crate::library::LibItem> {
 }
 
 /// What the browser says under a list with more files than it shows (#1778).
-const LISTED_IN_PART: &str = "This folder is too big to list whole: only its first 4,000 files are shown. Add the folders inside it with File > Add Folder to Browser to see the others.";
+pub(crate) const LISTED_IN_PART: &str = "This folder is too big to list whole: only its first 4,000 files are shown. Add the folders inside it with File > Add Folder to Browser to see the others.";
+
+// How often `told_apart` looked for a row's folder on this thread.
+#[cfg(test)]
+thread_local!(static PLACED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+/// A sample's name as it reads without Show File Extensions.
+fn without_ext(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |(s, _)| s)
+}
 
 /// Whether `folder_items` left files of `dir` out.
 fn listed_in_part(dir: &std::path::Path) -> bool {
@@ -668,10 +677,18 @@ impl App {
         self.prefs.places.retain(|x| x != folder);
         self.prefs.save();
         let loc = format!("folder:{folder}");
-        // (Back and Forward don't lead there either)
-        let before = self.browser_hist.iter().take(self.browser_hist_i + 1).filter(|l| **l == loc).count();
-        self.browser_hist.retain(|l| *l != loc);
-        self.browser_hist_i = self.browser_hist_i.saturating_sub(before);
+        // (Back and Forward don't lead there either, and a section that now follows itself is there once:
+        // a press of Back did nothing - #1891)
+        let (was, at) = (std::mem::take(&mut self.browser_hist), self.browser_hist_i);
+        self.browser_hist_i = 0;
+        for (k, l) in was.into_iter().enumerate() {
+            if l != loc && self.browser_hist.last() != Some(&l) {
+                self.browser_hist.push(l);
+            }
+            if k <= at {
+                self.browser_hist_i = self.browser_hist.len().saturating_sub(1);
+            }
+        }
         if self.browser_cat == loc {
             self.browser_go("Samples");
         }
@@ -688,7 +705,9 @@ impl App {
             return;
         }
         self.browser_hist.truncate(self.browser_hist_i + 1);
-        self.browser_hist.push(loc.to_string());
+        if self.browser_hist.last().is_none_or(|l| l != loc) {
+            self.browser_hist.push(loc.to_string());
+        }
         self.browser_hist_i = self.browser_hist.len() - 1;
         self.browser_cat = loc.to_string();
         self.browser_tags.clear();
@@ -843,38 +862,44 @@ impl App {
     /// of which is which (#1839). Where that is another's too, with the folders above it, as many as it
     /// takes. `beside`: the other rows of the list, as they are shown.
     fn told_apart(&self, items: &[&crate::library::LibItem], beside: &[String]) -> Vec<String> {
+        // (as they read in the list: without Show File Extensions Snare.wav and Snare.aif are both Snare - #1892)
+        let reads = |name: &str| if self.prefs.show_ext { name } else { without_ext(name) }.to_lowercase();
         let mut named: HashMap<String, usize> = HashMap::new();
-        let others = beside.iter().filter_map(|n| std::path::Path::new(n).file_name()).map(|n| n.to_string_lossy().to_lowercase());
-        for n in items.iter().map(|it| it.name.to_lowercase()).chain(others) {
+        let others = beside.iter().filter_map(|n| std::path::Path::new(n).file_name()).map(|n| reads(&n.to_string_lossy()));
+        for n in items.iter().map(|it| reads(&it.name)).chain(others) {
             *named.entry(n).or_default() += 1;
         }
-        let places: Vec<&std::path::Path> = self.prefs.places.iter().map(std::path::Path::new).collect();
         // (the outermost of the folders each is in, and how many folders of its path are shown: none of
         // them, that one, or more above it - past the last, the whole path)
-        let place = |it: &crate::library::LibItem| places.iter().copied().filter(|p| it.path.starts_with(p)).min_by_key(|p| p.components().count());
-        let mut up: Vec<usize> = items.iter().map(|it| usize::from(named[&it.name.to_lowercase()] > 1 && place(it).is_some())).collect();
-        loop {
-            let shown = |it: &crate::library::LibItem, up: usize| {
-                let Some(p) = place(it).filter(|_| up > 0) else { return it.name.clone() };
-                let at = p.ancestors().nth(up).filter(|a| !a.as_os_str().is_empty()).and_then(|a| it.path.strip_prefix(a).ok()).unwrap_or(&it.path);
-                at.with_file_name(&it.name).to_string_lossy().into_owned()
-            };
-            let names: Vec<String> = items.iter().zip(&up).map(|(it, u)| shown(it, *u)).collect();
-            let mut uses: HashMap<String, usize> = HashMap::new();
-            for n in names.iter().chain(beside) {
-                *uses.entry(n.to_lowercase()).or_default() += 1;
-            }
-            let mut more = false;
-            for (k, it) in items.iter().enumerate() {
-                let deep = place(it).map_or(0, |p| p.ancestors().count());
-                if up[k] > 0 && up[k] < deep && uses[&names[k].to_lowercase()] > 1 {
-                    (up[k], more) = (up[k] + 1, true);
-                }
-            }
-            if !more {
-                return names;
-            }
+        let mut places: Vec<(&std::path::Path, usize)> = self.prefs.places.iter().map(|p| (std::path::Path::new(p), std::path::Path::new(p).ancestors().count())).collect();
+        places.sort_by_key(|p| p.1);
+        let mut names: Vec<String> = items.iter().map(|it| it.name.clone()).collect();
+        let mut up = vec![0; items.len()];
+        let mut uses: HashMap<String, usize> = HashMap::new();
+        for n in names.iter().chain(beside) {
+            *uses.entry(reads(n)).or_default() += 1;
         }
+        // (the rows that need more, each with its folder found once; only their names are worked out again:
+        // all of them for every folder added took six times as long - #1890)
+        let place = |it: &crate::library::LibItem| {
+            #[cfg(test)]
+            PLACED.with(|n| n.set(n.get() + 1));
+            places.iter().copied().find(|p| it.path.starts_with(p.0))
+        };
+        let mut todo: Vec<(usize, &std::path::Path, usize)> = items.iter().enumerate().filter(|(_, it)| named[&reads(&it.name)] > 1).filter_map(|(k, it)| place(it).map(|(p, deep)| (k, p, deep))).collect();
+        while !todo.is_empty() {
+            for &(k, p, _) in &todo {
+                up[k] += 1;
+                let it = items[k];
+                let at = p.ancestors().nth(up[k]).filter(|a| !a.as_os_str().is_empty()).and_then(|a| it.path.strip_prefix(a).ok()).unwrap_or(&it.path);
+                let name = at.with_file_name(&it.name).to_string_lossy().into_owned();
+                let old = std::mem::replace(&mut names[k], name);
+                *uses.entry(reads(&old)).or_default() -= 1;
+                *uses.entry(reads(&names[k])).or_default() += 1;
+            }
+            todo.retain(|&(k, _, deep)| up[k] < deep && uses[&reads(&names[k])] > 1);
+        }
+        names
     }
 
     /// Instrument devices, each with its presets inside (shown when the device is opened).
@@ -1431,7 +1456,7 @@ impl App {
     /// A row's own tags (the person's, as their own filter group) and the name it shows (without
     /// the extension when Show File Extensions is off). Once per row.
     fn own_tags_and_name(&self, r: &mut Row) {
-        let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| r.name.rsplit_once('.').map(|(s, _)| s.to_string())).flatten();
+        let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| without_ext(&r.name).to_string());
         // (no keys made for every row while there are no tags)
         let keys = if self.prefs.user_tags.is_empty() { vec![] } else { tag_keys(r) };
         for key in &keys {
@@ -2297,6 +2322,12 @@ impl App {
                 });
             }
             ui.allocate_space(vec2(w, next - first.y));
+            // (under the last row: said only of an empty list, nobody saw it - #1778)
+            if let Some(n) = note.filter(|n| *n == LISTED_IN_PART && !rows.is_empty()) {
+                let size = vec2(w - 16.0, ui.painter().layout(n.to_string(), FontId::proportional(11.5), DIM(), w - 16.0).size().y + 12.0);
+                let at = Rect::from_min_size(ui.cursor().min + vec2(8.0, 0.0), size);
+                ui.put(at, egui::Label::new(egui::RichText::new(n).size(11.5).color(DIM())).wrap().selectable(false));
+            }
         });
 
         // preview strip
@@ -2743,6 +2774,32 @@ fn row_passes(r: &Row, sections: &[&str], picked: &HashMap<String, HashSet<Strin
 #[cfg(test)]
 mod list_tests {
     use super::*;
+
+    /// Folders that all hold the same names: each row's folder is looked for once and only the names that
+    /// still read alike are worked out again (#1890).
+    #[test]
+    fn many_folders_of_the_same_names_are_told_apart() {
+        let dir = crate::test_dir::TestDir::new("samples-1890");
+        let mut app = App::for_tests();
+        for a in ["A", "B", "C"] {
+            let place = dir.join(a).join("Drums");
+            std::fs::create_dir_all(&place).unwrap();
+            for k in 0..40 {
+                std::fs::write(place.join(format!("zz Kick {k}.wav")), b"x").unwrap();
+            }
+            app.prefs.places.push(place.to_string_lossy().into_owned());
+        }
+        app.browser_go("Samples");
+        let before = PLACED.get();
+        let (rows, _) = app.rows_for("Samples");
+        assert_eq!(PLACED.get() - before, 120, "each row's folder once, and none for a name that is there once");
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).filter(|n| n.contains("zz Kick")).collect();
+        assert_eq!(names.len(), 120);
+        let sep = std::path::MAIN_SEPARATOR;
+        for a in ["A", "B", "C"] {
+            assert_eq!(names.iter().filter(|n| n.starts_with(&format!("{a}{sep}Drums{sep}zz Kick "))).count(), 40, "{names:?}");
+        }
+    }
 
     fn r(name: &str, parent: Option<&str>) -> Row {
         let mut x = row(None, name, BrowserItem::Effect("room_reverb"), &[]);

@@ -268,6 +268,23 @@ fn best_fit(cmnd: &[f32], lo: usize, hi: usize) -> f32 {
     (lo.max(1)..hi.min(cmnd.len() - 1)).map(at).fold(f32::MAX, f32::min)
 }
 
+/// How even the loudness of `y` is from one period of `tau` samples to the next, its fading or swelling
+/// left out: the least over the most, 1 for a steady tone. One that is struck anew in every period of a
+/// lower note swings.
+fn evenness(y: &[f32], tau: usize) -> f32 {
+    let mut sum: f64 = y[..tau].iter().map(|v| (*v as f64).powi(2)).sum();
+    let mut loud = vec![sum];
+    for i in tau..y.len() {
+        sum += (y[i] as f64).powi(2) - (y[i - tau] as f64).powi(2);
+        loud.push(sum.max(1e-12));
+    }
+    let half = loud.len() / 2;
+    let (a, b): (f64, f64) = (loud[..half].iter().sum(), loud[half..half * 2].iter().sum());
+    let fade = (b / a).ln() / half as f64;
+    let (least, most) = loud.iter().enumerate().map(|(i, v)| v * (-fade * i as f64).exp()).fold((f64::MAX, 0.0f64), |(l, m), v| (l.min(v), m.max(v)));
+    (least / most) as f32
+}
+
 /// Analyses a sound (mono, at `sr`): its cycles, pitch curve, amp curve and attack.
 pub fn analyse(x: &[f32], sr: f32) -> Analysis {
     let sr = sr.max(1000.0);
@@ -289,8 +306,9 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
     let (hop, w) = (128usize, 256usize);
     let places: Vec<usize> = (0..).map(|k| k * hop).take_while(|at| at + w + tau_hi < y.len()).collect();
     // (which of the three it is, settled once for the whole sound, over up to 24 places in it. High: a
-    // fit above 1 kHz that no longer period, down to 50 Hz, betters - a resonance rings at its own pitch
-    // in every period of a lower note, and is no pitch. Low: none above 50 Hz fits, and one below does)
+    // fit above 1 kHz that no longer period, down to 50 Hz, betters by much, and as loud all along - a
+    // resonance or a vowel rings at its own pitch in every period of a lower note, and is no pitch. Low:
+    // none above 50 Hz fits, and one below does)
     let mostly = |is: &dyn Fn(usize) -> Option<bool>| {
         let votes: Vec<bool> = places.iter().step_by(places.len().div_ceil(24).max(1)).filter_map(|at| is(*at)).collect();
         votes.iter().filter(|v| **v).count() * 2 > votes.len()
@@ -301,7 +319,9 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
         let Some(tau) = first_dip(&misfit(&yf, at, 512, high_hi)?, high_lo, high_hi).filter(|t| *t as f32 * 1_000.0 < sr_f) else { return Some(false) };
         let (w, hi) = (1_024, (sr_f / 50.0) as usize);
         let c = misfit(&yf, at, w, hi.min(yf.len().saturating_sub(at + w + 1)).max(high_hi))?;
-        Some(best_fit(&c, tau.saturating_sub(1), tau + 2) <= best_fit(&c, tau * 3 / 2, c.len()) + 0.01)
+        // (several periods may fit better than one, as they come nearer a whole sample: bright sounds
+        // were cut two or more waves at a time)
+        Some(best_fit(&c, tau.saturating_sub(1), tau + 2) <= best_fit(&c, tau * 3 / 2, c.len()) + 0.15 && evenness(&yf[at..at + w + tau], tau) > 0.4)
     };
     let (low_lo, low_hi) = ((sr_d / 52.0) as usize, (sr_d / 25.0) as usize);
     let low = |at: usize| {
@@ -932,8 +952,6 @@ mod tests {
         }
     }
 
-    /// Held with At the End on Loop, a decaying sound comes round without a click: its level went from
-    /// almost nothing to its loudest between two samples (#1791).
     /// A note with a strong resonance, as a synth's filter gives, is cut into its own cycles, not those of
     /// the resonance or two at a time (#1787).
     #[test]
@@ -961,6 +979,55 @@ mod tests {
         assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
     }
 
+    /// Bright sounds on every note from C6 up are cut into single waves - a saw, a square and a bell that
+    /// fades fast - and a deep voice with a loud vowel and vibrato into its own (#1787).
+    #[test]
+    fn bright_high_notes_and_loud_vowels_keep_their_pitch() {
+        use std::f64::consts::TAU;
+        let mut wrong = vec![];
+        let mut is = |what: String, x: Vec<f32>, sr: f32, f: f64| {
+            let got = analyse(&x, sr).median;
+            if (got as f64 / f - 1.0).abs() > if what == "a bell" { 0.05 } else { 0.02 } {
+                wrong.push(format!("{what}, {f:.1} Hz at {sr}: {got}"));
+            }
+        };
+        for sr in [44_100.0f32, 48_000.0, 96_000.0] {
+            let made = |parts: &[(f64, f64)], fade: f64| -> Vec<f32> {
+                (0..(sr * 0.5) as usize).map(|i| { let t = i as f64 / sr as f64; (parts.iter().map(|(hz, a)| (t * hz * TAU).sin() * a).sum::<f64>() * (-fade * t).exp() * 0.3) as f32 }).collect()
+            };
+            for semi in 0..24 {
+                let f = 1046.5 * 2f64.powf(semi as f64 / 12.0);
+                let partials = |step: usize| (1..=(20_000.0 / f) as usize).step_by(step).map(|k| (f * k as f64, 1.0 / k as f64)).collect::<Vec<_>>();
+                is("a saw".into(), made(&partials(1), 0.0), sr, f);
+                is("a square".into(), made(&partials(2), 0.0), sr, f);
+                if semi % 6 == 0 && f < 3_000.0 {
+                    is("a bell".into(), made(&[(f, 1.0), (f * 2.76, 0.4), (f * 5.4, 0.2)], 30.0), sr, f);
+                }
+            }
+        }
+        let sr = 48_000.0f32;
+        for f in [82.4f64, 104.0, 131.0, 147.0] {
+            for vowel in [2_300.0f64, 3_000.0] {
+                for (loud, vibrato) in [(2.0, 0.0), (2.0, 0.01), (2.0, 0.03), (2.5, 0.01), (2.5, 0.03)] {
+                    let x: Vec<f32> = (0..24_000).map(|i| {
+                        let t = i as f64 / sr as f64;
+                        let (ph, now) = (f * (t + vibrato * (TAU * 5.5 * t).sin() / (TAU * 5.5)), f * (1.0 + vibrato * (TAU * 5.5 * t).cos()));
+                        let bump = |hz: f64, at: f64, wide: f64| (-((hz - at) / wide).powi(2)).exp();
+                        (1..(8_000.0 / f) as usize).map(|k| { let hz = now * k as f64; (1.0 / k as f64 + 0.6 * bump(hz, 600.0, 120.0) + loud * bump(hz, vowel, 90.0)) * (TAU * ph * k as f64).sin() }).sum::<f64>() as f32 * 0.05
+                    }).collect();
+                    // (so loud a vowel pulls the pitch a little towards one of its own waves)
+                    let got = analyse(&x, sr).median;
+                    if (got as f64 / f - 1.0).abs() > 0.06 {
+                        wrong.push(format!("a vowel at {vowel}, {loud} loud, vibrato {vibrato}, {f} Hz: {got}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+    }
+
+    /// Held with At the End on Loop, a decaying sound comes round without a click: its level went from
+    /// almost nothing to its loudest between two samples (#1791).
     #[test]
     fn a_looped_note_comes_round_without_a_click() {
         let sr = 48_000.0f32;

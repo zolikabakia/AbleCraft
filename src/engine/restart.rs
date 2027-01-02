@@ -114,10 +114,12 @@ impl Plugin for Resting {
     }
     fn midi(&mut self, _offset: usize, msg: [u8; 3]) {
         self.note(|t| {
-            let same = |m: &&mut [u8; 3]| m[0] == msg[0] && (!matches!(msg[0] & 0xF0, 0xA0 | 0xB0) || m[1] == msg[1]);
-            if let Some(m) = t.midi.iter_mut().find(same) {
-                *m = msg;
-            } else if t.midi.len() < CONTROLLERS {
+            let same = |m: &[u8; 3]| m[0] == msg[0] && (!matches!(msg[0] & 0xF0, 0xA0 | 0xB0) || m[1] == msg[1]);
+            // (the last one last: a pedal pressed again after Reset All Controllers stays down - #1894)
+            if let Some(k) = t.midi.iter().position(same) {
+                t.midi.remove(k);
+            }
+            if t.midi.len() < CONTROLLERS {
                 t.midi.push(msg);
             }
         });
@@ -189,10 +191,11 @@ fn work_on(engine: &Mutex<Rt>, uid: u64, f: impl FnOnce(&mut dyn Plugin) -> bool
     let done = catch_unwind(AssertUnwindSafe(|| f(&mut *p)));
     let rested = {
         let mut rt = lock();
-        let Some(d) = rt.device_mut(uid) else { return };
+        // (in its track's own tuning, as while it plays: a note's is asked for as it is struck - #1895)
+        let Some((d, tuning)) = rt.tracks.values_mut().find_map(|tr| find_dev_mut(&mut tr.devs, uid).map(|d| (d, tr.tuning.clone()))) else { return };
         let rested = std::mem::replace(&mut d.plugin, p);
         let t = told.lock().unwrap_or_else(|p| p.into_inner());
-        if done.is_err() || catch_unwind(AssertUnwindSafe(|| pass_on(d, &t))).is_err() {
+        if done.is_err() || catch_unwind(AssertUnwindSafe(|| soundcraft_dsp::with_tuning(tuning.as_deref(), || pass_on(d, &t)))).is_err() {
             d.faulted = true;
             count_panic();
         }
@@ -315,7 +318,9 @@ impl Rt {
         let asks = self.readout.asks.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let (now, sr) = (self.frame as f64 / self.sr as f64, self.sr);
         for (uid, a) in asks {
-            a.service();
+            // (an export of each track renders on worker threads, where a call meant for the interface's
+            // thread never came; nothing else uses these instances - #1893)
+            a.service_here();
             if !a.restart_wanted() {
                 continue;
             }

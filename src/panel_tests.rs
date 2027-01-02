@@ -365,6 +365,33 @@ fn a_double_click_doubles_no_note() {
     twice(&mut app, &mut h, at(1.3, n.center().y));
     let got: Vec<(u8, f64)> = slot(&app).notes.iter().map(|n| (n.pitch, n.start)).collect();
     assert_eq!(got, [(60, 1.0), (62, 0.5), (62, 1.0), (60, 1.25)]);
+    // the tail of the note before the step, and one switched off in it, don't keep a note out (#1897)
+    for draw in [false, true] {
+        let mut c = Clip::midi("c", [200, 90, 40], 4.0);
+        c.notes = vec![note(60, 1.0, 0.27), note(62, 0.5, 0.25), Note { off: true, ..note(60, 2.0, 0.05) }, note(60, 2.7, 0.35)];
+        let (mut app, mut h) = editor(c);
+        app.draw_mode = draw;
+        let mut want = vec![(60, 2.0), (60, 1.25)];
+        for b in [2.15, 1.4] {
+            if draw {
+                for ev in [Event::PointerMoved(at(b, n.center().y)), button(at(b, n.center().y), true), button(at(b, n.center().y), false)] {
+                    edit(&mut app, &mut h, vec![ev]);
+                }
+            } else {
+                twice(&mut app, &mut h, at(b, n.center().y));
+            }
+        }
+        // (drawn back from the step after over the one the last note's tail is in, which has room, to where
+        // that note lies)
+        if draw {
+            for ev in [Event::PointerMoved(at(3.3, n.center().y)), button(at(3.3, n.center().y), true), Event::PointerMoved(at(2.9, n.center().y)), button(at(2.9, n.center().y), false)] {
+                edit(&mut app, &mut h, vec![ev]);
+            }
+            want.extend([(60, 3.25), (60, 3.0)]);
+        }
+        let got: Vec<(u8, f64)> = slot(&app).notes.iter().skip(4).map(|n| (n.pitch, n.start)).collect();
+        assert_eq!(got, want, "drawn: {draw}");
+    }
 }
 
 /// Automation Mode is off when the only track whose lane showed is deleted - its menu row too - and one
@@ -974,27 +1001,50 @@ fn a_flick_selects_and_comps_from_where_it_was_pressed() {
 /// the start of the song (#1821).
 #[test]
 fn a_drag_out_of_the_window_stays_where_it_was() {
-    for what in ["a clip", "a time selection"] {
+    for what in ["a clip", "a time selection", "a locator", "the loop brace"] {
         let mut app = app();
         app.view = View::Arrange;
         (app.arr_scroll, app.arr_snap, app.arr_fixed, app.arr_zoom) = (0.0, true, Some(1.0), 40.0);
         app.song.tracks[1].arrangement[0].start = 12.0;
+        app.song.locators = vec![crate::model::Locator { beat: 12.0, name: "Here".into() }];
+        (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (true, 12.0, 4.0);
         app.changed();
         app.finish_edit();
         let mut h = Harness::new(1400.0, 700.0);
         let mut show = |app: &mut App, ev: Vec<Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
         (0..2).for_each(|_| show(&mut app, vec![]));
+        let (flag, brace) = (h.rect_of(Id::new(("loc", 0usize))), h.rect_of(Id::new("loopbrace")));
+        let mut show = |app: &mut App, ev: Vec<Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
         let lane = app.drop_zones.iter().find(|(_, t)| matches!(t, DropTarget::ArrLane(1, _))).expect("the lane").0;
-        let at = |b: f32| pos2(lane.left() + b * 40.0, lane.top() + 7.0);
-        let from = if what == "a clip" { 13.0 } else { 4.0 };
+        let y = match what {
+            "a locator" => flag.expect("its flag").center().y,
+            "the loop brace" => brace.expect("the brace").center().y,
+            _ => lane.top() + 7.0,
+        };
+        let at = |b: f32| pos2(lane.left() + b * 40.0, y);
+        let from = match what {
+            "a clip" => 13.0,
+            "a time selection" => 4.0,
+            "a locator" => 12.1,
+            _ => 14.0,
+        };
         for ev in [Event::PointerMoved(at(from)), button(at(from), true), Event::PointerMoved(at(from + 1.0)), Event::PointerMoved(at(from + 3.0)), Event::PointerMoved(at(from + 4.0))] {
             show(&mut app, vec![ev]);
         }
-        let look = |app: &App| (app.song.tracks[1].arrangement[0].start, app.arr_sel.map(|s| (s.0, s.1)));
+        let look = |app: &App| (app.song.tracks[1].arrangement[0].start, app.arr_sel.map(|s| (s.0, s.1)), app.song.locators[0].beat, app.song.loop_start);
         let there = look(&app);
-        assert_eq!(there, if what == "a clip" { (16.0, None) } else { (12.0, Some((4.0, 8.0))) }, "{what}");
-        show(&mut app, vec![Event::PointerGone]);
-        assert_eq!(look(&app), there, "{what}, outside");
+        let want = match what {
+            "a clip" => (16.0, None, 12.0, 12.0),
+            "a time selection" => (12.0, Some((4.0, 8.0)), 12.0, 12.0),
+            "a locator" => (12.0, None, 16.0, 12.0),
+            _ => (12.0, None, 12.0, 16.0),
+        };
+        assert_eq!(there, want, "{what}");
+        // (egui forgets the place with the next frame, not with the one that says the pointer went)
+        for ev in [vec![Event::PointerGone], vec![], vec![]] {
+            show(&mut app, ev);
+            assert_eq!(look(&app), there, "{what}, outside");
+        }
         show(&mut app, vec![button(at(from + 4.0), false)]);
         show(&mut app, vec![]);
         assert_eq!(look(&app), there, "{what}, let go");
@@ -1051,6 +1101,31 @@ fn a_removed_place_isnt_left_open() {
         assert_eq!(app.browser_cat, if open { "Samples" } else { "Drums" }, "{way}");
         assert!(!app.browser_hist.iter().any(|l| l.starts_with("folder:")));
         assert_eq!(app.browser_hist[app.browser_hist_i], app.browser_cat);
+    }
+    // the same section before and after it: one press of Back leads on, not to where one is (#1891)
+    let folder = "nowhere-1845/drums";
+    let place = format!("folder:{folder}");
+    for (went, back, hist, at) in [
+        (vec!["Audio Effects", "Drums", &place, "Drums"], 0, vec!["Audio Effects", "Drums"], 1),
+        (vec!["Audio Effects", "Drums", &place, "Drums"], 1, vec!["Audio Effects", "Drums", "Samples"], 2),
+        (vec!["Audio Effects", "Samples", &place], 0, vec!["Audio Effects", "Samples"], 1),
+        (vec!["Audio Effects", "Drums", &place, "Drums", "Clips"], 3, vec!["Audio Effects", "Drums", "Clips"], 1),
+    ] {
+        let mut app = app();
+        app.prefs.places = vec![folder.into()];
+        (app.browser_hist, app.browser_hist_i, app.browser_cat) = (vec!["Audio Effects".into()], 0, "Audio Effects".into());
+        went.iter().for_each(|l| app.browser_go(l));
+        (0..back).for_each(|_| app.browser_back(-1));
+        app.remove_place(folder);
+        if back == 3 {
+            assert_eq!((app.browser_hist.clone(), app.browser_cat.as_str()), (hist.iter().map(|s| s.to_string()).collect(), "Drums"), "{went:?}");
+        } else {
+            assert_eq!(app.browser_hist, hist, "{went:?}, {back} back");
+        }
+        assert_eq!(app.browser_hist_i, at, "{went:?}, {back} back");
+        let here = app.browser_cat.clone();
+        app.browser_back(-1);
+        assert_ne!(app.browser_cat, here, "{went:?}, {back} back: one press");
     }
 }
 

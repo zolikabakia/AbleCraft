@@ -963,19 +963,31 @@ fn consolidate_joins_the_clips_picked() {
 /// name when it was deleted (#1809).
 #[test]
 fn pasted_time_finds_its_take_lanes() {
-    for (what, want) in [("delete", vec!["Take 2: b b", "Take 1: a"]), ("rename", vec!["Best: a a", "Take 2: b b"]), ("as it was", vec!["Take 1: a a", "Take 2: b b"])] {
+    let cases = [("delete", vec!["Take 2: b b", "Take 1: a"]), ("rename", vec!["Best: a a", "Take 2: b b"]), ("as it was", vec!["Take 1: a a", "Take 2: b b"]), ("two of a name", vec!["Take 1: b b", "Take 1: a"])];
+    for ((what, want), opened) in cases.into_iter().flat_map(|c| [(c.clone(), false), (c, true)]) {
+        let what = format!("{what}, opened from a file: {opened}");
         let mut app = app();
         app.view = View::Arrange;
         for (k, name) in ["a", "b"].iter().enumerate() {
             app.song.tracks[0].new_take_lane();
             app.song.tracks[0].takes[k].clips = vec![ArrClip::new(0.0, 4.0, clip(name, 4.0, false))];
         }
+        if what.starts_with("two of a name") {
+            app.song.tracks[0].takes[1].name = "Take 1".into();
+        }
         app.changed();
         app.finish_edit();
+        if opened {
+            let dir = crate::test_dir::TestDir::new("takes-1809");
+            let file = dir.join("Set.ablecraft");
+            assert!(app.save_to(file.clone()), "{}", app.status);
+            app.open_path_now(&file);
+            app.view = View::Arrange;
+        }
         let chunk = app.song.copy_time(0.0, 4.0);
         app.set_clipboard(Clipboard::Time(chunk));
-        match what {
-            "delete" => drop(app.song.tracks[0].takes.remove(0)),
+        match what.split(',').next().unwrap() {
+            "delete" | "two of a name" => drop(app.song.tracks[0].takes.remove(0)),
             "rename" => app.song.tracks[0].takes[0].name = "Best".into(),
             _ => {}
         }

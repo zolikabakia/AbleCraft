@@ -666,9 +666,16 @@ impl App {
             }
 
         // clips
-        // (the last place known while a button is held: with the pointer out of the window there is none
-        // it is over, and what was being dragged went to the start of the song - #1821)
-        let pointer_beat = hover.or(ui.input(|i| i.pointer.interact_pos())).map(|p| x2b(p.x)).unwrap_or(0.0);
+        // (the last place known, kept here while the pointer is out of the window: there it is nowhere, and
+        // what was being dragged went to the start of the song - #1821)
+        let last_beat = Id::new("arr_pointer_beat");
+        let pointer_beat = match hover.or(ui.input(|i| i.pointer.interact_pos())) {
+            Some(p) => {
+                ui.ctx().data_mut(|d| d.insert_temp(last_beat, x2b(p.x)));
+                x2b(p.x)
+            }
+            None => ui.ctx().data(|d| d.get_temp(last_beat)).unwrap_or(0.0),
+        };
         // (where a drag that begins now was pressed: what is dragged goes as far as the pointer does, from
         // there and not from where a quick flick had got to - #1823)
         let press_beat = ui.input(|i| i.pointer.press_origin()).map_or(pointer_beat, |p| x2b(p.x));

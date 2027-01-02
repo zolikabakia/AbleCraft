@@ -385,8 +385,6 @@ impl Plugin for GrainDelay {
         if nc == 0 {
             return;
         }
-        let secs = if self.p.g(0) >= 0.5 { crate::fx::fits(self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo, GD_LONGEST) } else { self.p.g(2) as f64 * 0.001 };
-        let base = (secs as f32 * self.sr).max(1.0);
         let spray = self.p.g(3) * 0.001 * self.sr;
         let every = self.sr / self.p.g(4).max(0.5);
         let glen = every * 2.0;
@@ -394,6 +392,17 @@ impl Plugin for GrainDelay {
         // came, for up to a second, only the old long grains sounded - #1788)
         self.next = self.next.min(every);
         let (pitch, rnd) = (self.p.g(5), self.p.g(6) / 100.0);
+        let secs = if self.p.g(0) >= 0.5 {
+            // (the most a grain reads beside its time: a slow one falls behind as it plays, a fast one
+            // starts further back. A time that leaves no room for it is halved, not begun early - #1896)
+            let turned = |by: f32| 2f32.powf((pitch + by * rnd * 12.0) / 12.0) - 1.0;
+            let beside = spray + turned(1.0).max(-turned(-1.0)).max(0.0) * glen + 8.0;
+            let longest = (self.r[0].len() as f64 - beside as f64) / self.sr as f64;
+            crate::fx::fits(self.bars.sync(self.p.g(1)).0 * 60.0 / self.tempo, longest.clamp(1.0, GD_LONGEST))
+        } else {
+            self.p.g(2) as f64 * 0.001
+        };
+        let base = (secs as f32 * self.sr).max(1.0);
         let fb = self.p.g(7) / 100.0;
         let wet = self.p.g(8) / 100.0;
         for i in 0..n {
@@ -929,6 +938,34 @@ mod tests {
         let up = |a: usize| crate::dsp_common::test_util::part_at(&out[a * 512..(a + 16) * 512], 440.0, 48_000.0);
         let (steady, soon) = (up(380), up(196));
         assert!(steady > 0.1 && soon > steady * 0.3, "{soon} against {steady}");
+    }
+
+    /// Long grains turned down or up in pitch need more of the Granular Delay's line: a time they leave no
+    /// room for is halved, and so on the beat; it came more than a second early (#1896). One they leave
+    /// room for is as long as it was.
+    #[test]
+    fn long_turned_grains_stay_on_the_beat() {
+        let sr = 8_000.0;
+        // two bars of 7/4: at 33 BPM 25.45 s, at 40 BPM 21 s
+        for (tempo, pitch, random, want) in [(33.0, -36.0, 0.0, 12.73), (33.0, 12.0, 0.0, 12.73), (33.0, 0.0, 50.0, 12.73), (33.0, 0.0, 0.0, 25.45), (40.0, -36.0, 0.0, 21.0), (40.0, 12.0, 0.0, 21.0)] {
+            let t = Transport { playing: true, tempo, numerator: 7, denominator: 4, ..Default::default() };
+            let mut p = GrainDelay::new();
+            p.prepare(sr, 800, 2);
+            let two = crate::fx::SYNC_NAMES.iter().position(|n| *n == "2 Bars").unwrap() as f32;
+            for (k, v) in [("sync", 1.0), ("sync_rate", two), ("feedback", 0.0), ("mix", 100.0), ("spray", 0.0), ("random", random), ("pitch", pitch), ("frequency", 1.0)] {
+                assert!(p.set_param(k, v), "{k}");
+            }
+            // (a tone from the start: the first sound is the first grain that reaches it, within its second)
+            let mut first = None;
+            for b in 0..280usize {
+                p.set_transport(&t);
+                let mut io = vec![(0..800).map(|i| ((b * 800 + i) as f32 * 0.5).sin() * 0.8).collect::<Vec<f32>>(); 2];
+                p.process(&mut io, 800);
+                first = first.or(io[0].iter().position(|v| v.abs() > 0.02).map(|i| (b * 800 + i) as f32 / sr));
+            }
+            let first = first.unwrap_or(f32::NAN);
+            assert!(first > want - 0.05 && first < want + 1.4, "{tempo} BPM, pitch {pitch}, random {random}: {first} s, not {want}");
+        }
     }
 
     /// In long bars at a slow tempo a synced time that doesn't fit is halved, so it stays on the beat: two

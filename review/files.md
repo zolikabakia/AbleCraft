@@ -48,15 +48,16 @@ progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(
 
 **Fix:** In silent_tracks, also take tracks that solo turns off (solo_heard), unless they are a sidechain or input source or have sends that are heard.
 
-### - [ ] 1778. A big sample folder added to Places is listed only in part, and nothing says so (Medium)
+### - [x] 1778. A big sample folder added to Places is listed only in part, and nothing says so (Medium)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2027-01-01 (separate reviewer), partial:** Samples, Drums and the folder itself say it (test `app::files_tests::a_folder_listed_in_part_says_so` fails with each of the three notes taken out), but Instruments and All list .sfz instruments from the same cut listing and say nothing: src/browser.rs:729 (`instrument_rows`) uses `all_lib_items`, and `rows_for` sets no note for "Instruments" and "All". Tried: a Place with 4,010 samples in A and an instrument in Z: it is missing from both lists, with no note. Fix: set LISTED_IN_PART in "Instruments" and "All" too when `places_listed_in_part`, and add both lists to the test.
 - **Validation 2027-01-02 (separate reviewer), partial:** The note is worked out for all five lists (test `app::files_tests::a_folder_listed_in_part_says_so` fails with Instruments or All taken out), but it is never shown: src/browser.rs:1902-1908 draws `note` only when the list is empty. Tried on screen with a place of 4,011 samples: Samples, Drums, Instruments, All and the folder itself each scrolled to the end, and with a search that leaves a few rows: no such line; it came only with a search that finds nothing. The test asks `App::listed`, a helper that reads `rows_for`, not what is drawn. Fix: draw the note under the rows too (after the last row in the list, or as a fixed line above the preview strip), and have the test look at what `App::browser` paints.
 - **Found:** 2027-01-01 06:31 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-01 08:14 UTC. A folder with more than 4,000 files says so under the list: in Samples, in Drums and in the folder itself
 - **Fixed again:** 2027-01-01 10:26 UTC. Second round: Instruments and All say it too
-- **To verify:** `app::files_tests::a_folder_listed_in_part_says_so`; for the last fix: the same test, with both lists
+- **Fixed again:** 2027-01-02 09:18 UTC. Third round: the line is drawn under the last row of the list as well, not only in an empty one
+- **To verify:** `app::files_tests::a_folder_listed_in_part_says_so`; for the last fix: the same test, with both lists; for the last fix: the same test, which now looks at what the browser draws, scrolled to the end, in each of the five lists
 
 `src/library.rs:1269`: `scan_dir` stops after about 4,000 items, and `places::entries` drops the library's `truncated` flag when a single folder passes 20,000 entries. Example: A Places folder holds 30,000 samples in folders from A to Z: the listing ends after the first 4,000 or so, so the folders late in the alphabet are missing from the browser's lists built on `scan_dir`, with no sign that files were left out.
 
@@ -73,10 +74,12 @@ progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(
 
 **Fix:** Look only at the zones of the preset that is loaded, or say 'some zones in this file'.
 
-### - [ ] 1887. An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one (Low)
+### - [x] 1887. An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+- **Fixed:** 2027-01-02 09:18 UTC. Comments are taken out in one pass over the file: one that is opened and closed many times was copied again each time
+- **To verify:** `sfz::tests::comments_are_taken_out`, `a_line_of_many_directives_is_read_once`
 
 `src/sfz.rs:113`: Older than this cycle. Example: Measured in `sfz::parse`: 250 KB of short block comments on one line 0.6 s, 1 MB 13 to 15 s. Only a made-up file has this.
 

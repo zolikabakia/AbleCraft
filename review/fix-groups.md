@@ -124,9 +124,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1736 (Medium - fixed, not yet verified): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
-- #1893 (Medium): In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time
-- #1894 (Medium): After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent
-- #1895 (Medium): A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own
+- #1893 (Medium - fixed, not yet verified): In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time
+- #1894 (Medium - fixed, not yet verified): After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent
+- #1895 (Medium - fixed, not yet verified): A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own
 
 ## 89. Release publishing (3 Low)
 
@@ -163,8 +163,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1882 (Low): `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there
 - #1883 (Low): The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about
 - #1884 (Low): The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played
-- #1886 (Low): The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too
-- #1888 (Low): No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too)
+- #1886 (Low - fixed, not yet verified): The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too
+- #1888 (Low - fixed, not yet verified): No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too)
 
 ## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
 
@@ -246,7 +246,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1873 (Low): The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914
 - #1874 (Low): answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit()
 - #1875 (Low): Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames
-- #1889 (Low): Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both
+- #1889 (Low - fixed, not yet verified): Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both
 
 ## 86. Script editor (2 Low)
 
@@ -267,7 +267,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Read the opcodes as the format says.
 
 - #1881 (Low - fixed, not yet verified): The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded
-- #1887 (Low): An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one
+- #1887 (Low - fixed, not yet verified): An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one
 
 ## 82. Voices, tails and state in devices (1 Low)
 
@@ -287,7 +287,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
 - #1885 (Low - fixed, not yet verified): Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved
-- #1896 (Medium): Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0
+- #1896 (Medium - fixed, not yet verified): Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0
 
 ## 85. Note, envelope and marker editing (4 Low)
 
@@ -296,7 +296,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1818 (Low - fixed, not yet verified): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1843 (Low - fixed, not yet verified): Invert can leave two notes stacked on the same pitch and start
 - #1844 (Low - fixed, not yet verified): Dragging Length down on a very short loop makes the loop longer
-- #1897 (Low): Double-clicking an empty place in the note editor can now do nothing, with no word why
+- #1897 (Low - fixed, not yet verified): Double-clicking an empty place in the note editor can now do nothing, with no word why
 
 ## 84. Selection, clipboard and paste (1 Medium)
 
@@ -323,9 +323,9 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1851 (Low - fixed, not yet verified): Samples may make the window slow with big sample folders
 - #1853 (Low - fixed, not yet verified): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads
-- #1890 (Low): Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame
-- #1891 (Low): After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing
-- #1892 (Low): With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards
+- #1890 (Low - fixed, not yet verified): Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame
+- #1891 (Low - fixed, not yet verified): After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing
+- #1892 (Low - fixed, not yet verified): With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards
 
 ## 83. Song model checks and references (1 Low)
 

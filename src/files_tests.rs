@@ -261,6 +261,23 @@ fn a_folder_listed_in_part_says_so() {
             let (rows, note) = app.listed(list);
             assert!(rows >= if big { crate::library::SCAN_MOST } else { 30 } || ["Drums", "Instruments", "All"].contains(&list), "{list}: {rows}");
             assert_eq!(note.is_some_and(|n| n.contains("only its first 4,000")), big, "{list}: {note:?}");
+            // and it is on the screen, under the last row: of the whole list and of a few found
+            for find in ["", "kick 7"] {
+                if !big && find.is_empty() {
+                    continue;
+                }
+                app.browser_filter = find.into();
+                let mut h = crate::testui::Harness::new(320.0, 700.0);
+                let mut view = |ui: &mut egui::Ui| app.browser(ui);
+                (0..2).for_each(|_| h.frame(vec![], &mut view));
+                let down = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -1e6), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+                h.frame(vec![egui::Event::PointerMoved(egui::pos2(200.0, 560.0))], &mut view);
+                h.frame(vec![down], &mut view);
+                (0..20).for_each(|_| h.frame(vec![], &mut view));
+                let said = h.placed.iter().filter(|p| p.0 == crate::browser::LISTED_IN_PART && p.1.bottom() < 700.0 && p.1.top() > 0.0).count();
+                assert_eq!(said, usize::from(big), "{list}, looking for {find:?}: {:?}", h.labels());
+            }
+            app.browser_filter.clear();
         }
     }
 }

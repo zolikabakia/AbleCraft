@@ -178,6 +178,12 @@ fn same_controller(a: [u8; 3], b: [u8; 3]) -> bool {
     a[0] == b[0] && (a[0] & 0xF0 != 0xB0 || a[1] == b[1])
 }
 
+/// Whether Reset All Controllers (CC 121) puts back what message `m` did (MIDI's Recommended Practice 015):
+/// not the bank, volume, pan, the sound and the effect controllers. Added by AbleCraft (AbleCraft #1894).
+fn reset_by_121(m: [u8; 3]) -> bool {
+    m[0] & 0xF0 != 0xB0 || !matches!(m[1], 0 | 7 | 10 | 32 | 70..=79 | 91..=95)
+}
+
 /// What a running CLAP plugin asked its host for. Added by AbleCraft (AbleCraft #1736): nothing
 /// read the plugin's requests, so one whose latency or ports changed was never activated again.
 #[derive(Clone)]
@@ -190,6 +196,12 @@ impl HostRequests {
     /// on another one).
     pub fn service(&self) {
         self.link.service_callback();
+    }
+
+    /// `service` on this thread, whichever it is: only for an instance nothing else uses meanwhile, as an
+    /// offline render on a worker thread has (AbleCraft #1893).
+    pub fn service_here(&self) {
+        self.link.service_callback_here();
     }
 
     /// The plugin wants to be activated again (`request_restart`, or `latency.changed`, which is
@@ -513,6 +525,9 @@ impl Plugin for ClapPlugin {
                 } else if self.controllers.len() < CONTROLLERS {
                     self.controllers.push(msg);
                 }
+            } else if msg[0] & 0xF0 == 0xB0 && msg[1] == 121 {
+                // (they are back where they were: sent again after a restart, the pedal held on for good)
+                self.controllers.retain(|c| c[0] & 0x0F != msg[0] & 0x0F || !reset_by_121(*c));
             }
         }
     }
@@ -693,11 +708,29 @@ mod tests {
         let _ = block(&mut p);
         asks.service();
         assert!(!asks.restart_wanted(), "not on this thread");
+        asks.service_here();
+        assert!(asks.restart_wanted(), "but in a render of its own, on any");
+        p.prepare(48_000.0, 64, 2);
+        p.set_param("7", 960.0);
+        let _ = block(&mut p);
         let there = asks.clone();
         std::thread::Builder::new().name("main".into()).spawn(move || there.service()).unwrap().join().unwrap();
         assert!(asks.restart_wanted());
         p.prepare(48_000.0, 64, 2);
-        assert_eq!(p.latency(), 480);
+        assert_eq!(p.latency(), 960);
+    }
+
+    /// Reset All Controllers leaves the pedal, the wheels and the pressure of its channel where they began
+    /// after a restart too; volume and pan, and the other channels, stay as they were set (AbleCraft #1894).
+    #[test]
+    fn controllers_that_were_reset_stay_so_after_a_restart() {
+        let mut p = plugin(false);
+        for m in [[0xB0, 64, 127], [0xB0, 1, 90], [0xE0, 0, 96], [0xD0, 70, 0], [0xB0, 7, 100], [0xB0, 10, 20], [0xB1, 64, 127], [0xB0, 121, 0], [0xB0, 1, 33]] {
+            p.midi(0, m);
+        }
+        let _ = block(&mut p);
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!(block(&mut p), ["activate", "midi [176, 7, 100]", "midi [176, 10, 20]", "midi [177, 64, 127]", "midi [176, 1, 33]"]);
     }
 
     /// Activated again, the plugin has its voices back: the keys still held are struck as they

@@ -3977,7 +3977,8 @@ impl Song {
     /// Every clip in the Set has an id of its own (`Clip::id`): a copy made anywhere (duplicate,
     /// paste, a pasted track, a Ctrl-drag, stems, a cut) that still shares one gets a new id -
     /// the one met later, in track, scene and Arrangement order. (The usual copies are given new
-    /// ids where they are made; this catches the rest.)
+    /// ids where they are made; this catches the rest.) Scenes and take lanes have theirs likewise, also
+    /// in a Set just opened, whose lanes come without (#1809).
     pub fn unique_clip_ids(&mut self) {
         let mut seen = std::collections::HashSet::new();
         // (scenes too: a duplicated scene is a scene of its own)
@@ -3992,6 +3993,12 @@ impl Song {
                 if !seen.insert(c.id) {
                     c.id = new_clip_id();
                     seen.insert(c.id);
+                }
+            }
+            for l in &mut t.takes {
+                if l.id == 0 || !seen.insert(l.id) {
+                    l.id = new_clip_id();
+                    seen.insert(l.id);
                 }
             }
         }
@@ -4701,7 +4708,7 @@ pub struct TimeChunk {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct TakeLane {
     pub name: String,
-    /// Which lane this is while AbleCraft runs (not saved), as `Scene::id`; 0 when it was never asked.
+    /// Which lane this is while AbleCraft runs (not saved), as `Scene::id`; 0 until `Song::unique_clip_ids`.
     #[serde(skip)]
     pub id: u64,
     #[serde(default)]
@@ -5342,11 +5349,13 @@ impl Song {
             let Some(t) = self.all_tracks_mut().find(|t| t.uid == *uid).filter(|t| chunk.of_its_kind(t)) else { continue };
             // (onto the lanes they came from, and a new one of that name for a lane deleted since: by
             // their places a take went on the next lane up - #1809)
+            // (by name only one that isn't another of them: two lanes may share a name)
+            let theirs = |l: &TakeLane| lanes.iter().any(|(_, _, (id, _))| *id != 0 && *id == l.id);
             let mut put: Vec<usize> = vec![];
             for (clips, comped, (id, name)) in lanes {
                 let here = |is: &dyn Fn(&TakeLane) -> bool| (0..t.takes.len()).find(|k| !put.contains(k) && is(&t.takes[*k]));
                 let at_id = here(&|l| *id != 0 && l.id == *id);
-                let k = at_id.or_else(|| here(&|l| l.name == *name)).unwrap_or_else(|| {
+                let k = at_id.or_else(|| here(&|l| l.name == *name && !theirs(l))).unwrap_or_else(|| {
                     let k = t.new_take_lane();
                     t.takes[k].name = name.clone();
                     k

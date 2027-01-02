@@ -954,8 +954,19 @@ pub(crate) mod stand_in {
             samples.to_le_bytes().to_vec()
         }
 
-        struct Flag(AtomicBool);
+        /// `patch` for one that asks for a call on the main thread first, and for its restart from there.
+        pub fn patch_that_calls(samples: f32) -> Vec<u8> {
+            [patch(samples), vec![1]].concat()
+        }
+
+        /// The restart it asks for, and the call.
+        struct Flag(AtomicBool, AtomicBool);
         impl Asks for Flag {
+            fn service_here(&self) {
+                if self.1.swap(false, Relaxed) {
+                    self.0.store(true, Relaxed);
+                }
+            }
             fn restart_wanted(&self) -> bool {
                 self.0.load(Relaxed)
             }
@@ -966,11 +977,12 @@ pub(crate) mod stand_in {
             /// What it was started with: the samples that come out first.
             line: Vec<Vec<f32>>,
             asks: Arc<Flag>,
+            calls: bool,
         }
         impl Ahead {
             fn ask(&self) {
                 if self.look as usize != self.line[0].len() || self.look == NEVER_CONTENT {
-                    self.asks.0.store(true, Relaxed);
+                    if self.calls { &self.asks.1 } else { &self.asks.0 }.store(true, Relaxed);
                 }
             }
         }
@@ -1006,11 +1018,11 @@ pub(crate) mod stand_in {
                 self.line[0].len()
             }
             fn save_state(&mut self) -> Option<Vec<u8>> {
-                Some(patch(self.look))
+                Some(if self.calls { patch_that_calls(self.look) } else { patch(self.look) })
             }
             fn load_state(&mut self, data: &[u8]) -> bool {
-                let Ok(b) = data.try_into() else { return false };
-                self.look = f32::from_le_bytes(b);
+                let Some((b, rest)) = data.split_first_chunk() else { return false };
+                (self.look, self.calls) = (f32::from_le_bytes(*b), !rest.is_empty());
                 self.ask();
                 true
             }
@@ -1023,8 +1035,8 @@ pub(crate) mod stand_in {
         }
 
         fn make() -> Made {
-            let asks = Arc::new(Flag(AtomicBool::new(false)));
-            (Box::new(Ahead { look: 0.0, line: vec![vec![]; 2], asks: asks.clone() }), Some(asks))
+            let asks = Arc::new(Flag(AtomicBool::new(false), AtomicBool::new(false)));
+            (Box::new(Ahead { look: 0.0, line: vec![vec![]; 2], asks: asks.clone(), calls: false }), Some(asks))
         }
 
         /// Makes it known; idempotent.
@@ -1083,6 +1095,9 @@ pub(crate) fn same_in(list: &[PluginEntry], id: &str, name: &str, vendor: &str) 
 pub trait Asks: Send + Sync {
     /// Gives the plug-in the call on the interface's thread it asked for.
     fn service(&self) {}
+    /// `service` on this thread, whichever it is: for an instance nothing else uses, as in an offline
+    /// render on a worker thread (#1893).
+    fn service_here(&self) {}
     /// It wants to be stopped and started again (`Plugin::prepare`): its latency or its ports
     /// changed, and count only from then.
     fn restart_wanted(&self) -> bool;
@@ -1091,6 +1106,9 @@ pub trait Asks: Send + Sync {
 impl Asks for soundcraft_clap_host::HostRequests {
     fn service(&self) {
         self.service();
+    }
+    fn service_here(&self) {
+        self.service_here();
     }
     fn restart_wanted(&self) -> bool {
         self.restart_wanted()

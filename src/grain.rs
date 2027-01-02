@@ -1454,8 +1454,6 @@ mod tests {
         }
     }
 
-    /// A key pressed harder on a keyboard that says which one (polyphonic aftertouch) moves that note, as
-    /// channel pressure moves them all: it was passed over (#1793).
     /// With every grain in use, a note that takes a voice begins at once, in the place of that voice's
     /// grains: it began tens of milliseconds late (#1792).
     #[test]
@@ -1481,16 +1479,19 @@ mod tests {
         // (none is begun for a voice that fades: with shorter grains, so that it holds less than its share)
         g.set_param("size", 100.0);
         play(&mut g, 900);
-        for round in 0..8 {
-            (0..own).for_each(|n| g.note_on(0, 50 + n + round % 2 * 20, 100));
+        for round in 0..8usize {
+            (0..own).for_each(|n| g.note_on(0, 50 + n + round as u8 % 2 * 20, 100));
             for _ in 0..4 {
                 play(&mut g, 1);
                 assert!(!g.grains.iter().any(|x| x.on && x.age <= 64 && g.voices[x.voice].cut > 0.0), "round {round}");
             }
-            play(&mut g, 30);
+            // (a pause of another length each round: their next grains fall in the 5 ms they fade - #1888)
+            play(&mut g, 9 + round);
         }
     }
 
+    /// A key pressed harder on a keyboard that says which one (polyphonic aftertouch) moves that note, as
+    /// channel pressure moves them all: it was passed over (#1793).
     #[test]
     fn key_pressure_moves_its_own_note() {
         let pressed = |msgs: &[[u8; 3]]| {

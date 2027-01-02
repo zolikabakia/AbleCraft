@@ -126,38 +126,34 @@ fn frame(v: f32) -> usize {
 /// (#1038: an #include inside a block comment was still read).
 fn strip_comments(line: &str, in_block: &mut bool) -> String {
     let mut l = String::new();
-    let mut rest = line;
-    loop {
-        if *in_block {
-            match rest.find("*/") {
-                Some(p) => {
-                    rest = &rest[p + 2..];
-                    *in_block = false;
-                    l.push(' ');
-                }
-                None => break,
+    // (one pass, byte by byte: each `//` looked for through the whole rest of the line, one of very many
+    // block comments took time by the square of its length - #1887)
+    let b = line.as_bytes();
+    let (mut from, mut at) = (0, 0);
+    while at < b.len() {
+        #[cfg(test)]
+        LOOKED.with(|l| l.set(l.get() + 1));
+        match (*in_block, b[at], b.get(at + 1)) {
+            (true, b'*', Some(b'/')) => {
+                *in_block = false;
+                l.push(' ');
+                at += 2;
+                from = at;
             }
-        } else {
-            match (rest.find("/*"), rest.find("//")) {
-                (Some(b), Some(c)) if c < b => {
-                    l.push_str(&rest[..c]);
-                    break;
-                }
-                (None, Some(c)) => {
-                    l.push_str(&rest[..c]);
-                    break;
-                }
-                (Some(b), _) => {
-                    l.push_str(&rest[..b]);
-                    rest = &rest[b + 2..];
-                    *in_block = true;
-                }
-                (None, None) => {
-                    l.push_str(rest);
-                    break;
-                }
+            (false, b'/', Some(b'*')) => {
+                l.push_str(&line[from..at]);
+                *in_block = true;
+                at += 2;
             }
+            (false, b'/', Some(b'/')) => {
+                l.push_str(&line[from..at]);
+                return l;
+            }
+            _ => at += 1,
         }
+    }
+    if !*in_block {
+        l.push_str(&line[from..]);
     }
     l
 }
@@ -177,13 +173,17 @@ fn directive(line: &str) -> Option<(usize, &'static str)> {
     };
     // (looked at up to the one found and no further: the rest of the line read for each of them, a line of
     // very many took time by the square of its length)
-    let found = line.match_indices('#').find_map(|(at, _)| ["#define", "#include"].into_iter().find(|tag| line[at..].starts_with(tag) && word(at, tag)).map(|tag| (at, tag)));
-    #[cfg(test)]
-    LOOKED.with(|l| l.set(l.get() + found.map_or(line.len(), |(at, tag)| at + tag.len())));
-    found
+    line.bytes().enumerate().find_map(|(at, c)| {
+        #[cfg(test)]
+        LOOKED.with(|l| l.set(l.get() + 1));
+        if c != b'#' {
+            return None;
+        }
+        ["#define", "#include"].into_iter().find(|tag| line[at..].starts_with(tag) && word(at, tag)).map(|tag| (at, tag))
+    })
 }
 
-// How many bytes `directive` has looked at on this thread.
+// How many bytes `directive` and `strip_comments` have read on this thread.
 #[cfg(test)]
 thread_local!(static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
@@ -765,16 +765,38 @@ pub fn load(song: &mut Song, path: &Path) -> Result<(Device, LoadNotes), String>
 mod tests {
     use super::*;
 
-    /// A line of very many `#define`s or `#include`s is read once, not once for each of them (#1779).
+    /// A line of very many `#define`s or `#include`s is read once, not once for each of them (#1879), and so
+    /// is one of very many comments (#1887): what is read is counted where it is read.
     #[test]
     fn a_line_of_many_directives_is_read_once() {
-        for what in ["#define $A{} 1 ", "#include \"x{}.sfz\" ", "sample=C#{}.wav #define $B 2 "] {
+        for what in ["#define $A{} 1 ", "#include \"x{}.sfz\" ", "sample=C#{}.wav #define $B 2 ", "/* {} */ ", "/*{}*/ volume=1 "] {
             let line: String = (0..5_000).map(|k| what.replace("{}", &k.to_string())).collect();
             let before = LOOKED.get();
             let got = parse(&format!("{line} <region> sample=a.wav key=60"));
             assert_eq!(got.len(), 1, "{what}");
             let looked = LOOKED.get() - before;
-            assert!(looked <= line.len() + 100, "{what}: {looked} bytes looked at, of {}", line.len());
+            // (once for its comments, and once for its directives: what is left of it then)
+            assert!(looked >= line.len() && looked <= line.len() * 2 + 100, "{what}: {looked} bytes looked at, of {}", line.len());
+        }
+    }
+
+    /// Comments in a line, in every order they can come.
+    #[test]
+    fn comments_are_taken_out() {
+        for (line, open, want, left) in [
+            ("a /* b */ c // d /* e", false, "a   c ", false),
+            ("a // b */ c", false, "a ", false),
+            ("b */ c /* d", true, "  c ", true),
+            ("b // */ c", true, "  c", false),
+            ("/*/ a */b", false, " b", false),
+            ("a*//b", true, " /b", false),
+            ("a /", false, "a /", false),
+            ("\u{e9}/*\u{e9}*/\u{e9}", false, "\u{e9} \u{e9}", false),
+            ("only", true, "", true),
+            ("", false, "", false),
+        ] {
+            let mut block = open;
+            assert_eq!((strip_comments(line, &mut block).as_str(), block), (want, left), "{line}");
         }
     }
 

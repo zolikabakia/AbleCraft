@@ -226,19 +226,23 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Make only the last 3,000 samples loud for Position 100 %, and let the forward run use its own stretch.
 
-### - [ ] 1886. The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too (Low)
+### - [x] 1886. The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+- **Fixed:** 2027-01-02 09:18 UTC. What a directive's line is looked through for is counted where it is read, so the test sees each part read once; the code was right
+- **To verify:** `sfz::tests::a_line_of_many_directives_is_read_once`, which fails with a line read again for each directive
 
 `src/sfz.rs:182`: Example: The search reads the rest of the line for each directive again and no test notices.
 
 **Fix:** Count in the search itself, or time a 1 MB line against a 250 KB one. (Its comment also names #1779, not #1879.)
 
-### - [ ] 1888. No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too) (Low)
+### - [x] 1888. No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+- **Fixed:** 2027-01-02 09:18 UTC. The note is begun after a pause of another length each round, so it falls at other places between two grains
+- **To verify:** `grain::tests::a_note_begins_at_once_with_every_grain_in_use`, which fails with a stolen voice's grains left sounding
 
 `src/grain.rs:896`: Example: The line is lost in a later change and nothing fails.
 
