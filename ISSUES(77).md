@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(114).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(77).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 1801 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 105 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 8 | Nothing to verify yet |
-| Numbered findings | 1915 | 1801 fully verified (94 %) |
+| Fixed and verified (in `FIXED.md`) | 1842 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 12 | Nothing to verify yet |
+| Numbered findings | 1919 | 1842 fully verified (95 %) |
 
 Separately:
 
@@ -266,7 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 29 Medium and 78 Low findings and 0 Info: 8 open, 1 fixed in part and 105 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 26 Medium and 44 Low findings
+and 0 Info: 12 open, 3 fixed in part and 62 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -313,28 +314,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1914 | Instruments and effects | Low | Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1733 | Tests and startup | Low | Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice | Fixed, not yet verified | 2026-12-31 22:59 | 2027-01-02 10:11 |  |
-| 1734 | Tests and startup | Low | The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock | Fixed, not yet verified | 2026-12-31 22:59 | 2027-01-02 10:11 |  |
-| 1735 | Tests and startup | Low | Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock | Fixed, not yet verified | 2026-12-31 22:59 | 2027-01-02 10:11 |  |
-| 1741 | Tests and startup | Low | `a_take_begun_while_playing_keeps_what_was_played` passes with `p.count_in.is_some()` taken out of `played_on` | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1742 | Tests and startup | Low | `a_looped_note_sounds_on_behind_effects_that_move_it` passes with `again_after_its_off` taken out of MIDI Echo (src/engine.rs:2362) | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1743 | Tests and startup | Low | `a_clock_in_bunches_is_followed` passes with the longer count for bunched clocks (`if bunched { 49 } else { 25 }`) taken out | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1744 | Tests and startup | Low | `a_move_is_written_where_it_is_heard` passes with `write_rides` back at the transport's own place, and no test covers the locator (`App::locator_beat`, src/app.rs): only `ride_frame` is held | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1745 | Tests and startup | Low | `a_plug_in_is_found_without_a_scan` calls `reach`, not `create`: it passes with `reach_here(id)?` taken out of `create`, and no test loads one real bundle through `know` | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1748 | Tests and startup | Low | Each run of the tests leaves empty files in the temp folder for good: 19 single-*.lock on Windows, 16 and some 15 ablecraft-test-*.sock on Linux | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1749 | Tests and startup | Low | The Sample End test still takes NaN for silence (f32::max over the device's own output), as do some silence checks on the engine's output, though #1652's Fixed line says all such tests were changed | Fixed, not yet verified | 2027-01-01 06:11 | 2027-01-02 10:11 |  |
-| 1824 | Tests and startup | Low | An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1826 | Tests and startup | Low | The stress report still counts devices that were refused as edits made | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1827 | Tests and startup | Low | The Delay Compensation tests pass when the delayed sound is NaN. `differs` keeps only blocks where `(a - b).abs() > by`, which is false for NaN. Both `the_mixer_moves_with_the_sound_it_holds` and `an_export_moves_its_mixer_with_the_sound` rest on it | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1828 | Tests and startup | Low | The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1829 | Tests and startup | Low | `a_delay_turned_while_it_sounds_doesnt_crackle` passes when one channel's sound is broken | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1830 | Tests and startup | Low | `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1831 | Tests and startup | Low | `two_notes_on_one_frame_both_end` passes when one of the two notes is never played | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1832 | Tests and startup | Low | `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1833 | Tests and startup | Low | `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy' | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1882 | Tests and startup | Low | `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-02 10:11 |  |
-| 1883 | Tests and startup | Low | The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-02 10:11 |  |
-| 1884 | Tests and startup | Low | The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-02 10:11 |  |
+| 1828 | Tests and startup | Low | The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours | Fixed in part | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
 | 1902 | Tests and startup | Low | No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1903 | Tests and startup | Low | Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 1909 | Tests and startup | Low | the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
@@ -342,6 +322,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1911 | Tests and startup | Low | On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1912 | Tests and startup | Low | controls_are_called_what_they_show never draws five of the controls renamed with #1746, so their old names pass: Back to Arrangement (not in its list either), Show/Hide Take Lanes, Clip Record, Chain Mixer Fold Button and Group Slot Launch Button | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1915 | Tests and startup | Low | No test notices when the Granular Delay's room for Spray beside a turned grain is taken out: `long_turned_grains_stay_on_the_beat` has Spray at 0 throughout | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
+| 1919 | Tests and startup | Low | `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it | Open | 2027-01-02 12:03 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -357,41 +338,24 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1187 | Build and release | Medium | Changing the install folder during a Windows update leaves the old AbleCraft behind for good | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 16:56 |  |
 | 1858 | Build and release | Medium | The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15 | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1859 | Build and release | Medium | An install into a new folder that stops half way is forgotten, and a later update makes a second copy | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 | 1866 | Build and release | Medium | Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1867 | Build and release | Medium | An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now) | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1916 | Build and release | Medium | An update can delete a desktop shortcut the person made themselves | Open | 2027-01-02 12:03 |  |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1825 | Build and release | Low | A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 09:33 |  |
-| 1868 | Build and release | Low | One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1869 | Build and release | Low | A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1871 | CI | Low | A compiler help text of several lines breaks the fix list's layout | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1917 | CI | Low | Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it | Open | 2027-01-02 12:03 |  |  |
 | 1898 | Files | High | Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:04 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
-| 1802 | Code quality | Low | A few comments and lines no longer match the code and can mislead the next person | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-02 10:11 |  |
-| 1811 | Code quality | Low | The demo Set's 'Chords' clip has a note outside the Set's own scale | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-02 10:11 |  |
-| 1812 | Code quality | Low | A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do | Fixed, not yet verified | 2027-01-01 06:38 | 2027-01-02 10:11 |  |
-| 1834 | Code quality | Low | The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
-| 1872 | Code quality | Low | a_take_begun_while_playing_keeps_what_was_played (lines 716-730) repeats the Set-up of takes_land_where_they_were_played (lines 571-586): the rec-1506 TestDir, an empty Song at 120 BPM, app.path, driver_comp_ms/record_quant at 0, the MIDI, audio and other tracks, arming, monitor, delay_ms and the spectral_blur device | Fixed, not yet verified | 2027-01-01 06:55 | 2027-01-02 10:11 |  |
-| 1873 | Code quality | Low | The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914 | Fixed, not yet verified | 2027-01-01 06:55 | 2027-01-02 10:11 |  |
-| 1874 | Code quality | Low | answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit() | Fixed, not yet verified | 2027-01-01 06:55 | 2027-01-02 10:11 |  |
-| 1875 | Code quality | Low | Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames | Fixed, not yet verified | 2027-01-01 06:55 | 2027-01-02 10:11 |  |
-| 1860 | Tools and check scripts | Medium | An export that fails can pass the Linux check | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1861 | Tools and check scripts | Medium | A hang counts as a pass in the check that an unwritable picture fails | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1862 | Tools and check scripts | Low | On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1863 | Tools and check scripts | Low | A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1864 | Tools and check scripts | Low | When the Escape after a click isn't carried out, the run still ends well | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1865 | Tools and check scripts | Low | A check given a wrong program path leaves its temporary home behind, with the token in its config.toml | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Fixed in part | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1918 | Code quality | Low | It still says 113 built-in devices, while the recording holds 115 (230 runs, two each) | Open | 2027-01-02 12:03 |  |  |
 
 ## Findings in full, by category
 
@@ -402,8 +366,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Files](review/files.md) (4)
 - [Instruments and effects](review/instruments-and-effects.md) (5)
 - [Song model and editing](review/song-model-and-editing.md) (0)
-- [Tests and startup](review/tests-and-startup.md) (31)
-- [Build and release](review/build-and-release.md) (26)
+- [Tests and startup](review/tests-and-startup.md) (11)
+- [Build and release](review/build-and-release.md) (22)
 - [CI](review/ci.md) (5)
-- [Tools and check scripts](review/tools-and-check-scripts.md) (7)
-- [Code quality](review/code-quality.md) (8)
+- [Tools and check scripts](review/tools-and-check-scripts.md) (1)
+- [Code quality](review/code-quality.md) (1)

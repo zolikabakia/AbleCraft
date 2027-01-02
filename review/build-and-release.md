@@ -1,7 +1,7 @@
 # Code review findings: Build and release
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
+progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
 
 ### - [x] 12. Recording is silent in the macOS builds (High)
 
@@ -254,20 +254,10 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** When the old copy is removed, also remove or repoint the file type entries and the desktop shortcut that still name the old folder.
 
-### - [x] 1825. A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-02 09:33 UTC. The build looks again when anything in the folder of a library without a licence file changes. Not when a loose licence is added to `vendor/` itself: Cargo would go through its 45,000 files at every build
-- **To verify:** the test `packaging_tests::a_changed_licence_is_built_in`, extended; for the loose ones `packaging_tests::the_program_holds_every_licence`
-
-`build.rs:130`: For a library without a licence, `licences` watches only its Cargo.toml, not its folder, and nothing watches `vendor/` itself for a new loose licence file. Many crates in `vendor/crates` have no licence file now, `accesskit` among them. Example: Someone adds the missing `vendor/crates/accesskit/LICENSE-MIT` and builds again. Cargo.lock and the crate's Cargo.toml are unchanged, so build.rs doesn't run, and `--licences` still lists accesskit under 'Libraries without a licence file of their own', without the text.
-
-**Fix:** Also watch the top folder of each library without a licence, and `vendor/` for loose files without walking all of it (Cargo scans a watched folder in full), or compare a list of names.
-
 ### - [x] 1858. The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15 (Medium)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2027-01-02 (separate reviewer), unproven:** The fix reads right: Cargo hands MACOSX_DEPLOYMENT_TARGET 11.0 to every build script (the vendored cc takes it before asking xcrun), package-macos.sh reads the same number, and the key of GitHub's kept builds holds .cargo/. `packaging_tests::the_macos_app_is_built_for_the_system_it_names` fails with the setting or the script's part taken out, but it only reads text. Needed: `otool -l` on a built Mac app (minos 11.0), and no 'built for newer macOS version' linker warning.
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-02 09:33 UTC. `.cargo/config.toml` sets MACOSX_DEPLOYMENT_TARGET 11.0 for everything compiled, Luau's C++ with it; tools/package-macos.sh reads the number there for the build and for the app's LSMinimumSystemVersion, and stops when it isn't there. The kept builds of GitHub's jobs already go by that file (tools/ci-cache.sh)
 - **To verify:** the test `packaging_tests::the_macos_app_is_built_for_the_system_it_names`; on a Mac, `otool -l` on the app (docs/TRY-OUTS.md)
@@ -276,20 +266,10 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Export MACOSX_DEPLOYMENT_TARGET=11.0 before the cargo builds, use the same value in the Info.plist, and add it to the cache key in tools/ci-cache.sh. To check: look at the minimum version with `otool -l` on the Luau objects and for 'was built for newer macOS version' linker warnings.
 
-### - [x] 1859. An install into a new folder that stops half way is forgotten, and a later update makes a second copy (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-02 09:33 UTC. install.sh writes down where the program went as soon as it is there, before the old copy is removed and before icons, menu entry and file type can fail
-- **To verify:** on Linux, `desktop::install_script_tests::an_install_that_stops_half_way_is_remembered` (the icons' folder can't be made: the next install and `--remove` know the new folder)
-
-`assets/linux/install.sh:208`: With --dir, the old program is deleted on line 182, but the new folder is only written to install.conf on line 208, after the icons, the menu entry and the file type. Under `set -e` any failure in between ends the script first. Example: AbleCraft is installed in ~/.local/bin. `sh install.sh --dir ~/Apps` puts the program there and deletes the old one, then `mkdir` or `cp` for the icons fails because ~/.local/share/icons isn't writable or the disk is full. install.conf still names ~/.local/bin, so the next plain update installs there, and `--remove` leaves ~/Apps/ablecraft behind.
-
-**Fix:** Write install.conf right after the new program is in place, before the old copy is removed.
-
 ### - [x] 1866. Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing (Medium)
 
 - **Status:** Fixed, not yet verified
+- **Validation 2027-01-02 (separate reviewer), unproven:** The setup script reads right, and `packaging_tests::what_opened_the_old_copy_opens_the_new_one` fails with the old script, but the test only reads its text. Needed: the setup compiled by GitHub's Windows job, and the try-out in docs/TRY-OUTS.md (both boxes unticked in an update of the same folder, then ticked again).
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-02 09:33 UTC. The file type and the desktop shortcut are written for an unticked box only after a move to another folder; unticked in an update of the same folder, what the last install made is taken away (not by a silent update, where nobody saw the boxes)
 - **To verify:** the test `packaging_tests::what_opened_the_old_copy_opens_the_new_one` goes by its text; GitHub's Windows job compiles it; running it: docs/TRY-OUTS.md
@@ -298,35 +278,11 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Use the 'old install' half only when {app} differs from OldDir, and when a task is unticked in the same folder, remove what it had made.
 
-### - [x] 1867. An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now) (Medium)
+### - [ ] 1916. An update can delete a desktop shortcut the person made themselves (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-02 09:33 UTC. Everything in assets/linux/ has Unix line endings in every checkout (.gitattributes), and the two files here were checked out again. The Windows and macOS packages take nothing that minds them
-- **To verify:** the test `packaging_tests::the_linux_files_have_unix_line_endings`; on Linux, `desktop-file-validate` (docs/TRY-OUTS.md)
+- **Status:** Open
+- **Found:** 2027-01-02 12:03 UTC, commit `663eea4ba` (Validation of the fixes of 2027-01-02)
 
-`tools/package-appimage.sh:41`: Lines 41, 42 and 112 copy them as they are, and assets/linux/install.sh:195 does the same. Example: Someone runs build-linux.sh and package-appimage.sh in WSL on this folder. desktop-file-validate rejects lines that end in a carriage return, so appimagetool can stop with errors in the desktop file when it runs that validator. Otherwise the package ships an entry that breaks the desktop-entry format. CI builds on Linux with LF and doesn't show it.
+`tools/ablecraft-setup.iss:193`: TakeUnticked removes AbleCraft.lnk from the desktop whenever it opens the install and the box is unticked, also when no setup ever made it. By reading; not run. Example: Someone installs with the desktop box left unticked (its default) and copies the Start menu's AbleCraft shortcut to the desktop, where it is AbleCraft.lnk too. The next update into the same folder, with the box still unticked, deletes it without a word.
 
-**Fix:** Add `assets/linux/* text eol=lf` to .gitattributes and check the files out again. To check: run `desktop-file-validate` on the packed entry.
-
-### - [x] 1868. One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-02 09:33 UTC. Each download of the packing tools is tried again up to five times after a fault, with a limit on how long it may take. It is the only download the packaging makes
-- **To verify:** the test `packaging_tests::a_fault_while_fetching_isnt_the_end` (a server that answers 503 first)
-
-`tools/package-appimage.sh:69`: The `curl` call has no retry and no time limit, and CI keeps nothing of ~/.cache/ablecraft-tools, so both files are fetched on every run. Example: GitHub answers the appimagetool or runtime download with a 503 once. The script stops with 'couldn't be fetched' after the whole build, the linux job fails, and the release job, which needs every platform, is skipped. A stalled download holds the job until its 90-minute limit.
-
-**Fix:** Add `--retry 5 --retry-all-errors --connect-timeout 20 --max-time 300`. The checksum still guards what arrives.
-
-### - [x] 1869. A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-02 09:33 UTC. A copy that fails, or is stopped by Ctrl+C, takes its part of the file with it, and `--remove` takes one left by an older install.sh
-- **To verify:** on Linux, `desktop::install_script_tests::a_copy_that_fails_leaves_nothing` (a `cp` that writes a part and fails)
-
-`assets/linux/install.sh:176`: `cp` writes it under `set -e` with no clean-up, and the remove branch only deletes that name when `ablecraft` is a folder. Example: The disk fills up while the program is copied to ~/.local/bin. The script ends with cp's error, the partial file keeps the disk full, and `sh install.sh --remove` says 'AbleCraft removed' while ~/.local/bin/ablecraft.new is still there.
-
-**Fix:** Remove `ablecraft.new` when `cp` or `mv` fails, and delete it in `--remove` too.
+**Fix:** Take it away only when the last setup's recorded tasks (the uninstall key's 'Inno Setup: Selected Tasks') name desktopicon.

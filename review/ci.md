@@ -1,7 +1,7 @@
 # Code review findings: CI
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
+progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
 
 ### - [x] 15. A failure before the build shows "No such file" instead of the real error (Low)
 
@@ -52,13 +52,11 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
 
-### - [x] 1871. A compiler help text of several lines breaks the fix list's layout (Low)
+### - [ ] 1917. Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-02 09:33 UTC. The compiler's messages and its helps, and the names of security advisories, go into the list on one line each
-- **To verify:** the test `packaging_tests::a_clippy_that_failed_outside_the_code_is_not_called_clean`, extended with a help of several lines
+- **Status:** Open
+- **Found:** 2027-01-02 12:03 UTC, commit `663eea4ba` (Validation of the fixes of 2027-01-02)
 
-`.github/review-report.py:62`: The suggested replacement is checked for line breaks, but `c["message"]` and the finding's own message go into the one-line list item as they are. Example: An error in the project's own code has the help 'the following other types implement trait `X`:' followed by a list of types. The item is split over several lines in the issue, and its closing bracket ends up on a line of its own.
+`tools/mcp-check-test.py:1`: Example: A later change breaks #1862, #1863, #1864 or #1865 again, and every run on GitHub stays green.
 
-**Fix:** Join their whitespace with `" ".join(text.split())` before building the line.
+**Fix:** Run it in a job of build.yml (the Windows one shows the code page fault), or from a Rust test, and correct the sentence.
