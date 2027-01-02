@@ -16337,6 +16337,25 @@ mod solo_tests {
         assert!(main_level(&t, a) < 1e-4, "the group's other track soloed: this one is quiet");
     }
 
+    /// A track turned off by another one's Solo feeds no return either, which no return soloed leaves heard
+    /// (#1747, #1902); the soloed one's own sends still do.
+    #[test]
+    fn a_track_quiet_by_solo_feeds_no_return() {
+        let (mut s, a, b) = song();
+        s.add_return();
+        s.fix();
+        s.tracks[a].sends = vec![1.0];
+        // (into the return alone)
+        s.tracks[a].output = "Sends Only".into();
+        assert!(main_level(&s, a) > 0.01, "through the return");
+        let mut t = s.clone();
+        t.tracks[b].solo = true;
+        assert!(main_level(&t, a) < 1e-4, "the other track soloed");
+        let mut t = s.clone();
+        t.tracks[a].solo = true;
+        assert!(main_level(&t, a) > 0.01, "itself soloed");
+    }
+
     /// A soloed return plays alone: the tracks' own outputs go quiet while their sends still
     /// feed it, and a return they don't send to, soloed, leaves silence (#757).
     #[test]

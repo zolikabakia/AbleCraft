@@ -698,8 +698,8 @@ pub fn stereo_meter_clear_clips(ctx: &egui::Context, id: egui::Id) {
 
 /// Vertical volume fader in dB (-70..+6) with a stereo meter beside it: the peak (the loudest
 /// sample), and with `rms` the RMS (the average loudness) as the solid bar under a dimmer peak
-/// bar, with peak-hold lines and clip lights (`stereo_meter`).
-pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
+/// bar, with peak-hold lines and clip lights (`stereo_meter`). A screen reader calls it `name`.
+pub fn fader(ui: &mut Ui, id: egui::Id, name: &str, rect: Rect, db: &mut f32, meter: [f32; 2], rms: Option<[f32; 2]>) -> Response {
     let track = Rect::from_min_max(pos2(rect.left() + 2.0, rect.top() + 4.0), pos2(rect.left() + 10.0, rect.bottom() - 4.0));
     // the drag is CraftLibs' (craft-ui's press and gesture, craft-behavior's ValueDrag, a slider's
     // AccessKit node), on the fader's place along its track: the track's height for the whole
@@ -708,7 +708,7 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     // and jumped to +6 dB)
     let mut resp = if track.height() > 1.0 {
         let mut t = meter_t(*db);
-        let resp = crate::craftdrag::drag_value(ui, id, rect, "Volume", &mut t, track.height(), 0.2);
+        let resp = crate::craftdrag::drag_value(ui, id, rect, name, &mut t, track.height(), 0.2);
         let nv = meter_db(t).min(6.0);
         if resp.changed() && nv.is_finite() {
             *db = nv;
@@ -725,7 +725,7 @@ pub fn fader(ui: &mut Ui, id: egui::Id, rect: Rect, db: &mut f32, meter: [f32; 2
     // pixels), with peak-hold lines and clip lights above them
     let mrect = Rect::from_min_max(pos2(rect.left() + METER_LEFT, track.top()), pos2(rect.right() - 2.0, track.bottom()));
     let clip = ui.clip_rect();
-    stereo_meter(ui, clip, "Level", id.with("meter"), mrect, meter, rms, true);
+    stereo_meter(ui, clip, &name.replacen("Volume", "Level", 1), id.with("meter"), mrect, meter, rms, true);
     let p = ui.painter();
     // 0 dB mark
     let y0 = track.bottom() - meter_t(0.0) * track.height();
@@ -778,7 +778,12 @@ pub fn paint_toggle(ui: &Ui, resp: &Response, kind: &'static str, on: bool) -> O
 
 /// Small square toggle with a label, as on the mixer strips.
 pub fn toggle_box(ui: &mut Ui, id: egui::Id, rect: Rect, on: bool, label: &str, on_color: Color32) -> Response {
-    let resp = crate::craftpress::press(ui, id, rect, label, crate::craftpress::Kind::Button, Some(on), false);
+    toggle_named(ui, id, rect, on, label, label, on_color)
+}
+
+/// `toggle_box` that a screen reader calls `name`: one each track has says whose it is (#1907).
+pub fn toggle_named(ui: &mut Ui, id: egui::Id, rect: Rect, on: bool, label: &str, name: &str, on_color: Color32) -> Response {
+    let resp = crate::craftpress::press(ui, id, rect, name, crate::craftpress::Kind::Button, Some(on), false);
     let p = ui.painter();
     let fill = if on { on_color } else if resp.hovered() { PANEL3() } else { PANEL2() };
     p.rect_filled(rect, crate::theme::rr(2.0), fill);
@@ -1093,7 +1098,7 @@ mod short_fader_tests {
         let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(30.0, 8.0));
         let mut db = -10.0f32;
         let mut view = |ui: &mut egui::Ui| {
-            let _ = fader(ui, egui::Id::new("short"), rect, &mut db, [0.0, 0.0], None);
+            let _ = fader(ui, egui::Id::new("short"), "Volume", rect, &mut db, [0.0, 0.0], None);
         };
         let at = rect.center();
         let button = crate::testui::button;

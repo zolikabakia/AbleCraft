@@ -1254,21 +1254,14 @@ impl App {
                 }
                 Drag::TimeSel { beat, track } if down => {
                     let x = snap(pointer_beat).max(0.0);
-                    let mut over = track;
-                    let mut last = None;
-                    for (tr, kind, ly, h) in &lanes {
-                        if let (TrackRef::Track(o), LaneKind::Clips) = (tr, kind) {
-                            last = Some((*o, ly + h));
-                            if pointer_y >= *ly && pointer_y < ly + h {
-                                over = *o;
-                            }
-                        }
-                    }
-                    // below the last track the selection keeps the last track
-                    if let Some((o, bottom)) = last
-                        && pointer_y >= bottom {
-                            over = o;
-                        }
+                    // the track whose lanes the pointer is on, its automation's and takes' too; above the
+                    // first the first, below the last the last (there it was the track it began on alone)
+                    let mut own = lanes.iter().filter_map(|(tr, kind, ly, _)| match (tr, kind) {
+                        (TrackRef::Track(o), LaneKind::Clips) => Some((*o, *ly)),
+                        _ => None,
+                    });
+                    let first = own.next();
+                    let over = first.into_iter().chain(own.take_while(|(_, ly)| pointer_y >= *ly)).last().map_or(track, |(o, _)| o);
                     let (a, b) = (beat.min(x), beat.max(x));
                     let sel = Some((a, b, track.min(over), track.max(over)));
                     if self.arr_sel != sel {
@@ -2858,7 +2851,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                         for (lab, code, bw) in [("In", 0u8, 24.0), ("Auto", 1, 36.0), ("Off", 2, 25.0)] {
                             let br = Rect::from_min_size(pos2(bx, row_y(io_k)), vec2(bw, 17.0));
                             let on = t.monitor == code;
-                            if br.intersects(clip) && toggle_box(ui, Id::new(("arrmon", uid, code)), br, on, lab, ACCENT()).on_hover_text("Monitor: In always, Auto when armed, Off never").clicked() {
+                            if br.intersects(clip) && toggle_named(ui, Id::new(("arrmon", uid, code)), br, on, lab, &format!("Monitor {lab}: {}", t.name), ACCENT()).on_hover_text("Monitor: In always, Auto when armed, Off never").clicked() {
                                 nt.monitor = code;
                                 changed = true;
                             }
@@ -2939,14 +2932,14 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             let num = crate::model::track_number(tr);
             // (sweeping across them sets every one the same way, as the first press did)
             if col_act.intersects(clip) {
-                let r = toggle_box(ui, Id::new(("aact", uid)), col_act, !t.mute, &num, ACCENT()).on_hover_text("Track Activator");
+                let r = toggle_named(ui, Id::new(("aact", uid)), col_act, !t.mute, &num, &format!("Track Activator: {}", t.name), ACCENT()).on_hover_text("Track Activator");
                 if let Some(on) = crate::widgets::paint_toggle(ui, &r, "track_on", !t.mute) {
                     nt.mute = !on;
                     changed = true;
                 }
             }
             if col_s.intersects(clip) {
-                let r = toggle_box(ui, Id::new(("asolo", uid)), col_s, t.solo, "S", SOLO()).on_hover_text("Solo");
+                let r = toggle_named(ui, Id::new(("asolo", uid)), col_s, t.solo, "S", &format!("Solo: {}", t.name), SOLO()).on_hover_text("Solo");
                 if let Some(on) = crate::widgets::paint_toggle(ui, &r, "track_solo", t.solo) {
                     // (the press is exclusive like the mixer's Solo and the S key, unless Ctrl is
                     // held; a sweep on from it adds the tracks it passes - #681)
@@ -2960,7 +2953,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                     // where the tracks' sends to this return are taken
                     let pre = t.send_pre;
                     let (lab, on_col) = if pre { ("Pre", crate::theme::pre()) } else { ("Post", MAIN_ORANGE()) };
-                    if col_arm.intersects(clip) && toggle_box(ui, Id::new(("aprepost", k)), col_arm, true, lab, on_col).on_hover_text("Sends to this return: Post (after the track's fader) or Pre (before it). Click to switch.").clicked() {
+                    if col_arm.intersects(clip) && toggle_named(ui, Id::new(("aprepost", k)), col_arm, true, lab, &format!("Send {} {lab}", crate::model::return_letter(k)), on_col).on_hover_text("Sends to this return: Post (after the track's fader) or Pre (before it). Click to switch.").clicked() {
                         nt.send_pre = !nt.send_pre;
                         changed = true;
                     }
@@ -2970,7 +2963,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
                 _ if !t.is_group
                     && t.frozen.is_none()
                     && col_arm.intersects(clip) => {
-                        let aresp = toggle_box(ui, Id::new(("aarm", uid)), col_arm, t.arm, "", RED);
+                        let aresp = toggle_named(ui, Id::new(("aarm", uid)), col_arm, t.arm, "", &format!("Arm: {}", t.name), RED);
                         let c = col_arm.center();
                         let on = t.arm;
                         let gcol = if on { crate::theme::on_fill(RED) } else { TEXT() };
@@ -3053,7 +3046,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             if !folded && fits(1) && (auto_on || ui.input(|i| i.pointer.hover_pos()).is_some_and(|pp| vis.contains(pp))) {
                 let au = Rect::from_min_size(pos2(corner_x, corner_y + 0.5), vec2(18.0, 15.0));
                 if au.intersects(clip)
-                    && toggle_box(ui, Id::new(("aauto", uid)), au, auto_on, "A", SEL()).on_hover_text("Show or hide this track's automation lane").clicked() {
+                    && toggle_named(ui, Id::new(("aauto", uid)), au, auto_on, "A", &format!("Automation Lane: {}", t.name), SEL()).on_hover_text("Show or hide this track's automation lane").clicked() {
                         if auto_on {
                             self.auto_show.remove(&uid);
                         } else {
@@ -3080,7 +3073,7 @@ fn lane_span(clips: &[ArrClip]) -> Option<(f64, f64)> {
             } else {
                 // the mixer's meter: two bars of exactly the same width, peak-hold lines (drawn
                 // with the header's clipped painter: the lanes scroll under the ruler)
-                crate::widgets::stereo_meter(ui, mp.clip_rect(), "Level", egui::Id::new(("arr meter", t.uid)), Rect::from_min_size(meter.min, vec2(7.0, meter.height())), m, None, false);
+                crate::widgets::stereo_meter(ui, mp.clip_rect(), &format!("Level: {}", t.name), egui::Id::new(("arr meter", t.uid)), Rect::from_min_size(meter.min, vec2(7.0, meter.height())), m, None, false);
             }
         }
         if changed {

@@ -909,7 +909,11 @@ impl App {
             let fitted = fit.clicked().then(|| fit_to_scale(&mut nc.notes, &tgt, &self.song.key_scale()));
             self.hint(&fit, "Fit to Scale", "Moves the selected notes (or all) onto the Set's scale.");
             let inv = flat_btn(ui, Rect::from_min_size(pos2(rx, y + 20.0), vec2(half, 16.0)), Id::new("cp_inv"), "Invert", false, true);
+            let what = if fitted.is_some() { "Fit to Scale" } else { "Invert" };
             if let Some((moved, gone)) = fitted.or_else(|| inv.clicked().then(|| invert(&mut nc.notes, &tgt))) {
+                if let Some(said) = gone_text(gone.len()) {
+                    self.notify(&format!("{what}: {said}"));
+                }
                 // (the picked ones stay picked)
                 self.sel.notes_mut().retain(|i| !gone.contains(i));
                 self.sel.notes_mut().iter_mut().for_each(|i| *i -= gone.iter().filter(|g| **g < *i).count());
@@ -1477,6 +1481,15 @@ fn note_place(n: &Note) -> (u8, i64) {
 /// (their indexes before).
 pub(crate) fn fit_to_scale(notes: &mut Vec<Note>, tgt: &[usize], scale: &crate::model::KeyScale) -> (usize, std::collections::BTreeSet<usize>) {
     repitch(notes, tgt, |p| scale.snap(p as i32))
+}
+
+/// That `n` notes went, as `fit_to_scale` says; none: nothing to say (#1908).
+pub(crate) fn gone_text(n: usize) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some("a note landed on another one and was removed".into()),
+        _ => Some(format!("{n} notes landed on others and were removed")),
+    }
 }
 
 /// Turns the notes `tgt` upside down: the highest becomes the lowest. One that lands on another goes, as

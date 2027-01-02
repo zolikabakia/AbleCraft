@@ -198,12 +198,33 @@ fn keymap_for(platform: Platform) -> Keymap {
     Keymap::new(COMMANDS.iter().map(def).collect(), scopes, platform)
 }
 
+#[cfg(test)]
+thread_local!(static PLATFORM_HERE: std::cell::Cell<Option<Platform>> = const { std::cell::Cell::new(None) });
+
+/// For tests: what `f` gives with every key text written as on a Mac (#1911).
+#[cfg(test)]
+pub(crate) fn as_on_a_mac<T>(f: impl FnOnce() -> T) -> T {
+    PLATFORM_HERE.with(|p| p.set(Some(Platform::Mac)));
+    let t = f();
+    PLATFORM_HERE.with(|p| p.set(None));
+    t
+}
+
+/// The platform whose keys the texts name.
+fn platform() -> Platform {
+    #[cfg(test)]
+    if let Some(p) = PLATFORM_HERE.with(|p| p.get()) {
+        return p;
+    }
+    Platform::current()
+}
+
 /// The shortcut text a menu shows for command `id`: AbleCraft's own text, or on macOS the ⌘ form
 /// of the same keys. Empty for an unknown id.
 pub fn keys(id: &str) -> String {
     let Some(cmd) = COMMANDS.iter().find(|c| c.id == id) else { return String::new() };
     let first = cmd.keys.split('|').next().unwrap_or("");
-    if Platform::current().is_mac()
+    if platform().is_mac()
         && let Some(b) = keymap().bindings(&CommandRef::new(id)).first() {
             return b.trigger.display(Platform::Mac);
         }
@@ -211,9 +232,9 @@ pub fn keys(id: &str) -> String {
 }
 
 /// `text` with the keys it names as this computer's menus show them: a Ctrl+M is the Mac's ⌘M there
-/// (#1854).
+/// (#1854), and a Ctrl+click its ⌘click.
 pub fn in_text(text: &str) -> String {
-    in_text_on(text, Platform::current())
+    in_text_on(text, platform())
 }
 
 fn in_text_on(text: &str, platform: Platform) -> String {
@@ -222,7 +243,7 @@ fn in_text_on(text: &str, platform: Platform) -> String {
     while let Some(at) = ["Ctrl+", "Shift+", "Alt+"].iter().filter_map(|m| rest.find(m)).min().filter(|_| platform.is_mac()) {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        // (the modifiers, and a key of one sign or a word: "Ctrl+click" names none and stays)
+        // (the modifiers, and a key of one sign or a word)
         let mut end = 0;
         while let Some(m) = ["Ctrl+", "Shift+", "Alt+"].iter().find(|m| rest[end..].starts_with(**m)) {
             end += m.len();
@@ -231,7 +252,13 @@ fn in_text_on(text: &str, platform: Platform) -> String {
         end += word.max(rest[end..].chars().next().map_or(0, char::len_utf8));
         match binding(&rest[..end]) {
             Some(b) => out.push_str(&b.trigger.display(platform)),
-            None => out.push_str(&rest[..end]),
+            // (a click, the wheel or the arrows with the modifiers held: their signs alone - #1904)
+            None => {
+                let held = &rest[..end - word];
+                let signs = binding(&format!("{held}A")).filter(|_| word > 1).map(|b| b.trigger.display(platform));
+                out.push_str(signs.as_deref().and_then(|s| s.strip_suffix('A')).unwrap_or(held));
+                out.push_str(&rest[end - word..end]);
+            }
         }
         rest = &rest[end..];
     }
@@ -243,8 +270,8 @@ fn in_text_on(text: &str, platform: Platform) -> String {
 mod tests {
     use super::*;
 
-    /// The keys in a help text read as a Mac's on a Mac, every one the control bar's texts name; words that
-    /// are no keys stay, and elsewhere the whole text (#1854).
+    /// The keys in a help text read as a Mac's on a Mac, every one the control bar's texts name, and the
+    /// keys held for a click (#1904); elsewhere the whole text stays (#1854).
     #[test]
     fn keys_in_a_text_are_the_computers_own() {
         for (text, mac) in [
@@ -252,7 +279,8 @@ mod tests {
             ("Ctrl+0 None, Ctrl+9 1 Bar.", "\u{2318}0 None, \u{2318}9 1 Bar."),
             ("(Ctrl+Shift+F9).", "(\u{21e7}\u{2318}F9)."),
             ("(Ctrl+Alt+5).", "(\u{2325}\u{2318}5)."),
-            ("Ctrl+click picks, Alt+drag copies", "Ctrl+click picks, Alt+drag copies"),
+            ("Ctrl+click picks, Alt+drag copies", "\u{2318}click picks, \u{2325}drag copies"),
+            ("Ctrl+Wheel or Alt+Wheel, Ctrl+arrows", "\u{2318}Wheel or \u{2325}Wheel, \u{2318}arrows"),
             ("nothing \u{2318} here", "nothing \u{2318} here"),
             ("ends in Ctrl+", "ends in Ctrl+"),
         ] {

@@ -1170,7 +1170,7 @@ impl App {
                     ui.label(egui::RichText::new("Other keys").strong());
                     ui.end_row();
                     for (k, d) in other {
-                        ui.label(egui::RichText::new(*k).color(ACCENT()).monospace());
+                        ui.label(egui::RichText::new(crate::commands::in_text(k)).color(ACCENT()).monospace());
                         ui.label(*d);
                         ui.end_row();
                     }

@@ -285,6 +285,35 @@ fn evenness(y: &[f32], tau: usize) -> f32 {
     (least / most) as f32
 }
 
+/// How much the loudness of the tone with a period of `tau` samples swings in `y`, a slow swell left out:
+/// two detuned notes beat and a tremolo swells fewer than about 40 times a second, and that is no lower
+/// note's period (#1914). The most less the least against the mean: near 0 for a slow swell, more than 1 for
+/// a tone struck anew in every period.
+fn swing(y: &[f32], tau: f32) -> f32 {
+    let n = (tau.round() as usize).clamp(1, y.len() - 1);
+    // (the tone alone, as its overtones beat faster: turned down to 0 Hz and taken over one period)
+    let w = std::f64::consts::TAU / tau as f64;
+    let turned: Vec<(f64, f64)> = (0..y.len()).map(|i| (w * i as f64).sin_cos()).zip(y).map(|((s, c), v)| (*v as f64 * c, *v as f64 * s)).collect();
+    let (mut re, mut im) = turned[..n].iter().fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let mut loud = vec![re * re + im * im];
+    for i in n..turned.len() {
+        re += turned[i].0 - turned[i - n].0;
+        im += turned[i].1 - turned[i - n].1;
+        loud.push(re * re + im * im);
+    }
+    let m = loud.len();
+    let mean = loud.iter().sum::<f64>() / m as f64;
+    // (the curve of the third degree that fits it best is the swell)
+    let at = |i: usize| 2.0 * i as f64 / (m - 1).max(1) as f64 - 1.0;
+    let curves: [fn(f64) -> f64; 4] = [|_| 1.0, |x| x, |x| 1.5 * x * x - 0.5, |x| 2.5 * x * x * x - 1.5 * x];
+    for p in curves {
+        let (sum, all) = loud.iter().enumerate().fold((0.0, 0.0), |(s, a), (i, v)| (s + v * p(at(i)), a + p(at(i)).powi(2)));
+        loud.iter_mut().enumerate().for_each(|(i, v)| *v -= sum / all.max(1e-12) * p(at(i)));
+    }
+    let (least, most) = loud.iter().fold((0.0f64, 0.0f64), |(l, h), v| (l.min(*v), h.max(*v)));
+    ((most - least) / mean.max(1e-12)) as f32
+}
+
 /// Analyses a sound (mono, at `sr`): its cycles, pitch curve, amp curve and attack.
 pub fn analyse(x: &[f32], sr: f32) -> Analysis {
     let sr = sr.max(1000.0);
@@ -314,14 +343,19 @@ pub fn analyse(x: &[f32], sr: f32) -> Analysis {
         votes.iter().filter(|v| **v).count() * 2 > votes.len()
     };
     let (high_lo, high_hi) = ((sr_f / 4_000.0) as usize, (sr_f / 900.0) as usize);
-    let high = |at: usize| {
-        let at = at * dec / fine;
-        let Some(tau) = first_dip(&misfit(&yf, at, 512, high_hi)?, high_lo, high_hi).filter(|t| *t as f32 * 1_000.0 < sr_f) else { return Some(false) };
+    let high = |place: usize| {
+        let at = place * dec / fine;
+        let Some(tau) = first_dip(&misfit(&yf, at, 512, high_hi)?, high_lo, high_hi).filter(|t| *t as f32 * 1_000.0 < sr_f) else {
+            // (nothing fits there, high or low, as where a bell has faded into noise: that says nothing of
+            // the rest - #1914)
+            return first_dip(&misfit(&y, place, w, tau_hi)?, tau_lo, tau_hi).map(|_| false);
+        };
         let (w, hi) = (1_024, (sr_f / 50.0) as usize);
         let c = misfit(&yf, at, w, hi.min(yf.len().saturating_sub(at + w + 1)).max(high_hi))?;
         // (several periods may fit better than one, as they come nearer a whole sample: bright sounds
         // were cut two or more waves at a time)
-        Some(best_fit(&c, tau.saturating_sub(1), tau + 2) <= best_fit(&c, tau * 3 / 2, c.len()) + 0.15 && evenness(&yf[at..at + w + tau], tau) > 0.4)
+        let here = &yf[at..at + w + tau];
+        Some(best_fit(&c, tau.saturating_sub(1), tau + 2) <= best_fit(&c, tau * 3 / 2, c.len()) + 0.15 && (evenness(here, tau) > 0.4 || swing(here, dip(&c, tau).0) < 0.8))
     };
     let (low_lo, low_hi) = ((sr_d / 52.0) as usize, (sr_d / 25.0) as usize);
     let low = |at: usize| {
@@ -1021,6 +1055,35 @@ mod tests {
                         wrong.push(format!("a vowel at {vowel}, {loud} loud, vibrato {vibrato}, {f} Hz: {got}"));
                     }
                 }
+            }
+        }
+        assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());
+    }
+
+    /// Two detuned saws that beat, a deep tremolo and a bell that fades into noise are cut into single waves:
+    /// they were cut several at a time, and sounded octaves high (#1914).
+    #[test]
+    fn high_sounds_that_beat_or_fade_into_noise_keep_their_pitch() {
+        use std::f64::consts::TAU;
+        let mut wrong = vec![];
+        for sr in [44_100.0f32, 48_000.0, 96_000.0] {
+            let saw = |t: f64, f: f64| (1..=(20_000.0 / f) as usize).map(|k| (t * f * k as f64 * TAU).sin() / k as f64).sum::<f64>();
+            let mut is = |what: &str, f: f64, tol: f64, hiss: f64, y: &dyn Fn(f64) -> f64| {
+                let mut r = crate::dsp_common::Rng(77);
+                let x: Vec<f32> = (0..(sr * 0.5) as usize).map(|i| (y(i as f64 / sr as f64) + (r.next() * 2.0 - 1.0) as f64 * hiss) as f32).collect();
+                let got = analyse(&x, sr).median as f64;
+                if (got / f - 1.0).abs() > tol {
+                    wrong.push(format!("{what}, {f} Hz at {sr}: {got}"));
+                }
+            };
+            for f in [1_480.0, 2_794.0, 3_322.0, 3_729.0] {
+                for hiss in [0.0, 0.01] {
+                    is("detuned saws", f, 0.03, hiss, &|t| (saw(t, f) + saw(t + 0.0001, f * 2f64.powf(14.0 / 1200.0))) * 0.2);
+                }
+                is("a saw with tremolo", f, 0.03, 0.0, &|t| saw(t, f) * 0.2 * (1.0 + 0.9 * (TAU * 20.0 * t).sin()));
+            }
+            for (f, fade) in [(1_200.0, 10.0), (1_200.0, 40.0), (2_163.0, 20.0), (3_900.0, 20.0)] {
+                is("a fading bell", f, 0.08, 0.01, &|t| ((f * t * TAU).sin() + 0.4 * (f * 2.76 * t * TAU).sin()) * (-fade * t).exp() * 0.3);
             }
         }
         assert!(wrong.is_empty(), "{}: {wrong:#?}", wrong.len());

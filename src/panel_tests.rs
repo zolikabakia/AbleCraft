@@ -224,6 +224,12 @@ fn fitting_to_the_scale_doubles_no_note() {
             app.snap_notes_to_scale();
         }
         assert_eq!((got(&app), picked(&app)), (want.to_vec(), vec![2.0, 3.0]), "by the button: {button}");
+        // (and it says how many went, by the command after how many moved - #1908; nothing when none did)
+        assert!(app.status.ends_with("a note landed on another one and was removed"), "{button}: {}", app.status);
+        assert!(button || app.status.starts_with("Moved 3 notes onto C"), "{}", app.status);
+        app.status.clear();
+        app.snap_notes_to_scale();
+        assert!(!app.status.contains("removed"), "{}", app.status);
     }
 }
 
@@ -534,7 +540,7 @@ fn controls_are_called_what_they_show() {
             assert!(h.labels().iter().any(|x| x.trim() == *l), "{what}: no {l}: {:?}", h.labels());
         }
         // (nor by what each row, track or clip has one of - #1746)
-        for l in ["Chain Activator", "Chain Solo", "Section Title", "Section Fold", "Choke", "Fold Group", "Automation Chooser", "Track Stop", "Clip Stop", "Clip Record", "Clip Launch Button", "Track Activator", "Peak Level", "Pan Centre", "Show/Hide Take Lanes", "Chain Mixer Fold Button", "Group Slot Launch Button"] {
+        for l in ["Chain Activator", "Chain Solo", "Section Title", "Section Fold", "Choke", "Fold Group", "Automation Chooser", "Track Stop", "Clip Stop", "Clip Record", "Clip Launch Button", "Track Activator", "Peak Level", "Pan Centre", "Show/Hide Take Lanes", "Chain Mixer Fold Button", "Group Slot Launch Button", "Back to Arrangement:"] {
             assert!(h.find_all(l).is_empty(), "{what}: {} called only {l}", h.find_all(l).len());
         }
         for l in ["Pad", "Pad Button", "Pad Mute or Solo", "Kit", "Device", "Effect", "Effect On", "Tab", "Fold", "Clip Section", "Scene", "Track Header", "Variation"] {
@@ -573,13 +579,134 @@ fn controls_are_called_what_they_show() {
     for _ in 0..2 {
         h.frame(vec![], &mut |ui: &mut egui::Ui| app.session_view(ui));
     }
-    says(&h, &["Scene Chorus", "Launch scene Chorus", "Clip Launch Button: c", "Track Stop: Lead", "Clip Stop: Lead", "Track Activator: Lead", "Fold Group: Band"], "the Session View");
+    says(&h, &["Scene Chorus", "Launch scene Chorus", "Clip Launch Button: c", "Track Stop: Lead, scene 4", "Clip Stop: Lead", "Track Activator: Lead", "Fold Group: Band"], "the Session View");
     app.auto_show.insert(app.song.tracks[0].uid);
     for _ in 0..2 {
         app.show_mixer = false;
         h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
     }
     says(&h, &["Automation Chooser: Lead", "Track Header: Lead", "Fold Track: Lead", "Fold Group: Band", "Track Header: Main"], "the Arrangement");
+    // with a track armed, a rack of instruments on it, its take lanes, a clip in the group's track, and a
+    // track that plays a session clip in place of the arrangement (#1912)
+    let member = (0..app.song.tracks.len()).find(|&k| app.song.tracks[k].group.is_some()).expect("the group's track");
+    app.song.tracks[member].name = "Bass".into();
+    app.song.tracks[member].slots[1] = Some(Clip::midi("c2", [200, 90, 40], 4.0));
+    let synth = app.song.device("subtractive_synth").unwrap();
+    let mut rack = app.song.device("rack").unwrap();
+    rack.chains = vec![crate::model::Chain { name: "Wide".into(), devices: vec![synth], ..Default::default() }];
+    app.song.tracks[0].devices = vec![rack];
+    app.song.tracks[0].arm = true;
+    app.lane_h.insert(app.song.tracks[0].uid, 200.0);
+    app.song.tracks[0].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, Clip::midi("a", [200, 90, 40], 4.0))];
+    app.song.tracks[0].new_take_lane();
+    app.song.fix();
+    app.changed();
+    app.finish_edit();
+    let lead = app.song.tracks[0].uid;
+    app.rv.tracks.insert(lead, crate::app::TrackView { arr_off: true, ..Default::default() });
+    let mut h = Harness::new(1800.0, 1200.0);
+    for _ in 0..2 {
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.session_view(ui));
+    }
+    says(&h, &["Clip Record: Lead, scene 4", "Chain Mixer Fold Button: Lead", "Group Slot Launch Button: Band, scene 2"], "the Session View, armed");
+    for _ in 0..2 {
+        h.frame(vec![], &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    }
+    says(&h, &["Back to Arrangement: Lead", "Show/Hide Take Lanes: Lead"], "the Arrangement, with takes");
+}
+
+/// No two controls of the Session and Arrangement Views share a name, with every part of the mixer shown:
+/// what each track, return or chain has one of says whose it is (#1907).
+#[test]
+fn no_two_controls_of_the_views_share_a_name() {
+    let mut app = app();
+    while app.song.tracks.len() < 4 {
+        let n = app.song.tracks.len();
+        app.song.add_track(if n == 3 { crate::model::TrackKind::Audio } else { crate::model::TrackKind::Midi }, n);
+    }
+    while app.song.returns.len() < 2 {
+        app.song.add_return();
+    }
+    for (t, name) in app.song.tracks.iter_mut().zip(["Lead", "Drums", "Bass", "Voice"]) {
+        t.name = name.into();
+    }
+    let mut rack = app.song.device("rack").unwrap();
+    let synth = app.song.device("subtractive_synth").unwrap();
+    rack.chains = ["Wide", "Low"].map(|n| crate::model::Chain { name: n.into(), devices: vec![synth.clone()], ..Default::default() }).into();
+    rack.show_chains = true;
+    app.song.tracks[1].devices = vec![rack];
+    app.song.fix();
+    app.changed();
+    app.finish_edit();
+    (app.show_mixer, app.show_xfader, app.show_sends, app.show_io) = (true, true, true, true);
+    app.song.tracks[1].chains_open = true;
+    app.auto_show.insert(app.song.tracks[0].uid);
+    for view in [View::Session, View::Arrange] {
+        app.view = view;
+        let what = if view == View::Session { "the Session View" } else { "the Arrangement" };
+        // (shown under the Arrangement too, the mixer has the same controls of the same tracks a second time)
+        app.show_mixer = view == View::Session;
+        let mut h = Harness::new(2200.0, 1600.0);
+        for _ in 0..2 {
+            h.frame(vec![], &mut |ui: &mut egui::Ui| if view == View::Session { app.session_view(ui) } else { app.arrange_view(ui) });
+        }
+        let mut n = std::collections::BTreeMap::new();
+        h.labels().iter().for_each(|l| *n.entry(l.trim().to_string()).or_insert(0) += 1);
+        let twice: Vec<_> = n.iter().filter(|(_, k)| **k > 1).collect();
+        assert!(twice.is_empty(), "{what}: {twice:?}");
+        for l in ["Solo: Lead", "Solo: Voice", "Arm: Voice"] {
+            assert!(n.contains_key(l), "{what}: no {l}: {n:?}");
+        }
+        let own: &[&str] = if view == View::Session { &["Volume: Voice", "Level: Voice", "Track Pan: Voice", "Track Stop: Bass, scene 2", "Send A: Voice", "Send B: Voice", "Crossfade A: Bass", "Monitor Auto: Bass", "Chain Volume: Low", "Chain Solo: Wide"] } else { &["Track Activator: Bass", "Automation Lane: Lead", "Level: Voice", "Send A Post"] };
+        for l in own {
+            assert!(n.contains_key(*l), "{what}: no {l}: {n:?}");
+        }
+    }
+}
+
+/// On a Mac every text that names keys names the Mac's: the browser's empty search field, Help's lessons
+/// and its list of keys, the assistant's Settings and question, a script's words, and the Info View's text
+/// of the control under the pointer. Elsewhere they say Ctrl (#1904, #1911).
+#[test]
+fn on_a_mac_the_texts_name_its_keys() {
+    use crate::commands::as_on_a_mac;
+    let texts = |mac: bool| {
+        let mut app = app();
+        let mut all = vec![];
+        let mut draw = |app: &mut App, view: &mut dyn FnMut(&mut App, &mut egui::Ui), at: Option<egui::Pos2>| {
+            let mut h = Harness::new(1400.0, 1400.0);
+            let mut frames = || {
+                for k in 0..40 {
+                    // (down to the end of what scrolls, every line read on the way)
+                    let ev = if k < 3 || at.is_some() { at.map(Event::PointerMoved) } else if k == 3 { Some(Event::PointerMoved(h.area.center())) } else { Some(wheel(-250.0)) };
+                    h.frame(ev.into_iter().collect(), &mut |ui: &mut egui::Ui| view(app, ui));
+                    all.extend(h.painted.iter().cloned());
+                }
+            };
+            if mac { as_on_a_mac(frames) } else { frames() }
+        };
+        draw(&mut app, &mut |app, ui| app.browser(ui), None);
+        app.prefs.mcp_level = 2;
+        draw(&mut app, &mut |app, ui| { app.mcp_prefs(ui); }, None);
+        app.show_shortcuts = true;
+        draw(&mut app, &mut |app, ui| app.windows(ui.ctx()), None);
+        app.show_shortcuts = false;
+        // the Arrangement's lane says how its wheel zooms, in the Info View
+        app.view = View::Arrange;
+        draw(&mut app, &mut |app, ui| app.arrange_view(ui), None);
+        let lane = app.drop_zones.iter().find(|(_, t)| matches!(t, DropTarget::ArrLane(0, _))).expect("the lane").0;
+        draw(&mut app, &mut |app, ui| app.arrange_view(ui), Some(pos2(lane.right() - 30.0, lane.center().y)));
+        all.push(app.info.clone().expect("the lane's text").1);
+        all.join("\n")
+    };
+    let (mac, here) = (texts(true), texts(false));
+    for (ours, theirs) in [("Search (Ctrl + F)", "Search (\u{2318}F)"), ("undone with Ctrl+Z.", "undone with \u{2318}Z."), ("Ctrl+arrows", "\u{2318}arrows"), ("Ctrl+Wheel or Alt+Wheel", "\u{2318}Wheel or \u{2325}Wheel"), ("Ctrl+wheel zooms", "\u{2318}wheel zooms")] {
+        assert!(mac.contains(theirs), "no {theirs} in {mac}");
+        if !cfg!(target_os = "macos") {
+            assert!(here.contains(ours), "no {ours} in {here}");
+        }
+    }
+    assert!(!mac.contains("Ctrl"), "{}", mac.lines().filter(|l| l.contains("Ctrl")).collect::<Vec<_>>().join("\n"));
 }
 
 /// The Crossfade buttons of a strip are called by the side each gives the track to (#1723).
@@ -587,11 +714,12 @@ fn controls_are_called_what_they_show() {
 fn the_crossfade_buttons_say_their_side() {
     let mut app = app();
     (app.view, app.show_xfader, app.show_mixer) = (View::Session, true, true);
+    let name = app.song.tracks[0].name.clone();
     let mut h = Harness::new(1400.0, 900.0);
     let mut view = |ui: &mut egui::Ui| app.session_view(ui);
     h.frame(vec![], &mut view);
     h.frame(vec![], &mut view);
-    let (a, b) = (h.find_all("Crossfade A"), h.find_all("Crossfade B"));
+    let (a, b) = (h.find_all(&format!("Crossfade A: {name}")), h.find_all(&format!("Crossfade B: {name}")));
     assert!(!a.is_empty() && a.len() == b.len(), "{} {}", a.len(), b.len());
     h.click(b[0].center(), false, &mut view);
     drop(view);
@@ -1062,8 +1190,14 @@ fn a_time_selection_over_two_tracks_stays_so_outside_the_window() {
     app.changed();
     app.finish_edit();
     let mut h = Harness::new(1400.0, 700.0);
-    let mut show = |app: &mut App, ev: Vec<Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
-    (0..2).for_each(|_| show(&mut app, vec![]));
+    // (gives back the see-through outlines drawn)
+    let mut show = |app: &mut App, ev: Vec<Event>| {
+        h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+        h.rects.iter().filter(|r| r.1.a() == 70).map(|r| r.0).collect::<Vec<_>>()
+    };
+    for _ in 0..2 {
+        show(&mut app, vec![]);
+    }
     let lane = |app: &App, k: usize| app.drop_zones.iter().find(|(_, t)| matches!(t, DropTarget::ArrLane(i, _) if *i == k)).expect("the lane").0;
     let (one, two) = (lane(&app, 0), lane(&app, 1));
     let at = |r: egui::Rect, b: f32| pos2(r.left() + b * 40.0, r.bottom() - 4.0);
@@ -1071,9 +1205,10 @@ fn a_time_selection_over_two_tracks_stays_so_outside_the_window() {
         for ev in [Event::PointerMoved(from), button(from, true), Event::PointerMoved(from.lerp(to, 0.5)), Event::PointerMoved(to)] {
             show(app, vec![ev]);
         }
-        let there = app.arr_sel;
+        let (there, drawn) = (app.arr_sel, show(app, vec![]));
         for ev in [vec![Event::PointerGone], vec![], vec![]] {
-            show(app, ev);
+            // (and where a moved one will land is still drawn)
+            assert_eq!(show(app, ev), drawn, "outside");
             assert_eq!(app.arr_sel, there, "outside");
         }
         show(app, vec![button(to, false)]);
@@ -1081,6 +1216,20 @@ fn a_time_selection_over_two_tracks_stays_so_outside_the_window() {
     };
     drag(&mut app, at(one, 9.0), at(two, 2.0));
     assert_eq!(app.arr_sel, Some((2.0, 9.0, 0, 1)), "let go outside");
+    // up over the time ruler, and down over the automation lane of the track below
+    drag(&mut app, at(two, 9.0), pos2(at(one, 2.0).x, one.top() - 12.0));
+    assert_eq!(app.arr_sel, Some((2.0, 9.0, 0, 1)), "above the first track");
+    app.auto_show.insert(app.song.tracks[1].uid);
+    let third = {
+        app.drop_zones.clear();
+        drag(&mut app, at(one, 9.0), at(one, 9.0));
+        lane(&app, 2)
+    };
+    assert!(third.top() > two.bottom() + 20.0, "the automation lane is between");
+    drag(&mut app, at(one, 9.0), pos2(at(one, 2.0).x, third.top() - 8.0));
+    assert_eq!(app.arr_sel, Some((2.0, 9.0, 0, 1)), "over the second track's automation");
+    app.auto_show.clear();
+    drag(&mut app, at(one, 9.0), at(one, 9.0));
     // the selection itself, a track down and a beat on
     app.arr_sel = Some((4.0, 8.0, 0, 0));
     let head = pos2(one.left() + 5.0 * 40.0, one.top() + 7.0);
@@ -1314,6 +1463,8 @@ fn inverting_doubles_no_note() {
     let got: Vec<(u8, f64)> = slot(&app).notes.iter().map(|n| (n.pitch, n.start)).collect();
     assert_eq!(got, [(64, 0.0), (60, 0.5), (67, 0.5), (60, 2.0)]);
     assert_eq!(app.sel.notes(), &[0, 3]);
+    // (and it says so - #1908)
+    assert_eq!(app.status, "Invert: a note landed on another one and was removed");
 }
 
 /// Length dragged down on a loop shorter than a quarter beat leaves it as short, and Position's Set keeps
@@ -1373,8 +1524,9 @@ fn the_chorus_sweep_moves_smoothly() {
     let mut song = crate::model::demo_song();
     let mut d = song.device("chorus").unwrap_or_else(|| panic!("a Chorus"));
     let mut h = Harness::new(600.0, 300.0);
-    // (ten minutes in)
-    for _ in 0..12_000 {
+    // (607 s in: the 600 s of before are a whole number of turns at both Rates, and a picture that went by the
+    // time alone passed - #1909)
+    for _ in 0..12_140 {
         h.frame(vec![], &mut |_| {});
     }
     let mut shown = |d: &crate::model::Device, loud: bool| {
@@ -1454,6 +1606,34 @@ fn a_lost_autosaves_folder_isnt_new() {
         let said: Vec<&String> = h.painted.iter().filter(|t| t.contains(&*own.to_string_lossy()) && t.contains("AbleCraft")).collect();
         assert!(said.len() == 1 && said[0].contains(want), "{lost:?}: {said:?}");
     }
+}
+
+/// A start with a chosen Autosaves folder that can't be opened keeps which one it was, for Settings, and
+/// autosaves into AbleCraft's own (#1852, #1910). (This test program run again, in a home of its own.)
+#[test]
+fn a_start_notes_the_autosaves_folder_it_lost() {
+    const INSIDE: &str = "ABLECRAFT_TEST_LOST_AUTOSAVES";
+    if let Some(chosen) = std::env::var_os(INSIDE).map(std::path::PathBuf::from) {
+        let home = crate::prefs::app_dir();
+        assert_eq!(Some(home.as_path()), chosen.parent().and_then(|p| p.parent()), "not in the person's folder");
+        crate::prefs::Prefs { autosave_dir: Some(chosen.to_string_lossy().into_owned()), ..Default::default() }.save();
+        let app = App::new(&eframe::CreationContext::_new_kittest(egui::Context::default()), None, None, false);
+        assert_eq!(app.autosaves_lost, Some(chosen.clone()));
+        assert!(app.status.contains(&*chosen.to_string_lossy()), "{}", app.status);
+        assert!(app.recovery.as_ref().is_some_and(|r| r.dir().starts_with(&home)), "autosaves go into AbleCraft's own");
+        return;
+    }
+    let home = crate::test_dir::TestDir::new("lost-1910");
+    // (a folder can't be made inside a file)
+    std::fs::write(home.join("a file"), b"x").unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "app::panel_tests::a_start_notes_the_autosaves_folder_it_lost"])
+        .env(INSIDE, home.join("a file").join("Autosaves"))
+        .envs(["ABLECRAFT_HOME", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"].map(|k| (k, home.as_os_str())))
+        .output()
+        .expect("the tests run again");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
 }
 
 /// A list with nothing in it asks for audio files, not only WAV (#1853).

@@ -51,6 +51,8 @@ pub fn shown_clip(app: &mut App, t: usize, i: usize) -> Harness {
 pub struct Harness {
     pub ctx: egui::Context,
     pub area: Rect,
+    /// The list rows drawn on the last frame, each with its place in its list and how many that has.
+    pub in_sets: Vec<(String, usize, usize)>,
     k: usize,
     nodes: Vec<(String, Rect)>,
     /// Every text painted on the last frame (painter text has no label in the tree).
@@ -81,7 +83,7 @@ impl Harness {
         // (the craft-ui runtime, as the app has it: AbleCraft's knobs and faders are craft-ui
         // components - src/craftdrag.rs - which take no press without it)
         crate::craftui::install(&ctx);
-        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), cut: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), paths: Vec::new(), shapes: 0, picked: Vec::new(), mods: egui::Modifiers::default() }
+        Harness { ctx, area: Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h)), k: 0, nodes: Vec::new(), painted: Vec::new(), placed: Vec::new(), cut: Vec::new(), inks: Vec::new(), rects: Vec::new(), lines: Vec::new(), paths: Vec::new(), shapes: 0, picked: Vec::new(), in_sets: Vec::new(), mods: egui::Modifiers::default() }
     }
 
     /// One frame with these events; remembers every labelled widget it drew.
@@ -101,6 +103,7 @@ impl Harness {
         self.lines.clear();
         self.paths.clear();
         self.picked.clear();
+        self.in_sets.clear();
         self.shapes = out.shapes.len();
         for c in &out.shapes {
             self.take_shape(&c.shape);
@@ -108,10 +111,17 @@ impl Harness {
         }
         self.painted = self.placed.iter().map(|p| p.0.clone()).collect();
         if let Some(u) = out.platform_output.accesskit_update {
-            for (_, n) in u.nodes {
+            // (how many a list has is said by what holds the rows)
+            let holds: std::collections::HashMap<_, _> = u.nodes.iter().flat_map(|(id, n)| n.children().iter().map(move |c| (*c, *id))).collect();
+            let sizes: std::collections::HashMap<_, _> = u.nodes.iter().filter_map(|(id, n)| Some((*id, n.size_of_set()?))).collect();
+            for (id, n) in u.nodes {
                 if let Some(l) = n.label().filter(|_| n.is_selected() == Some(true) || n.toggled() == Some(egui::accesskit::Toggled::True)) {
                     self.picked.push(l.trim().to_string());
                 }
+                if let (Some(l), Some(at)) = (n.label(), n.position_in_set())
+                    && let Some(of) = std::iter::successors(Some(&id), |i| holds.get(i)).find_map(|i| sizes.get(i)) {
+                        self.in_sets.push((l.to_string(), at, *of));
+                    }
                 if let (Some(l), Some(b)) = (n.label().or(n.value()), n.bounds()) {
                     self.nodes.push((l.to_string(), Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32))));
                 }

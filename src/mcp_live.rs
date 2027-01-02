@@ -1729,7 +1729,7 @@ impl App {
         let (what, asked_at) = (p.what.clone(), p.at);
         let left = CONFIRM_TIMEOUT.saturating_sub(p.at.elapsed()).as_secs();
         let more = self.mcp.pending.len() - 1;
-        let when = format!("{} Declined in {left} s if you don't answer.{}", undo_note(&p.msg), if more > 0 { format!(" ({more} more waiting)") } else { String::new() });
+        let when = format!("{} Declined in {left} s if you don't answer.{}", crate::commands::in_text(undo_note(&p.msg)), if more > 0 { format!(" ({more} more waiting)") } else { String::new() });
         // (one message may hold several changes: each is listed, and Allow is for all of them)
         let n = p.asked.len();
         let intro = if n > 1 { format!("An AI assistant connected over MCP wants to make these {n} changes together:") } else { "An AI assistant connected over MCP wants to:".to_string() };
@@ -2015,7 +2015,7 @@ impl App {
             self.fresh_set_view();
             self.plugins_anew_kept();
             if self.path.take().is_some() {
-                self.notify("An assistant replaced the Set. Ctrl+Z brings yours back; save it with File > Save As (it is no longer tied to its file).");
+                self.notify(&crate::commands::in_text("An assistant replaced the Set. Ctrl+Z brings yours back; save it with File > Save As (it is no longer tied to its file)."));
             }
             self.changed_outside_history();
             self.changed();
@@ -2161,7 +2161,7 @@ impl App {
                 let entries: Vec<craft_ui::contract::Entry<u8>> = LEVELS.iter().enumerate().map(|(i, (n, _))| craft_ui::contract::Entry::new(i as u8, *n)).collect();
                 changed |= crate::craftdlg::segments(ui, "Assistants may", &mut self.prefs.mcp_level, &entries);
             });
-            ui.label(RichText::new(LEVELS[self.prefs.mcp_level.min(3) as usize].1).color(dim).size(10.5));
+            ui.label(RichText::new(crate::commands::in_text(LEVELS[self.prefs.mcp_level.min(3) as usize].1)).color(dim).size(10.5));
             changed |= crate::craftdlg::toggle(ui, &mut self.prefs.mcp_confirm, "Ask me before each change");
             ui.horizontal(|ui| {
                 ui.label("Most requests a minute");
@@ -2522,6 +2522,14 @@ mod tests {
                 app.mcp_take(McpRequest { msg: json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "set_clip", "arguments": {"track": 0, "clip": 0, "name": name}}}), reply: tx, at });
                 rx
             };
+            // (the keys of this computer, a Mac's on a Mac - #1904)
+            if !late && answer == "Allow" {
+                let _rx = ask(&mut app, "Keys", Instant::now());
+                let mut h = crate::testui::Harness::new(1200.0, 900.0);
+                crate::commands::as_on_a_mac(|| (0..3).for_each(|_| h.frame(vec![], &mut |ui: &mut egui::Ui| app.mcp_confirm_window(&ui.ctx().clone()))));
+                assert!(h.painted.iter().any(|t| t.contains("It can be undone with \u{2318}Z.")), "{:?}", h.painted);
+                app.mcp.pending.clear();
+            }
             // (about to run out of time, or not)
             let first = if late { Instant::now() - CONFIRM_TIMEOUT + Duration::from_secs(1) } else { Instant::now() };
             let _one = ask(&mut app, "First", first);

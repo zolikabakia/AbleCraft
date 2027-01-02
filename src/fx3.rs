@@ -947,12 +947,23 @@ mod tests {
     fn long_turned_grains_stay_on_the_beat() {
         let sr = 8_000.0;
         // two bars of 7/4: at 33 BPM 25.45 s, at 40 BPM 21 s
-        for (tempo, pitch, random, want) in [(33.0, -36.0, 0.0, 12.73), (33.0, 12.0, 0.0, 12.73), (33.0, 0.0, 50.0, 12.73), (33.0, 0.0, 0.0, 25.45), (40.0, -36.0, 0.0, 21.0), (40.0, 12.0, 0.0, 21.0)] {
+        // (and at 34.7 BPM 24.21 s, which fits beside a grain three octaves down, but not beside half a
+        // second of Spray as well - #1915)
+        for (tempo, pitch, random, spray, want) in [
+            (33.0, -36.0, 0.0, 0.0, 12.73),
+            (33.0, 12.0, 0.0, 0.0, 12.73),
+            (33.0, 0.0, 50.0, 0.0, 12.73),
+            (33.0, 0.0, 0.0, 0.0, 25.45),
+            (40.0, -36.0, 0.0, 0.0, 21.0),
+            (40.0, 12.0, 0.0, 0.0, 21.0),
+            (34.7, -36.0, 0.0, 0.0, 24.21),
+            (34.7, -36.0, 0.0, 500.0, 12.1),
+        ] {
             let t = Transport { playing: true, tempo, numerator: 7, denominator: 4, ..Default::default() };
             let mut p = GrainDelay::new();
             p.prepare(sr, 800, 2);
             let two = crate::fx::SYNC_NAMES.iter().position(|n| *n == "2 Bars").unwrap() as f32;
-            for (k, v) in [("sync", 1.0), ("sync_rate", two), ("feedback", 0.0), ("mix", 100.0), ("spray", 0.0), ("random", random), ("pitch", pitch), ("frequency", 1.0)] {
+            for (k, v) in [("sync", 1.0), ("sync_rate", two), ("feedback", 0.0), ("mix", 100.0), ("spray", spray), ("random", random), ("pitch", pitch), ("frequency", 1.0)] {
                 assert!(p.set_param(k, v), "{k}");
             }
             // (a tone from the start: the first sound is the first grain that reaches it, within its second)
@@ -964,7 +975,7 @@ mod tests {
                 first = first.or(io[0].iter().position(|v| v.abs() > 0.02).map(|i| (b * 800 + i) as f32 / sr));
             }
             let first = first.unwrap_or(f32::NAN);
-            assert!(first > want - 0.05 && first < want + 1.4, "{tempo} BPM, pitch {pitch}, random {random}: {first} s, not {want}");
+            assert!(first > want - 0.05 && first < want + 1.4 + spray * 0.001, "{tempo} BPM, pitch {pitch}, random {random}, Spray {spray}: {first} s, not {want}");
         }
     }
 

@@ -198,6 +198,8 @@ struct ListOf<'a> {
     sample_dir: Option<Cow<'a, Path>>,
     set: Option<Cow<'a, Path>>,
     favorites: Cow<'a, [String]>,
+    /// Favorites: which of them are files that are there (`KeptLists::there`).
+    there: Cow<'a, [bool]>,
     user_tags: Cow<'a, BTreeMap<String, Vec<String>>>,
     show_ext: bool,
     clips: usize,
@@ -220,6 +222,7 @@ impl ListOf<'_> {
             sample_dir: self.sample_dir.map(own),
             set: self.set.map(own),
             favorites: own(self.favorites),
+            there: own(self.there),
             user_tags: own(self.user_tags),
             show_ext: self.show_ext,
             clips: self.clips,
@@ -265,6 +268,9 @@ pub struct KeptLists {
     shown: Kept<(u64, String, bool, bool), Shown>,
     /// Rows drawn in the last frame.
     drawn: usize,
+    /// Which of the favorites are files that are there, and when that is looked at next.
+    there: Vec<bool>,
+    look_at: f64,
 }
 
 /// The rows a search for `filter` leaves (a matching preset shows on its own when its device doesn't
@@ -283,6 +289,23 @@ fn found(rows: &Arc<Vec<Row>>, filter: &str) -> Arc<Vec<Row>> {
 }
 
 impl App {
+    /// While Favorites is open, looks every few seconds whether its files are still there: one deleted
+    /// stayed in the list until a section was opened again (#1905). Less often where looking is slow (a
+    /// drive over the network).
+    fn look_at_favorites(&mut self, ctx: &egui::Context) {
+        let (kept, now) = (&mut self.browser_kept, ctx.input(|i| i.time));
+        if self.browser_cat != "Favorites" {
+            kept.look_at = 0.0;
+            return;
+        }
+        if now >= kept.look_at {
+            let t0 = std::time::Instant::now();
+            kept.there = self.prefs.favorites.iter().map(|k| k.strip_prefix("file:").is_some_and(|p| Path::new(p).is_file())).collect();
+            kept.look_at = now + (t0.elapsed().as_secs_f64() * 100.0).max(2.0);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((kept.look_at - now).max(0.1)));
+    }
+
     /// The open section's rows - or what Show Similar Files found - worked out again only when what they
     /// come from is another (#1851).
     fn listed_now(&mut self) -> Arc<Listed> {
@@ -297,6 +320,7 @@ impl App {
             sample_dir: self.sample_dir.as_deref().map(Cow::from),
             set: self.path.as_deref().map(Cow::from),
             favorites: self.prefs.favorites.as_slice().into(),
+            there: self.browser_kept.there.as_slice().into(),
             user_tags: Cow::Borrowed(&self.prefs.user_tags),
             show_ext: self.prefs.show_ext,
             clips: self.lib_clips.len(),
@@ -541,6 +565,11 @@ fn disclosure_hover(ui: &egui::Ui, p: &egui::Painter, c: egui::Pos2, open: bool,
         p.circle_filled(c, 7.5, crate::theme::g(86));
     }
     disclosure(p, c, open, if hot { crate::theme::g(240) } else { col });
+}
+
+/// The empty search field's text, with its keys: "Search (Ctrl + F)", on a Mac "Search (⌘F)" (#1904).
+fn search_text() -> String {
+    format!("Search ({})", crate::commands::keys("view.search_browser").replace('+', " + "))
 }
 
 /// The open/closed triangle in front of a folder or device, in `col` (grey; on a selected row
@@ -1353,7 +1382,8 @@ impl App {
                 // tuning or a template's track is in no other - #861)
                 for loc in fav_sources() {
                     for r in self.rows_for(loc).0 {
-                        if self.is_fav(&r) && seen.insert(fav_key(&r)) {
+                        // (a folder's list is kept: the file may be gone since - #1905)
+                        if self.is_fav(&r) && r.item.as_ref().and_then(item_file).is_none_or(Path::exists) && seen.insert(fav_key(&r)) {
                             rows.push(Row { group: None, ..r });
                         }
                     }
@@ -1545,7 +1575,7 @@ impl App {
             let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(sr).id_salt("browser_search"));
             // (across the whole slot, up to the filter button, as the box before it: sized to its
             // content it stopped half way)
-            craft_ui::text::TextField::search("Search", Bind::bound(&mut self.browser_filter)).placeholder("Search (Ctrl + F)").sizing(Sizing::FillWidth).show(&mut sui).response
+            craft_ui::text::TextField::search("Search", Bind::bound(&mut self.browser_filter)).placeholder(search_text()).sizing(Sizing::FillWidth).show(&mut sui).response
         };
         // (Ctrl+F: through CraftLibs' focus, which owns its field's keys - egui's own request
         // reached the field's frame, not its text)
@@ -1741,6 +1771,7 @@ impl App {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.browser_similar_job = None,
             }
         }
+        self.look_at_favorites(ui.ctx());
         let listed = self.listed_now();
         let rows = &listed.rows;
         let note = looking.or(listed.note);
@@ -2162,6 +2193,8 @@ impl App {
             };
             let view = ui.clip_rect().expand(ROW_H);
             let follow = ui.ctx().data_mut(|m| m.remove_temp::<bool>(Id::new("browser_follow"))).is_some();
+            // (a screen reader has the rows in view alone: it is told which of how many each is - #1906)
+            let (mut count, mut told) = (0, vec![]);
             for &(ri, nested, has_kids) in &shown.order {
                 let r = &rows[ri];
                 let mut indent = 0.0;
@@ -2217,6 +2250,7 @@ impl App {
                 }
                 let Some(item) = &r.item else { continue };
                 let rr = place();
+                count += 1;
                 // (a device with presets inside opens and closes)
                 let dev_key = if has_kids { format!("{cat}/dev/{}", r.name) } else { String::new() };
                 let dev_open = has_kids && self.browser_open.contains(&dev_key);
@@ -2234,6 +2268,7 @@ impl App {
                 // (the row is a CraftLibs press target - a list item named after its entry, picked
                 // when selected)
                 let resp = crate::craftpress::press(ui, ui.id().with(("row", ri)), rr, &r.name, crate::craftpress::Kind::ListItem, Some(sel), true);
+                told.push((resp.id, count - 1));
                 if sel {
                     ui.painter().rect_filled(rr, 0.0, SEL_FILL());
                 } else if resp.hovered() {
@@ -2358,6 +2393,12 @@ impl App {
                         self.prefs.save();
                         ui.close();
                     }
+                });
+            }
+            for (id, at) in told {
+                ui.ctx().accesskit_node_builder(id, |n| {
+                    n.set_position_in_set(at);
+                    n.set_size_of_set(count);
                 });
             }
             ui.allocate_space(vec2(w, next - first.y));
@@ -3613,6 +3654,62 @@ mod kept_list_tests {
             b.frame();
         }
         assert_eq!(b.h.find_all(&last).len(), 1, "{last} is drawn once the list is there");
+    }
+
+    /// Each row in view says to a screen reader which of how many it is, scrolled or not, and with a
+    /// folder's rows hidden (#1906).
+    #[test]
+    fn a_row_says_which_of_how_many_it_is() {
+        let dir = crate::test_dir::TestDir::new("kept-1906");
+        let mut b = samples(dir.path(), 300);
+        b.app.browser_filter = "kick".into();
+        for _ in 0..2 {
+            b.frame();
+        }
+        let n = b.rows().len();
+        let all: Vec<String> = b.app.browser_kept.shown.now.as_ref().unwrap().1.order.iter().map(|o| b.rows()[o.0].name.clone()).collect();
+        let check = |b: &Browser, what: &str| {
+            assert!(b.h.in_sets.len() > 5, "{what}: {:?}", b.h.in_sets);
+            for (name, at, of) in &b.h.in_sets {
+                assert_eq!((&all[*at], *of), (name, n), "{what}");
+            }
+        };
+        check(&b, "at the top");
+        b.app.browser_sel = all.last().cloned();
+        b.h.ctx.data_mut(|m| m.insert_temp(Id::new("browser_follow"), true));
+        for _ in 0..40 {
+            b.frame();
+        }
+        check(&b, "at the end");
+        assert!(b.h.in_sets.iter().any(|(_, at, of)| at + 1 == *of), "the last is in view");
+    }
+
+    /// A favorite whose file is deleted leaves the open list by itself within a few seconds, and one that
+    /// is back comes back (#1905).
+    #[test]
+    fn a_deleted_favorite_goes_by_itself() {
+        let dir = crate::test_dir::TestDir::new("kept-1905");
+        let mut b = samples(dir.path(), 2);
+        let file = dir.join("Kick 001.wav");
+        b.app.prefs.favorites = vec![format!("file:{}", file.display()), format!("file:{}", dir.join("Kick 000.wav").display())];
+        b.app.browser_go("Favorites");
+        b.frame();
+        let made = b.frame()[0];
+        assert!(b.has("Kick 001") && b.has("Kick 000"));
+        // (a frame is a twentieth of a second; a slow disk puts the next look off)
+        let goes = |b: &mut Browser, there: bool| {
+            let n = (1..20_000).find(|_| {
+                b.frame();
+                b.has("Kick 001") == there
+            });
+            assert!(n.is_some_and(|n| n > 5), "not looked at in every frame: {n:?}");
+        };
+        std::fs::remove_file(&file).unwrap();
+        goes(&mut b, false);
+        assert!(b.has("Kick 000"));
+        std::fs::write(&file, b"x").unwrap();
+        goes(&mut b, true);
+        assert_eq!(b.frame()[0], made + 2, "made again for each, and no more");
     }
 
     /// Each thing a list is made from, changed, shows in the next frame.

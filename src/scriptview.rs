@@ -43,6 +43,9 @@ fn slice_len() -> Duration {
     SLICE
 }
 
+/// Why a script can't undo.
+const ONE_STEP: &str = "a script's edits are one undo step: undo the whole run with Ctrl+Z after it";
+
 /// The actions a script calls as `app.<name>{...}`: AbleCraft's MCP tools, without the ones that
 /// open, save or export files, replace the Set or undo (a run is one undo step of its own).
 pub const SCRIPT_TOOLS: &[&str] = &[
@@ -450,7 +453,7 @@ impl App {
     fn script_call(&mut self, run: &mut ScriptRun, name: &str, args: &Value) -> Result<Value, String> {
         if !SCRIPT_TOOLS.contains(&name) {
             return Err(match name {
-                "undo" => "a script's edits are one undo step: undo the whole run with Ctrl+Z after it".to_string(),
+                "undo" => crate::commands::in_text(ONE_STEP),
                 "new_set" | "load_demo" | "open_set" | "save_set" | "export_audio" | "save_project" => format!("app.{name}: scripts edit the open Set; they don't open, save or export files, or replace the Set"),
                 _ => format!("there is no app.{name} (the actions are app.{})", SCRIPT_TOOLS.join(", app.")),
             });
@@ -486,7 +489,7 @@ impl App {
                     None if label.is_empty() => Err(format!("there is no action {id:?} (app.list_commands() lists them)")),
                     None => Err(format!("{id} needs the person (a dialog, a file picker or typing), quits, or changes their setup: scripts can't run it")),
                     Some(3) => Err(format!("{id} writes files: scripts can't run it")),
-                    Some(_) if matches!(id.as_str(), "edit.undo" | "edit.redo") => Err("a script's edits are one undo step: undo the whole run with Ctrl+Z after it".into()),
+                    Some(_) if matches!(id.as_str(), "edit.undo" | "edit.redo") => Err(crate::commands::in_text(ONE_STEP)),
                     // an edit: on the script's copy, with its selection
                     Some(2) => {
                         let (r, edited) = self.with_script_ctx(run, |app| {
@@ -894,6 +897,14 @@ pub(crate) mod tests {
 
     pub(crate) fn output(app: &App) -> String {
         app.script.output.iter().map(|l| format!("{:?}: {}\n", l.kind, l.text)).collect()
+    }
+
+    /// A script that asks for Undo is told which keys undo it, a Mac's on a Mac (#1904).
+    #[test]
+    fn a_script_is_told_the_computers_own_undo_keys() {
+        let mut app = app_with_set();
+        crate::commands::as_on_a_mac(|| run(&mut app, "app.run_command{id = \"edit.undo\"}", false));
+        assert!(output(&app).contains("the whole run with \u{2318}Z after it"), "{}", output(&app));
     }
 
     /// A script's edits - tool calls and a menu command - are one undo step: one Undo puts the

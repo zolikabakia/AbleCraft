@@ -2973,7 +2973,8 @@ impl App {
         if n > 0 {
             self.changed();
         }
-        self.notify(&format!("Moved {n} notes onto {} (scale: {})", self.song_key_label(), self.song.scale_name()));
+        let went = crate::clippanel::gone_text(gone.len()).map_or_else(String::new, |t| format!("; {t}"));
+        self.notify(&format!("Moved {n} notes onto {} (scale: {}){went}", self.song_key_label(), self.song.scale_name()));
     }
 
     /// A new scene holding the clips that are playing now.

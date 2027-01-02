@@ -57,10 +57,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Give an offline instance its callback on the thread that renders it, or say it in the docs.
 
-### - [ ] 1914. Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise (Low)
+### - [x] 1914. Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+- **Fixed:** 2027-01-02 11:38 UTC. A tone whose loudness swings slowly (the curve of the third degree that fits it best is taken out) is no longer taken for one struck in every period of a lower note, so detuned notes that beat and a deep tremolo keep their pitch; and a stretch where no pitch fits at all, as in a bell's noise, no longer votes against it. Measured over some 2,000 made sounds at four rates: 14 cents 19 wrong of 112 before, none now; 20 cents 41 before, 2 now; bells fading into noise 152 of 416 before, none now; lower notes with a resonance or a loud vowel as before. Beats of 50 a second and more (30 cents above 2.5 kHz) can't be told from a low note and stay. No golden sound changed
+- **To verify:** `cycleblend::tests::high_sounds_that_beat_or_fade_into_noise_keep_their_pitch`, with `a_resonance_is_not_the_pitch` and `bright_high_notes_and_loud_vowels_keep_their_pitch`
 
 `src/cycleblend.rs:324`: All were wrong before this cycle too; dc3e59839 had most of them right. Example: Load a detuned saw lead sampled at 3,729 Hz: the pitch found is 931 Hz, so notes sound two octaves high.
 

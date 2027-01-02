@@ -96,9 +96,10 @@ fn stop_square_ui(
     p: &egui::Painter,
     r: Rect,
     uid: u64,
+    scene: usize,
     blink: bool,
 ) {
-    let says = format!("Track Stop: {}", app.song.tracks.iter().find(|t| t.uid == uid).map_or("", |t| &t.name));
+    let says = format!("Track Stop: {}, scene {}", app.song.tracks.iter().find(|t| t.uid == uid).map_or("", |t| &t.name), scene + 1);
     let resp = crate::craftpress::press_sense(ui, Id::new(("tstop", uid, r.min.y.round() as i32)), r, &says, Sense::CLICK);
     let sq = Rect::from_center_size(r.center(), vec2(9.0, 9.0));
     // the empty slots' squares stay plain while the track plays, like the original's (they
@@ -328,7 +329,7 @@ impl App {
                             }
                             self.hint(&resp, "Clip Record", "Records a new clip into this slot from what you play (the track is armed).");
                         } else if !self.song.tracks[ti].no_stop.get(s).copied().unwrap_or(false) {
-                            stop_square_ui(self, ui, &sp, sq, uid, stop_blink);
+                            stop_square_ui(self, ui, &sp, sq, uid, s, stop_blink);
                         }
                     }
                     Rect::from_min_size(pos2(x + 15.0, y + 1.0), vec2(cw - 16.0, SLOT_H - 2.0))
@@ -750,7 +751,7 @@ impl App {
         let kr = Rect::from_center_size(pos2(mr.center().x, mr.top() + 24.0), vec2(28.0, 28.0));
         if kr.intersects(clip) {
             let mut norm = (pan * 0.5 + 0.5).clamp(0.0, 1.0);
-            let kresp = knob_at(ui, Id::new(("chainpan", uid, k)), "Chain Pan", kr, &mut norm, 0.5, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), true);
+            let kresp = knob_at(ui, Id::new(("chainpan", uid, k)), &format!("Chain Pan: {name}"), kr, &mut norm, 0.5, crate::theme::knob_or(Color32::from_rgb(70, 120, 220)), true);
             if kresp.changed() {
                 pan = (norm * 2.0 - 1.0).clamp(-1.0, 1.0);
                 changed = true;
@@ -761,7 +762,7 @@ impl App {
         let fr = Rect::from_min_max(pos2(mr.right() - 22.0, mr.top() + 46.0), pos2(mr.right() - 8.0, mr.bottom() - 10.0));
         if fr.intersects(clip) && fr.height() > 20.0 {
             let before = vol;
-            let fresp = fader(ui, Id::new(("chainvol", uid, k)), fr, &mut vol, [0.0; 2], None);
+            let fresp = fader(ui, Id::new(("chainvol", uid, k)), &format!("Chain Volume: {name}"), fr, &mut vol, [0.0; 2], None);
             if (vol - before).abs() > 1e-6 {
                 changed = true;
             }
@@ -769,12 +770,12 @@ impl App {
         }
         // on/off and Solo
         let ab = Rect::from_min_size(pos2(mr.left() + 6.0, mr.bottom() - 62.0), vec2((g.w - 34.0).clamp(18.0, 40.0), 18.0));
-        if ab.intersects(clip) && toggle_box(ui, Id::new(("chainon", uid, k)), ab, on, &format!("{}", k + 1), ACCENT()).on_hover_text("Chain Activator: switch the chain on or off").clicked() {
+        if ab.intersects(clip) && toggle_named(ui, Id::new(("chainon", uid, k)), ab, on, &format!("{}", k + 1), &format!("Chain Activator: {name}"), ACCENT()).on_hover_text("Chain Activator: switch the chain on or off").clicked() {
             on = !on;
             changed = true;
         }
         let sb = Rect::from_min_size(pos2(ab.left(), ab.bottom() + 6.0), vec2(ab.width(), 16.0));
-        if sb.intersects(clip) && toggle_box(ui, Id::new(("chainsolo", uid, k)), sb, solo, "S", SOLO()).on_hover_text("Solo this chain").clicked() {
+        if sb.intersects(clip) && toggle_named(ui, Id::new(("chainsolo", uid, k)), sb, solo, "S", &format!("Chain Solo: {name}"), SOLO()).on_hover_text("Solo this chain").clicked() {
             solo = !solo;
             changed = true;
         }
@@ -1502,7 +1503,7 @@ impl App {
                 let letter = crate::model::return_letter(ri);
                 if kr.intersects(clip) {
                     let mut v = nt.sends.get(ri).copied().unwrap_or(0.0);
-                    let resp = knob_at(ui, Id::new(("send", t.uid, ri)), &format!("Send {letter}"), kr.intersect(clip), &mut v, 0.0, MIX_ARC(), false);
+                    let resp = knob_at(ui, Id::new(("send", t.uid, ri)), &format!("Send {letter}: {}", t.name), kr.intersect(clip), &mut v, 0.0, MIX_ARC(), false);
                     self.map_spot(kr.intersect(clip), MapTarget::Send(t.uid, ri as u8));
                     if resp.hovered() || resp.dragged() {
                         focus_brackets(p, kr.expand(2.0));
@@ -1577,7 +1578,7 @@ impl App {
         if fr.height() > 20.0 && fr.intersects(clip) {
             // (the meter shows the peak and, solid under it, the RMS level - as the original's)
             let rms = if t.kind == TrackKind::Master { None } else { self.meters_rms.get(&t.uid).copied() };
-            let resp = crate::widgets::fader(ui, Id::new(("vol", t.uid)), fr.intersect(clip), &mut nt.volume_db, meter, rms);
+            let resp = crate::widgets::fader(ui, Id::new(("vol", t.uid)), &format!("Volume: {}", t.name), fr.intersect(clip), &mut nt.volume_db, meter, rms);
             self.map_spot(fr.intersect(clip), MapTarget::Volume(t.uid));
             if resp.changed() {
                 changed = true;
@@ -1666,7 +1667,7 @@ impl App {
             }
         } else if kr.intersects(clip) {
             let mut v = (nt.pan + 1.0) * 0.5;
-            let resp = knob_at(ui, Id::new(("pan", t.uid)), "Track Pan", kr.intersect(clip), &mut v, 0.5, MIX_ARC(), true);
+            let resp = knob_at(ui, Id::new(("pan", t.uid)), &format!("Track Pan: {}", t.name), kr.intersect(clip), &mut v, 0.5, MIX_ARC(), true);
             self.map_spot(kr.intersect(clip), MapTarget::Pan(t.uid));
             // a small triangle over the knob marks the centre, like the original
             let tc = pos2(kr.center().x, kr.top() - 2.0);
@@ -2092,7 +2093,7 @@ impl App {
                 for (lab, code, bw) in labels {
                     let br = Rect::from_min_size(pos2(bx, my), vec2(bw, 15.0));
                     let on = t.monitor == code;
-                    let resp = crate::craftpress::press(ui, Id::new(("mon", t.uid, code)), br.intersect(clip), &format!("Monitor {lab}"), crate::craftpress::Kind::Button, Some(on), false);
+                    let resp = crate::craftpress::press(ui, Id::new(("mon", t.uid, code)), br.intersect(clip), &format!("Monitor {lab}: {}", t.name), crate::craftpress::Kind::Button, Some(on), false);
                     let fill = if on { ACCENT() } else { IO_FIELD() };
                     pc.rect_filled(br, crate::theme::rr(1.0), fill);
                     pc.text(br.center(), Align2::CENTER_CENTER, lab, f.clone(), if on { crate::theme::btn_text(ACCENT()) } else { IO_LABEL() });
@@ -2238,7 +2239,10 @@ impl App {
         if !r.intersects(clip) {
             return None;
         }
-        let resp = crate::craftpress::press_sense(ui, Id::new(id), r.intersect(clip), current, Sense::CLICK);
+        // (what it shows, then what it is and whose: "All Ins" was each track's - #1907)
+        let whose = self.song.all_tracks().find(|t| t.uid == id.1).map_or_else(String::new, |t| format!(": {}", t.name));
+        let says = format!("{current} ({}{whose})", io_hint(id.0).0);
+        let resp = crate::craftpress::press_sense(ui, Id::new(id), r.intersect(clip), &says, Sense::CLICK);
         if resp.hovered() {
             pc.rect_stroke(r, crate::theme::rr(1.0), Stroke::new(1.0, crate::theme::g(110)), StrokeKind::Inside);
         }
@@ -2386,7 +2390,7 @@ impl App {
                 self.map_spot(sr.intersect(clip), MapTarget::Solo(t.uid));
             }
             if sr.intersects(clip)
-                && strip_btn(ui, p, Id::new(("solo", t.uid)), "Solo", sr, nt.solo, if cue_mode { SEL() } else { SOLO() }, |p, c, col| {
+                && strip_btn(ui, p, Id::new(("solo", t.uid)), &format!("Solo: {}", t.name), sr, nt.solo, if cue_mode { SEL() } else { SOLO() }, |p, c, col| {
                     if cue_mode {
                         // a headphone: a head band and two ear cups
                         p.add(egui::Shape::line(
@@ -2429,7 +2433,7 @@ impl App {
                 // a group track records nothing itself, so it has no Arm button
                 if rr.intersects(clip)
                     && can_arm
-                    && strip_btn(ui, p, Id::new(("arm", t.uid)), "Arm", rr, nt.arm, RED, |p, c, col| {
+                    && strip_btn(ui, p, Id::new(("arm", t.uid)), &format!("Arm: {}", t.name), rr, nt.arm, RED, |p, c, col| {
                         if is_midi {
                             // a MIDI track's arm: a round glyph with a notch cut out of it
                             p.circle_filled(c, 4.6, col);
@@ -2472,7 +2476,7 @@ impl App {
                         }
                         let on = nt.xfade == k;
                         let on_col = if k == 1 { SEL() } else { MAIN_ORANGE() };
-                        let resp = strip_btn(ui, p, Id::new(("xfade", t.uid, k)), if k == 1 { "Crossfade A" } else { "Crossfade B" }, xr, on, on_col, |p, c, col| {
+                        let resp = strip_btn(ui, p, Id::new(("xfade", t.uid, k)), &format!("Crossfade {l}: {}", t.name), xr, on, on_col, |p, c, col| {
                             p.text(c, Align2::CENTER_CENTER, l, tiny(), col);
                         });
                         if resp.clicked() {
@@ -3301,15 +3305,16 @@ mod craft_target_tests {
         app.song.fix();
         app.finish_edit();
         app.view = crate::app::View::Session;
-        let track_uid = app.song.tracks[i].uid;
+        let (track_uid, app_track) = (app.song.tracks[i].uid, app.song.tracks[i].name.clone());
         let mut h = crate::testui::Harness::new(1600.0, 900.0);
         let mut view = |ui: &mut egui::Ui| app.session_view(ui);
         h.frame(vec![], &mut view);
         h.frame(vec![], &mut view);
-        assert!(h.find("Arm").is_some(), "Arm is named: {:?}", h.labels());
-        // (the strip's own Solo button, by its id: a node named "Solo" sits exactly on it)
+        let whose = app_track.as_str();
+        assert!(h.find(&format!("Arm: {whose}")).is_some(), "Arm is named: {:?}", h.labels());
+        // (the strip's own Solo button, by its id: a node with its name sits exactly on it)
         let solo = h.rect_of(egui::Id::new(("solo", track_uid))).expect("the strip's Solo button");
-        assert!(h.find_all("Solo").iter().any(|r| (r.center() - solo.center()).length() < 1.0), "the strip's Solo button is named Solo");
+        assert!(h.find_all(&format!("Solo: {whose}")).iter().any(|r| (r.center() - solo.center()).length() < 1.0), "the strip's Solo button is named Solo");
         h.click(solo.center(), false, &mut view);
         drop(view);
         assert!(app.song.tracks[i].solo, "the click soloed the track");
