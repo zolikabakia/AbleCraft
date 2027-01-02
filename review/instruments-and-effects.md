@@ -1,7 +1,7 @@
 # Code review findings: Instruments and effects
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(133).md`](../ISSUES(133).md).
+progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
 
 The engine calls a device's `set_param` on the audio thread for automation and modulators, so
 anything `set_param` does counts as audio-thread work.
@@ -71,3 +71,39 @@ anything `set_param` does counts as audio-thread work.
 `src/fx.rs:874`: Example: A Set in 7/4 at 34.5 BPM with Tempo Echo on 2 Bars (24.35 s) played its repeat on time before and now plays it after 12.2 s. Found by reading, not run.
 
 **Fix:** Make the limit the line's own length less the wobble or spray.
+
+### - [ ] 1893. In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
+
+`src/engine/restart.rs:318`: `restart_offline` calls `a.service()`, but `GuiLink::service_callback` returns at once unless the thread is the main one, and `export_stems_to` renders every file (Main too) on `par::map` worker threads. Example: A CLAP look-ahead limiter asks for a callback from `process` and calls `request_restart` in `on_main_thread`. Its look-ahead is automated from 0 to 10 ms at bar 5. Exported as a single mix on the main thread it is restarted and stays in place. Exported with stems, the callback flag is never served, `restart_wanted` stays false, Delay Compensation keeps the old latency, and both Main.wav and that track's stem are 10 ms late for that part from bar 5 on.
+
+**Fix:** For an offline engine, give the instance its callback on the thread that owns it (as `Instance::service_callback` in `prepare` already does), or hand the callback to the main thread.
+
+### - [ ] 1894. After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
+
+`vendor/soundcraft-clap-host/src/plugin.rs:510`: `midi` remembers each controller for `activated()` to send again, but it skips Reset All Controllers (CC 121) as a channel mode message without clearing what it remembered. Example: The pedal goes down (B0 40 7F), then the keyboard or its panic button sends CC 121 (B0 79 00), which reaches the plug-in through `live_midi`. The plug-in releases the pedal, but `controllers` still holds [B0, 64, 127]. A latency change then restarts the plug-in, `activated()` queues pedal-down again, and every later note sustains until the pedal is pressed and released.
+
+**Fix:** On CC 121, drop that channel's entries from `controllers`.
+
+### - [ ] 1895. A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
+
+`src/engine/restart.rs:162`: `pass_on` calls `p.note_on` on the interface's thread, outside `soundcraft_dsp::with_tuning`, and `ClapPlugin::push_on` reads `tune_cents` at that moment to queue the note's tuning. Example: A track uses its own quarter-tone tuning with a CLAP synth. The synth asks for a restart during playback, and a clip note starts while `Resting` holds its place. `pass_on` strikes the note with no local table, so `tune_cents` gives the global value and the tuning event is missing or wrong. The note sounds up to 50 cents off for its whole length, while its neighbours are in tune.
+
+**Fix:** Run `pass_on`'s notes inside `with_tuning` with the track's `tuning` table.
+
+### - [ ] 1896. Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0 (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
+
+`src/fx3.rs:360`: `GD_LONGEST` went from 24.1 to 25.495 s and leaves room only for Spray, but a grain also needs `drift` (pitched down) or `extra` (pitched up), up to about 2 s at 1 Hz; `.min(most)` then cuts the time short. Before this change such a time was halved and stayed on the beat. Example: Sync on, 2 Bars of 7/4 at 33 BPM (25.45 s), Frequency 1 Hz, Pitch -36. The grain is 2 s long, so drift is 1.75 s and `most` is about 24.25 s. The repeat starts 24.25 s back in place of 25.45 s, 1.2 s early. The old limit of 24.1 s halved it to 12.73 s, which is on the beat.
+
+**Fix:** Subtract the current drift or extra and Spray from the line's length when calling `fits`.

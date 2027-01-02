@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(133).md`](../ISSUES(133).md).
+progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -369,3 +369,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/browser.rs:678`: Example: E\Snare.wav and F\Snare.aif in two added folders, extensions off: Samples and Drums list two rows named Snare.
 
 **Fix:** Compare the names as they will be shown.
+
+### - [ ] 1897. Double-clicking an empty place in the note editor can now do nothing, with no word why (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
+
+`src/detail.rs:2179`: The new `note_in_step` check refuses the note if any note of that pitch overlaps the step at all, including the last few ticks of the note before it, or one that is switched off. Example: A recorded C3 runs from beat 0 to 1.02 and the grid is 1/4. The person double-clicks at beat 1.5 on the C3 row, which is visibly empty. The step is 1.0 to 2.0, the old note's tail ends at 1.02, so `note_in_step` is true: no note appears and nothing is said. Before this change the note was added at beat 1.
+
+**Fix:** Refuse only when a sounding note starts in the step or covers the clicked place, or say in the status line why no note was added.

@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(133).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(138).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -20,8 +20,8 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 | Fixed and verified (in `FIXED.md`) | 1759 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
 | Fixed, not yet verified (here) | 69 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 5 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 59 | Nothing to verify yet |
-| Numbered findings | 1892 | 1759 fully verified (92 %) |
+| Open, not fixed (here) | 64 | Nothing to verify yet |
+| Numbered findings | 1897 | 1759 fully verified (92 %) |
 
 Separately:
 
@@ -266,8 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 30 Medium and 97 Low findings
-and 0 Info: 59 open, 5 fixed in part and 69 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings
+and 0 Info: 64 open, 5 fixed in part and 69 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -326,8 +326,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1890 | Interface | Low | Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame | Open | 2027-01-02 08:24 |  |  |
 | 1891 | Interface | Low | After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing | Open | 2027-01-02 08:24 |  |  |
 | 1892 | Interface | Low | With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards | Open | 2027-01-02 08:24 |  |  |
+| 1897 | Interface | Low | Double-clicking an empty place in the note editor can now do nothing, with no word why | Open | 2027-01-02 07:36 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
 | 1787 | Instruments and effects | Medium | Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled | Fixed in part | 2027-01-01 06:31 | 2027-01-01 10:26 |  |
+| 1893 | Instruments and effects | Medium | In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time | Open | 2027-01-02 07:36 |  |  |
+| 1894 | Instruments and effects | Medium | After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent | Open | 2027-01-02 07:36 |  |  |
+| 1895 | Instruments and effects | Medium | A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own | Open | 2027-01-02 07:36 |  |  |
+| 1896 | Instruments and effects | Medium | Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0 | Open | 2027-01-02 07:36 |  |  |
 | 1800 | Instruments and effects | Low | Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings | Open | 2027-01-01 06:31 |  |  |
 | 1801 | Instruments and effects | Low | Resetting the Saturating Limiter leaves a little of the old sound in its Color filters | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-01 11:58 |  |
 | 1885 | Instruments and effects | Low | Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
@@ -418,9 +423,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 - [Audio engine](review/audio-engine.md) (10)
 - [Security and network](review/security-and-network.md) (2)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (31)
+- [Interface](review/interface.md) (32)
 - [Files](review/files.md) (7)
-- [Instruments and effects](review/instruments-and-effects.md) (5)
+- [Instruments and effects](review/instruments-and-effects.md) (9)
 - [Song model and editing](review/song-model-and-editing.md) (1)
 - [Tests and startup](review/tests-and-startup.md) (26)
 - [Build and release](review/build-and-release.md) (26)

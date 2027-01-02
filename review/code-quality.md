@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(133).md`](../ISSUES(133).md).
+progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
 
 ### - [ ] 1802. A few comments and lines no longer match the code and can mislead the next person (Low)
 

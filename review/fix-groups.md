@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(133).md`](../ISSUES(133).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(138).md`](../ISSUES(138).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-02 08:24 UTC: every finding of `ISSUES(133).md` in its group.
+As of 2027-01-02 07:36 UTC: every finding of `ISSUES(138).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -118,12 +118,15 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (2 Medium)
+## 76. Plug-in hosting (5 Medium)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1736 (Medium - fixed, not yet verified): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
+- #1893 (Medium): In an export of "Main mix and each track", a CLAP plug-in that reports a new latency through `request_callback` is never started again, so its part drifts out of time
+- #1894 (Medium): After a restart, a CLAP instrument can get a sustain pedal, mod wheel or pitch bend back that the player had already reset, so notes hang or sound bent
+- #1895 (Medium): A note begun while a hosted CLAP instrument is being restarted plays in the wrong tuning on a track with a tuning of its own
 
 ## 89. Release publishing (3 Low)
 
@@ -279,19 +282,21 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1787 (Medium - fixed, not yet verified): Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled
 - #1800 (Low): Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings
 
-## 98. Musical time in devices and the window kept free (1 Low)
+## 98. Musical time in devices and the window kept free (1 Medium, 1 Low)
 
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
 - #1885 (Low - fixed, not yet verified): Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved
+- #1896 (Medium): Granular Delay can play a long synced repeat more than a second early and off the beat when Frequency is low and Pitch isn't 0
 
-## 85. Note, envelope and marker editing (3 Low)
+## 85. Note, envelope and marker editing (4 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1818 (Low - fixed, not yet verified): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
 - #1843 (Low - fixed, not yet verified): Invert can leave two notes stacked on the same pitch and start
 - #1844 (Low - fixed, not yet verified): Dragging Length down on a very short loop makes the loop longer
+- #1897 (Low): Double-clicking an empty place in the note editor can now do nothing, with no word why
 
 ## 84. Selection, clipboard and paste (1 Medium)
 
