@@ -1,7 +1,7 @@
 # Code review findings: Files
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 ### - [x] 1356. On Windows, opening a Set from Explorer while the program runs may leave its window behind the others (Low)
 
@@ -37,9 +37,10 @@ progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(7
 
 **Left as it is (2026-12-31):** nothing here can settle it. A Set or preset saved by Live 9 or 10 whose sample lies outside its own folder would: its `RelativePathElement` lines show whether an empty `Dir` means one folder up. Asked for in docs/TRY-OUTS.md.
 
-### - [x] 1898. Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's (High)
+### - [ ] 1898. Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's (High)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-02 (separate reviewer), broken:** The main part is right and proven: `app::patch_tests::a_set_opened_again_has_the_patch_in_its_file` fails without the plug-ins let go, without the new numbers, without the leaving patches kept and without the windows closed. Try-outs were right for plug-ins on a return and on Main, an assistant's new_set, load_demo and several opens in one message, a Set still open (edit, Undo, Redo, save: no new instance), and missing plug-ins (their patch survives open, save and open, and Undo). But it brings in a loss of the person's sound: src/app.rs `plugins_anew_kept` gives the assistant's Set the lowest patch number the history doesn't use, and Reset to Defaults counts up by one, onto a number the person's own Set has. Shown by real steps: Reset to Defaults and save (the file's patch has number 1), open the file, pick another sound, an assistant's open_set of that file (number 0), Reset to Defaults there (number 1), Undo twice: the person's Set plays the default patch, and a save writes that. Fix: take one more than the highest number used in the history (tried: these steps and all patch tests then pass), and add the steps to the test.
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
 - **Fixed:** 2027-01-02 11:04 UTC. A Set that comes in gets plug-ins of its own: those that run with a device id it has too are let go first, with their windows, and made anew from the patches in the file (`App::plugins_anew`, in `replace_song`: File > New, Open, Open Recent, Recover, the demos and templates, a Set handed over from outside). An assistant's new_set, load_demo and open_set leave the Set before in the history: its plug-ins' patches as they were go into its steps, and the new Set's count as other patches (`patch_no`), so Undo and Redo give each Set its own, several opens in a row and frozen tracks too (`plugins_anew_kept`). Looked at every place that puts a Set in place: a script can't (it is refused), a paste or an import gives new ids, and a render makes its own plug-ins. There is no Revert command
 - **To verify:** `app::patch_tests::a_set_opened_again_has_the_patch_in_its_file` (Open, a copy under another name, another Set with the same ids, each in a rack and not, saved again after; one saved without a patch; an assistant's open_set twice, Undo and Redo, from a frozen track too), which fails with any part of it taken out; with a real plug-in: docs/TRY-OUTS.md

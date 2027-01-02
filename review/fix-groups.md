@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(77).md`](../ISSUES(77).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(60).md`](../ISSUES(60).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-02 12:03 UTC: every finding of `ISSUES(77).md` in its group.
+As of 2027-01-02 14:04 UTC: every finding of `ISSUES(60).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -114,14 +114,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1334 (Medium - fixed, not yet verified): On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's
 - #1335 (Medium - fixed, not yet verified): On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format
 
-## 76. Plug-in hosting (3 Medium, 1 Low)
+## 76. Plug-in hosting (1 Medium)
 
 **Shared fix:** Same plug-in under either id; plug-in window keys respect modifiers.
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
-- #1736 (Medium - fixed, not yet verified): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
-- #1900 (Medium - fixed, not yet verified): A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so
-- #1901 (Low): By reading: in an export an assistant starts (src/mcp_live.rs, on a thread of its own) a CLAP plug-in that asks for its restart from `on_main_thread` never gets that call, as `service_callback` does nothing off the main thread, so a latency automated along the way isn't counted for it
 
 ## 89. Release publishing (3 Low)
 
@@ -131,18 +128,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 - #1917 (Low - fixed, not yet verified): Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it
 
-## 88. Checks that measure or pass on nothing (8 Low)
+## 88. Checks that measure or pass on nothing (3 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
 - #1828 (Low - fixed, not yet verified): The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours
-- #1902 (Low - fixed, not yet verified): No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns
-- #1903 (Low - fixed, not yet verified): Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested
-- #1909 (Low - fixed, not yet verified): the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops
-- #1910 (Low - fixed, not yet verified): No test reaches where the start notes the folder that couldn't be opened (autosaves_lost): with that line giving None every test passes
-- #1911 (Low - fixed, not yet verified): On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854)
-- #1912 (Low - fixed, not yet verified): controls_are_called_what_they_show never draws five of the controls renamed with #1746, so their old names pass: Back to Arrangement (not in its list either), Show/Hide Take Lanes, Clip Record, Chain Mixer Fold Button and Group Slot Launch Button
-- #1915 (Low - fixed, not yet verified): No test notices when the Granular Delay's room for Spray beside a turned grain is taken out: `long_turned_grains_stay_on_the_beat` has Spray at 0 throughout
+- #1920 (Low): By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again
+- #1921 (Low): When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread)
 
 ## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
 
@@ -156,21 +148,6 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A running take or held note is finished before anything stops, closes or replaces the Set.
 
 - #1738 (Medium): An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506)
-
-## 99. Commands act on what is shown and picked (1 Low)
-
-**Shared fix:** One check for what a command works on; no Undo step when nothing changes.
-
-- #1731 (Low - fixed, not yet verified): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
-
-## 100. Panels: readable, scrolling and only edits count (4 Low)
-
-**Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
-
-- #1904 (Low - fixed, not yet verified): On a Mac some texts outside the control bar still name Ctrl keys: the browser's search field, always in view (Search (Ctrl + F)), the assistant's notices and questions (Ctrl+Z, src/mcp_live.rs 51, 973-991, 2017), a script's Undo and Redo messages (src/scriptview.rs 453, 489) and the Other keys rows of Keyboard Shortcuts (src/dialogs.rs 1147-1149)
-- #1905 (Low - fixed, not yet verified): Favorites keeps listing a file that has been deleted until a section is opened again: whether it is still there was asked every frame, and is now asked only when the list is made (came in with #1851; seen in a run)
-- #1906 (Low - fixed, not yet verified): Rows out of view are no longer in the accessibility tree, as only those in view are drawn (came in with #1851), and the arrow keys work only with the pointer over the browser
-- #1907 (Low - fixed, not yet verified): Other controls that each track has one of still share one name: in a Set of three tracks and two returns the two views gave 10 x Solo, 10 x Volume, 10 x Track Pan, 4 x Send A, 4 x Send B and 4 x Arm (the rest of what #1746 is about)
 
 ## 95. Tests that fail by chance or only on GitHub (2 Low)
 
@@ -191,33 +168,14 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1898 (High - fixed, not yet verified): Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's
 
-## 81. Filters, gain and tuning in devices (2 Low)
+## 81. Filters, gain and tuning in devices (1 Low)
 
 **Shared fix:** Account for loop delay and gain.
 
 - #1800 (Low): Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings
-- #1914 (Low - fixed, not yet verified): Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise
 
-## 85. Note, envelope and marker editing (1 Low)
+## 73. Tool arguments (1 Low)
 
-**Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
+**Shared fix:** One argument check on every path, nested values too.
 
-- #1908 (Low - fixed, not yet verified): Invert and Fit to Scale drop notes that land on another without a word: the Fixed line of #1843 says the status line tells how many went, but nothing sets it (status empty after an Invert that dropped one), and the Fit to Scale command says only how many moved
-
-## 92. Clips and views drawn (1 Medium)
-
-**Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
-
-- #1913 (Medium - fixed, not yet verified): A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track)
-
-## 93. Panels: everything can be reached (1 Low)
-
-**Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
-
-- #1892 (Low - fixed, not yet verified): With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards
-
-## 67. Delay Compensation for keys and cue (1 Medium)
-
-**Shared fix:** Work the lags out for every path, kit returns too.
-
-- #1899 (Medium - fixed, not yet verified): An export is moved out of place when a latency changes along the way without a restart: `take_rendered` corrects for it only when `restart_offline` started a plug-in again (`moved_from`)
+- #1922 (Low): The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees)

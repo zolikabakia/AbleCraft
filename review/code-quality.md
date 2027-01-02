@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 ### - [x] 1918. It still says 113 built-in devices, while the recording holds 115 (230 runs, two each) (Low)
 

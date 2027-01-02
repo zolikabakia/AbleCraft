@@ -5,7 +5,7 @@ The vendored libraries (`vendor/`, CraftLibs and the crates) are not reviewed.
 
 Every finding is in one of two lists:
 
-- **This file (`ISSUES(77).md`) and `review/`:** every finding not yet shown to be solved: open,
+- **This file (`ISSUES(60).md`) and `review/`:** every finding not yet shown to be solved: open,
   fixed in part, or fixed and not yet verified. This file has the rules and the Work list, one
   row per finding; each finding's full write-up is in its category's file under `review/`.
 - **[`FIXED.md`](FIXED.md):** every finding that is fixed and verified, with how it was verified.
@@ -17,11 +17,11 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 
 |  | Count | Verified? |
 |---|---|---|
-| Fixed and verified (in `FIXED.md`) | 1842 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 8 | Nothing to verify yet |
-| Numbered findings | 1919 | 1842 fully verified (95 %) |
+| Fixed and verified (in `FIXED.md`) | 1862 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
+| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 10 | Nothing to verify yet |
+| Numbered findings | 1922 | 1862 fully verified (96 %) |
 
 Separately:
 
@@ -266,7 +266,8 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 26 Medium and 44 Low findings and 0 Info: 8 open, 1 fixed in part and 68 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 22 Medium and 31 Low findings
+and 0 Info: 10 open, 2 fixed in part and 48 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -283,10 +284,9 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
-| 1736 | Audio engine | Medium | A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened | Fixed, not yet verified | 2027-01-01 02:21 | 2027-01-02 11:04 |  |
 | 1738 | Audio engine | Medium | An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506) | Open | 2027-01-01 06:11 |  |  |
-| 1899 | Audio engine | Medium | An export is moved out of place when a latency changes along the way without a restart: `take_rendered` corrects for it only when `restart_offline` started a plug-in again (`moved_from`) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:04 |  |
 | 6 | Security and network | Low | Access tokens come from a hasher, not the system's random source | Fixed, not yet verified | 2026-12-03 02:32 | 2026-12-05 22:43 |  |
+| 1922 | Security and network | Low | The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees) | Open | 2027-01-02 14:04 |  |  |
 | 416 | MIDI | Medium | On Windows, Rescan MIDI Inputs drops every keyboard that was already connected | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-05 22:28 |  |
 | 369 | MIDI | Low | A MIDI port plugged in while the inputs open can be opened twice or skipped | Fixed, not yet verified | 2026-12-05 12:33 | 2026-12-05 22:28 |  |
 | 444 | MIDI | Low | If opening the MIDI outputs takes more than 3 s, AbleCraft starts with none | Fixed, not yet verified | 2026-12-05 14:21 | 2026-12-05 22:28 |  |
@@ -294,34 +294,18 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1913 | Interface | Medium | A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
 | 1045 | Interface | Low | Feature: a Script window where the person and the AI write and run the same scripts | Fixed, not yet verified | 2026-12-28 20:38 | 2026-12-29 20:00 |  |
-| 1731 | Interface | Low | Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) | Fixed, not yet verified | 2026-12-31 22:59 | 2027-01-02 11:04 |  |
-| 1892 | Interface | Low | With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 11:04 |  |
-| 1904 | Interface | Low | On a Mac some texts outside the control bar still name Ctrl keys: the browser's search field, always in view (Search (Ctrl + F)), the assistant's notices and questions (Ctrl+Z, src/mcp_live.rs 51, 973-991, 2017), a script's Undo and Redo messages (src/scriptview.rs 453, 489) and the Other keys rows of Keyboard Shortcuts (src/dialogs.rs 1147-1149) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1905 | Interface | Low | Favorites keeps listing a file that has been deleted until a section is opened again: whether it is still there was asked every frame, and is now asked only when the list is made (came in with #1851; seen in a run) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1906 | Interface | Low | Rows out of view are no longer in the accessibility tree, as only those in view are drawn (came in with #1851), and the arrow keys work only with the pointer over the browser | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1907 | Interface | Low | Other controls that each track has one of still share one name: in a Set of three tracks and two returns the two views gave 10 x Solo, 10 x Volume, 10 x Track Pan, 4 x Send A, 4 x Send B and 4 x Arm (the rest of what #1746 is about) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1908 | Interface | Low | Invert and Fit to Scale drop notes that land on another without a word: the Fixed line of #1843 says the status line tells how many went, but nothing sets it (status empty after an Invert that dropped one), and the Fit to Scale command says only how many moved | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1900 | Instruments and effects | Medium | A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 1800 | Instruments and effects | Low | Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings | Open | 2027-01-01 06:31 |  |  |
-| 1901 | Instruments and effects | Low | By reading: in an export an assistant starts (src/mcp_live.rs, on a thread of its own) a CLAP plug-in that asks for its restart from `on_main_thread` never gets that call, as `service_callback` does nothing off the main thread, so a latency automated along the way isn't counted for it | Open | 2027-01-02 10:33 |  |  |
-| 1914 | Instruments and effects | Low | Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 1828 | Tests and startup | Low | The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 13:55 |  |
-| 1902 | Tests and startup | Low | No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1903 | Tests and startup | Low | Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
-| 1909 | Tests and startup | Low | the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1910 | Tests and startup | Low | No test reaches where the start notes the folder that couldn't be opened (autosaves_lost): with that line giving None every test passes | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1911 | Tests and startup | Low | On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1912 | Tests and startup | Low | controls_are_called_what_they_show never draws five of the controls renamed with #1746, so their old names pass: Back to Arrangement (not in its list either), Show/Hide Take Lanes, Clip Record, Chain Mixer Fold Button and Group Slot Launch Button | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1915 | Tests and startup | Low | No test notices when the Granular Delay's room for Spray beside a turned grain is taken out: `long_turned_grains_stay_on_the_beat` has Spray at 0 throughout | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1919 | Tests and startup | Low | `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
+| 1920 | Tests and startup | Low | By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again | Open | 2027-01-02 14:04 |  |  |
+| 1921 | Tests and startup | Low | When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread) | Open | 2027-01-02 14:04 |  |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -349,7 +333,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1917 | CI | Low | Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
-| 1898 | Files | High | Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:04 |  |
+| 1898 | Files | High | Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's | Fixed in part | 2027-01-02 10:33 | 2027-01-02 11:04 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
@@ -358,14 +342,14 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 
 ## Findings in full, by category
 
-- [Audio engine](review/audio-engine.md) (8)
-- [Security and network](review/security-and-network.md) (1)
+- [Audio engine](review/audio-engine.md) (6)
+- [Security and network](review/security-and-network.md) (2)
 - [MIDI](review/midi.md) (4)
-- [Interface](review/interface.md) (15)
+- [Interface](review/interface.md) (7)
 - [Files](review/files.md) (4)
-- [Instruments and effects](review/instruments-and-effects.md) (5)
+- [Instruments and effects](review/instruments-and-effects.md) (2)
 - [Song model and editing](review/song-model-and-editing.md) (0)
-- [Tests and startup](review/tests-and-startup.md) (11)
+- [Tests and startup](review/tests-and-startup.md) (6)
 - [Build and release](review/build-and-release.md) (22)
 - [CI](review/ci.md) (5)
 - [Tools and check scripts](review/tools-and-check-scripts.md) (1)

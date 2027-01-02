@@ -1,7 +1,7 @@
 # Code review findings: Security and network
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 ### - [x] 6. Access tokens do not come from the system's random source (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the sources apart: the fallback (four SipHash outputs with random keys) is also 64 hex digits and different every call; `new_token` (src/mcp_live.rs:514) does use `getrandom::fill` at `f7375684`. Confirmable by reading only, unless the random source is made injectable.
@@ -18,3 +18,12 @@ hashes of the time and the process id. `RandomState`'s keys are random, so this 
 practice, but it is not a cryptographic generator.
 
 **Fix:** `getrandom::fill(&mut [0u8; 32])` and hex-encode it.
+
+### - [ ] 1922. The words an assistant is given when it connects still say the person can undo with Ctrl+Z, also on a Mac (#1904 covers what the person sees) (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 14:04 UTC, commit `a2ba36de2` (Validation of the fixes of 2027-01-02)
+
+`src/mcp.rs:908`: Example: On a Mac an assistant tells the person to press Ctrl+Z.
+
+**Fix:** Send them through `commands::in_text`.

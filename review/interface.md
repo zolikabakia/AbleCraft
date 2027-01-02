@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -110,95 +110,3 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 `src/plugkeys.rs:43`: `key_down` reads each note key from the system without looking at Ctrl, Alt or the Windows key, and its caller `plugin_window_keys` (src/app.rs) doesn't check them either. Example: The computer MIDI keyboard is on and a synth's editor is in front. The person presses Ctrl+S or Ctrl+A in the plug-in: S or A also plays a note on the selected track, and is recorded if recording is on.
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
-
-### - [x] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Validation 2027-01-02 (separate reviewer), partial:** Arrangement, Session View, mixer rows and note editor are right: `panel_tests::a_coasting_scroll_heeds_no_key` fails with each old reading put back (Alt and Shift in the Arrangement, Shift in the Session View, in `sideways` and in the note editor). Left: the sampler's waveform (src/grainview.rs:268 and 277) still asks for the Shift held now, which the finding names and the Fixed line says is gone. Pressing Shift while a scroll coasts no longer turns it, but a sideways scroll begun with Shift stops dead when Shift is let go while it coasts: measured, the view went 0.50 to 0.52 and stayed, against 0.54 with Shift held on. `a_coasting_scroll_doesnt_move_the_view` passes because it only asks that the view moved at all. Fix: take Shift from the wheel events' own modifiers (or go by wheel.x alone), and have the test ask for the same place whether Shift is held on or let go.
-- **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
-- **Fixed:** 2027-01-01 12:28 UTC. Every view goes by the scroll itself, which carries the keys it began with, and none asks for the Shift, Alt or Ctrl held now: `widgets::sideways` (the lists and mixer rows), the Session View, the Arrangement (Alt is read from the scroll's own events), the note editor and the waveform. Looked at every place that reads the wheel.
-- **Fixed again:** 2027-01-02 11:04 UTC. The waveform goes by the sideways scroll alone, as the other views do; no view asks for the Shift held now (searched src/ for the modifiers beside every read of the wheel)
-- **To verify:** `panel_tests::a_coasting_scroll_heeds_no_key` (three views; begun without a key and a key pressed while it coasts, and the other way round), `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`; on a real trackpad: docs/TRY-OUTS.md, CL 3; for the last fix: `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`, which now wants the same place whether Shift is held on or let go
-
-`src/arrange.rs:402`: Alt pressed while a trackpad scroll coasts now stops the scroll dead, and Shift turns it sideways: the wheel events keep the modifiers the scroll began with, but the Arrangement also reads the live Alt and Shift keys. docs/TRY-OUTS.md CL 3 promises that it goes on scrolling and does not change direction, so that try-out will fail for two of its three keys (Ctrl is right). The piano roll (src/detail.rs), widgets::sideways and grainview read the live Shift the same way (by reading). Example: Harness probe: trackpad scroll, then ten Momentum events of 10 points each. No key: y 340 to 440. Ctrl: the same, no zoom. Alt: y stays 340 and no height changes. Shift: y stays 340, x 20 to 25.6. By reading, before the update Alt changed the track's height here and Shift already turned it sideways.
-
-**Fix:** Take Alt and Shift from the wheel events' own modifiers, as CraftLibs' changelog says, or correct the CL 3 row.
-
-### - [x] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
-
-- **Status:** Fixed, not yet verified
-- **Validation 2027-01-02 (separate reviewer), broken:** The case named (Snare.wav and Snare.aif in two added folders) is right, and `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions` fails with the fix out. But two kinds of one name in the same folder, as many sample packs have them, are now worse: with extensions off, Samples and Drums both list each with its whole path from the drive on, and the two rows still read alike (seen painted: `C:\...\A\Drums\zz Snare` twice; it was `zz Snare` twice). src/browser.rs, `told_apart`: the names can never differ, so the loop adds folders until there are none left. Fix: where rows of one folder differ only in their extension, show the extension on those rows (own_tags_and_name must leave it on) and count them with it in `reads`; add a folder with both kinds to the test.
-- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
-- **Fixed:** 2027-01-02 09:18 UTC. Rows are told apart by the names as they are shown: two samples that differ only in their extension, with extensions hidden, say their folders too
-- **Fixed again:** 2027-01-02 11:04 UTC. Samples in one folder that differ only in their extension keep it, in every list (Samples, Drums, a folder's own list, the Set's folder, Favorites), and need no folder for each other; where another folder has the name too, they say theirs as well (`name_rows`, `told_apart`)
-- **To verify:** `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`; for the last fix: `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`, now with a folder of both kinds, in four lists
-
-`src/browser.rs:678`: Example: E\Snare.wav and F\Snare.aif in two added folders, extensions off: Samples and Drums list two rows named Snare.
-
-**Fix:** Compare the names as they will be shown.
-
-### - [x] 1904. On a Mac some texts outside the control bar still name Ctrl keys: the browser's search field, always in view (Search (Ctrl + F)), the assistant's notices and questions (Ctrl+Z, src/mcp_live.rs 51, 973-991, 2017), a script's Undo and Redo messages (src/scriptview.rs 453, 489) and the Other keys rows of Keyboard Shortcuts (src/dialogs.rs 1147-1149) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Every text that names keys goes through `commands::in_text` or `commands::keys`: the search field, the assistant's permission text, question and notice, a script's Undo and Redo messages, the Other keys rows. `in_text` now also turns the keys held for a click, the wheel or the arrows (⌘click), as those read the Mac's ⌘ in the code. Searched src/ for every text with Ctrl, Alt or Shift in it: the others are help texts (`App::hint`) and Help's lessons, which went through it already
-- **To verify:** `app::panel_tests::on_a_mac_the_texts_name_its_keys`, `mcp_live::tests::a_double_click_allows_one_request_only` (the question), `scriptview::tests::a_script_is_told_the_computers_own_undo_keys`, `commands::tests::keys_in_a_text_are_the_computers_own`; on a Mac: docs/TRY-OUTS.md
-
-`src/browser.rs:1484`: The Fixed line of #1854 says src/ was searched for them. Example: On macOS the search field says Ctrl + F while its own Info View text says Command F.
-
-**Fix:** Put them through commands::in_text, and give it the spaced form or write the placeholder from commands::keys.
-
-### - [x] 1905. Favorites keeps listing a file that has been deleted until a section is opened again: whether it is still there was asked every frame, and is now asked only when the list is made (came in with #1851; seen in a run) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. While Favorites is open its files are looked at every two seconds, less often where looking is slow (a network drive); one that is gone leaves the list, one that is back returns. A file from a kept folder list is looked at too as Favorites is made
-- **To verify:** `browser::kept_list_tests::a_deleted_favorite_goes_by_itself`
-
-`src/browser.rs:1320`: Example: Open Favorites with a sample in it, delete the sample in Explorer: the row stays until a section is opened.
-
-**Fix:** Accept it and say so, or look again every few seconds while Favorites is open.
-
-### - [x] 1906. Rows out of view are no longer in the accessibility tree, as only those in view are drawn (came in with #1851), and the arrow keys work only with the pointer over the browser (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Each row in view tells the accessibility tree which of how many it is. The arrow keys stay with the pointer over the browser on purpose: its rows take no key focus, so the keys go on working on the clip or notes being edited
-- **To verify:** `browser::kept_list_tests::a_row_says_which_of_how_many_it_is`; with a screen reader: docs/TRY-OUTS.md
-
-`src/browser.rs:2172`: Example: With a screen reader, only the rows in view can be reached; before, all of a section's rows were there.
-
-**Fix:** Let the arrow keys work when the list has the focus, or tell the tree the row's place and how many there are.
-
-### - [x] 1907. Other controls that each track has one of still share one name: in a Set of three tracks and two returns the two views gave 10 x Solo, 10 x Volume, 10 x Track Pan, 4 x Send A, 4 x Send B and 4 x Arm (the rest of what #1746 is about) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Solo, Arm, Volume, Track Pan, the sends, Monitor, Crossfade and the input and output choosers say their track in the mixer, and Solo, Arm, Track Activator, Monitor, the automation button and the choosers in the Arrangement's headers; a chain's controls say the chain, the level meters their track, and the stop squares of empty slots their scene. Looked for more with a Set that shows every part of both views: no name is left twice in either (the mixer under the Arrangement has the same controls as its headers)
-- **To verify:** `app::panel_tests::no_two_controls_of_the_views_share_a_name`
-
-`src/session.rs:2389`: Example: A screen reader says Solo, Solo, Solo along the mixer, never whose.
-
-**Fix:** Name them with their track too.
-
-### - [x] 1908. Invert and Fit to Scale drop notes that land on another without a word: the Fixed line of #1843 says the status line tells how many went, but nothing sets it (status empty after an Invert that dropped one), and the Fit to Scale command says only how many moved (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Invert, and Fit to Scale by the button or the command, say how many notes landed on another and were removed; nothing when none did
-- **To verify:** `app::panel_tests::inverting_doubles_no_note` and `app::panel_tests::fitting_to_the_scale_doubles_no_note`
-
-`src/clippanel.rs:909`: Example: Invert two notes of a chord so that one lands on another: a note is gone and nothing says so.
-
-**Fix:** Say how many went, or correct the line.
-
-### - [x] 1913. A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:11 UTC. The height the pointer was last at is kept while it is out of the window, as its beat is, so a time selection keeps the tracks it was over. It also shrank inside the window, over an automation or take lane (now the track they belong to) and above the first track (now the first). The same for a time range being moved, which fell back to its own tracks. Looked at the other drags of the Arrangement: a clip, a breakpoint and a fade stay where they were
-- **To verify:** `app::panel_tests::a_time_selection_over_two_tracks_stays_so_outside_the_window`
-
-`src/arrange.rs:1254`: Older than these fixes; #1821 is about the beat only. Example: Arrangement: drag a time selection from track 2 down to track 3, beats 4 to 8, and on out of the window: the selection covers only track 2, and Delete Time or Copy Time takes the wrong tracks.
-
-**Fix:** Keep the last track the pointer was over as the last beat is kept.

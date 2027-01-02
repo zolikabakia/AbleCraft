@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(77).md`](../ISSUES(77).md).
+progress and the Work list of every finding are in [`ISSUES(60).md`](../ISSUES(60).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -41,83 +41,6 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Pass in the blocks where a jump is expected and forgive only those; for the export, only the one at the lane's step.
 
-### - [x] 1902. No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Test only
-- **To verify:** `engine::solo_tests::a_track_quiet_by_solo_feeds_no_return`, which fails without `rets.clear()`
-
-`src/engine.rs:3763`: Example: The line is lost in a later change: soloing the drums lets the vocal's reverb through, and no test says so.
-
-**Fix:** In `solo_tests`, solo one track, send another to a return that isn't soloed, and expect silence from it.
-
-### - [x] 1903. Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:11 UTC. Tests only: the CLAP tests' plug-in has a quiet kind that asks for nothing, and the VST3 host has a small plug-in of its own for the tests (`vendor/soundcraft-vst3-host/src/ffi/fake.rs`)
-- **To verify:** `plugin::tests::a_quiet_plugins_new_latency_is_read_too` (CLAP) and `plugin::tests::a_restart_leaves_the_patch_and_strikes_the_held_keys` (VST3)
-
-`vendor/soundcraft-clap-host/src/plugin.rs:534`: Example: Either is broken later and the tests stay green.
-
-**Fix:** A stand-in that changes its latency with a state and stays quiet, and a small VST3 stand-in like ffi/fake.rs.
-
-### - [x] 1909. the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Test only: the clock runs to 607 s
-- **To verify:** `app::panel_tests::the_chorus_sweep_moves_smoothly`, which fails with the sweep taken from the time alone
-
-`src/panel_tests.rs:1279`: Example: The jump of #1848 could come back unnoticed if the picture still held its place at silence.
-
-**Fix:** Run the clock to another time, such as 607 s, and check that the old formula fails there.
-
-### - [x] 1910. No test reaches where the start notes the folder that couldn't be opened (autosaves_lost): with that line giving None every test passes (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Test only: a real start in a home of its own, in a second run of the test program
-- **To verify:** `app::panel_tests::a_start_notes_the_autosaves_folder_it_lost`, which fails with the line giving None
-
-`src/app.rs:1218`: It works (tried through the start). Example: The line could be lost and Settings would call the old folder new again (#1852).
-
-**Fix:** A test that starts with a chosen folder that can't be opened.
-
-### - [x] 1911. On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854) (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Test only: a test can have the key texts written as on a Mac (`commands::as_on_a_mac`)
-- **To verify:** `app::panel_tests::on_a_mac_the_texts_name_its_keys`, which reads the Info View's text of a lane and fails when `hint` leaves the keys as they are
-
-`src/app.rs:8901`: Example: The Info View could show Ctrl on a Mac again unnoticed.
-
-**Fix:** Let a test choose the platform.
-
-### - [x] 1912. controls_are_called_what_they_show never draws five of the controls renamed with #1746, so their old names pass: Back to Arrangement (not in its list either), Show/Hide Take Lanes, Clip Record, Chain Mixer Fold Button and Group Slot Launch Button (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Test only: all five are drawn, and Back to Arrangement is in the list
-- **To verify:** `app::panel_tests::controls_are_called_what_they_show`, which fails with any of the five old names
-
-`src/panel_tests.rs:509`: Example: One of them could get its old shared name back unnoticed.
-
-**Fix:** Arm a track, show its take lanes, give it a rack and the group's track a clip.
-
-### - [x] 1915. No test notices when the Granular Delay's room for Spray beside a turned grain is taken out: `long_turned_grains_stay_on_the_beat` has Spray at 0 throughout (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
-- **Fixed:** 2027-01-02 11:38 UTC. Test only: a case with Spray at 500 ms, Pitch -36 and a time that fits only without it, and the same one without Spray
-- **To verify:** `fx3::tests::long_turned_grains_stay_on_the_beat`, which fails with Spray's part taken out
-
-`src/fx3.rs:399`: The code is right. Example: The Spray part is lost in a later change: long synced repeats with low pitch and Spray come up to 0.5 s early, and nothing fails.
-
-**Fix:** Add a case with Spray at 500 ms, Pitch -36 and a time that fits only without it.
-
 ### - [x] 1919. `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it (Low)
 
 - **Status:** Fixed, not yet verified
@@ -128,3 +51,21 @@ result is returned or logged, and buffered log lines can be lost.
 `src/script.rs:973`: Example: On one core shared with 12 busy loops it failed once in some 95 runs, at the check for "can't pause" (with the slice cut to nothing it always does: Paused).
 
 **Fix:** Resume again while the answer is Paused, as the other tests do, or give a longer slice.
+
+### - [ ] 1920. By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 14:04 UTC, commit `a2ba36de2` (Validation of the fixes of 2027-01-02)
+
+`vendor/soundcraft-vst3-host/src/plugin.rs:383`: The Fixed line of #1900 says the VST3 host does the same as the CLAP one. Example: A VST3 plug-in refuses a mode it was automated to; the mode is moved back: still off, though the notice says a control brings it back.
+
+**Fix:** Give it the value before the start where it takes one, or say in #1900 and the notice that such a plug-in comes back with another patch or when the Set is opened again.
+
+### - [ ] 1921. When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread) (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 14:04 UTC, commit `a2ba36de2` (Validation of the fixes of 2027-01-02)
+
+`vendor/soundcraft-vst3-host/src/ffi/fake.rs:223`: Not looked into why. Example: A failing VST3 test shows on GitHub as a step that hangs until its time limit, not as a failed test.
+
+**Fix:** Find what holds the program's end, or give that CI step a time limit.
