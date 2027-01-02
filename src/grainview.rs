@@ -265,7 +265,7 @@ impl App {
         // Ctrl + wheel zooms around the pointer (egui hands a Ctrl + wheel to the zoom, not the
         // scroll: read from the scroll, it never moved - #928), Shift + wheel scrolls
         if resp.hovered() {
-            let (wheel, zd, shift) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.shift));
+            let (wheel, zd) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
             if (zd - 1.0).abs() > 1e-4 {
                 if let Some(pp) = resp.hover_pos() {
                     // (what is under the pointer stays there: put in the middle, each step
@@ -274,8 +274,10 @@ impl App {
                     zoom = (zoom * zd).clamp(1.0, 64.0);
                     mid_f = at + (0.5 - (pp.x - wave.left()) / wave.width()) / zoom;
                 }
-            } else if shift && wheel.x.abs() > 0.1 {
-                // (turned with Shift it comes sideways; one that only coasts as Shift goes down doesn't - #1731)
+            } else if wheel.x.abs() > 0.1 {
+                // (turned with Shift it comes sideways, by the keys it began with, as for `widgets::sideways`:
+                // one that only coasts as Shift goes down doesn't turn, and one begun with Shift coasts on
+                // as it is let go - #1731)
                 mid_f -= wheel.x * 0.002 / zoom;
             }
         }
@@ -570,10 +572,12 @@ mod wheel_zoom_tests {
         }
     }
 
-    /// Shift with the wheel moves the view along; Shift pressed while a trackpad's scroll coasts doesn't (#1731).
+    /// Shift with the wheel moves the view along; Shift pressed while a trackpad's scroll coasts doesn't, and
+    /// one begun with Shift goes as far whether Shift is held on or let go meanwhile (#1731).
     #[test]
     fn a_coasting_scroll_doesnt_move_the_view() {
         use egui::{Modifiers, MouseWheelSource as By, TouchPhase as Phase};
+        let mut ends = vec![];
         for (first, then, moves) in [(Modifiers::NONE, Modifiers::SHIFT, false), (Modifiers::SHIFT, Modifiers::NONE, true), (Modifiers::SHIFT, Modifiers::SHIFT, true)] {
             let mut app = App::for_tests();
             let mut d = app.song.device("grain_stream").expect("a Grain Stream");
@@ -598,6 +602,8 @@ mod wheel_zoom_tests {
             }
             let (z, mid) = h.ctx.data(|m| m.get_temp::<(f32, f32)>(id)).unwrap();
             assert!(z == 4.0 && (mid != 0.5) == moves, "begun with {first:?}, coasting with {then:?}: {z} {mid}");
+            ends.extend(moves.then_some(mid));
         }
+        assert!((ends[0] - ends[1]).abs() < 1e-4, "Shift let go as it coasts, and held on: {ends:?}");
     }
 }

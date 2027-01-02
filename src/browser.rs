@@ -593,6 +593,19 @@ fn without_ext(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(s, _)| s)
 }
 
+/// The place of file `p` among files that differ only in their extension: its folder, and its name
+/// without that.
+fn kin(p: &std::path::Path) -> (Option<&std::path::Path>, String) {
+    (p.parent(), p.file_name().map(|n| without_ext(&n.to_string_lossy()).to_lowercase()).unwrap_or_default())
+}
+
+/// How many of `files` have each `kin`.
+fn kin_of<'a>(files: impl Iterator<Item = &'a std::path::Path>) -> HashMap<(Option<&'a std::path::Path>, String), usize> {
+    let mut n = HashMap::new();
+    files.for_each(|f| *n.entry(kin(f)).or_default() += 1);
+    n
+}
+
 /// Whether `folder_items` left files of `dir` out.
 fn listed_in_part(dir: &std::path::Path) -> bool {
     folder_items(dir);
@@ -875,9 +888,15 @@ impl App {
         places.sort_by_key(|p| p.1);
         let mut names: Vec<String> = items.iter().map(|it| it.name.clone()).collect();
         let mut up = vec![0; items.len()];
+        // (two kinds of one name in one folder keep their extensions - `name_rows` - and need no folder for
+        // each other: none tells them apart, and each was given its whole path, alike still - #1892)
+        let more = |it: &crate::library::LibItem| !self.prefs.show_ext && named[&reads(&it.name)] > 1;
+        let kins = kin_of(items.iter().filter(|it| more(it)).map(|it| it.path.as_path()));
+        let kin_n: Vec<usize> = items.iter().map(|it| if more(it) { kins[&kin(&it.path)] } else { 1 }).collect();
+        let shows = |k: usize, name: &str| if kin_n[k] > 1 { name.to_lowercase() } else { reads(name) };
         let mut uses: HashMap<String, usize> = HashMap::new();
-        for n in names.iter().chain(beside) {
-            *uses.entry(reads(n)).or_default() += 1;
+        for n in names.iter().enumerate().map(|(k, n)| shows(k, n)).chain(beside.iter().map(|n| reads(n))) {
+            *uses.entry(n).or_default() += 1;
         }
         // (the rows that need more, each with its folder found once; only their names are worked out again:
         // all of them for every folder added took six times as long - #1890)
@@ -886,7 +905,7 @@ impl App {
             PLACED.with(|n| n.set(n.get() + 1));
             places.iter().copied().find(|p| it.path.starts_with(p.0))
         };
-        let mut todo: Vec<(usize, &std::path::Path, usize)> = items.iter().enumerate().filter(|(_, it)| named[&reads(&it.name)] > 1).filter_map(|(k, it)| place(it).map(|(p, deep)| (k, p, deep))).collect();
+        let mut todo: Vec<(usize, &std::path::Path, usize)> = items.iter().enumerate().filter(|(k, it)| named[&reads(&it.name)] > kin_n[*k]).filter_map(|(k, it)| place(it).map(|(p, deep)| (k, p, deep))).collect();
         while !todo.is_empty() {
             for &(k, p, _) in &todo {
                 up[k] += 1;
@@ -894,10 +913,10 @@ impl App {
                 let at = p.ancestors().nth(up[k]).filter(|a| !a.as_os_str().is_empty()).and_then(|a| it.path.strip_prefix(a).ok()).unwrap_or(&it.path);
                 let name = at.with_file_name(&it.name).to_string_lossy().into_owned();
                 let old = std::mem::replace(&mut names[k], name);
-                *uses.entry(reads(&old)).or_default() -= 1;
-                *uses.entry(reads(&names[k])).or_default() += 1;
+                *uses.entry(shows(k, &old)).or_default() -= 1;
+                *uses.entry(shows(k, &names[k])).or_default() += 1;
             }
-            todo.retain(|&(k, _, deep)| up[k] < deep && uses[&reads(&names[k])] > 1);
+            todo.retain(|&(k, _, deep)| up[k] < deep && uses[&shows(k, &names[k])] > 1);
         }
         names
     }
@@ -1339,16 +1358,18 @@ impl App {
                         }
                     }
                 }
+                let mut files = vec![];
                 for k in &self.prefs.favorites {
                     if let Some(p) = k.strip_prefix("file:").map(std::path::Path::new)
                         && !seen.contains(k)
                         && p.is_file()
-                        && let Some(mut r) = file_row(p) {
+                        && let Some(r) = file_row(p) {
                             seen.insert(k.clone());
-                            self.own_tags_and_name(&mut r);
-                            rows.push(r);
+                            files.push(r);
                         }
                 }
+                self.name_rows(&mut files);
+                rows.append(&mut files);
                 if rows.is_empty() {
                     note = Some("Right-click anything in the browser and choose Add to Favorites.");
                 }
@@ -1446,17 +1467,35 @@ impl App {
         // (Favorites' rows from the other lists have been through this already: a second pass cut
         // a name with a dot in it again - 'Snare 1.5' became 'Snare 1' - #684)
         if loc != "Favorites" {
-            for r in rows.iter_mut() {
-                self.own_tags_and_name(r);
-            }
+            self.name_rows(&mut rows);
         }
         (rows, note)
     }
 
+    /// `own_tags_and_name` for each of a list's rows. Samples in one folder that differ only in their
+    /// extension keep it: nothing else tells them apart (#1892).
+    fn name_rows(&self, rows: &mut [Row]) {
+        fn file(r: &Row) -> Option<&std::path::Path> {
+            match &r.item {
+                Some(BrowserItem::Sample(p)) => Some(p),
+                _ => None,
+            }
+        }
+        let twins: Vec<bool> = if self.prefs.show_ext {
+            vec![false; rows.len()]
+        } else {
+            let kins = kin_of(rows.iter().filter_map(file));
+            rows.iter().map(|r| file(r).is_some_and(|f| kins[&kin(f)] > 1)).collect()
+        };
+        for (r, twin) in rows.iter_mut().zip(twins) {
+            self.own_tags_and_name(r, twin);
+        }
+    }
+
     /// A row's own tags (the person's, as their own filter group) and the name it shows (without
-    /// the extension when Show File Extensions is off). Once per row.
-    fn own_tags_and_name(&self, r: &mut Row) {
-        let stem = matches!(r.item, Some(BrowserItem::Sample(_))).then(|| without_ext(&r.name).to_string());
+    /// the extension when Show File Extensions is off, but for one that `keeps` it). Once per row.
+    fn own_tags_and_name(&self, r: &mut Row, keeps: bool) {
+        let stem = (matches!(r.item, Some(BrowserItem::Sample(_))) && !keeps).then(|| without_ext(&r.name).to_string());
         // (no keys made for every row while there are no tags)
         let keys = if self.prefs.user_tags.is_empty() { vec![] } else { tag_keys(r) };
         for key in &keys {

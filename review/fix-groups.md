@@ -262,4 +262,4 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Work the lags out for every path, kit returns too.
 
-- #1899 (Medium): An export is moved out of place when a latency changes along the way without a restart: `take_rendered` corrects for it only when `restart_offline` started a plug-in again (`moved_from`)
+- #1899 (Medium - fixed, not yet verified): An export is moved out of place when a latency changes along the way without a restart: `take_rendered` corrects for it only when `restart_offline` started a plug-in again (`moved_from`)

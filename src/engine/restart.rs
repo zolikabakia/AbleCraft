@@ -314,7 +314,6 @@ impl Rt {
     /// An offline render, before its next blocks: starts the plug-ins again that asked for it in the
     /// last ones. There is nobody to wait for it, so it is done in place.
     pub(super) fn restart_offline(&mut self) {
-        self.moved_from = None;
         let asks = self.readout.asks.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let (now, sr) = (self.frame as f64 / self.sr as f64, self.sr);
         for (uid, a) in asks {
@@ -324,7 +323,6 @@ impl Rt {
             if !a.restart_wanted() {
                 continue;
             }
-            let waits = self.pdc_total;
             let Some(d) = self.device_mut(uid) else { continue };
             if !d.may_restart(now) {
                 continue;
@@ -334,7 +332,6 @@ impl Rt {
                 d.faulted = true;
                 count_panic();
             }
-            self.moved_from = Some(waits);
         }
     }
 }

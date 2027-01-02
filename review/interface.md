@@ -111,25 +111,27 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [ ] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
+### - [x] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2027-01-02 (separate reviewer), partial:** Arrangement, Session View, mixer rows and note editor are right: `panel_tests::a_coasting_scroll_heeds_no_key` fails with each old reading put back (Alt and Shift in the Arrangement, Shift in the Session View, in `sideways` and in the note editor). Left: the sampler's waveform (src/grainview.rs:268 and 277) still asks for the Shift held now, which the finding names and the Fixed line says is gone. Pressing Shift while a scroll coasts no longer turns it, but a sideways scroll begun with Shift stops dead when Shift is let go while it coasts: measured, the view went 0.50 to 0.52 and stayed, against 0.54 with Shift held on. `a_coasting_scroll_doesnt_move_the_view` passes because it only asks that the view moved at all. Fix: take Shift from the wheel events' own modifiers (or go by wheel.x alone), and have the test ask for the same place whether Shift is held on or let go.
 - **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
 - **Fixed:** 2027-01-01 12:28 UTC. Every view goes by the scroll itself, which carries the keys it began with, and none asks for the Shift, Alt or Ctrl held now: `widgets::sideways` (the lists and mixer rows), the Session View, the Arrangement (Alt is read from the scroll's own events), the note editor and the waveform. Looked at every place that reads the wheel.
-- **To verify:** `panel_tests::a_coasting_scroll_heeds_no_key` (three views; begun without a key and a key pressed while it coasts, and the other way round), `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`; on a real trackpad: docs/TRY-OUTS.md, CL 3
+- **Fixed again:** 2027-01-02 11:04 UTC. The waveform goes by the sideways scroll alone, as the other views do; no view asks for the Shift held now (searched src/ for the modifiers beside every read of the wheel)
+- **To verify:** `panel_tests::a_coasting_scroll_heeds_no_key` (three views; begun without a key and a key pressed while it coasts, and the other way round), `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`; on a real trackpad: docs/TRY-OUTS.md, CL 3; for the last fix: `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`, which now wants the same place whether Shift is held on or let go
 
 `src/arrange.rs:402`: Alt pressed while a trackpad scroll coasts now stops the scroll dead, and Shift turns it sideways: the wheel events keep the modifiers the scroll began with, but the Arrangement also reads the live Alt and Shift keys. docs/TRY-OUTS.md CL 3 promises that it goes on scrolling and does not change direction, so that try-out will fail for two of its three keys (Ctrl is right). The piano roll (src/detail.rs), widgets::sideways and grainview read the live Shift the same way (by reading). Example: Harness probe: trackpad scroll, then ten Momentum events of 10 points each. No key: y 340 to 440. Ctrl: the same, no zoom. Alt: y stays 340 and no height changes. Shift: y stays 340, x 20 to 25.6. By reading, before the update Alt changed the track's height here and Shift already turned it sideways.
 
 **Fix:** Take Alt and Shift from the wheel events' own modifiers, as CraftLibs' changelog says, or correct the CL 3 row.
 
-### - [ ] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
+### - [x] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2027-01-02 (separate reviewer), broken:** The case named (Snare.wav and Snare.aif in two added folders) is right, and `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions` fails with the fix out. But two kinds of one name in the same folder, as many sample packs have them, are now worse: with extensions off, Samples and Drums both list each with its whole path from the drive on, and the two rows still read alike (seen painted: `C:\...\A\Drums\zz Snare` twice; it was `zz Snare` twice). src/browser.rs, `told_apart`: the names can never differ, so the loop adds folders until there are none left. Fix: where rows of one folder differ only in their extension, show the extension on those rows (own_tags_and_name must leave it on) and count them with it in `reads`; add a folder with both kinds to the test.
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
 - **Fixed:** 2027-01-02 09:18 UTC. Rows are told apart by the names as they are shown: two samples that differ only in their extension, with extensions hidden, say their folders too
-- **To verify:** `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`
+- **Fixed again:** 2027-01-02 11:04 UTC. Samples in one folder that differ only in their extension keep it, in every list (Samples, Drums, a folder's own list, the Set's folder, Favorites), and need no folder for each other; where another folder has the name too, they say theirs as well (`name_rows`, `told_apart`)
+- **To verify:** `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`; for the last fix: `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`, now with a folder of both kinds, in four lists
 
 `src/browser.rs:678`: Example: E\Snare.wav and F\Snare.aif in two added folders, extensions off: Samples and Drums list two rows named Snare.
 

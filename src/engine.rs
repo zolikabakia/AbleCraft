@@ -1971,9 +1971,9 @@ pub struct Rt {
     ring_beat: Option<f64>,
     /// Metronome volume 0..=1.5 (1.0 = default click level).
     pub click_vol: f32,
-    /// An offline render whose plug-ins were started again just now (`restart_offline`): Delay
-    /// Compensation's wait until then
-    moved_from: Option<usize>,
+    /// An offline render: where in the frames rendered last Delay Compensation's wait changed, and what
+    /// it was until then (`take_rendered`)
+    moves: Vec<(usize, usize)>,
     /// Offline rendering (a bounce): devices created while this is set render offline
     /// (VST3 processMode, CLAP render mode), which some plug-ins use for better algorithms.
     offline: bool,
@@ -3507,7 +3507,7 @@ impl Rt {
             ring_beat: None,
             click_vol: 1.0,
             offline,
-            moved_from: None,
+            moves: vec![],
         };
         rt.sync(song);
         rt
@@ -3719,16 +3719,13 @@ impl Rt {
         let any_delay = song.all_tracks().any(|t| t.delay_ms != 0.0);
         self.delay_room = if any_delay { ((2.0 * MAX_TRACK_DELAY_MS) * self.sr / 1000.0).ceil() as usize } else { 0 };
         let need = self.delay_room + self.longest_wait(song);
+        // (the room every line has, from here on: a track, chain or device new with this Set has none of
+        // what an earlier, longer wait had the others given, and grew on the audio thread when a latency
+        // rose to less than that - #1736)
+        self.lag_room = 0;
         if need > 0 {
             self.reserve_lag_room(need + CHUNK);
-            // (between the returns only where one sends on to another)
-            for (r, t) in song.returns.iter().enumerate() {
-                let to = feeds(r, t);
-                for k in (r + 1..song.returns.len().min(usize::BITS as usize)).filter(|k| to >> k & 1 == 1) {
-                    reserve_line(&mut self.ret_lines[r][k].0, need + CHUNK);
-                    reserve_line(&mut self.ret_line[k].0, need + CHUNK);
-                }
-            }
+            self.reserve_between_returns(song, need + CHUNK);
         }
         // routing room for every track, and a key buffer for every track listened to (#571)
         let nt = song.tracks.len();
@@ -3925,7 +3922,22 @@ impl Rt {
             reserve_line(line, room);
         }
         self.cline.reserve(room.saturating_sub(self.cline.len()));
+        let song = self.song.clone();
+        self.reserve_between_returns(&song, room);
         self.lag_room = self.lag_room.max(room);
+    }
+
+    /// `reserve_lag_room` for the lines between the returns: only where one of `song`'s sends on to
+    /// another.
+    fn reserve_between_returns(&mut self, song: &Song, room: usize) {
+        for (r, t) in song.returns.iter().enumerate() {
+            let to = feeds(r, t);
+            for k in (r + 1..song.returns.len().min(usize::BITS as usize)).filter(|k| to >> k & 1 == 1) {
+                for (line, _) in self.ret_lines.get_mut(r).and_then(|l| l.get_mut(k)).into_iter().chain(self.ret_line.get_mut(k)) {
+                    reserve_line(line, room);
+                }
+            }
+        }
     }
 
     /// The devices on track `uid` that the engine plays as instruments (from the loaded device
@@ -4475,6 +4487,7 @@ impl Rt {
             panic!("a test's engine panic");
         }
         if self.offline {
+            self.moves.clear();
             self.restart_offline();
         }
         self.out_frames = frames;
@@ -4490,7 +4503,11 @@ impl Rt {
         let mut done = 0;
         while done < frames {
             let (n, cut) = self.loop_cut((frames - done).min(CHUNK));
+            let waits = self.pdc_total;
             self.render_chunk(n);
+            if self.offline && self.pdc_total != waits {
+                self.moves.push((done, waits));
+            }
             // (every block sets it: the one after a cut finds it, any other clears it)
             self.cut_at_loop = cut.then_some(self.beat);
             for i in 0..n {
@@ -4614,8 +4631,10 @@ impl Rt {
             // more room than the lines have (a latency rose since the Set synced): the screen
             // is asked for it, and the old waits go on until it is there - the audio thread
             // grows no line (#586); an export or a test makes room itself
-            let need = self.delay_room + p.total.max(p.wait.iter().chain(p.pre.iter()).chain(p.tap.iter()).chain(&p.ret_in).copied().max().unwrap_or(0)) + CHUNK;
-            if need > self.lag_room {
+            // (no wait at all needs none)
+            let longest = self.delay_room + p.total.max(p.wait.iter().chain(p.pre.iter()).chain(p.tap.iter()).chain(&p.ret_in).copied().max().unwrap_or(0));
+            let need = longest + CHUNK;
+            if longest > 0 && need > self.lag_room {
                 if !self.offline {
                     self.readout.lag_want.store(need, Relaxed);
                     self.pdc_pending = Some(p);
@@ -9464,21 +9483,25 @@ fn render_until(rt: &mut Rt, end: f64, total: usize, nch: usize, deadline: Optio
 
 /// Keeps a rendered block, less Delay Compensation's wait at the start (so a render begins
 /// with what plays at its first beat, and frozen or exported audio lines up with the Set). A
-/// plug-in started again with another latency changes that wait along the way: what follows is
-/// moved back to its place, as much silence left out or put in (#1736).
+/// latency that changes along the way - a plug-in started again with another (#1736), a device whose
+/// own is a control (#1899) - changes that wait: what follows is moved back to its place, as much
+/// silence left out or put in.
 fn take_rendered(rt: &Rt, n: usize, nch: usize, skip: &mut Option<usize>, data: &mut Vec<f32>) {
-    let (now, was) = (rt.pdc_total, rt.moved_from);
-    let first = skip.is_none();
-    let left = skip.get_or_insert(now);
-    if let Some(was) = was.filter(|_| !first) {
-        let due = *left + now;
-        *left = due.saturating_sub(was);
-        data.resize(data.len() + was.saturating_sub(due) * nch, 0.0);
-    }
-    let from = (*left).min(n);
-    *left -= from;
     let out = if nch == 6 { &rt.out6 } else { &rt.out };
-    data.extend_from_slice(&out[from * nch..n * nch]);
+    let mut take = |left: &mut usize, from: usize, to: usize, silence: usize| {
+        data.resize(data.len() + silence * nch, 0.0);
+        let cut = (*left).min(to - from);
+        *left -= cut;
+        data.extend_from_slice(&out[(from + cut) * nch..to * nch]);
+    };
+    let left = skip.get_or_insert(rt.moves.first().map_or(rt.pdc_total, |m| m.1));
+    let (mut from, mut silence) = (0, 0);
+    for (k, &(at, was)) in rt.moves.iter().enumerate() {
+        take(left, from, at, silence);
+        let due = *left + rt.moves.get(k + 1).map_or(rt.pdc_total, |m| m.1);
+        (*left, silence, from) = (due.saturating_sub(was), was.saturating_sub(due), at);
+    }
+    take(left, from, n, silence);
 }
 
 /// One stem: the Set with only track `ti` heard - with the groups it plays through, or, for a

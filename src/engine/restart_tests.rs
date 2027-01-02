@@ -142,6 +142,94 @@ fn a_latency_changed_while_playing_is_counted() {
     }
 }
 
+/// A latency that was long, went, and comes back shorter finds room in the lines of what was added
+/// meanwhile - a track, a rack's chain, a device with a sidechain, another return - and in those between
+/// two returns: the block after the restart asks for no memory, nor does one where a device's own latency
+/// rises without a restart (#1736).
+#[test]
+fn what_was_added_meanwhile_has_room_for_a_latency_that_comes_back() {
+    for (on_return, restart) in [(false, true), (true, true), (false, false)] {
+        let what = format!("on a return: {on_return}, by a restart: {restart}");
+        let mut s = set(4_000.0);
+        let plug = s.tracks[0].devices.remove(0);
+        let d = plug.uid;
+        fn home(s: &mut Song, on_return: bool) -> &mut Vec<Device> {
+            if on_return { &mut s.returns[0].devices } else { &mut s.tracks[0].devices }
+        }
+        // (the returns' own devices would be heard beside it)
+        s.returns.iter_mut().for_each(|r| r.devices.clear());
+        home(&mut s, on_return).push(plug);
+        s.tracks[1].sends = vec![0.5, 0.0];
+        s.fix();
+        let mut rt = started(Rt::new(&s, SR));
+        rt.threads_here = 1;
+        let engine = Mutex::new(rt);
+        let mut now = 0.0;
+        let mut look = |s: &mut Song, v: f32| {
+            home(s, on_return)[0].params[0] = v;
+            sync_song(&engine, s);
+            play(&mut engine.lock().unwrap(), 960);
+            now += 1.0;
+            frame(&engine, now);
+            let want = engine.lock().unwrap().readout.lag_want.load(Relaxed);
+            (want, crate::alloc_count::count(|| engine.lock().unwrap().render(480)).0)
+        };
+        look(&mut s, 4_000.0);
+        look(&mut s, 0.0);
+        assert_eq!(engine.lock().unwrap().pdc_total, 0, "{what}: it went");
+        // (added with no latency in the Set, and the first return sent on to the second)
+        s.returns[0].sends = vec![0.0, 0.5];
+        let k = s.tracks.len();
+        let t = s.add_track(TrackKind::Audio, k);
+        s.tracks[t].arrangement = s.tracks[1].arrangement.clone();
+        let (mut rack, mut keyed) = (s.device("rack").unwrap(), s.device("compressor").unwrap());
+        rack.chains = vec![crate::model::Chain { devices: vec![s.device("gain").unwrap()], ..Default::default() }, Default::default()];
+        keyed.sidechain = Some(s.tracks[1].uid);
+        s.tracks[t].devices = vec![rack, keyed];
+        s.fix();
+        sync_song(&engine, &s);
+        play(&mut engine.lock().unwrap(), 2_400);
+        let (steady, _, ()) = crate::alloc_count::count(|| engine.lock().unwrap().render(480));
+        if restart {
+            let (want, allocs) = look(&mut s, 2_400.0);
+            assert_eq!((want, allocs), (0, steady), "{what}: the room was there");
+        } else {
+            // (as an effect's Lookahead: no sync, no restart)
+            struct Later(Box<dyn Plugin>, usize);
+            impl Plugin for Later {
+                fn info(&self) -> &'static soundcraft_dsp::PluginInfo {
+                    self.0.info()
+                }
+                fn prepare(&mut self, _: f32, _: usize, _: usize) {}
+                fn reset(&mut self) {}
+                fn set_param(&mut self, _: &str, _: f32) -> bool {
+                    true
+                }
+                fn param(&self, id: &str) -> Option<f32> {
+                    self.0.param(id)
+                }
+                fn process(&mut self, _: &mut [Vec<f32>], _: usize) {}
+                fn latency(&self) -> usize {
+                    self.1
+                }
+            }
+            assert!(engine.lock().unwrap().put_plugin(d, Box::new(Later(crate::fx::create("gain").unwrap(), 2_400))));
+            let mut rt = engine.lock().unwrap();
+            for i in 0..4 {
+                let (allocs, _, ()) = crate::alloc_count::count(|| rt.render(480));
+                assert_eq!(allocs, steady, "{what}: block {i}");
+                // (the screen's frame: `keep_lag_room`)
+                rt.serve_pdc();
+                let want = rt.readout.lag_want.swap(0, Relaxed);
+                if want > rt.lag_room {
+                    rt.reserve_lag_room(want);
+                }
+            }
+        }
+        assert_eq!(engine.lock().unwrap().pdc_total, 2_400, "{what}: and it counts");
+    }
+}
+
 /// One that changes nothing of its latency is never started again, whatever it is told.
 #[test]
 fn a_plug_in_that_asks_for_nothing_is_left_alone() {
@@ -244,6 +332,48 @@ fn a_request_during_an_export_keeps_the_file_in_place() {
     assert_eq!((n, data.len()), (2, 6 * BEAT * 2));
     assert_eq!(rt.pdc_total, 480);
     together(&data.chunks(2).map(|f| f[0]).collect::<Vec<_>>(), 0, 0, 6, "in the file");
+}
+
+/// The same with AbleCraft's own devices, whose latency is a control and needs no restart: the Lookahead of
+/// a Saturating Limiter, automated on and off, in the mix, in a track's own file, on a return and beside
+/// a plug-in that is started again. The sound starts where it did, and the file is as long (#1899).
+#[test]
+fn a_latency_that_moves_during_an_export_keeps_the_file_in_place() {
+    let p = |beat: f64, value: f32| AutoPoint { beat, value, curve: 0.0 };
+    let steps = |v: [f32; 4]| vec![p(0.0, v[0]), p(1.0, v[0]), p(1.0, v[1]), p(3.0, v[1]), p(3.0, v[2]), p(4.0, v[2]), p(4.0, v[3]), p(8.0, v[3])];
+    for (what, on_return, plug) in [("on a track", false, false), ("on a return", true, false), ("beside a plug-in", false, true)] {
+        for v in [[0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 1.0, 0.0]] {
+            let mut s = set(0.0);
+            let mut lim = s.device("color_limiter").unwrap();
+            // (it only passes the clicks on, in time or late)
+            lim.set("ceiling", 0.0);
+            let look = lim.info().unwrap().params.iter().position(|p| p.id == "lookahead").unwrap();
+            let lane = AutoLane { target: AutoTarget::Device { dev: lim.uid, param: look as u8 }, points: steps(v), unlinked: 0.0 };
+            let d = uid(&s);
+            s.returns.iter_mut().for_each(|r| r.devices.clear());
+            if on_return {
+                s.returns[0].devices.push(lim);
+                s.returns[0].auto = vec![lane];
+                s.tracks[0].sends = vec![1.0, 0.0];
+            } else {
+                s.tracks[1].devices.push(lim);
+                s.tracks[1].auto = vec![lane];
+            }
+            if plug {
+                s.tracks[0].auto = vec![AutoLane { target: AutoTarget::Device { dev: d, param: 0 }, points: vec![p(0.0, 0.0), p(2.0, 0.0), p(2.0, 0.5), p(8.0, 0.5)], unlinked: 0.0 }];
+            } else {
+                s.tracks[0].devices.clear();
+            }
+            s.fix();
+            let one = if on_return { 0 } else { 1 };
+            for (file, s) in [("the mix", s.clone()), ("its own file", stem_song(&s, one))] {
+                let data = render_until(&mut started(Rt::new_offline(&s, SR)), 6.0, 6 * BEAT, 2, None).unwrap();
+                assert_eq!(data.len(), 6 * BEAT * 2);
+                let places: Vec<usize> = clicks(&data.chunks(2).map(|f| f[0]).collect::<Vec<_>>()).into_iter().map(|c| c.0).collect();
+                assert_eq!(places, (0..6).map(|b| b * BEAT + AT).collect::<Vec<_>>(), "{what}, {v:?}, {file}");
+            }
+        }
+    }
 }
 
 /// The same on a worker thread, as an export of each track renders, with a plug-in that asks for a call on

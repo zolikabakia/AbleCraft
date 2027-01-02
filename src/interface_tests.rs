@@ -527,27 +527,43 @@ fn samples_of_folders_with_one_name_are_told_apart() {
 }
 
 /// With Show File Extensions off, two files of one name and two kinds read alike, so each says where it is;
-/// with them shown they don't, and need no folder (#1892).
+/// with them shown they don't, and need no folder. Where both lie in one folder each keeps its extension,
+/// and says its folder only when another has the name too; in the folder's own list and in Favorites they
+/// keep it as well (#1892).
 #[test]
 fn samples_of_two_kinds_are_told_apart_without_extensions() {
     let dir = crate::test_dir::TestDir::new("samples-1892");
-    for f in ["E/zz Snare.wav", "F/zz Snare.aif", "F/zz Hat.wav"] {
+    for f in ["E/zz Snare.wav", "F/zz Snare.aif", "F/zz Hat.wav", "G/zz Clap.wav", "G/zz Clap.aif", "G/zz Kick.wav", "G/zz Kick.aif", "G/zz Kick.flac", "H/zz Kick.wav"] {
         let f = dir.join(f);
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(&f, b"x").unwrap();
     }
-    let sep = std::path::MAIN_SEPARATOR;
-    for (ext, want) in [(false, [format!("E{sep}zz Snare"), format!("F{sep}zz Snare"), "zz Hat".into()]), (true, ["zz Hat.wav".into(), "zz Snare.aif".into(), "zz Snare.wav".into()])] {
-        for list in ["Samples", "Drums"] {
+    let at = |f: &str| dir.join(f).to_string_lossy().into_owned();
+    let names = |v: &[&str]| v.iter().map(|s| s.replace('/', std::path::MAIN_SEPARATOR_STR)).collect::<Vec<_>>();
+    let apart = names(&["E/zz Snare", "F/zz Snare", "G/zz Kick.aif", "G/zz Kick.flac", "G/zz Kick.wav", "H/zz Kick", "zz Clap.aif", "zz Clap.wav", "zz Hat"]);
+    let shown = names(&["G/zz Kick.wav", "H/zz Kick.wav", "zz Clap.aif", "zz Clap.wav", "zz Hat.wav", "zz Kick.aif", "zz Kick.flac", "zz Snare.aif", "zz Snare.wav"]);
+    let folder = format!("folder:{}", at("G"));
+    for (ext, want) in [(false, apart), (true, shown)] {
+        for list in ["Samples", "Drums", &folder, "Favorites"] {
             let mut app = app();
             app.prefs.show_ext = ext;
-            app.prefs.places = ["E", "F"].map(|f| dir.join(f).to_string_lossy().into_owned()).to_vec();
+            app.prefs.places = ["E", "F", "G", "H"].map(at).to_vec();
+            if list == "Favorites" {
+                // (of folders that aren't in the browser any more)
+                app.prefs.places.clear();
+                app.prefs.favorites = ["G/zz Clap.wav", "G/zz Clap.aif", "F/zz Hat.wav"].map(|f| format!("file:{}", at(f))).to_vec();
+            }
             app.browser_go(list);
             app.browser_filter = "zz".into();
             let mut h = Harness::new(900.0, 700.0);
             (0..2).for_each(|_| h.frame(vec![], &mut |ui: &mut egui::Ui| app.browser(ui)));
             let mut rows: Vec<String> = h.painted.iter().filter(|t| t.contains("zz ")).cloned().collect();
             rows.sort();
+            let want = match list {
+                "Samples" | "Drums" => want.clone(),
+                "Favorites" => names(&["zz Clap.aif", "zz Clap.wav", if ext { "zz Hat.wav" } else { "zz Hat" }]),
+                _ => names(&["zz Clap.aif", "zz Clap.wav", "zz Kick.aif", "zz Kick.flac", "zz Kick.wav"]),
+            };
             assert_eq!(rows, want, "{list}, extensions shown: {ext}");
         }
     }
