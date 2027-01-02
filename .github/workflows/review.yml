@@ -146,7 +146,7 @@ jobs:
         # (#727: as in build.yml)
         shell: bash
         run: |
-          ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24" cargo test --release --offline --locked glkeep::real_gl_tests -- --ignored --test-threads=1 2>&1 | tee real-gl.log
+          ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24 -noreset" cargo test --release --offline --locked glkeep::real_gl_tests -- --ignored --test-threads=1 2>&1 | tee real-gl.log
           grep -q "test result: ok. 2 passed" real-gl.log
 
   close-branch-list:

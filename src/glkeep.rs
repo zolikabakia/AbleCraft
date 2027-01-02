@@ -590,7 +590,7 @@ mod tests {
 /// The keep with real EGL and GLX contexts (Mesa's software renderer under Xvfb on the Linux CI
 /// runners, with libglvnd's real dispatch): the calls the stand-in tests above never make (#727,
 /// #788). Ignored in a plain `cargo test`; CI runs them with
-/// `ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24" cargo test glkeep::real_gl_tests -- --ignored`,
+/// `ABLECRAFT_REAL_GL=1 xvfb-run -a -s "-screen 0 640x480x24 -noreset" cargo test glkeep::real_gl_tests -- --ignored`,
 /// and then a setup that fails is a failure, not a skip.
 #[cfg(all(test, target_os = "linux"))]
 mod real_gl_tests {
@@ -610,6 +610,7 @@ mod real_gl_tests {
     struct Gl {
         egl_get_display: unsafe extern "C" fn(P) -> P,
         egl_initialize: unsafe extern "C" fn(P, *mut i32, *mut i32) -> u32,
+        egl_get_error: unsafe extern "C" fn() -> i32,
         egl_bind_api: unsafe extern "C" fn(u32) -> u32,
         egl_choose_config: unsafe extern "C" fn(P, *const i32, *mut P, i32, *mut i32) -> u32,
         egl_create_pbuffer: unsafe extern "C" fn(P, P, *const i32) -> P,
@@ -663,6 +664,7 @@ mod real_gl_tests {
         Ok(Gl {
             egl_get_display: sym(egl, c"eglGetDisplay")?,
             egl_initialize: sym(egl, c"eglInitialize")?,
+            egl_get_error: sym(egl, c"eglGetError")?,
             egl_bind_api: sym(egl, c"eglBindAPI")?,
             egl_choose_config: sym(egl, c"eglChooseConfig")?,
             egl_create_pbuffer: sym(egl, c"eglCreatePbufferSurface")?,
@@ -683,16 +685,49 @@ mod real_gl_tests {
         })
     }
 
+    /// What `ask` gives once it gives something: asked every 50 ms, for 10 seconds at the most.
+    fn soon<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+        (0..200).find_map(|k| {
+            if k > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            ask()
+        })
+    }
+
+    #[test]
+    fn a_display_that_is_late_is_waited_for() {
+        let mut asked = 0;
+        assert_eq!(soon(|| { asked += 1; (asked == 4).then_some(asked) }), Some(4));
+    }
+
     fn scene() -> Result<Scene, String> {
         let gl = load()?;
         // SAFETY: the documented EGL / GLX / Xlib set-up calls, each checked before the next uses
         // what it made; every attribute list ends with its terminator
         unsafe {
-            let egl_dpy = (gl.egl_get_display)(std::ptr::null_mut());
-            let (mut major, mut minor) = (0, 0);
-            if egl_dpy.is_null() || (gl.egl_initialize)(egl_dpy, &mut major, &mut minor) == 0 {
-                return Err("no EGL display".into());
-            }
+            // (the X server first, and it is waited for: Xvfb has only just started, and starts afresh when
+            // its last client leaves. The first test found no EGL display once, and the second, a moment
+            // later, did. With none here at all - outside CI - nothing is waited for)
+            let there = std::env::var_os("ABLECRAFT_REAL_GL").is_some();
+            let x_dpy = if there { soon(|| Some((gl.x_open_display)(std::ptr::null())).filter(|d| !d.is_null())) } else { Some((gl.x_open_display)(std::ptr::null())) };
+            let Some(x_dpy) = x_dpy.filter(|d| !d.is_null()) else {
+                return Err("no X display (run under xvfb-run)".into());
+            };
+            let mut why = 0;
+            let mut egl = || {
+                let dpy = (gl.egl_get_display)(std::ptr::null_mut());
+                let (mut major, mut minor) = (0, 0);
+                let ready = !dpy.is_null() && (gl.egl_initialize)(dpy, &mut major, &mut minor) != 0;
+                if !ready {
+                    why = (gl.egl_get_error)();
+                }
+                ready.then_some(dpy)
+            };
+            let egl_dpy = if there { soon(egl) } else { egl() };
+            let Some(egl_dpy) = egl_dpy else {
+                return Err(format!("no EGL display (error {why:#x})"));
+            };
             if (gl.egl_bind_api)(0x30A2) == 0 {
                 return Err("EGL has no desktop OpenGL".into());
             }
@@ -706,10 +741,6 @@ mod real_gl_tests {
             let egl_ctx = (gl.egl_create_context)(egl_dpy, cfg, std::ptr::null_mut(), [EGL_NONE].as_ptr());
             if egl_surf.is_null() || egl_ctx.is_null() {
                 return Err("no EGL surface or context".into());
-            }
-            let x_dpy = (gl.x_open_display)(std::ptr::null());
-            if x_dpy.is_null() {
-                return Err("no X display (run under xvfb-run)".into());
             }
             let fb_attrs = [0x8010, 4, 0x8011, 1, 8, 8, 9, 8, 10, 8, 0];
             let mut n = 0;
