@@ -231,7 +231,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Keep the path of what is missing and name what is left out.
 
-- #1898 (High): Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's
+- #1898 (High - fixed, not yet verified): Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's
 
 ## 81. Filters, gain and tuning in devices (2 Low)
 

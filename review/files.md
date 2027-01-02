@@ -37,10 +37,12 @@ progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(
 
 **Left as it is (2026-12-31):** nothing here can settle it. A Set or preset saved by Live 9 or 10 whose sample lies outside its own folder would: its `RelativePathElement` lines show whether an empty `Dir` means one folder up. Asked for in docs/TRY-OUTS.md.
 
-### - [ ] 1898. Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's (High)
+### - [x] 1898. Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's (High)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+- **Fixed:** 2027-01-02 11:04 UTC. A Set that comes in gets plug-ins of its own: those that run with a device id it has too are let go first, with their windows, and made anew from the patches in the file (`App::plugins_anew`, in `replace_song`: File > New, Open, Open Recent, Recover, the demos and templates, a Set handed over from outside). An assistant's new_set, load_demo and open_set leave the Set before in the history: its plug-ins' patches as they were go into its steps, and the new Set's count as other patches (`patch_no`), so Undo and Redo give each Set its own, several opens in a row and frozen tracks too (`plugins_anew_kept`). Looked at every place that puts a Set in place: a script can't (it is refused), a paste or an import gives new ids, and a render makes its own plug-ins. There is no Revert command
+- **To verify:** `app::patch_tests::a_set_opened_again_has_the_patch_in_its_file` (Open, a copy under another name, another Set with the same ids, each in a rack and not, saved again after; one saved without a patch; an assistant's open_set twice, Undo and Redo, from a frozen track too), which fails with any part of it taken out; with a real plug-in: docs/TRY-OUTS.md
 
 `src/app.rs:5112`: `replace_song` hands the new Set to the engine straight away, and the sync reuses a running plug-in by device id, kind and `patch_no`, which is the same in both. Was so before cycle 20. Example: Shown with the stand-in plug-in: a Set saved with patch 'mine', another sound picked in the plug-in, the file opened again: 'another sound' plays, and the next save writes it over the file's own patch. Its latency is that patch's too.
 

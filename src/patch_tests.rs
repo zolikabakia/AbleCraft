@@ -435,3 +435,130 @@ fn a_latency_follows_the_settings() {
     assert!(app.engine.lock().hosted_state(uid).is_some_and(|p| p == ahead::patch(480.0)));
     crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = None);
 }
+
+/// A Set opened while one with the same device ids is open - its own file again, a copy under another
+/// name, the recovery copy, an assistant's open_set - plays with the patch in the file, not the one
+/// the plug-in had, in a rack or not, with a patch saved or none, and saves that; the plug-in's window
+/// closes with it. Undo of the assistant's brings the earlier patch back, Redo the file's (#1898).
+#[test]
+fn a_set_opened_again_has_the_patch_in_its_file() {
+    struct Window(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl soundcraft_dsp::PluginEditor for Window {
+        fn open(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn close(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        fn is_open(&self) -> bool {
+            true
+        }
+        fn idle(&mut self) -> Vec<(String, f32)> {
+            vec![]
+        }
+    }
+    let dir = crate::test_dir::TestDir::new("again-1898");
+    let file = dir.join("mine.ablecraft");
+    let wait = |app: &mut App| {
+        let ctx = egui::Context::default();
+        let start = std::time::Instant::now();
+        while app.opening.is_some() {
+            app.poll_opening(&ctx);
+            assert!(start.elapsed().as_secs() < 60, "it opens");
+            std::thread::yield_now();
+        }
+    };
+    type Open = fn(&mut App, &std::path::Path);
+    let ways: [(&str, Open); 4] = [
+        ("Open", |a, p| a.open_path(p)),
+        ("Open, here and now", |a, p| a.open_path_now(p)),
+        ("a copy under another name", |a, p| {
+            let copy = p.with_file_name("copy.ablecraft");
+            std::fs::copy(p, &copy).unwrap();
+            a.open_path(&copy);
+        }),
+        ("another Set with the same ids (New, the demos, Recover)", |a, p| {
+            let s = load_set(p).unwrap();
+            a.replace_song(s, None);
+        }),
+    ];
+    for racked in [false, true] {
+        for (what, way) in ways {
+            let what = format!("{what}, in a rack: {racked}");
+            let (mut app, t, uid) = with_plugin();
+            if racked {
+                device_menu(&mut app, "Group");
+                app.finish_edit();
+            }
+            assert!(app.save_to(file.clone()), "{}", app.status);
+            pick(&app, uid, b"another sound");
+            let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            app.plug_editors = vec![(uid, Box::new(Window(closed.clone())))];
+            way(&mut app, &file);
+            wait(&mut app);
+            mine(&app, uid, &what);
+            assert!(closed.load(std::sync::atomic::Ordering::Relaxed) && app.plug_editors.is_empty(), "{what}: the window of the one that went");
+            assert!(app.save_to(file.clone()), "{}", app.status);
+            let saved = load_set(&file).unwrap();
+            assert_eq!(saved.tracks[t].device_deep(uid).unwrap().state.as_deref(), Some(&b"mine"[..]), "{what}: saved");
+            // (an edit, and its Undo, leave it as it is)
+            app.song.tracks[t].volume_db = -3.0;
+            app.changed();
+            app.finish_edit();
+            app.undo();
+            mine(&app, uid, &what);
+        }
+    }
+
+    // one saved without a patch starts as a new one
+    let (mut app, t, uid) = with_plugin();
+    let mut s = app.song.clone();
+    s.tracks[t].devices[0].state = None;
+    let made = stand_in::made();
+    app.replace_song(s, None);
+    assert_eq!((stand_in::made() - made, patch(&app, uid)), (1, Some(format!("patch {}", made + 1))));
+
+    // an assistant's: the Set before stays a step
+    crate::mcp_live::TEST_MCP_DIR.with(|d| *d.borrow_mut() = Some(dir.to_path_buf()));
+    for frozen in [false, true] {
+        let (mut app, t, uid) = with_plugin();
+        assert!(app.save_to(file.clone()), "{}", app.status);
+        if frozen {
+            // (the file has it on a frozen track: it runs once that is unfrozen)
+            let mut s = load_set(&file).unwrap();
+            let kept = s.tracks[t].clone();
+            s.tracks[t].devices.clear();
+            s.tracks[t].frozen = Some(Box::new(kept));
+            std::fs::write(&file, serde_json::to_string(&s).unwrap()).unwrap();
+        }
+        pick(&app, uid, b"another sound");
+        app.prefs.mcp_level = 3;
+        let open = |app: &mut App| {
+            let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "open_set", "arguments": {"path": "mine.ablecraft"}}});
+            let r = app.mcp_handle(&call).unwrap().to_string();
+            assert!(!r.contains("\"isError\":true"), "{r}");
+            app.finish_edit();
+            if app.song.tracks[t].frozen.is_some() {
+                app.unfreeze_track(t);
+                app.finish_edit();
+            }
+        };
+        open(&mut app);
+        mine(&app, uid, "an assistant's open_set");
+        pick(&app, uid, b"a third");
+        open(&mut app);
+        mine(&app, uid, "and once more");
+        // (two steps each when the track had to be unfrozen)
+        let steps = if frozen { 2 } else { 1 };
+        let is = |app: &App, p: &str, what: &str| assert_eq!(patch(app, uid).as_deref(), Some(p), "{what}, frozen: {frozen}");
+        app.history_go(true, steps);
+        is(&app, "a third", "Undo");
+        app.history_go(true, steps);
+        is(&app, "another sound", "Undo twice");
+        app.history_go(false, steps);
+        is(&app, "a third", "Redo");
+        app.history_go(false, steps);
+        is(&app, "mine", "Redo twice");
+    }
+    crate::mcp_live::TEST_MCP_DIR.with(|d| *d.borrow_mut() = None);
+}

@@ -3535,6 +3535,11 @@ impl Rt {
         }
     }
 
+    /// Whether device `uid` runs.
+    pub fn runs(&mut self, uid: u64) -> bool {
+        self.device_mut(uid).is_some()
+    }
+
     /// A hosted plug-in's editor handle for the UI thread: the UI calls `idle` on it every frame
     /// while the instance itself keeps processing on the audio thread.
     pub fn editor_handle(&mut self, uid: u64) -> Option<Box<dyn soundcraft_dsp::PluginEditor>> {

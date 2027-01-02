@@ -5109,9 +5109,61 @@ impl App {
             self.stop_drag = true;
         }
         self.fresh_set_view();
+        self.plugins_anew();
         self.engine.sync_song(&self.song);
         self.path = path;
         self.modified = false;
+    }
+
+    /// Another Set is about to be handed to the engine: the running plug-ins whose device ids it has
+    /// too are let go first, with their windows, so it gets its own, with the patches it was saved
+    /// with. A plug-in goes on running by its device's id, and the same file opened again (or a copy
+    /// of it) has the same ids: it played on with the patch it had, and the next save put that into
+    /// the file (#1898).
+    fn plugins_anew(&mut self) {
+        let ids = hosted_ids(&self.song);
+        let runs = {
+            let mut rt = self.engine.lock();
+            ids.iter().any(|u| rt.runs(*u))
+        };
+        if !runs {
+            return;
+        }
+        let _keep = crate::glkeep::GlKeep::new();
+        for (_, mut ed) in std::mem::take(&mut self.plug_editors) {
+            ed.close();
+        }
+        self.engine.sync_song(&Song::empty());
+    }
+
+    /// `plugins_anew` where the Set before stays a step of the history: it keeps the patches its
+    /// plug-ins have now, and the new Set's count as others (`Device::patch_no`), so Undo and Redo
+    /// give each its own (#1898).
+    pub(crate) fn plugins_anew_kept(&mut self) {
+        let ids = hosted_ids(&self.song);
+        let mut used = HashSet::new();
+        for s in self.undo.iter().chain(&self.redo).chain([&self.committed]) {
+            each_hosted(s, &mut |d| {
+                if ids.contains(&d.uid) {
+                    used.insert(d.patch_no);
+                }
+            });
+        }
+        if !used.is_empty() {
+            let no = (0..).find(|n| !used.contains(n)).unwrap_or(0);
+            for t in self.song.all_tracks_mut() {
+                let (devs, kept) = (&mut t.devices, t.frozen.as_deref_mut().map(|f| &mut f.devices));
+                for d in devs.iter_mut().chain(kept.into_iter().flatten()) {
+                    d.each_deep(&mut |d| {
+                        if crate::plugins::is_hosted(&d.kind) {
+                            d.patch_no = no;
+                        }
+                    });
+                }
+            }
+        }
+        self.keep_leaving_patches(None);
+        self.plugins_anew();
     }
 
     /// Hot-swap, macro mapping and a kit pad's effects being edited end (another Set, an undo
@@ -9997,6 +10049,26 @@ impl App {
         }
         self.commit_now();
     }
+}
+
+/// Runs `f` on each hosted plug-in of `s`, in racks and on a frozen track's kept original too.
+fn each_hosted<'a>(s: &'a Song, f: &mut dyn FnMut(&'a Device)) {
+    for d in s.all_tracks().flat_map(|t| t.devices.iter().chain(t.frozen.iter().flat_map(|f| &f.devices))) {
+        d.each_inside(&mut |d| {
+            if crate::plugins::is_hosted(&d.kind) {
+                f(d);
+            }
+        });
+    }
+}
+
+/// The device ids of `each_hosted`.
+fn hosted_ids(s: &Song) -> HashSet<u64> {
+    let mut ids = HashSet::new();
+    each_hosted(s, &mut |d| {
+        ids.insert(d.uid);
+    });
+    ids
 }
 
 /// The output ports (their numbers in `ports`) that go with a pad grid's or control surface's

@@ -2013,6 +2013,7 @@ impl App {
             // asks to save it. Playback stops and the screen starts afresh (selection, insert
             // marker...) through the same reset File > New and Open use.
             self.fresh_set_view();
+            self.plugins_anew_kept();
             if self.path.take().is_some() {
                 self.notify("An assistant replaced the Set. Ctrl+Z brings yours back; save it with File > Save As (it is no longer tied to its file).");
             }
