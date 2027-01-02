@@ -1097,3 +1097,41 @@ fn a_copied_take_without_a_file_is_not_lost() {
         }
     }
 }
+
+/// A recording never takes the place of another's file: with its name taken - another window's, made in
+/// the same millisecond - it gets a number, and the clip names that file. Two tests running at one
+/// moment lost a take this way on GitHub.
+#[test]
+fn a_recording_never_replaces_another_file() {
+    let fail = |ends: &[&str]| crate::engine::FAIL_RENDER_WRITE.with(|f| *f.borrow_mut() = ends.iter().map(|s| s.to_string()).collect());
+    for session in [false, true] {
+        let dir = crate::test_dir::TestDir::new("rec-same-name");
+        let (mut app, _, a) = recording(&dir, 5.0);
+        fail(&[".wav"]);
+        take(&mut app, a, session.then_some(0));
+        app.finish_recording();
+        app.finish_edit();
+        assert!(app.unsaved_takes.len() == 1 && std::fs::read_dir(dir.join("Samples").join("Recorded")).unwrap().next().is_none(), "nothing half made stays");
+        let wanted = app.unsaved_takes[0].0.clone();
+        std::fs::write(&wanted, b"another's").unwrap();
+        fail(&[]);
+        app.takes_tick(1e9);
+        let path = PathBuf::from(taken(&app, a, session).audio.unwrap().path);
+        assert!(app.unsaved_takes.is_empty() && path != wanted && path.parent() == wanted.parent(), "{}", path.display());
+        assert!((crate::model::load_audio(&path.to_string_lossy()).unwrap().seconds() - 1.0).abs() < 0.1);
+        assert_eq!(std::fs::read(&wanted).unwrap(), b"another's");
+    }
+    // many at once, all wanting one name
+    let dir = crate::test_dir::TestDir::new("rec-at-once");
+    let want = dir.join("Take.wav");
+    let mut at: Vec<(usize, PathBuf)> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..8).map(|k| (k, s.spawn({ let want = &want; move || write_take(want, &vec![0.1; 2_000 * (k + 1)], 48_000).unwrap() }))).collect();
+        all.into_iter().map(|(k, t)| (k, t.join().unwrap())).collect()
+    });
+    for (k, p) in &at {
+        assert_eq!(crate::model::load_audio(&p.to_string_lossy()).unwrap().frames(), 1_000 * (k + 1), "{}", p.display());
+    }
+    at.sort_by(|x, y| x.1.cmp(&y.1));
+    at.dedup_by(|x, y| x.1 == y.1);
+    assert_eq!(at.len(), 8);
+}

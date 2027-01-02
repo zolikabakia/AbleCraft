@@ -266,8 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings
-and 0 Info: 64 open, 5 fixed in part and 69 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings and 0 Info: 64 open, 5 fixed in part and 69 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -284,7 +283,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1052 | Audio engine | Medium | Sound card input never comes back after its device is unplugged | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 16:56 |  |
 | 1334 | Audio engine | Medium | On Linux, a stereo input can be recorded as mono when the input's default rate differs from the output's | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
 | 1335 | Audio engine | Medium | On Linux, a sound card whose best format is 24-bit gives no sound at all, and can't be recorded from. cpal's ALSA default ranks I24 above I16, but `open` and `start_input` (line 7312) have no arm for it and return an error without trying another format | Fixed, not yet verified | 2026-12-31 00:23 | 2026-12-31 01:48 |  |
-| 1736 | Audio engine | Medium | A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened | Fixed, not yet verified | 2027-01-01 02:21 | 2027-01-01 11:34 |  |
+| 1736 | Audio engine | Medium | A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened | Fixed, not yet verified | 2027-01-01 02:21 | 2027-01-02 08:53 |  |
 | 1738 | Audio engine | Medium | An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506) | Open | 2027-01-01 06:11 |  |  |
 | 1876 | Audio engine | Low | A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |
 | 1877 | Audio engine | Low | `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751 | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-01 11:58 |  |

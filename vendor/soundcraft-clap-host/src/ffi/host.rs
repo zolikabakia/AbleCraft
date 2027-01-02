@@ -42,6 +42,14 @@ pub(crate) struct Timer {
     pub due: std::time::Instant,
 }
 
+/// A lock the audio thread can be the first to take, made ready here: macOS makes the system's own one
+/// at its first use, in memory the audio thread must not ask for. Added by AbleCraft (AbleCraft #1736).
+pub(super) fn ready<T>(v: T) -> Mutex<T> {
+    let m = Mutex::new(v);
+    drop(m.lock());
+    m
+}
+
 impl Default for HostState {
     fn default() -> Self {
         HostState {
@@ -56,7 +64,7 @@ impl Default for HostState {
             gui_show: AtomicBool::new(false),
             gui_hide: AtomicBool::new(false),
             gui_resize: AtomicU64::new(0),
-            edits: Mutex::new(Vec::with_capacity(EDIT_CAP)),
+            edits: ready(Vec::with_capacity(EDIT_CAP)),
             timers: Mutex::new(Vec::new()),
             next_timer: std::sync::atomic::AtomicU32::new(0),
             fds: Mutex::new(Vec::new()),

@@ -6374,7 +6374,7 @@ impl App {
         // writes one render and reads it back as an audio clip shaped like `like`
         let to_clip = |data: &[f32], beats: f64, file: String, like: Option<&Clip>| -> Result<Clip, String> {
             let path = dir.join(file).to_string_lossy().to_string();
-            crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the rendered audio: {e}"))?;
+            let path = crate::engine::write_new_render(data, &path, sr).map_err(|e| format!("Couldn't write the rendered audio: {e}"))?;
             written.borrow_mut().push(path.clone());
             let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the rendered audio back: {e}"))?;
             let audio = AudioRef { path, data: Some(audio) };
@@ -6534,7 +6534,7 @@ impl App {
         let dir = self.render_dir("Bounced");
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let path = dir.join(format!("{} Bounce {uid} {stamp}.wav", safe.trim())).to_string_lossy().to_string();
-        crate::engine::write_render(data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
+        let path = crate::engine::write_new_render(data, &path, sr).map_err(|e| format!("Couldn't write the bounced audio: {e}"))?;
         self.renders_made.push(path.clone());
         let audio = crate::model::load_audio(&path).map_err(|e| format!("Couldn't read the bounced audio back: {e}"))?;
         Ok(rendered_clip(clip, AudioRef { path, data: Some(audio) }, beats, rendered_loop_start(clip)))
@@ -8171,7 +8171,7 @@ impl App {
         // it, or the clip keeps the sound until some folder takes it - #1553)
         let (path, audio) = match write_take(&wanted, data, sr) {
             Ok(at) => {
-                if at != wanted {
+                if at.parent() != wanted.parent() {
                     self.take_note = Some(format!("It is in {}: it couldn't be written beside the Set", at.display()));
                 }
                 let audio = crate::model::load_audio(&at.to_string_lossy()).unwrap_or_else(|_| as_recorded());
@@ -9116,20 +9116,24 @@ fn old_bar_quant(s: &mut Song) {
 }
 
 /// Writes a take (interleaved stereo frames) to `wanted`, or, when that can't be written, under the
-/// same name in AbleCraft's own Recorded folder. Says where it is.
+/// same name in AbleCraft's own Recorded folder - with a number when a file there has the name. Says
+/// where it is.
 fn write_take(wanted: &std::path::Path, data: &[f32], sr: u32) -> Result<PathBuf, String> {
     let put = |p: &std::path::Path| {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        crate::engine::write_render(data, &p.to_string_lossy(), sr)
+        crate::engine::write_new_render(data, &p.to_string_lossy(), sr).map(PathBuf::from)
     };
-    let Err(e) = put(wanted) else { return Ok(wanted.to_path_buf()) };
+    let e = match put(wanted) {
+        Ok(at) => return Ok(at),
+        Err(e) => e,
+    };
     let own = crate::prefs::app_dir().join("Recorded").join(wanted.file_name().unwrap_or_default());
     if own == wanted {
         return Err(e);
     }
-    put(&own).map(|()| own).map_err(|_| e)
+    put(&own).map_err(|_| e)
 }
 
 /// Of the network paths refused while a Set opened, the ones this Set names (by path, or by

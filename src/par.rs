@@ -11,6 +11,15 @@ thread_local! {
     static INSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// A lock that is ready: on macOS the system's own one is made, in memory of its own, the first time a
+/// lock is taken or tried. For every lock the audio thread can be the first to take: it must ask for no
+/// memory there (#1736).
+pub fn ready<T>(v: T) -> Mutex<T> {
+    let m = Mutex::new(v);
+    drop(m.lock());
+    m
+}
+
 /// Whether this thread is one of `map`'s workers.
 pub fn inside() -> bool {
     INSIDE.with(|c| c.get())
@@ -48,6 +57,33 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
 
 #[cfg(test)]
 mod tests {
+    /// The locks on the audio's way are made ready (`ready`): in AbleCraft's own code and in its copies of
+    /// the two plug-in hosts. (Only macOS asks for memory at the first lock, so only the tests that count
+    /// it there - `engine::restart`'s, the Convolution Reverb's - fail for one that isn't.)
+    #[test]
+    fn the_audio_threads_locks_are_ready() {
+        let (clap, vst3) = ("vendor/soundcraft-clap-host/src/ffi", "vendor/soundcraft-vst3-host/src/ffi");
+        // (the file, how many it makes ready, and what it makes that only the interface's thread takes)
+        for (file, n, ui) in [
+            ("src/engine.rs".to_string(), 2, &[][..]),
+            ("src/engine/restart.rs".into(), 1, &[]),
+            ("src/convo.rs".into(), 1, &[]),
+            ("src/fft.rs".into(), 1, &[]),
+            (format!("{clap}/host.rs"), 1, &["timers: ", "fds: "]),
+            (format!("{vst3}/host.rs"), 1, &["HostMessage { id: "]),
+            (format!("{vst3}/process.rs"), 1, &["MemoryStream { inner: "]),
+        ] {
+            let Some(text) = crate::test_dir::repo_text(&file) else { return };
+            // (without the tests, wherever they stand: a module ends with the first brace at the line's start)
+            let mut parts = text.split("#[cfg(test)]\nmod ");
+            let code: String = parts.next().into_iter().chain(parts.map(|m| m.split_once("\n}\n").map_or("", |x| x.1))).collect();
+            let bare: Vec<&str> = code.lines().filter(|l| l.contains(concat!("Mutex::", "new(")) && !ui.iter().any(|u| l.contains(u))).collect();
+            // (the hosts' own `ready` makes one)
+            assert_eq!(bare.len(), usize::from(code.contains("fn ready<T>(")), "{file}: made ready where it is built? {bare:?}");
+            assert_eq!(code.matches("ready(").count(), n, "{file}");
+        }
+    }
+
     #[test]
     fn results_come_back_in_order() {
         let items: Vec<u64> = (0..1000).collect();

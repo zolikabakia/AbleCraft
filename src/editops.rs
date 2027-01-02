@@ -794,10 +794,10 @@ impl App {
                 inter.push(r * g);
             }
             let path = dir.join(format!("{} {stamp} {:02}.wav", safe.trim(), k + 1)).to_string_lossy().to_string();
-            if crate::engine::write_render(&inter, &path, sr as u32).is_err() {
+            let Ok(path) = crate::engine::write_new_render(&inter, &path, sr as u32) else {
                 lost += 1;
                 continue;
-            }
+            };
             let Ok(audio) = load_audio(&path) else {
                 lost += 1;
                 continue;
@@ -983,7 +983,7 @@ impl App {
         let safe = safe_file_name(&t.name);
         let stamp = self.file_stamp(&dir);
         let path = dir.join(format!("{} {:.0}-{:.0} {}.wav", safe.trim(), at, at + len, stamp)).to_string_lossy().to_string();
-        crate::engine::write_render(&data, &path, sr).map_err(|e| format!("Couldn't write the consolidated audio: {e}"))?;
+        let path = crate::engine::write_new_render(&data, &path, sr).map_err(|e| format!("Couldn't write the consolidated audio: {e}"))?;
         let audio = load_audio(&path).map_err(|e| format!("Couldn't read the consolidated audio back: {e}"))?;
         let first = t.heard_audio(at, len).min_by(|x, y| x.start.partial_cmp(&y.start).unwrap_or(std::cmp::Ordering::Equal));
         let (name, color) = first.map(|c| (c.clip.name.clone(), c.clip.color)).unwrap_or((t.name.clone(), t.color));

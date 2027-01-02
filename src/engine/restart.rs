@@ -45,7 +45,7 @@ struct Resting {
 impl Resting {
     fn of(p: &dyn Plugin) -> Resting {
         let told = Told { params: vec![f32::NAN; p.info().params.len()], on: [0; 128], off: [false; 128], all_off: false, reset: false, midi: Vec::with_capacity(CONTROLLERS), transport: None };
-        Resting { info: p.info(), latency: p.latency(), tail: p.tail_samples(), told: Arc::new(Mutex::new(told)) }
+        Resting { info: p.info(), latency: p.latency(), tail: p.tail_samples(), told: Arc::new(crate::par::ready(told)) }
     }
 
     /// Never waits: what it was told is looked at only once it plays no more.

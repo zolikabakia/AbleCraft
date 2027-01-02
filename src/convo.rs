@@ -166,7 +166,7 @@ impl Convolver {
             yr: vec![Complex32::default(); HALF],
             work: Scratch::default(),
             building: None,
-            done: Arc::new(std::sync::Mutex::new(None)),
+            done: Arc::new(crate::par::ready(None)),
             started: false,
             offline: false,
             stale: false,
@@ -776,6 +776,9 @@ mod tests {
         c.prepare(48000.0, 512, 2);
         // a queue with no room, never read: as if the builder were far behind
         let (tx, rx) = std::sync::mpsc::sync_channel::<ToBuilder>(0);
+        // (one with no room has a lock of its own, which macOS makes at its first use; the builder's queue
+        // takes none to be sent to)
+        let _ = tx.try_send(ToBuilder::Free(vec![]));
         c.tx = tx;
         let mut io = vec![vec![0.1f32; 512]; 2];
         c.process(&mut io, 512);
@@ -788,11 +791,7 @@ mod tests {
             *c.done.lock().unwrap() = Some((c.generation, key, lanes));
             c.building = Some(key);
             let (allocs, frees, ()) = crate::alloc_count::count(|| c.process(&mut io, 512));
-            // (the first swap on a thread may set up what the system makes once per thread - on
-            // macOS it asked for one piece of memory: not work done on every swap, and freed
-            // nothing; every later swap is held to none - #732)
-            let allowed = if k == 0 { 1 } else { 0 };
-            assert!(allocs <= allowed && frees == 0, "swap {k}: nothing asked for or freed on the audio thread: {allocs} asked for, {frees} freed");
+            assert!(allocs == 0 && frees == 0, "swap {k}: nothing asked for or freed on the audio thread: {allocs} asked for, {frees} freed");
             if c.built == key {
                 swapped += 1;
             }

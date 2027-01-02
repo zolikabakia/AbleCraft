@@ -28,7 +28,7 @@ fn plan(n: usize, inverse: bool) -> Arc<Fft> {
     debug_assert!(n.is_power_of_two(), "FFT size {n} is not a power of two");
     let plan = craft_audio_dsp_fft::fft::Fft::new(n);
     let size = n.clamp(2, craft_audio_dsp_fft::fft::Fft::MAX_SIZE).next_power_of_two();
-    Arc::new(Fft { plan, n: size, inverse, scratch: Mutex::new(Scratch { re: vec![0.0; size], im: vec![0.0; size] }) })
+    Arc::new(Fft { plan, n: size, inverse, scratch: crate::par::ready(Scratch { re: vec![0.0; size], im: vec![0.0; size] }) })
 }
 
 /// A forward transform of `n` points (a power of two).

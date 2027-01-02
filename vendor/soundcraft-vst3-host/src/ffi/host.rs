@@ -17,12 +17,20 @@ pub(crate) struct HostContext {
     pub edits: Mutex<Vec<(u32, f64)>>,
 }
 
+/// A lock the audio thread can be the first to take, made ready here: macOS makes the system's own one
+/// at its first use, in memory the audio thread must not ask for. Added by AbleCraft (AbleCraft #1736).
+pub(super) fn ready<T>(v: T) -> Mutex<T> {
+    let m = Mutex::new(v);
+    drop(m.lock());
+    m
+}
+
 impl Default for HostContext {
     fn default() -> Self {
         HostContext {
             latency_changed: AtomicBool::new(false),
             restart_requested: AtomicBool::new(false),
-            edits: Mutex::new(Vec::with_capacity(EDIT_CAP)),
+            edits: ready(Vec::with_capacity(EDIT_CAP)),
         }
     }
 }

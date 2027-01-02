@@ -133,7 +133,7 @@ impl Class for EventList {
 
 impl EventList {
     pub(super) fn new(cap: usize) -> EventList {
-        EventList { events: Mutex::new(Vec::with_capacity(cap)), cap }
+        EventList { events: super::host::ready(Vec::with_capacity(cap)), cap }
     }
     pub(super) fn with<R>(&self, f: impl FnOnce(&mut Vec<sv::Event>) -> R) -> Option<R> {
         match self.events.try_lock() {

@@ -77,10 +77,10 @@ fn stem_files(data: &AudioData, dir: &Path, base: &str, stop: &AtomicBool, perce
             inter.push(stem.get(1).map(|c| c[i]).unwrap_or(l));
         }
         let path = dir.join(format!("{base} {name}.wav")).to_string_lossy().to_string();
-        if crate::engine::write_render(&inter, &path, data.sr as u32).is_err() {
+        let Ok(path) = crate::engine::write_new_render(&inter, &path, data.sr as u32) else {
             out.failed.push(name);
             continue;
-        }
+        };
         out.written.push(path.clone());
         match load_audio(&path) {
             Ok(audio) => out.made.push((name, AudioRef { path, data: Some(audio) })),

@@ -8709,7 +8709,7 @@ impl Engine {
             cells: vec![],
             cells_gen: u64::MAX,
             syncs: std::sync::atomic::AtomicU64::new(0),
-            rt: Arc::new(Mutex::new(rt)),
+            rt: Arc::new(crate::par::ready(rt)),
             stream: None,
             input_stream: None,
             input_name: String::new(),
@@ -8719,7 +8719,7 @@ impl Engine {
             error: None,
             choice: None,
             channels: 2,
-            problems: Arc::new(Mutex::new(Vec::new())),
+            problems: Arc::new(crate::par::ready(Vec::new())),
             output_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             input_lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(test)]
@@ -9688,6 +9688,25 @@ thread_local! {
     /// can't be saved). A folder put in the file's place no longer does it: new files step round
     /// names already taken (#853).
     pub static FAIL_RENDER_WRITE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `write_render` to a file of its own: a name already taken gets a number. Says where it is. The name
+/// is claimed first, so that two written at one moment (two windows recording, two tests) never
+/// share a file: the later one took the earlier one's place.
+pub fn write_new_render(data: &[f32], path: &str, sr: u32) -> Result<String, String> {
+    let whole = std::path::Path::new(path);
+    let stem = whole.file_stem().unwrap_or_default().to_string_lossy();
+    let mut free = path.to_string();
+    for n in 2.. {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&free) {
+            Ok(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => free = whole.with_file_name(format!("{stem} ({n}).wav")).to_string_lossy().to_string(),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    write_render(data, &free, sr).map(|()| free.clone()).inspect_err(|_| {
+        let _ = std::fs::remove_file(&free);
+    })
 }
 
 /// Writes interleaved stereo frames as a WAV file (16/24-bit int or 32-bit float).
