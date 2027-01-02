@@ -1,7 +1,7 @@
 # Code review findings: Code quality
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [x] 1802. A few comments and lines no longer match the code and can mislead the next person (Low)
 
@@ -90,14 +90,3 @@ progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(
 `src/panel_tests.rs:498`: Example: 15 lines where 3 and one helper would do (about 6 saved); the next test that compares a display with the sound is likely to copy them again.
 
 **Fix:** Add pub(super) fn plugin_of(d: &Device) -> Box<dyn Plugin> with these lines to src/picks_tests.rs, which both files already import from, and use let mut p = plugin_of(&d); in all three places.
-
-### - [x] 1889. Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
-- **Fixed:** 2027-01-02 09:18 UTC. The two comments are above their own tests again
-- **To verify:** reading: the comments above `a_looped_note_comes_round_without_a_click` and `key_pressure_moves_its_own_note` (src/cycleblend.rs, src/grain.rs)
-
-`src/cycleblend.rs:935`: Example: Somebody reading the tests is told the wrong thing.
-
-**Fix:** Move the comments back.

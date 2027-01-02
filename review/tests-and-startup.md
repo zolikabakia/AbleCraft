@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -270,24 +270,65 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Make only the last 3,000 samples loud for Position 100 %, and let the forward run use its own stretch.
 
-### - [x] 1886. The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too (Low)
+### - [ ] 1902. No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
-- **Fixed:** 2027-01-02 09:18 UTC. What a directive's line is looked through for is counted where it is read, so the test sees each part read once; the code was right
-- **To verify:** `sfz::tests::a_line_of_many_directives_is_read_once`, which fails with a line read again for each directive
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
 
-`src/sfz.rs:182`: Example: The search reads the rest of the line for each directive again and no test notices.
+`src/engine.rs:3763`: Example: The line is lost in a later change: soloing the drums lets the vocal's reverb through, and no test says so.
 
-**Fix:** Count in the search itself, or time a 1 MB line against a 250 KB one. (Its comment also names #1779, not #1879.)
+**Fix:** In `solo_tests`, solo one track, send another to a return that isn't soloed, and expect silence from it.
 
-### - [x] 1888. No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too) (Low)
+### - [ ] 1903. Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
-- **Fixed:** 2027-01-02 09:18 UTC. The note is begun after a pause of another length each round, so it falls at other places between two grains
-- **To verify:** `grain::tests::a_note_begins_at_once_with_every_grain_in_use`, which fails with a stolen voice's grains left sounding
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
 
-`src/grain.rs:896`: Example: The line is lost in a later change and nothing fails.
+`vendor/soundcraft-clap-host/src/plugin.rs:534`: Example: Either is broken later and the tests stay green.
 
-**Fix:** A test that counts grains begun by a voice whose `cut` is set while it holds less than its share.
+**Fix:** A stand-in that changes its latency with a state and stays quiet, and a small VST3 stand-in like ffi/fake.rs.
+
+### - [ ] 1909. the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/panel_tests.rs:1279`: Example: The jump of #1848 could come back unnoticed if the picture still held its place at silence.
+
+**Fix:** Run the clock to another time, such as 607 s, and check that the old formula fails there.
+
+### - [ ] 1910. No test reaches where the start notes the folder that couldn't be opened (autosaves_lost): with that line giving None every test passes (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/app.rs:1218`: It works (tried through the start). Example: The line could be lost and Settings would call the old folder new again (#1852).
+
+**Fix:** A test that starts with a chosen folder that can't be opened.
+
+### - [ ] 1911. On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854) (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/app.rs:8901`: Example: The Info View could show Ctrl on a Mac again unnoticed.
+
+**Fix:** Let a test choose the platform.
+
+### - [ ] 1912. controls_are_called_what_they_show never draws five of the controls renamed with #1746, so their old names pass: Back to Arrangement (not in its list either), Show/Hide Take Lanes, Clip Record, Chain Mixer Fold Button and Group Slot Launch Button (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/panel_tests.rs:509`: Example: One of them could get its old shared name back unnoticed.
+
+**Fix:** Arm a track, show its take lanes, give it a rack and the group's track a clip.
+
+### - [ ] 1915. No test notices when the Granular Delay's room for Spray beside a turned grain is taken out: `long_turned_grains_stay_on_the_beat` has Spray at 0 throughout (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/fx3.rs:399`: The code is right. Example: The Spray part is lost in a later change: long synced repeats with low pitch and Spray come up to 0.5 s early, and nothing fails.
+
+**Fix:** Add a case with Spray at 500 ms, Pitch -36 and a time that fits only without it.

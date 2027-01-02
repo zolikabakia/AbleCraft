@@ -1,7 +1,7 @@
 # Code review findings: Audio engine
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [x] 21. The output waits on a lock shared with the input callback (Medium)
 - **Note:** Validation 2026-12-23 (separate reviewer): no failing-without-fix test is possible: the fix replaced the `Mutex<VecDeque>` with `InputRing` (atomics only), and the input push and output pull take no lock, so no small revert brings the old wait back. Needs a try-out under load, or acceptance from reading.
@@ -69,9 +69,10 @@ count a busy lock as an input underrun.
 
 **Fix:** Handle `cpal::I24` (and F64 on the input), or choose the best supported format among those handled.
 
-### - [x] 1736. A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened (Medium)
+### - [ ] 1736. A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened (Medium)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-02 (separate reviewer), partial:** The main part is proven: the latency of a saved patch counts when a Set opens, in an export and at a new rate; a restart asked for while playing is carried out off the audio thread with the lock free, requests are gathered, notes, pedal and controls are passed on, and an export stays in place. Each of the named tests failed with its part taken out (loading before activating, the frame's call, the restart in an export, moving the file back, the passing on, the gap between restarts, the restart for a patch, held keys, the main-thread call, VST3's flags). A try-out with a thread playing while the plug-in was changed, moved, copied, deleted and undone 1,500 times had no hang, crash or lost request. Still wrong: src/engine/restart.rs `take_latencies` makes room in the delay lines only when more is needed than was ever reserved (`need + CHUNK > self.lag_room`), but a track added since, while the latency was low, has less room than `lag_room` says, so the block after the restart asks for memory on the audio thread. Shown: plug-in at 4,000 samples, down to 0, a track added, up to 2,400: 3 allocations in the next block, none when the room is made first. Fix: call `reserve_lag_room` with the larger of need + CHUNK and `lag_room` whenever need is above 0 (or have each sync that adds tracks, chains or devices give them `lag_room`), and test that order with the allocation counter. No real plug-in was tried.
 - **Found:** 2027-01-01 02:21 UTC, commit `24f7a6c8f` (The person's question about plug-ins and Delay Compensation)
 - **Fixed:** 2027-01-01 11:34 UTC. A hosted plug-in gets its saved patch before it is activated, so its latency is the patch's: when a Set is opened, in an export, and when the sound card changes its rate (the patch went in afterwards there too). A plug-in that asks for a restart gets it from the window's next frame, outside the audio thread and with the engine's lock free (`src/engine/restart.rs`): meanwhile its part is silent and holds the sound up as before, and the controls, notes and pedal that come are passed on after; held keys are struck again, and the new waits and their room are there with its next block. Another patch (Reset to Defaults, Undo, Redo) is loaded the same way, and activates it again only when its latency changes. Many requests are one restart, and two of one plug-in are 0.2 s apart. In an export it is restarted along the way and the file stays in place. A CLAP plug-in that first asks for a call on the main thread gets it without its window open. VST3: of its restart flags, new buses, a reload and another MIDI mapping are only read on activation and were missed the same way; they restart it now. A new latency alone is read while it runs, as before, and parameter titles and values need no restart
 - **Fixed again:** 2027-01-02 08:53 UTC. Third round: on macOS the first lock of a `Mutex` asks for memory (std makes its pthread lock then), and the first to lock what a plug-in is told while it is away was the audio callback. Every lock the audio thread can be the first to take is now locked once where it is made (`par::ready`): the engine's own, its list of problems, the resting plug-in's, the Convolution Reverb's, the FFT's scratch, and in both plug-in hosts the parameter edits and VST3's event list. Looked at and left: the timers and file handles of a plug-in's window and VST3's messages and streams, which only the interface's thread takes
@@ -91,35 +92,11 @@ count a busy lock as an input underrun.
 
 **Fix:** For a loop wrap, begin the take before the loop's start by that much, or begin it at the loop's end as a pass of its own; else say it in the docs.
 
-### - [x] 1876. A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start (Low)
+### - [ ] 1899. An export is moved out of place when a latency changes along the way without a restart: `take_rendered` corrects for it only when `restart_offline` started a plug-in again (`moved_from`) (Medium)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
-- **Fixed:** 2027-01-01 11:58 UTC. In the Arrangement a note's end is counted from where the block really begins, the hair past the loop's start the wrap leaves (`play_part`, `emit_notes`), and so is that of a note Chase brings in (`chase_notes`). Looked at the session clips' notes too: they don't wrap by blocks, nothing to change.
-- **To verify:** `held_tests::a_note_across_a_cut_sounds_on_where_the_loop_slows_down` (160 cuts, three passes, tempos rising, falling and steady, loops from the note's start and from inside it)
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
 
-`src/engine.rs:5027`: In the first block after the wrap, chased notes are timed from `e0` (the loop's start) but `tr.held[i].1 -= span` counts from `a0`, a hair later, so they end that hair late; at a much slower tempo the hair is more than the 2.5 frames `chase_notes` allows. Example: A note over beats 0-8, split at beat 1, loop 0-4, tempo lane from 60 up to 180 BPM: 171 of 2,560 rounds tried at random cuts were silent after the cut. None were at one tempo, on a slope from about 110 to 130, or with a step from 90 to 140.
+`src/engine.rs:9464`: AbleCraft's own devices whose latency is a control (Saturating Limiter's Lookahead) do this, and by reading a VST3 plug-in that reports a new latency while it plays. Was so before. Example: Shown: Lookahead automated from off to on at beat 2 of an export at 48 kHz: everything after lies 144 samples (3 ms) late in the file, in every track.
 
-**Fix:** Take the `a0 - e0` of that block off the held notes too.
-
-### - [x] 1877. `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751 (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
-- **Fixed:** 2027-01-01 11:58 UTC. `AutoLane::value_at` finds its place by halving instead of from the first point on; every reader of a lane has it (tempo, Transposition, mixer and device lanes, clip envelopes). The values are the same, steps of two points on one beat included.
-- **To verify:** `held_tests::a_long_tempo_lane_isnt_gone_through_for_each_piece`
-
-`src/engine.rs:8296`: Example: Measured in the test build: 1,000 tempo points and 1,000 Transposition points take 0.69 ms at 64 beats (0.37 ms before) and 3.1 ms at 400 beats (0.53 ms before), where a 64-frame block has 1.3 ms. With few tempo points it is faster than before.
-
-**Fix:** Walk the tempo lane's points along with the envelope's.
-
-### - [x] 1878. Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
-- **Fixed:** 2027-01-01 11:58 UTC. Each modulated control's movement is kept apart for the modulators before the device and those after it; what the ones after moved in the block before is added to the ones before, in `modulate` (every device on the track, in a rack or not: with a modulator on each side only the one before was heard there too) and in `process_rack` (under a macro).
-- **To verify:** `interface_tests::modulators_on_both_sides_of_a_rack_add_up`, `interface_tests::a_modulator_moves_what_a_macro_has`
-
-`src/engine.rs:8032`: Example: An LFO before a rack and an envelope follower after it are both mapped to a filter's Frequency that Macro 1 has too: only the LFO is heard.
-
-**Fix:** Add what the modulators after the rack moved in the block before.
+**Fix:** Compare `pdc_total` before and after each rendered block whatever changed it, and move the sound by the difference.

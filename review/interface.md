@@ -1,7 +1,7 @@
 # Code review findings: Interface
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(138).md`](../ISSUES(138).md).
+progress and the Work list of every finding are in [`ISSUES(114).md`](../ISSUES(114).md).
 
 ### - [x] 424. An effect added to an empty drum pad names its chain after the wrong note (Low)
 - **Note:** Validation 2026-12-23 (separate reviewer): no test can tell the fix apart: `KIT_BASE_NOTE` is 0 (src/fx.rs:1074), so `note_name(KIT_BASE_NOTE + i)` and the old `note_name(i)` name the same note; the bug can't happen at the current constant. For the person: close as not reproducible, or keep.
@@ -111,9 +111,10 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Start no new note while Ctrl, Alt or Win is held, checked with `GetAsyncKeyState`; key releases must still end held notes.
 
-### - [x] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
+### - [ ] 1731. Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise) (Low)
 
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-02 (separate reviewer), partial:** Arrangement, Session View, mixer rows and note editor are right: `panel_tests::a_coasting_scroll_heeds_no_key` fails with each old reading put back (Alt and Shift in the Arrangement, Shift in the Session View, in `sideways` and in the note editor). Left: the sampler's waveform (src/grainview.rs:268 and 277) still asks for the Shift held now, which the finding names and the Fixed line says is gone. Pressing Shift while a scroll coasts no longer turns it, but a sideways scroll begun with Shift stops dead when Shift is let go while it coasts: measured, the view went 0.50 to 0.52 and stayed, against 0.54 with Shift held on. `a_coasting_scroll_doesnt_move_the_view` passes because it only asks that the view moved at all. Fix: take Shift from the wheel events' own modifiers (or go by wheel.x alone), and have the test ask for the same place whether Shift is held on or let go.
 - **Found:** 2026-12-31 22:59 UTC, commit `24f7a6c8f` (Check of the CraftLibs update)
 - **Fixed:** 2027-01-01 12:28 UTC. Every view goes by the scroll itself, which carries the keys it began with, and none asks for the Shift, Alt or Ctrl held now: `widgets::sideways` (the lists and mixer rows), the Session View, the Arrangement (Alt is read from the scroll's own events), the note editor and the waveform. Looked at every place that reads the wheel.
 - **To verify:** `panel_tests::a_coasting_scroll_heeds_no_key` (three views; begun without a key and a key pressed while it coasts, and the other way round), `grainview::wheel_zoom_tests::a_coasting_scroll_doesnt_move_the_view`; on a real trackpad: docs/TRY-OUTS.md, CL 3
@@ -122,253 +123,10 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Take Alt and Shift from the wheel events' own modifiers, as CraftLibs' changelog says, or correct the CL 3 row.
 
-### - [x] 1746. Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697) (Low)
+### - [ ] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:11 UTC, commit `59c0a411c` (Cycle 19 validation)
-- **Fixed:** 2027-01-01 12:28 UTC. Each says whose it is: a rack chain's two buttons, a clip section's title and fold, a pad's Choke (in the list and in the panel), a track's Stop, Record, Activator, Peak Level and Pan Centre, a group's fold and slots, a clip's Launch, and in the Arrangement the fold, the automation chooser, Back to Arrangement and the take lanes.
-- **To verify:** `panel_tests::controls_are_called_what_they_show`
-
-`src/rackview.rs:189`: Example: With a screen reader on, go through a rack of four chains: it says Chain Activator and Chain Solo four times, never whose.
-
-**Fix:** Name each with what it belongs to, as #1646 did for the others.
-
-### - [x] 1810. Automation Mode can stay switched on with no automation lane showing (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 11:58 UTC. `automation_mode` counts only tracks that are in the Set, and the switch goes by it; a deleted track's id stays for Undo.
-- **To verify:** `panel_tests::a_deleted_tracks_lane_keeps_no_automation_mode`
-
-`src/actions.rs:67`: `automation_mode` only asks whether `auto_show` is empty, and deleting a track leaves its id in there. Example: Show the automation lane of one track, then delete that track. The Automation Mode button and the View menu still show it as on although no lane is visible. Pressing A then seems to do nothing, as it only clears the leftover id, and a second press is needed to show the lanes.
-
-**Fix:** Count only ids of tracks that are in the Set, in `automation_mode` and in `toggle_automation_mode`; keep the id itself so Undo still brings the lane back.
-
-### - [x] 1818. Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 11:58 UTC. The double-click asks `note_in_step` as Draw Mode does and adds nothing where the step has a note of that pitch. The third place that adds notes by hand, painting in Draw Mode, asked already.
-- **To verify:** `panel_tests::a_double_click_doubles_no_note`
-
-`src/detail.rs:2179`: The new note starts at the step's beginning, wherever in the step the click was, and nothing checks for a note there. #1719 added `note_in_step` for Draw Mode only. Example: With a 1/4 grid, a C3 note 1/16 long starts on beat 1. Double-click the empty part of that step on the C3 row. A 1/4 C3 is added at beat 1 over the short one: two notes of one pitch start together, the note plays doubled, and deleting one leaves the other.
-
-**Fix:** Use the same check here and add nothing when the step already has a note of that pitch.
-
-### - [x] 1821. A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window (Medium)
-
-- **Status:** Fixed, not yet verified
-- **Validation 2027-01-02 (separate reviewer), partial:** It holds for one frame only. src/arrange.rs:676 falls back to `interact_pos()`, but egui sets that to the (now empty) latest position at the start of the next frame, so from the second frame outside the window `pointer_beat` is 0 again. Tried: a clip dragged from beat 12 to 16, pointer gone, one more frame with the button held: the clip is at beat 0 and stays there when let go; a locator and the loop brace go to 0 too, and a time selection 4 to 8 becomes 0 to 4. Test `app::panel_tests::a_drag_out_of_the_window_stays_where_it_was` lets go in the frame right after PointerGone, so it misses this. Fix: keep the last beat the pointer was at (in the App or egui's memory) while the button is held, or change nothing in a frame without a position; give the test an empty frame or more before the button is let go, and add a locator and the loop brace.
-- **Found:** 2027-01-01 06:38 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 10:26 UTC. The last place of the pointer is used while it is outside the window
-- **Fixed again:** 2027-01-02 09:18 UTC. Second round: the last beat the pointer was at is kept while the button is held (egui's memory), so it holds for as many frames as the pointer is outside. Everything dragged along the timeline goes by this one value (clips, locators, the loop brace, time selections, fades)
-- **To verify:** `app::panel_tests::a_drag_out_of_the_window_stays_where_it_was` (a clip, a time selection); for the last fix: the same test, with several frames outside the window before the button is let go, and with a locator and the loop brace
-
-`src/arrange.rs:674`: `pointer_beat` falls back to 0.0 when `hover_pos()` is None, and egui clears that on PointerGone even with the button held. `AutoPoint` is guarded against this; ArrMove, LocatorMove, LoopMove, TimeSel, RangeMove and a fade already moving are not. Example: On a system that reports the pointer leaving during a drag (X11 is the likely one), drag a clip at bar 20 out past the window's edge. In that frame pointer_beat = 0, so the clip goes to beat 0 with its automation. If the button is let go before another move event arrives, it lands there and `land_arr_clip` cuts away what was at the start of the song.
-
-**Fix:** Use `interact_pos()` (kept after PointerGone), or skip the frame when there is no position. Check on Linux and macOS which systems send the leave event during a drag.
-
-### - [x] 1840. A script just opened can be shown as failed, or as done, because of the script that was running before it (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. The run keeps its script's name and text version. When another text stands in the editor as it ends, the outcome begins with whose it is, no line is marked in the new text, and the undo step has the name of the script that ran.
-- **To verify:** `scripteditor::tests::a_result_names_the_script_it_is_of`
-
-`src/scriptview.rs:587`: `script_finish` writes its `result` and `error` whatever text is in the editor now, and `script_put` can replace the text during a run. Example: Run a long script, then pick an example from the menu while it runs. When the first script fails, "Failed: ..." appears under the example, which was never run.
-
-**Fix:** When `run.version` differs from the document's version, name the script the outcome belongs to, or don't show it under the new one.
-
-### - [x] 1841. After Use It takes the assistant's version of a script, the old script's result and error still stand over the new text (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Use It clears the outcome, the marked line and the note, and so does an assistant's version that goes right into the editor (`ScriptState::new_text`, used by every way another text gets there).
-- **To verify:** `scripteditor::tests::a_result_names_the_script_it_is_of`
-
-`src/scripteditor.rs:541`: `Ask::Beside` calls only `use_proposal()` and, unlike `script_put`, clears none of `result`, `error` and `note`. Example: A script fails, the assistant proposes a corrected version and the person clicks Use It. The window still says "Failed: ..." over the corrected text, which has not been run.
-
-**Fix:** Clear those three there.
-
-### - [x] 1843. Invert can leave two notes stacked on the same pitch and start (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Invert and Fit to Scale share what moves the notes (`repitch`): one that lands on another takes its place instead of doubling it, the picked ones stay picked, and the status line says how many went. Looked at the other buttons that change pitches: Transpose and dragging have their own rules.
-- **To verify:** `panel_tests::inverting_doubles_no_note`
-
-`src/clippanel.rs:917`: It flips only the picked notes and doesn't check whether one lands on a note that wasn't picked. Example: A chord has C3, E3 and G3, with only C3 and E3 picked, and another unpicked C3 starts with them. Invert moves E3 to C3, on top of the unpicked C3, leaving a double that is hard to see.
-
-**Fix:** After flipping, drop a moved note that lands on one already there, as Fit to Scale does.
-
-### - [x] 1844. Dragging Length down on a very short loop makes the loop longer (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Length goes no lower than a quarter beat, but a loop shorter already isn't made longer by it; Position's Set button keeps such a loop's length too.
-- **To verify:** `panel_tests::a_very_short_loop_stays_short`
-
-`src/clippanel.rs:540`: The Loop Length field holds the result to at least 0.25 beat even when the loop is already shorter. The End field was fixed for this, but Length was not. Example: A clip has a loop of 0.125 beat. Dragging Length down one step works out to less than 0.25 and is raised to 0.25, so the loop doubles.
-
-**Fix:** Use `0.25_f64.min(span)` as the lower limit.
-
-### - [x] 1847. A new macro variation can get a name that is already in use (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. A new variation gets the first number that is free.
-- **To verify:** `panel_tests::a_new_variation_has_a_name_of_its_own`
-
-`src/rackview.rs:388`: New names it from the number of variations plus one, which repeats after one has been deleted. Example: Store Variation 1 and Variation 2, delete Variation 1, then click New. The rack now has two called "Variation 2".
-
-**Fix:** Use the first "Variation N" that isn't taken.
-
-### - [x] 1848. The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. The Chorus picture adds its LFO's way up from frame to frame, with the same helper as the other LFO pictures (`lfo_phase`): a turn of Rate changes only its speed, and it stays where it is when the sound stops.
-- **To verify:** `panel_tests::the_chorus_sweep_moves_smoothly`
-
-`src/devview.rs:573`: Its phase is the app's running time multiplied by the current rate, so a small change of rate moves it a long way. Example: With AbleCraft open for 10 minutes, turning Rate from 1.0 to 1.1 Hz moves the phase by 60 cycles at once, so the picture flickers through the whole drag.
-
-**Fix:** Add up the phase frame by frame, as the other LFO pictures do.
-
-### - [x] 1849. Slice can give the wrong reason when it does nothing (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. The message says what stopped it: the sample isn't there, the part is no longer than one slice of the length picked, or no hits were found.
-- **To verify:** `panel_tests::slice_says_what_stopped_it`
-
-`src/zoneview.rs:240`: Every result of one piece or none says "no hits found (try 1/16 or 1/8)", including a missing sample file or a beat size longer than the zone. Example: A zone's sample file has been moved away. Slicing it by 1/16 says no hits were found and suggests 1/16, which can't help.
-
-**Fix:** Say that the sample is missing, or that the zone is shorter than one slice, in those cases.
-
-### - [x] 1850. Edit > Solo Track is greyed while a return track is selected, although the command works there (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Edit > Solo Track works with a return selected, as its key does.
-- **To verify:** `panel_tests::the_menu_solos_a_return`
-
-`src/menus.rs:509`: The entry is enabled only for ordinary tracks (`track_sel`), but `solo_selected` solos returns too. This change corrected Duplicate and Delete for returns, but not Solo Track. Example: Select return A and open the Edit menu: Solo Track is grey. The command behind the entry, `edit.solo_track`, would solo the return.
-
-**Fix:** Enable it for a selected return as well.
-
-### - [x] 1851. Samples may make the window slow with big sample folders (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Timed with 12,000 samples in three added folders: about 240 ms a frame. The rows are now kept until what they come from changes (the section, the added folders and their files, the sample folder, favorites, tags, the plug-in list, the tuning in use, the Set's folder), the filter's and the search's results likewise, and only the rows in view are drawn.
-- **To verify:** `browser::kept_list_tests::rows_are_made_once_and_only_those_in_view_drawn`, `browser::kept_list_tests::a_change_shows_at_once`
-
-`src/browser.rs:933`: The new loop builds a row for every sample in every added folder on each frame, searching each name for genre and key. This was not measured. Example: Add three Places of about 4,000 samples each and open Samples. About 12,000 rows are built on every drawn frame, even when nothing changed.
-
-**Fix:** Time it with a few thousand samples and, if it shows, keep the rows until the folders change.
-
-### - [x] 1852. Settings can call the Autosaves folder "new" when it is really the usual one that couldn't be opened (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. The start keeps which chosen folder couldn't be opened; for that one Settings says so, and for one chosen since that it is used from the next start.
-- **To verify:** `panel_tests::a_lost_autosaves_folder_isnt_new`
-
-`src/dialogs.rs:720`: The new line shows whenever this run's autosaves go somewhere other than the chosen folder, and that is also so after AbleCraft fell back to its own folder at the start. Example: Autosaves are set to a USB drive that isn't plugged in when AbleCraft starts. Settings then says "The new Autosaves folder is used from the next start", though nothing was changed and the next start fails the same way without the drive.
-
-**Fix:** Remember that the chosen folder failed to open, and say that here instead.
-
-### - [x] 1853. Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. The browser's messages say audio files.
-- **To verify:** `panel_tests::the_browser_asks_for_audio_files`
-
-`src/browser.rs:945`: They are the empty Samples note, the empty folder note (line 1147) and the Sound Libraries window's text (line 2118). Example: Someone with a folder of FLAC files reads "WAV files and .ackit drum kits in these folders show up" and thinks the folder can't be used.
-
-**Fix:** Say "audio files" in all three, as Current Project now does.
-
-### - [x] 1854. On a Mac the control bar shows the wrong shortcut keys (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Keys named in the Info View's texts, the lessons and Settings are shown as the computer's own (`commands::in_text`), and the control bar's menus take theirs from the commands themselves. Searched src/ for texts that name Ctrl.
-- **To verify:** `commands::tests::keys_in_a_text_are_the_computers_own`, `panel_tests::the_control_bar_shows_the_commands_keys`; how it looks on a Mac: docs/TRY-OUTS.md
-
-`src/controlbar.rs:339`: Its right-click menu has "Ctrl+M" and "Ctrl+K" written in, while the main menus take the same shortcuts from `commands::keys`, which shows the Mac keys. Groove Pool (line 408), the two map buttons' hints (lines 1003 and 1021) and the launch quantization list also have them written in. Example: On macOS, right-click Play: the menu says Ctrl+M for Edit MIDI Map, while the Options menu shows the Command key for the same command.
-
-**Fix:** Take them from `commands::keys`.
-
-### - [x] 1855. Export can say a short loop is "0 bars" long (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. Part of a bar is given with its decimals, never as 0.
-- **To verify:** `panel_tests::a_short_loop_isnt_no_bars`
-
-`src/dialogs.rs:1009`: The length is rounded to whole bars, so anything under half a bar becomes 0. Example: Set a one-beat loop in 4/4 and pick Loop region in Export. The Length row starts with "0 bars".
-
-**Fix:** Show a part of a bar with a decimal, or show beats when it is under one bar.
-
-### - [x] 1856. When exactly one slice is left over, the message reads "the last 1 slices had no key left and are not there" (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. One slice left over is spoken of as one.
-- **To verify:** `panel_tests::slice_says_what_stopped_it`
-
-`src/zoneview.rs:236`: The text in the slice button's code has only a plural form. Example: Slice a zone into one more piece than there are keys left. The status line shows the ungrammatical sentence.
-
-**Fix:** Add wording for one slice.
-
-### - [x] 1857. In the MIDI Mappings window, the ✕ button's hover text says "Unmap this key" although it removes a MIDI control (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
-- **Fixed:** 2027-01-01 12:28 UTC. It says what it takes off: the control on the MIDI tab, the key on the other.
-- **To verify:** `panel_tests::unmap_says_what_it_unmaps`
-
-`src/dialogs.rs:101`: The key and MIDI lists share this one text. Example: Open MIDI Mappings with a knob mapped and hold the pointer over its ✕. The hint talks about a key.
-
-**Fix:** Say "Unmap this control" for MIDI mappings.
-
-### - [x] 1880. With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-01 10:00 UTC, commit `dc3e59839` (Validation of cycle 20)
-- **Fixed:** 2027-01-01 11:58 UTC. A clip that begins where the one before it ends, in the same sound at the same place, takes over that one's place, counted from sample to sample, instead of working it out along the tempo lane (`carry_on`). That holds for a frozen or bounced track's cuts and for any audio clip split by hand.
-- **To verify:** `song_edit_tests::a_frozen_tracks_pan_still_works` (with the tempo moving 80, 170, 100 BPM)
-
-`src/app.rs:9305`: Its test checks seams at a steady tempo only. The piece's place is worked out by `secs_into` (src/engine.rs:8430), where the clip before had added it up block by block. Example: Tempo 80 to 170 BPM over 6 beats, a steady tone through a clip with a Pan envelope from beat 4.3: frozen, the samples differ by up to 0.43 from before from the cut on (the tone's phase is off, under 0.5 ms). With no envelope, so no cut, they are the same.
-
-**Fix:** Have both reckon the same way, or cross-fade the cuts.
-
-### - [x] 1890. Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
-- **Fixed:** 2027-01-02 09:18 UTC. The folder of each row is found once, not once for each folder name added to tell rows apart
-- **To verify:** `browser::list_tests::many_folders_of_the_same_names_are_told_apart`, which counts how often
-
-`src/browser.rs:674`: It names every row again for each folder added, and works out each row's place several times. Example: Measured with folders all called Drums holding 4,000 files of the same names each: two folders, 80 ms a frame for the names (13 before) of a 343 ms frame; five folders, 322 ms (49 before) of a 1,016 ms frame, in Samples and in Drums. One folder: 12 ms (6 before) of 141 ms, so the list was slow already.
-
-**Fix:** Work the place out once a row, and keep the names until the folders are read again (or the whole list, which alone takes most of the frame).
-
-### - [x] 1891. After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing (Low)
-
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
-- **Fixed:** 2027-01-02 09:18 UTC. Taking a place out of the browser, and going to a section, leaves no section twice in a row in Back's list
-- **To verify:** `app::panel_tests::a_removed_place_isnt_left_open`, extended
-
-`src/browser.rs:505`: Example: Open Drums, the folder, Drums again, then remove the folder: the history is Drums, Drums, and the first Back stays in Drums.
-
-**Fix:** Drop a section that comes right after itself in `remove_place`.
-
-### - [x] 1892. With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards (Low)
-
-- **Status:** Fixed, not yet verified
+- **Status:** Fixed in part
+- **Validation 2027-01-02 (separate reviewer), broken:** The case named (Snare.wav and Snare.aif in two added folders) is right, and `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions` fails with the fix out. But two kinds of one name in the same folder, as many sample packs have them, are now worse: with extensions off, Samples and Drums both list each with its whole path from the drive on, and the two rows still read alike (seen painted: `C:\...\A\Drums\zz Snare` twice; it was `zz Snare` twice). src/browser.rs, `told_apart`: the names can never differ, so the loop adds folders until there are none left. Fix: where rows of one folder differ only in their extension, show the extension on those rows (own_tags_and_name must leave it on) and count them with it in `reads`; add a folder with both kinds to the test.
 - **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
 - **Fixed:** 2027-01-02 09:18 UTC. Rows are told apart by the names as they are shown: two samples that differ only in their extension, with extensions hidden, say their folders too
 - **To verify:** `app::interface_tests::samples_of_two_kinds_are_told_apart_without_extensions`
@@ -377,13 +135,56 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Compare the names as they will be shown.
 
-### - [x] 1897. Double-clicking an empty place in the note editor can now do nothing, with no word why (Low)
+### - [ ] 1904. On a Mac some texts outside the control bar still name Ctrl keys: the browser's search field, always in view (Search (Ctrl + F)), the assistant's notices and questions (Ctrl+Z, src/mcp_live.rs 51, 973-991, 2017), a script's Undo and Redo messages (src/scriptview.rs 453, 489) and the Other keys rows of Keyboard Shortcuts (src/dialogs.rs 1147-1149) (Low)
 
-- **Status:** Fixed, not yet verified
-- **Found:** 2027-01-02 07:36 UTC, commit `ce4482ca3` (Medium review of the builder's changes)
-- **Fixed:** 2027-01-02 09:18 UTC. A double click (and Draw Mode) takes only a playing note that begins in the step, or lies under the pointer, for the one that is there: a note reaching into the step from before, or a muted one, no longer stops a new one
-- **To verify:** `app::panel_tests::a_double_click_doubles_no_note`, extended, which fails with each of the three parts taken out
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
 
-`src/detail.rs:2179`: The new `note_in_step` check refuses the note if any note of that pitch overlaps the step at all, including the last few ticks of the note before it, or one that is switched off. Example: A recorded C3 runs from beat 0 to 1.02 and the grid is 1/4. The person double-clicks at beat 1.5 on the C3 row, which is visibly empty. The step is 1.0 to 2.0, the old note's tail ends at 1.02, so `note_in_step` is true: no note appears and nothing is said. Before this change the note was added at beat 1.
+`src/browser.rs:1484`: The Fixed line of #1854 says src/ was searched for them. Example: On macOS the search field says Ctrl + F while its own Info View text says Command F.
 
-**Fix:** Refuse only when a sounding note starts in the step or covers the clicked place, or say in the status line why no note was added.
+**Fix:** Put them through commands::in_text, and give it the spaced form or write the placeholder from commands::keys.
+
+### - [ ] 1905. Favorites keeps listing a file that has been deleted until a section is opened again: whether it is still there was asked every frame, and is now asked only when the list is made (came in with #1851; seen in a run) (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/browser.rs:1320`: Example: Open Favorites with a sample in it, delete the sample in Explorer: the row stays until a section is opened.
+
+**Fix:** Accept it and say so, or look again every few seconds while Favorites is open.
+
+### - [ ] 1906. Rows out of view are no longer in the accessibility tree, as only those in view are drawn (came in with #1851), and the arrow keys work only with the pointer over the browser (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/browser.rs:2172`: Example: With a screen reader, only the rows in view can be reached; before, all of a section's rows were there.
+
+**Fix:** Let the arrow keys work when the list has the focus, or tell the tree the row's place and how many there are.
+
+### - [ ] 1907. Other controls that each track has one of still share one name: in a Set of three tracks and two returns the two views gave 10 x Solo, 10 x Volume, 10 x Track Pan, 4 x Send A, 4 x Send B and 4 x Arm (the rest of what #1746 is about) (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/session.rs:2389`: Example: A screen reader says Solo, Solo, Solo along the mixer, never whose.
+
+**Fix:** Name them with their track too.
+
+### - [ ] 1908. Invert and Fit to Scale drop notes that land on another without a word: the Fixed line of #1843 says the status line tells how many went, but nothing sets it (status empty after an Invert that dropped one), and the Fit to Scale command says only how many moved (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/clippanel.rs:909`: Example: Invert two notes of a chord so that one lands on another: a note is gone and nothing says so.
+
+**Fix:** Say how many went, or correct the line.
+
+### - [ ] 1913. A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) (Medium)
+
+- **Status:** Open
+- **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+
+`src/arrange.rs:1254`: Older than these fixes; #1821 is about the beat only. Example: Arrangement: drag a time selection from track 2 down to track 3, beats 4 to 8, and on out of the window: the selection covers only track 2, and Delete Time or Copy Time takes the wrong tracks.
+
+**Fix:** Keep the last track the pointer was over as the last beat is kept.
