@@ -1,7 +1,7 @@
 # Code review findings: Tests and startup
 
 Each finding in this category, in full. The rules for recording findings, the review's
-progress and the Work list of every finding are in [`ISSUES(145).md`](../ISSUES(145).md).
+progress and the Work list of every finding are in [`ISSUES(133).md`](../ISSUES(133).md).
 
 ### - [ ] 183. After a plug-in was loaded, a window error is lost and the exit code is 0 (Low)
 - **Status:** Fixed in part (validation 2026-12-23, separate reviewer, at `f7375684`): the plug-in half is proven by `plugins::tests::the_quick_exit_keeps_its_code_and_flushes_output` (fails with the stdout flush taken out, and with the exit code back to 0). Not provable here: the log flush (craft_platform's logger is unbuffered, so nothing is lost anyway) and main.rs's `log::error!` + `finish(1)` when the window can't start with a plug-in loaded: a by-hand try on a machine where the renderer fails.
@@ -225,3 +225,21 @@ result is returned or logged, and buffered log lines can be lost.
 `src/grain.rs:1424`: Example: The shift from the end is applied to reversed grains again by mistake: they start a grain too early and no test notices.
 
 **Fix:** Make only the last 3,000 samples loud for Position 100 %, and let the forward run use its own stretch.
+
+### - [ ] 1886. The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+
+`src/sfz.rs:182`: Example: The search reads the rest of the line for each directive again and no test notices.
+
+**Fix:** Count in the search itself, or time a 1 MB line against a 250 KB one. (Its comment also names #1779, not #1879.)
+
+### - [ ] 1888. No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too) (Low)
+
+- **Status:** Open
+- **Found:** 2027-01-02 08:24 UTC, commit `cd5dcca1f` (Validation of cycle 20, second round)
+
+`src/grain.rs:896`: Example: The line is lost in a later change and nothing fails.
+
+**Fix:** A test that counts grains begun by a voice whose `cut` is set while it holds less than its share.

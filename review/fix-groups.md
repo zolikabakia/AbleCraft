@@ -1,12 +1,12 @@
 # Fix groups
 
-The open findings of [`ISSUES(145).md`](../ISSUES(145).md), sorted into groups that share a cause, so each
+The open findings of [`ISSUES(133).md`](../ISSUES(133).md), sorted into groups that share a cause, so each
 group can be fixed in one change. Every open finding is in exactly one group; the Work list stays
 the record of each finding's status. A group keeps its number for good, so the refactor log can
 refer to it. A fixed finding stays in its group, marked, until it is verified; then it leaves the
 group, and a group with nothing left is deleted. Give a new finding a group when it is recorded.
 
-As of 2027-01-01 10:00 UTC: every finding of `ISSUES(145).md` in its group.
+As of 2027-01-02 08:24 UTC: every finding of `ISSUES(133).md` in its group.
 
 Groups with open work are listed by their highest open priority, then by how much is open.
 
@@ -133,7 +133,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
 - #1871 (Low): A compiler help text of several lines breaks the fix list's layout
 
-## 88. Checks that measure or pass on nothing (2 Medium, 21 Low)
+## 88. Checks that measure or pass on nothing (2 Medium, 23 Low)
 
 **Shared fix:** Tests share no program-wide state.
 
@@ -160,6 +160,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1882 (Low): `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there
 - #1883 (Low): The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about
 - #1884 (Low): The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played
+- #1886 (Low): The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too
+- #1888 (Low): No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too)
 
 ## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
 
@@ -174,11 +176,10 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1738 (Medium): An audio take begun within Delay Compensation's wait after the loop wraps, or after a move of the playhead, leaves out what was played to the sound from before it, while the MIDI take keeps it (said in the fix of #1506)
 
-## 68. Notes and controllers in the engine (1 Medium, 1 Low)
+## 68. Notes and controllers in the engine (1 Low)
 
 **Shared fix:** Every note that starts is let go exactly once, when nothing owns it any more.
 
-- #1737 (Medium - fixed, not yet verified): Splitting a clip whose left edge was trimmed into a held note starts that note at the cut, though it was not heard before
 - #1876 (Low - fixed, not yet verified): A note held across a cut can still go silent in a looped song whose tempo lane is much faster at the loop's end than at its start
 
 ## 71. Per-block work and modulation (2 Low)
@@ -188,12 +189,11 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1877 (Low - fixed, not yet verified): `tape_at` looks each of its pieces up on the tempo lane through `secs_between`, which searches the lane from its start each time, so with a tempo lane of many points beginning in the middle of an unwarped clip costs more than before #1739 and #1751
 - #1878 (Low - fixed, not yet verified): Seen by reading, not run: where two modulators move one macro-mapped control, one before the rack and one after it, `process_rack` takes the first entry it finds (this block's, so only the one before) and the other's movement is lost
 
-## 74. Network Sync and assistant connection (1 Medium, 1 Low)
+## 74. Network Sync and assistant connection (1 Low)
 
 **Shared fix:** Compare positions in a unit both sides share.
 
 - #1732 (Low - fixed, not yet verified): The assistant server accepts more names for this computer than before (any 127.x.x.x, the long spelling of ::1), untested
-- #1820 (Medium - fixed, not yet verified): With Network Sync on, Session Record from a stopped transport can leave the Arrangement out of step with the other copies
 
 ## 104. Export from the command line (2 Low)
 
@@ -202,22 +202,19 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1747 (Low - fixed, not yet verified): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
 - #1824 (Low): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
 
-## 99. Commands act on what is shown and picked (1 Medium, 3 Low)
+## 99. Commands act on what is shown and picked (3 Low)
 
 **Shared fix:** One check for what a command works on; no Undo step when nothing changes.
 
 - #1731 (Low - fixed, not yet verified): Pressing Alt while a trackpad scroll coasts stops the scroll dead, and Shift turns it sideways (try-out CL 3 says otherwise)
 - #1810 (Low - fixed, not yet verified): Automation Mode can stay switched on with no automation lane showing
-- #1817 (Medium - fixed, not yet verified): Grouping a device into a rack while Hot-Swap is on makes the next preset land in the wrong place, and for an instrument it replaces the whole new rack
 - #1850 (Low - fixed, not yet verified): Edit > Solo Track is greyed while a return track is selected, although the command works there
 
-## 100. Panels: readable, scrolling and only edits count (2 Medium, 6 Low)
+## 100. Panels: readable, scrolling and only edits count (6 Low)
 
 **Shared fix:** Text is drawn in a colour that stands out and wraps; looking around is no edit.
 
 - #1746 (Low - fixed, not yet verified): Some controls drawn once per row still have one name for all: a rack's Chain Activator and Chain Solo (201), the clip panel's Section Title and Section Fold (src/clippanel.rs 276), a kit chain's Choke (src/kitview.rs 360) and the Arrangement's Fold Group (src/arrange.rs 2697)
-- #1842 (Medium - fixed, not yet verified): A short trackpad swipe over the tempo, the time signature or a position field in the control bar changes it by many steps
-- #1846 (Medium - fixed, not yet verified): Grabbing an EQ band's handle a little off its centre makes the band jump as the drag starts
 - #1849 (Low - fixed, not yet verified): Slice can give the wrong reason when it does nothing
 - #1854 (Low - fixed, not yet verified): On a Mac the control bar shows the wrong shortcut keys
 - #1855 (Low - fixed, not yet verified): Export can say a short loop is "0 bars" long
@@ -234,13 +231,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1833 (Low): `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy'
 - #1870 (Low): mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port
 
-## 69. MIDI clock, metronome and position (1 Medium)
-
-**Shared fix:** Positions before 0, after a wrap and at Start are worked out from the real beat.
-
-- #1750 (Medium - fixed, not yet verified): A track set to play early on a hardware synth loses its lead, and an External Instrument plays late, when another track sends to the same MIDI port and channel with a longer wait
-
-## 90. Copies and stranded comments (8 Low)
+## 90. Copies and stranded comments (9 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
@@ -252,6 +243,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1873 (Low): The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914
 - #1874 (Low): answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit()
 - #1875 (Low): Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames
+- #1889 (Low): Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both
 
 ## 86. Script editor (2 Low)
 
@@ -271,14 +263,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Read the opcodes as the format says.
 
-- #1879 (Low - fixed, not yet verified): Brought in by #1779's fix: an SFZ file with very many #define or #include on ONE line takes time that grows with the square of its length, and holds the window up
 - #1881 (Low - fixed, not yet verified): The SoundFont notice (#1781) looks at the generator lists of the whole file, though only the first preset is loaded
+- #1887 (Low): An SFZ line with very many /* */ comments takes time by the square of its length: `strip_comments` looks for // through the whole rest of the line after each one
 
-## 82. Voices, tails and state in devices (1 Medium, 1 Low)
+## 82. Voices, tails and state in devices (1 Low)
 
 **Shared fix:** Release and level followers behave as their settings say.
 
-- #1792 (Medium - fixed, not yet verified): With every voice in use, a new note cuts the oldest one off dead, which can click
 - #1801 (Low - fixed, not yet verified): Resetting the Saturating Limiter leaves a little of the old sound in its Color filters
 
 ## 81. Filters, gain and tuning in devices (1 Medium, 1 Low)
@@ -288,42 +279,24 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1787 (Medium - fixed, not yet verified): Cycle Blend cuts samples pitched below 50 Hz or above 1 kHz into the wrong cycles, so they play out of tune or garbled
 - #1800 (Low): Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings
 
-## 97. Effects: held sound, tails and stereo (1 Medium)
-
-**Shared fix:** What is held or still ringing is neither changed nor cut short, and both sides are treated alike.
-
-- #1789 (Medium - fixed, not yet verified): Some effects sound different at another sample rate, or when Hi-Quality is switched on, because amounts are fixed in samples
-
 ## 98. Musical time in devices and the window kept free (1 Low)
 
 **Shared fix:** Synced devices take the bar from the transport; long work runs on its own thread.
 
 - #1885 (Low - fixed, not yet verified): Synced times from 24.1 s up to what the line holds (about 24.5 s in Tempo Echo, 26 s less spray in Grain Delay) fitted before and are now halved
 
-## 85. Note, envelope and marker editing (1 Medium, 3 Low)
+## 85. Note, envelope and marker editing (3 Low)
 
 **Shared fix:** Limit a move once for the whole selection; nothing counts as an edit unless it changed.
 
 - #1818 (Low - fixed, not yet verified): Double-clicking in the note editor can put a second note of the same pitch on top of one already in that grid step
-- #1819 (Medium - fixed, not yet verified): Dragging a note's left edge earlier can run it over the note before it on the same pitch
 - #1843 (Low - fixed, not yet verified): Invert can leave two notes stacked on the same pitch and start
 - #1844 (Low - fixed, not yet verified): Dragging Length down on a very short loop makes the loop longer
 
-## 80. Audio to notes, grooves and tempo lanes (2 Medium)
-
-**Shared fix:** Use the clip as it is heard.
-
-- #1803 (Medium - fixed, not yet verified): A piece cut from an Arrangement clip plays its unlinked envelopes from the wrong place once it is pasted into a Session slot
-- #1807 (Medium - fixed, not yet verified): The tempo in a sample's file name is missed when a dot comes right before the number
-
-## 84. Selection, clipboard and paste (5 Medium)
+## 84. Selection, clipboard and paste (1 Medium)
 
 **Shared fix:** Act on exactly what is picked, in the view on screen.
 
-- #1804 (Medium - fixed, not yet verified): A copied clip with a Send envelope can drive the wrong return when it is pasted after a return track was deleted
-- #1805 (Medium - fixed, not yet verified): A copied track can take its sound from, or send it to, the wrong track when it is pasted after another track was inserted, moved or deleted
-- #1806 (Medium - fixed, not yet verified): A clip with a 'Jump to N' follow action can jump to the wrong row after scenes are inserted or deleted
-- #1808 (Medium - fixed, not yet verified): Consolidate joins only one clip when several Arrangement clips were picked with Ctrl+click
 - #1809 (Medium - fixed, not yet verified): Paste Time can put a take's recording on the wrong take lane after a take lane was deleted
 
 ## 65. Renders for freeze, bounce, export and consolidate (1 Low)
@@ -332,22 +305,22 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1880 (Low - fixed, not yet verified): With a tempo ramp in the song, the cuts #1814 puts in a frozen or bounced clip aren't seamless: the piece after a cut begins a fraction of a millisecond off, a small jump in a sound that runs through the cut
 
-## 92. Clips and views drawn (2 Medium, 1 Low)
+## 92. Clips and views drawn (1 Medium, 1 Low)
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
 - #1821 (Medium - fixed, not yet verified): A clip, locator, loop brace or time selection being dragged in the Arrangement can jump to the start of the song when the pointer leaves the window
-- #1823 (Medium - fixed, not yet verified): A quick drag across a take lane comps from the wrong place: it starts where the pointer had got to when the drag was recognised, not where the mouse went down
 - #1848 (Low - fixed, not yet verified): The Chorus sweep picture jumps while Rate is turned, and snaps back to its start when the sound stops
 
-## 93. Panels: everything can be reached (2 Medium, 2 Low)
+## 93. Panels: everything can be reached (5 Low)
 
 **Shared fix:** A row that does not fit scrolls; the edge or control under the pointer is the one that acts.
 
-- #1839 (Medium - fixed, not yet verified): Samples from added folders show only their bare file name, so files with the same name in different folders can't be told apart
-- #1845 (Medium - fixed, not yet verified): Removing the folder that is open in the browser leaves its files listed with nothing picked in the sidebar
 - #1851 (Low - fixed, not yet verified): Samples may make the window slow with big sample folders
 - #1853 (Low - fixed, not yet verified): Several browser texts still say only WAV files work, though the lists show every audio format AbleCraft reads
+- #1890 (Low): Brought in by #1839's second fix: `told_apart` takes up to six times as long as before, and the browser makes its list afresh every frame
+- #1891 (Low): After a place is taken off, the history can hold one section twice in a row, so one press of Back does nothing
+- #1892 (Low): With Show File Extensions off, files with one name but different kinds still look alike: `told_apart` compares names with their extensions, which are taken off afterwards
 
 ## 83. Song model checks and references (1 Low)
 
