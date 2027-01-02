@@ -5150,8 +5150,10 @@ impl App {
                 }
             });
         }
-        if !used.is_empty() {
-            let no = (0..).find(|n| !used.contains(n)).unwrap_or(0);
+        if let Some(most) = used.iter().max() {
+            // (above all of them: Reset to Defaults counts up by one, and from a gap among them it came to a
+            // number the person's own Set has, whose patch it then took)
+            let no = most.checked_add(1).or_else(|| (0..).find(|n| !used.contains(n))).unwrap_or(0);
             for t in self.song.all_tracks_mut() {
                 let (devs, kept) = (&mut t.devices, t.frozen.as_deref_mut().map(|f| &mut f.devices));
                 for d in devs.iter_mut().chain(kept.into_iter().flatten()) {
@@ -8825,7 +8827,7 @@ impl App {
         for uid in self.engine.keep_hosted() {
             let Some(t) = self.song.all_tracks().find(|t| t.device_deep(uid).is_some()) else { continue };
             let name = t.device_deep(uid).map_or_else(String::new, crate::missing::plugin_label);
-            self.notify(&format!("{name} on {} didn't start with its settings as they are: it is off until you change one of its controls or its sound", t.name));
+            self.notify(&format!("{name} on {} didn't start with its settings as they are: it is off until you change one of its controls. If that doesn't bring it back, take it out and put it in again", t.name));
         }
         self.rebind_plugin_windows();
         // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user

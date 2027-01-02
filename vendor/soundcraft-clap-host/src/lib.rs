@@ -306,9 +306,13 @@ mod tests {
             assert!(load_bundle(&d.join(f)).is_err(), "{f}");
         }
         assert!(scan_paths(std::slice::from_ref(&d)).is_empty());
+        // (looked for in this folder: in the standard ones it loaded every plugin this computer has, which can
+        // crash or hang the test program as it ends - AbleCraft #1921)
+        set_search_paths(Some(vec![d.clone()]));
         assert!(create("clap:does.not.exist").is_none());
         assert!(plugin_info("clap:does.not.exist").is_none());
         assert!(instantiate("clap:does.not.exist").is_err());
+        assert!(cached().is_some_and(|found| found.is_empty()), "none of this computer's own");
         let _ = std::fs::remove_dir_all(&d);
     }
 

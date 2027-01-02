@@ -377,10 +377,14 @@ mod tests {
             assert!(load_bundle(&d.join(f)).is_err(), "{f}");
         }
         assert!(scan_paths(std::slice::from_ref(&d)).is_empty());
+        // (a plugin that isn't there is looked for: in this folder. In the standard ones it loaded every
+        // plugin this computer has, and they crashed or hung the test program as it ended - AbleCraft #1921)
+        set_search_paths(Some(vec![d.clone()]));
         let missing = "vst3:00000000000000000000000000000000";
         assert!(create(missing).is_none());
         assert!(plugin_info(missing).is_none());
         assert!(instantiate(missing).is_err());
+        assert!(cached().is_some_and(|found| found.is_empty()), "none of this computer's own");
         let _ = std::fs::remove_dir_all(&d);
     }
 

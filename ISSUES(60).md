@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1862 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 48 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 10 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 51 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 8 | Nothing to verify yet |
 | Numbered findings | 1922 | 1862 fully verified (96 %) |
 
 Separately:
@@ -266,8 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 22 Medium and 31 Low findings
-and 0 Info: 10 open, 2 fixed in part and 48 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 22 Medium and 31 Low findings and 0 Info: 8 open, 1 fixed in part and 51 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -304,8 +303,8 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
 | 1828 | Tests and startup | Low | The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 13:55 |  |
 | 1919 | Tests and startup | Low | `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
-| 1920 | Tests and startup | Low | By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again | Open | 2027-01-02 14:04 |  |  |
-| 1921 | Tests and startup | Low | When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread) | Open | 2027-01-02 14:04 |  |  |
+| 1920 | Tests and startup | Low | By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again | Fixed, not yet verified | 2027-01-02 14:04 | 2027-01-02 14:52 |  |
+| 1921 | Tests and startup | Low | When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread) | Fixed, not yet verified | 2027-01-02 14:04 | 2027-01-02 14:52 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -333,7 +332,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1917 | CI | Low | Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
-| 1898 | Files | High | Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's | Fixed in part | 2027-01-02 10:33 | 2027-01-02 11:04 |  |
+| 1898 | Files | High | Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 14:52 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |

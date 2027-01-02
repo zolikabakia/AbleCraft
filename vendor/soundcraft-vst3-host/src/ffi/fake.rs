@@ -15,6 +15,9 @@ const MOST: f64 = 4_800.0;
 #[derive(Default)]
 pub(crate) struct Heard {
     pub look: u32,
+    /// Its edit controller and its processor share the control, as in many plugins; not, it has the value
+    /// with a block alone.
+    pub one: bool,
     words: Vec<String>,
 }
 pub(crate) type Told = Arc<Mutex<Heard>>;
@@ -181,7 +184,11 @@ impl IEditControllerTrait for Part {
     unsafe fn getParamNormalized(&self, _: sv::ParamID) -> sv::ParamValue {
         f64::from(self.look()) / MOST
     }
-    unsafe fn setParamNormalized(&self, _: sv::ParamID, _: sv::ParamValue) -> sb::tresult {
+    unsafe fn setParamNormalized(&self, _: sv::ParamID, v: sv::ParamValue) -> sb::tresult {
+        let mut h = self.0.lock().unwrap();
+        if h.one {
+            h.look = (v * MOST).round() as u32;
+        }
         sb::kResultOk
     }
     unsafe fn setComponentHandler(&self, _: *mut sv::IComponentHandler) -> sb::tresult {

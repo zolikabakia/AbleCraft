@@ -133,8 +133,8 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** Tests share no program-wide state.
 
 - #1828 (Low - fixed, not yet verified): The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours
-- #1920 (Low): By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again
-- #1921 (Low): When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread)
+- #1920 (Low - fixed, not yet verified): By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again
+- #1921 (Low - fixed, not yet verified): When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread)
 
 ## 96. Live Sets, racks and presets come in whole (1 Medium, 1 Low)
 

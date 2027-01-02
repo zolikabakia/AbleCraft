@@ -473,6 +473,8 @@ fn a_plug_in_that_refuses_to_start_is_named_and_comes_back() {
     moved(&mut app, ahead::REFUSES);
     let (wait, said) = looks(&mut app);
     assert!(wait == 0 && said.starts_with("Limiter on Drums didn't start"), "{wait} {said}");
+    // (a control alone may not do: a VST3 plug-in in two parts gets none while it is off - #1920)
+    assert!(said.ends_with("If that doesn't bring it back, take it out and put it in again"), "{said}");
     assert_eq!(looks(&mut app), (0, String::new()), "said once");
     let dir = crate::test_dir::TestDir::new("refused-1900");
     let made = crate::engine::export_with(&app.song, &dir.join("mix.wav").to_string_lossy(), &Default::default()).unwrap();
@@ -617,5 +619,40 @@ fn a_set_opened_again_has_the_patch_in_its_file() {
         app.history_go(false, steps);
         is(&app, "mine", "Redo twice");
     }
+    // the person's own Set with a patch that was reset before it was saved: a reset in the assistant's Set
+    // is no other patch of the person's, which comes back with Undo and is saved
+    crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = Some(dir.to_path_buf()));
+    let (mut app, t, uid) = with_plugin();
+    app.prefs.mcp_level = 3;
+    let is = |app: &App, p: &str, what: &str| assert_eq!(patch(app, uid).as_deref(), Some(p), "{what}");
+    let reset = |app: &mut App| {
+        app.sel.set_track(TrackRef::Track(t));
+        app.sel.set_device(Some(0));
+        device_menu(app, "Reset to Defaults");
+        app.finish_edit();
+        is(app, "mine", "reset");
+    };
+    device_menu(&mut app, "Save as Default Preset");
+    pick(&app, uid, b"other");
+    reset(&mut app);
+    assert!(app.save_to(file.clone()), "{}", app.status);
+    app.open_path_now(&file);
+    assert!(app.song.tracks[t].devices[0].patch_no > 0, "the file's patch has a number of its own");
+    pick(&app, uid, b"the person's");
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "open_set", "arguments": {"path": "mine.ablecraft"}}});
+    let r = app.mcp_handle(&call).unwrap().to_string();
+    assert!(!r.contains("\"isError\":true"), "{r}");
+    app.finish_edit();
+    for other in [&b"a fourth"[..], b"a fifth"] {
+        pick(&app, uid, other);
+        reset(&mut app);
+    }
+    app.history_go(true, 2);
+    is(&app, "a fourth", "Undo of the resets, in the assistant's Set");
+    app.history_go(true, 1);
+    is(&app, "the person's", "Undo of the assistant's Set");
+    assert!(app.save_to(file.clone()), "{}", app.status);
+    assert_eq!(load_set(&file).unwrap().tracks[t].devices[0].state.as_deref(), Some(&b"the person's"[..]), "saved");
+    crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = None);
     crate::mcp_live::TEST_MCP_DIR.with(|d| *d.borrow_mut() = None);
 }

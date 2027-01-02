@@ -52,19 +52,23 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Resume again while the answer is Paused, as the other tests do, or give a longer slice.
 
-### - [ ] 1920. By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again (Low)
+### - [x] 1920. By reading, and in the host's own test: a VST3 plug-in that refuses to start because of a control's value is tried again when the control is moved back, but without the new value, which waits for a block it never plays, so it refuses again (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 14:04 UTC, commit `a2ba36de2` (Validation of the fixes of 2027-01-02)
+- **Fixed:** 2027-01-02 14:52 UTC. Before the new try the VST3 host hands the changed values to the plug-in's edit controller (`Vst3Plugin::prepare`), so a plug-in that keeps controller and processor in one starts with them. One in two parts gets values with a block alone, and VST3 allows none while it is off: the notice now says to take the plug-in out and put it in again when a control doesn't bring it back
+- **To verify:** `plugin::tests::a_plugin_that_refused_is_tried_again_with_the_next_change` in vendor/soundcraft-vst3-host, for both kinds: it fails without the values handed over; `app::patch_tests::a_plug_in_that_refuses_to_start_is_named_and_comes_back` for the notice's words; with real plug-ins: docs/TRY-OUTS.md (1900)
 
 `vendor/soundcraft-vst3-host/src/plugin.rs:383`: The Fixed line of #1900 says the VST3 host does the same as the CLAP one. Example: A VST3 plug-in refuses a mode it was automated to; the mode is moved back: still off, though the notice says a control brings it back.
 
 **Fix:** Give it the value before the start where it takes one, or say in #1900 and the notice that such a plug-in comes back with another patch or when the Set is opened again.
 
-### - [ ] 1921. When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread) (Low)
+### - [x] 1921. When one of the VST3 host's tests fails, the test program can print its results and then not end (seen with the new try after a control taken out and all tests run together; not with one thread) (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 14:04 UTC, commit `a2ba36de2` (Validation of the fixes of 2027-01-02)
+- **Fixed:** 2027-01-02 14:52 UTC. The cause was another test: `garbage_files_are_errors_not_crashes` asks for a plug-in that isn't there, and the search for it loaded every VST3 plug-in this computer has into the test program, where they crash or hang it as it ends (12 runs of 12 with a failed test: 8 hung, 4 crashed; the test alone crashed after its ok). It looks in its own folder now; the CLAP host's twin had the same and looks in its own too. AbleCraft's own tests keep to folders of their own already
+- **To verify:** `garbage_files_are_errors_not_crashes` in both hosts asks that the search found none of the computer's own plug-ins (shows only where some are installed: it failed for both here without the fix); with a VST3 test failing on purpose the program ended at once, 12 times of 12
 
 `vendor/soundcraft-vst3-host/src/ffi/fake.rs:223`: Not looked into why. Example: A failing VST3 test shows on GitHub as a step that hangs until its time limit, not as a failed test.
 

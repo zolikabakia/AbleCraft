@@ -307,6 +307,15 @@ impl Plugin for Vst3Plugin {
         let mb = max_block.clamp(1, MAX_BLOCK);
         self.channels = channels.clamp(1, MAX_CHANNELS);
         self.max_block = 0;
+        // One that refused plays no block, and with a block alone the values changed since would reach it:
+        // the edit controller gets them now. A plugin that keeps both parts in one has them so before it
+        // starts; one in two parts needs another state (AbleCraft #1920).
+        if self.inst.host().refused.load(Ordering::Relaxed) {
+            let link = self.inst.state_link();
+            for &(id, n) in &self.pending {
+                link.sync_param(id, n);
+            }
+        }
         match self.inst.configure(sr, mb, self.channels == 1) {
             Ok(layout) => {
                 self.inputs = BusBuffers::new(&layout.inputs, mb);
@@ -756,6 +765,18 @@ mod tests {
         p.prepare(48_000.0, 64, 2);
         assert_eq!((p.latency(), asks.refused(), asks.restart_wanted()), (96, false, false));
         assert_eq!(block(&mut p, &told), ["active", "off 60", "on 60 90"]);
+
+        // one whose controller and processor are one has the control moved back before it starts (#1920)
+        told.lock().unwrap().one = true;
+        p.set_param("7", REFUSES as f32);
+        let _ = block(&mut p, &told);
+        p.prepare(48_000.0, 64, 2);
+        assert!(asks.refused() && asks.take_refusal(), "off with the value it was given as it played");
+        p.set_param("7", 480.0);
+        assert!(asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.refused(), asks.restart_wanted()), (480, false, false), "a control moved back is enough");
+        assert_eq!(block(&mut p, &told), ["inactive", "active", "look 480", "off 60", "on 60 90"]);
     }
 
     /// A queue full of releases still has room to release every held key after a reset.
