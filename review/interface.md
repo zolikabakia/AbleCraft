@@ -182,10 +182,12 @@ The person asked for code-based editing beside the MCP tools (2026-12-28): one s
 
 **Fix:** Say how many went, or correct the line.
 
-### - [ ] 1913. A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) (Medium)
+### - [x] 1913. A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+- **Fixed:** 2027-01-02 11:11 UTC. The height the pointer was last at is kept while it is out of the window, as its beat is, so a time selection keeps the tracks it was over. The same for a time range being moved, which fell back to its own tracks. Looked at the other drags of the Arrangement: a clip, a breakpoint and a fade stay where they were
+- **To verify:** `app::panel_tests::a_time_selection_over_two_tracks_stays_so_outside_the_window`
 
 `src/arrange.rs:1254`: Older than these fixes; #1821 is about the beat only. Example: Arrangement: drag a time selection from track 2 down to track 3, beats 4 to 8, and on out of the window: the selection covers only track 2, and Delete Time or Copy Time takes the wrong tracks.
 

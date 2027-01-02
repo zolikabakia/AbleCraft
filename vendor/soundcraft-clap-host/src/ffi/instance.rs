@@ -302,6 +302,29 @@ impl Instance {
         Ok(())
     }
 
+    /// Gives the inactive plugin the parameter changes in `events`, as `process` would (`params.flush`);
+    /// false when it has no such call. Added by AbleCraft (AbleCraft #1900).
+    pub fn flush(&mut self, events: &[Event]) -> bool {
+        // SAFETY: the extension pointer, when non-null, points to a static vtable in the plugin.
+        let Some(f) = (unsafe { self.params.as_ref() }).and_then(|p| p.flush) else { return false };
+        self.raw.clear();
+        for e in events.iter().take(self.raw.capacity()) {
+            self.raw.push(RawEvent::from_event(e, 0));
+        }
+        let in_events = clap_input_events {
+            ctx: (&self.raw as *const Vec<RawEvent>).cast_mut().cast::<c_void>(),
+            size: Some(in_events_size),
+            get: Some(in_events_get),
+        };
+        self.out_params.clear();
+        let out_events =
+            clap_output_events { ctx: (&mut self.out_params as *mut Vec<(u32, f64)>).cast::<c_void>(), try_push: Some(out_events_try_push) };
+        // SAFETY: valid, inactive instance; the event lists and their contexts outlive the call.
+        unsafe { f(self.plugin, &in_events, &out_events) };
+        self.out_params.clear();
+        true
+    }
+
     pub fn deactivate(&mut self) {
         self.stop_processing();
         if self.active {

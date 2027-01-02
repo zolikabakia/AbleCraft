@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1801 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 90 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 93 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 23 | Nothing to verify yet |
+| Open, not fixed (here) | 20 | Nothing to verify yet |
 | Numbered findings | 1915 | 1801 fully verified (94 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 29 Medium and 78 Low findings and 0 Info: 23 open, 1 fixed in part and 90 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 29 Medium and 78 Low findings and 0 Info: 20 open, 1 fixed in part and 93 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -294,7 +294,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 727 | Interface | Medium | The fix for the window going black after a plug-in editor opens or closes works only on Windows | Fixed, not yet verified | 2026-12-20 11:02 | 2026-12-24 02:51 |  |
 | 788 | Interface | Medium | On Linux with AbleCraft on GLX, a plug-in editor's EGL context is later saved as AbleCraft's own and made current again (#727's fix) | Fixed, not yet verified | 2026-12-21 05:05 | 2026-12-21 21:49 |  |
 | 1085 | Interface | Medium | Keyboard shortcuts used in a plug-in's window also play notes | Fixed, not yet verified | 2026-12-30 13:08 | 2026-12-30 14:30 |  |
-| 1913 | Interface | Medium | A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) | Open | 2027-01-02 10:33 |  |  |
+| 1913 | Interface | Medium | A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 424 | Interface | Low | An effect added to an empty drum pad names its chain after the wrong note | Fixed, not yet verified | 2026-12-05 13:27 | 2026-12-07 17:16 |  |
 | 531 | Interface | Low | Velocity Ramp uses the old values on the frame they are dragged or reset | Fixed, not yet verified | 2026-12-09 07:44 | 2026-12-09 16:40 |  |
 | 603 | Interface | Low | Typing in AbleCraft's own Console or second window plays notes while a plug-in editor is open | Fixed, not yet verified | 2026-12-12 13:06 | 2026-12-13 01:30 |  |
@@ -307,7 +307,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1907 | Interface | Low | Other controls that each track has one of still share one name: in a Set of three tracks and two returns the two views gave 10 x Solo, 10 x Volume, 10 x Track Pan, 4 x Send A, 4 x Send B and 4 x Arm (the rest of what #1746 is about) | Open | 2027-01-02 10:33 |  |  |
 | 1908 | Interface | Low | Invert and Fit to Scale drop notes that land on another without a word: the Fixed line of #1843 says the status line tells how many went, but nothing sets it (status empty after an Invert that dropped one), and the Fit to Scale command says only how many moved | Open | 2027-01-02 10:33 |  |  |
 | 717 | Instruments and effects | High | Drum kits that were put in stopped making their sound after an update | Open | 2026-12-20 11:00 |  |  |
-| 1900 | Instruments and effects | Medium | A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so | Open | 2027-01-02 10:33 |  |  |
+| 1900 | Instruments and effects | Medium | A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 1800 | Instruments and effects | Low | Grain Studio's Loop mode is about 3 dB quieter than Classic at the same settings | Open | 2027-01-01 06:31 |  |  |
 | 1901 | Instruments and effects | Low | By reading: in an export an assistant starts (src/mcp_live.rs, on a thread of its own) a CLAP plug-in that asks for its restart from `on_main_thread` never gets that call, as `service_callback` does nothing off the main thread, so a latency automated along the way isn't counted for it | Open | 2027-01-02 10:33 |  |  |
 | 1914 | Instruments and effects | Low | Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise | Open | 2027-01-02 10:33 |  |  |
@@ -336,7 +336,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1883 | Tests and startup | Low | The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-02 10:11 |  |
 | 1884 | Tests and startup | Low | The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played | Fixed, not yet verified | 2027-01-01 10:00 | 2027-01-02 10:11 |  |
 | 1902 | Tests and startup | Low | No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns | Open | 2027-01-02 10:33 |  |  |
-| 1903 | Tests and startup | Low | Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested | Open | 2027-01-02 10:33 |  |  |
+| 1903 | Tests and startup | Low | Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 1909 | Tests and startup | Low | the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops | Open | 2027-01-02 10:33 |  |  |
 | 1910 | Tests and startup | Low | No test reaches where the start notes the folder that couldn't be opened (autosaves_lost): with that line giving None every test passes | Open | 2027-01-02 10:33 |  |  |
 | 1911 | Tests and startup | Low | On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854) | Open | 2027-01-02 10:33 |  |  |

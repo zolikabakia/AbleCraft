@@ -124,7 +124,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1085 (Medium - fixed, not yet verified): Keyboard shortcuts used in a plug-in's window also play notes
 - #1736 (Medium - fixed, not yet verified): A CLAP plug-in whose delay depends on its settings is lined up wrongly by Delay Compensation, also right after its Set is opened
-- #1900 (Medium): A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so
+- #1900 (Medium - fixed, not yet verified): A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so
 - #1901 (Low): By reading: in an export an assistant starts (src/mcp_live.rs, on a thread of its own) a CLAP plug-in that asks for its restart from `on_main_thread` never gets that call, as `service_callback` does nothing off the main thread, so a latency automated along the way isn't counted for it
 
 ## 89. Release publishing (3 Low)
@@ -163,7 +163,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1883 (Low - fixed, not yet verified): The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about
 - #1884 (Low - fixed, not yet verified): The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played
 - #1902 (Low): No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns
-- #1903 (Low): Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested
+- #1903 (Low - fixed, not yet verified): Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested
 - #1909 (Low): the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops
 - #1910 (Low): No test reaches where the start notes the folder that couldn't be opened (autosaves_lost): with that line giving None every test passes
 - #1911 (Low): On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854)
@@ -250,7 +250,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Draw and scroll only what is on screen, on the same grid as the bars.
 
-- #1913 (Medium): A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track)
+- #1913 (Medium - fixed, not yet verified): A time selection dragged over several tracks shrinks to the track it began on while the pointer is outside the window, and stays so when the button is let go there (`hover` is None, so `over` falls back to the first track)
 
 ## 93. Panels: everything can be reached (1 Low)
 

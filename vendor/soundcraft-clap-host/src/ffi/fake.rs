@@ -5,12 +5,15 @@
 use super::{
     Bundle, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE, CLAP_EXT_LATENCY, CLAP_EXT_NOTE_PORTS, CLAP_EXT_PARAMS,
     CLAP_EXT_STATE, CLAP_VERSION, CStr, Instance, c_char, c_void, clap_event_midi, clap_event_note, clap_event_param_value, clap_host, clap_id,
-    clap_istream, clap_note_port_info, clap_ostream, clap_param_info, clap_plugin, clap_plugin_entry, clap_plugin_factory, clap_plugin_latency,
+    clap_input_events, clap_istream, clap_note_port_info, clap_ostream, clap_output_events, clap_param_info, clap_plugin, clap_plugin_entry, clap_plugin_factory, clap_plugin_latency,
     clap_plugin_note_ports, clap_plugin_params, clap_plugin_state, clap_process,
 };
 use clap_sys::ext::note_ports::{CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI};
 use clap_sys::plugin::clap_plugin_descriptor;
 use clap_sys::process::CLAP_PROCESS_CONTINUE;
+
+/// The latency with which it refuses to be activated.
+pub(crate) const REFUSES: u32 = 4_700;
 
 /// The instance, behind `clap_plugin.plugin_data`.
 struct Fake {
@@ -22,6 +25,8 @@ struct Fake {
     active: bool,
     /// It asks for its restart from `on_main_thread`, not from `process`.
     by_callback: bool,
+    /// It asks for nothing, and says its new latency at once.
+    quiet: bool,
     heard: Vec<String>,
 }
 
@@ -34,7 +39,7 @@ fn of<'a>(p: *const clap_plugin) -> &'a mut Fake {
 impl Fake {
     /// The latency wanted now isn't the one it was activated with: it asks for its restart.
     fn ask(&mut self, by_callback: bool) {
-        if !self.active || self.look == self.counted {
+        if !self.active || self.quiet || self.look == self.counted {
             return;
         }
         // SAFETY: the host struct outlives the instance.
@@ -58,6 +63,9 @@ unsafe extern "C" fn end(p: *const clap_plugin) {
 
 unsafe extern "C" fn activate(p: *const clap_plugin, _: f64, _: u32, _: u32) -> bool {
     let f = of(p);
+    if f.look == REFUSES {
+        return false;
+    }
     (f.active, f.counted) = (true, f.look);
     f.heard.push("activate".into());
     true
@@ -103,7 +111,8 @@ unsafe extern "C" fn process(p: *const clap_plugin, x: *const clap_process) -> i
 }
 
 unsafe extern "C" fn latency(p: *const clap_plugin) -> u32 {
-    of(p).counted
+    let f = of(p);
+    if f.quiet { f.look } else { f.counted }
 }
 
 static LATENCY: clap_plugin_latency = clap_plugin_latency { get: Some(latency) };
@@ -145,8 +154,29 @@ unsafe extern "C" fn param_value(p: *const clap_plugin, _: clap_id, v: *mut f64)
     true
 }
 
-static PARAMS: clap_plugin_params =
-    clap_plugin_params { count: Some(one), get_info: Some(param_info), get_value: Some(param_value), value_to_text: None, text_to_value: None, flush: None };
+unsafe extern "C" fn flush(p: *const clap_plugin, list: *const clap_input_events, _: *const clap_output_events) {
+    let f = of(p);
+    // SAFETY: as in `process`: the host's list and its parameter events, valid for the call.
+    unsafe {
+        let (Some(size), Some(get)) = ((*list).size, (*list).get) else { return };
+        for i in 0..size(list) {
+            let e = get(list, i);
+            if (*e).type_ == CLAP_EVENT_PARAM_VALUE {
+                f.look = (*e.cast::<clap_event_param_value>()).value as u32;
+                f.heard.push(format!("flush {}", f.look));
+            }
+        }
+    }
+}
+
+static PARAMS: clap_plugin_params = clap_plugin_params {
+    count: Some(one),
+    get_info: Some(param_info),
+    get_value: Some(param_value),
+    value_to_text: None,
+    text_to_value: None,
+    flush: Some(flush),
+};
 
 unsafe extern "C" fn note_ports(_: *const clap_plugin, input: bool) -> u32 {
     u32::from(input)
@@ -198,7 +228,8 @@ static DESCRIPTOR: Descriptor = Descriptor(clap_plugin_descriptor {
 
 unsafe extern "C" fn create(_: *const clap_plugin_factory, host: *const clap_host, id: *const c_char) -> *const clap_plugin {
     // SAFETY: the host's NUL-terminated id.
-    let by_callback = unsafe { CStr::from_ptr(id) } == c"by callback";
+    let id = unsafe { CStr::from_ptr(id) };
+    let (by_callback, quiet) = (id == c"by callback", id == c"quiet");
     let plugin = clap_plugin {
         desc: &DESCRIPTOR.0,
         plugin_data: std::ptr::null_mut(),
@@ -213,7 +244,7 @@ unsafe extern "C" fn create(_: *const clap_plugin_factory, host: *const clap_hos
         get_extension: Some(extension),
         on_main_thread: Some(on_main_thread),
     };
-    let f = Box::into_raw(Box::new(Fake { plugin, host, look: 0, counted: 0, active: false, by_callback, heard: Vec::new() }));
+    let f = Box::into_raw(Box::new(Fake { plugin, host, look: 0, counted: 0, active: false, by_callback, quiet, heard: Vec::new() }));
     // SAFETY: just made; it keeps its address until the instance ends.
     unsafe {
         (*f).plugin.plugin_data = f.cast::<c_void>();
@@ -224,9 +255,10 @@ unsafe extern "C" fn create(_: *const clap_plugin_factory, host: *const clap_hos
 static FACTORY: clap_plugin_factory = clap_plugin_factory { get_plugin_count: None, get_plugin_descriptor: None, create_plugin: Some(create) };
 static ENTRY: clap_plugin_entry = clap_plugin_entry { clap_version: CLAP_VERSION, init: None, deinit: None, get_factory: None };
 
-/// A new instance of the plugin; `by_callback`: it asks for its restart from `on_main_thread`.
-pub(crate) fn fake(by_callback: bool) -> Instance {
-    Bundle::of_test(&ENTRY, &FACTORY).instantiate(if by_callback { "by callback" } else { "at once" }).unwrap()
+/// A new instance of the plugin; `how` it asks for its restart: "at once", "by callback" (from
+/// `on_main_thread`), or "quiet" (not at all).
+pub(crate) fn fake(how: &str) -> Instance {
+    Bundle::of_test(&ENTRY, &FACTORY).instantiate(how).unwrap()
 }
 
 /// What `inst` was told since the last look.

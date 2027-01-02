@@ -123,6 +123,21 @@ impl ClapPlugin {
         }
     }
 
+    /// Notes whether the last activation was refused; a refusal after it ran is told once.
+    fn refused(&self, now: bool) {
+        let s = self.inst.state();
+        let was = s.refused.swap(now, Ordering::Relaxed);
+        s.refusal.store(now && (!was || s.refusal.load(Ordering::Relaxed)), Ordering::Relaxed);
+    }
+
+    /// What a plugin that refused to be activated is given may be what it needs: it is tried again
+    /// (AbleCraft #1900).
+    fn try_again(&self) {
+        if self.inst.state().refused.load(Ordering::Relaxed) {
+            self.inst.state().restart.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Queues the note-on of `key`, with its tuning.
     fn push_on(&mut self, time: u32, key: u8, velocity: u8) {
         match self.notes {
@@ -210,6 +225,17 @@ impl HostRequests {
     pub fn restart_wanted(&self) -> bool {
         let h = self.link.host();
         h.restart.load(Ordering::Relaxed) || h.latency_changed.load(Ordering::Relaxed)
+    }
+
+    /// The plugin refused to be activated the last time: it is off until it is activated again, which
+    /// it is the next time a control or its state changes (AbleCraft #1900).
+    pub fn refused(&self) -> bool {
+        self.link.host().refused.load(Ordering::Relaxed)
+    }
+
+    /// Whether it refused since this was last asked, having run before.
+    pub fn take_refusal(&self) -> bool {
+        self.link.host().refusal.swap(false, Ordering::Relaxed)
     }
 }
 
@@ -372,6 +398,7 @@ impl Plugin for ClapPlugin {
                 self.out_main = None;
                 self.max_block = 0;
                 self.latency = 0;
+                self.refused(true);
                 self.activated();
                 return;
             }
@@ -384,13 +411,22 @@ impl Plugin for ClapPlugin {
         self.notes = note_mode(port);
         self.midi_in = port.is_some_and(|p| p.supported & CLAP_NOTE_DIALECT_MIDI != 0);
         self.max_block = mb;
+        if self.inst.state().refused.load(Ordering::Relaxed) {
+            // (the controls moved since wait for a `process` that doesn't come: it gets them now)
+            let moved: Vec<Event> = self.queue.iter().filter(|e| matches!(e, Event::Param { .. })).copied().collect();
+            if self.inst.flush(&moved) {
+                self.queue.retain(|e| !matches!(e, Event::Param { .. }));
+            }
+        }
         match self.inst.activate(sr, 1, u32::try_from(mb).unwrap_or(u32::MAX)) {
             Ok(()) => {
                 self.latency = self.inst.latency() as usize;
+                self.refused(false);
             }
             Err(e) => {
                 log::warn!("{}: {e}", self.info.id);
                 self.latency = 0;
+                self.refused(true);
             }
         }
         self.activated();
@@ -423,6 +459,7 @@ impl Plugin for ClapPlugin {
         } else {
             self.push(Event::Param { time: 0, id: cid, value: f64::from(v) });
         }
+        self.try_again();
         true
     }
 
@@ -433,6 +470,9 @@ impl Plugin for ClapPlugin {
 
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if !self.inst.is_active() || self.max_block == 0 {
+            // (notes and controllers it can't hear now aren't played later: what is still held, and
+            // where the controllers are, is kept apart - AbleCraft #1900)
+            self.queue.retain(|e| matches!(e, Event::Param { .. }));
             return;
         }
         let ch = self.channels.min(io.len());
@@ -549,6 +589,7 @@ impl Plugin for ClapPlugin {
             if self.inst.is_active() && self.inst.latency() as usize != self.latency {
                 self.inst.state().restart.store(true, Ordering::Relaxed);
             }
+            self.try_again();
         }
         ok
     }
@@ -614,7 +655,13 @@ impl PluginEditor for ClapEditor {
     }
 
     fn state_changed(&mut self) -> bool {
-        self.link.host().dirty.swap(false, Ordering::Relaxed)
+        let h = self.link.host();
+        let changed = h.dirty.swap(false, Ordering::Relaxed);
+        // (changed in its own window: one that refused to be activated is tried again - AbleCraft #1900)
+        if changed && h.refused.load(Ordering::Relaxed) {
+            h.restart.store(true, Ordering::Relaxed);
+        }
+        changed
     }
 }
 
@@ -624,6 +671,10 @@ mod tests {
 
     /// The tests' own plugin (`ffi::fake`) as the host makes one: activated once already.
     fn plugin(by_callback: bool) -> ClapPlugin {
+        made(if by_callback { "by callback" } else { "at once" })
+    }
+
+    fn made(how: &str) -> ClapPlugin {
         static INFO: PluginInfo = PluginInfo {
             id: "clap:fake",
             name: "Fake",
@@ -642,7 +693,7 @@ mod tests {
             is_instrument: true,
             audiosuite: false,
         };
-        let mut p = ClapPlugin::new(crate::ffi::fake(by_callback), &INFO);
+        let mut p = ClapPlugin::new(crate::ffi::fake(how), &INFO);
         p.prepare(48_000.0, 1024, 2);
         let _ = crate::ffi::heard(&p.inst);
         p
@@ -669,6 +720,59 @@ mod tests {
         // the same latency again: nothing to activate it for
         assert!(p.load_state(&96u32.to_le_bytes()));
         assert!(!asks.restart_wanted());
+    }
+
+    /// One that says another latency after its state was loaded, and asks for nothing, is activated again
+    /// all the same: the host asks (AbleCraft #1903).
+    #[test]
+    fn a_quiet_plugins_new_latency_is_read_too() {
+        let mut p = made("quiet");
+        let asks = p.requests();
+        assert!(p.load_state(&480u32.to_le_bytes()));
+        assert_eq!((p.latency(), asks.restart_wanted()), (0, true));
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.restart_wanted()), (480, false));
+        assert!(p.load_state(&480u32.to_le_bytes()));
+        assert!(!asks.restart_wanted(), "the same latency: nothing to activate it for");
+    }
+
+    /// A plugin that refuses to be activated again is off, which is told once, and is tried again as soon
+    /// as a control or its state changes - with the control where it was put. The notes it missed aren't
+    /// played late; a key still held sounds (AbleCraft #1900).
+    #[test]
+    fn a_plugin_that_refused_is_tried_again_with_the_next_change() {
+        let mut p = plugin(false);
+        let asks = p.requests();
+        assert!(!asks.refused() && !asks.take_refusal());
+        p.set_param("7", crate::ffi::REFUSES as f32);
+        let _ = block(&mut p);
+        assert!(asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert!(asks.refused() && asks.take_refusal() && !asks.take_refusal(), "told once");
+        assert_eq!((p.latency(), asks.restart_wanted()), (0, false), "and it asks for nothing by itself");
+        for key in [60, 61] {
+            p.note_on(0, key, 90);
+        }
+        p.note_off(0, 61);
+        assert_eq!(block(&mut p), Vec::<String>::new(), "off");
+        // moved, but not to where it starts: tried, and refused without another word
+        p.set_param("7", crate::ffi::REFUSES as f32);
+        assert!(asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert!(asks.refused() && !asks.take_refusal() && !asks.restart_wanted());
+        let _ = crate::ffi::heard(&p.inst);
+        p.set_param("7", 480.0);
+        assert!(asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.refused(), asks.restart_wanted()), (480, false, false));
+        assert_eq!(block(&mut p), ["flush 480", "activate", "off 60", "on 60 90"]);
+        // by another state
+        assert!(p.load_state(&crate::ffi::REFUSES.to_le_bytes()) && asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert!(asks.refused() && asks.take_refusal());
+        assert!(p.load_state(&96u32.to_le_bytes()) && asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.refused()), (96, false));
     }
 
     /// A control that changes the latency: the plugin asks from inside `process`, several times,

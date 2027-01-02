@@ -436,6 +436,63 @@ fn a_latency_follows_the_settings() {
     crate::library::TEST_DEFAULTS.with(|d| *d.borrow_mut() = None);
 }
 
+/// A plug-in that refuses to start again with its settings as they are: a notice names it and its track,
+/// once, an export and Freeze say that its part is missing, and it plays again after the next change of
+/// its control - by Undo, or moved - and when the Set opens with it so (#1900).
+#[test]
+fn a_plug_in_that_refuses_to_start_is_named_and_comes_back() {
+    use crate::plugins::stand_in::ahead;
+    ahead::register();
+    let (mut app, t, _) = with_plugin();
+    let mut d = app.song.device("stereo_utility").unwrap();
+    (d.kind, d.params) = (ahead::ID.into(), vec![480.0]);
+    d.plugin = Some(crate::model::PluginTag { name: "Limiter".into(), vendor: String::new(), format: String::new() });
+    app.song.tracks[t].devices = vec![d];
+    app.song.tracks[t].name = "Drums".into();
+    app.song.tracks[t].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, crate::model::Clip::midi("beat", [0, 0, 0], 4.0))];
+    app.changed();
+    app.finish_edit();
+    let mut now = 1.0;
+    // the latency after the window's next look at the engine, and what it said
+    let mut looks = |app: &mut App| {
+        app.status.clear();
+        app.engine.lock().render(512);
+        app.engine.lock().forget_restarts();
+        now += 1.0;
+        app.read_engine(now);
+        app.engine.lock().render(512);
+        app.engine.lock().render(512);
+        (app.engine.lock().pdc_total, app.status.clone())
+    };
+    assert_eq!(looks(&mut app), (480, String::new()));
+    let moved = |app: &mut App, to: f32| {
+        app.song.tracks[t].devices[0].params[0] = to;
+        app.changed();
+        app.finish_edit();
+    };
+    moved(&mut app, ahead::REFUSES);
+    let (wait, said) = looks(&mut app);
+    assert!(wait == 0 && said.starts_with("Limiter on Drums didn't start"), "{wait} {said}");
+    assert_eq!(looks(&mut app), (0, String::new()), "said once");
+    let dir = crate::test_dir::TestDir::new("refused-1900");
+    let made = crate::engine::export_with(&app.song, &dir.join("mix.wav").to_string_lossy(), &Default::default()).unwrap();
+    assert!(made.say("Exported").contains("Limiter on Drums didn't start"), "{made:?}");
+    let e = crate::engine::render_track(&app.song, t, 44_100).unwrap_err();
+    assert!(e.starts_with("Not rendered: Limiter on Drums didn't start"), "{e}");
+    app.undo();
+    assert_eq!(looks(&mut app).0, 480, "Undo");
+    moved(&mut app, ahead::REFUSES);
+    assert!(looks(&mut app).1.starts_with("Limiter on Drums didn't start"), "said again the next time");
+    moved(&mut app, 960.0);
+    assert_eq!(looks(&mut app).0, 960, "moved on");
+    // a Set that comes with it refusing
+    app.song.tracks[t].devices[0].params[0] = ahead::REFUSES;
+    app.song.tracks[t].devices[0].state = Some(ahead::patch(ahead::REFUSES));
+    let s = app.song.clone();
+    app.replace_song(s, None);
+    assert!(looks(&mut app).1.starts_with("Limiter on Drums didn't start"), "as it opens");
+}
+
 /// A Set opened while one with the same device ids is open - its own file again, a copy under another
 /// name, the recovery copy, an assistant's open_set - plays with the patch in the file, not the one
 /// the plug-in had, in a rack or not, with a patch saved or none, and saves that; the plug-in's window

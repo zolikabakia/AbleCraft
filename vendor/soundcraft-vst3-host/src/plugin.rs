@@ -183,6 +183,21 @@ impl Vst3Plugin {
         HostRequests { host: self.inst.host_ref() }
     }
 
+    /// Notes whether the last activation was refused; a refusal after it ran is told once.
+    fn refused(&self, now: bool) {
+        let h = self.inst.host();
+        let was = h.refused.swap(now, Ordering::Relaxed);
+        h.refusal.store(now && (!was || h.refusal.load(Ordering::Relaxed)), Ordering::Relaxed);
+    }
+
+    /// What a plugin that refused to be activated is given may be what it needs: it is tried again
+    /// (AbleCraft #1900).
+    fn try_again(&self) {
+        if self.inst.host().refused.load(Ordering::Relaxed) {
+            self.inst.host().restart_requested.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Queues the keys to strike again (see `strike`), each let go first: a plugin that kept its
     /// voice has one of them, not two.
     fn strike_again(&mut self) {
@@ -218,6 +233,17 @@ impl HostRequests {
     /// which answers every request made until then. (A new latency alone is read while it runs.)
     pub fn restart_wanted(&self) -> bool {
         self.host.restart_requested.load(Ordering::Relaxed)
+    }
+
+    /// The plugin refused to be activated the last time: it is off until it is activated again, which
+    /// it is the next time a control or its state changes (AbleCraft #1900).
+    pub fn refused(&self) -> bool {
+        self.host.refused.load(Ordering::Relaxed)
+    }
+
+    /// Whether it refused since this was last asked, having run before.
+    pub fn take_refusal(&self) -> bool {
+        self.host.refusal.swap(false, Ordering::Relaxed)
     }
 }
 
@@ -292,10 +318,12 @@ impl Plugin for Vst3Plugin {
                 self.latency = self.inst.latency() as usize;
                 self.tail = self.inst.tail() as usize;
                 self.midi_map = self.inst.midi_mapping();
+                self.refused(false);
             }
             Err(e) => {
                 log::warn!("{}: {e}", self.info.id);
                 self.latency = 0;
+                self.refused(true);
             }
         }
         // (what it asked for before, or while it was activated, has been answered)
@@ -352,6 +380,7 @@ impl Plugin for Vst3Plugin {
         } else if self.pending.len() < self.pending.capacity() {
             self.pending.push((vid, n));
         }
+        self.try_again();
         true
     }
 
@@ -362,6 +391,10 @@ impl Plugin for Vst3Plugin {
 
     fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
         if !self.inst.is_active() || self.max_block == 0 {
+            // (notes and controllers it can't hear now aren't played later; what is still held is kept
+            // apart - AbleCraft #1900)
+            self.notes.clear();
+            self.controls.clear();
             return;
         }
         let ch = self.channels.min(io.len());
@@ -490,6 +523,7 @@ impl Plugin for Vst3Plugin {
             if self.inst.is_active() {
                 self.latency = self.inst.latency() as usize;
             }
+            self.try_again();
         }
         ok
     }
@@ -627,6 +661,102 @@ impl PluginEditor for Vst3Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ffi::fake::{self, REFUSES, heard};
+
+    /// The tests' own plugin (`ffi::fake`) as the host makes one: activated once already, and given its
+    /// values.
+    fn plugin() -> (Vst3Plugin, fake::Told) {
+        static INFO: PluginInfo = PluginInfo {
+            id: "vst3:fake",
+            name: "Fake",
+            category: soundcraft_dsp::Category::Instrument,
+            short_name: "Fake",
+            params: &[soundcraft_dsp::ParamInfo {
+                id: "7",
+                name: "Look",
+                unit: Unit::None,
+                min: 0.0,
+                max: 4_800.0,
+                default: 0.0,
+                taper: soundcraft_dsp::Taper::Linear,
+                choices: &[],
+            }],
+            is_instrument: true,
+            audiosuite: false,
+        };
+        let (inst, told) = fake::fake();
+        let mut p = Vst3Plugin::new(inst, &INFO);
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!(block(&mut p, &told), ["active", "look 0"], "its values, the first time");
+        (p, told)
+    }
+
+    fn block(p: &mut Vst3Plugin, told: &fake::Told) -> Vec<String> {
+        p.process(&mut vec![vec![0.0; 64]; 2], 64);
+        heard(told)
+    }
+
+    /// Activated again as it asked (its buses changed), the plugin has its voices back - the keys still
+    /// held are struck as they were, one let go of or struck anew meanwhile isn't twice - and the patch it
+    /// has: the host's values, rounded to its own units, aren't sent over it; a control moved after is
+    /// (AbleCraft #1736, #1903).
+    #[test]
+    fn a_restart_leaves_the_patch_and_strikes_the_held_keys() {
+        let (mut p, told) = plugin();
+        let asks = p.requests();
+        for (key, velocity) in [(60, 90), (64, 50), (67, 70), (72, 30)] {
+            p.note_on(0, key, velocity);
+        }
+        let _ = block(&mut p, &told);
+        p.note_off(0, 72);
+        let _ = block(&mut p, &told);
+        assert!(p.load_state(&480u32.to_le_bytes()));
+        assert!(!asks.restart_wanted(), "a new latency alone needs none");
+        assert_eq!(p.latency(), 480);
+        fake::ask(&p.inst, true);
+        assert!(asks.restart_wanted());
+        p.prepare(48_000.0, 64, 2);
+        assert!(!asks.restart_wanted());
+        p.note_off(0, 64);
+        p.note_on(0, 67, 110);
+        assert_eq!(block(&mut p, &told), ["inactive", "active", "off 64", "on 67 110", "off 60", "on 60 90"]);
+        assert_eq!(told.lock().unwrap().look, 480, "the patch it was given");
+        assert_eq!(block(&mut p, &told), Vec::<String>::new(), "once");
+        p.set_param("7", 960.0);
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!(block(&mut p, &told), ["inactive", "active", "look 960", "off 60", "on 60 90", "off 67", "on 67 110"]);
+        // a latency that changes while it plays is read, without a restart
+        fake::ask(&p.inst, false);
+        let _ = block(&mut p, &told);
+        assert!(!asks.restart_wanted());
+        assert_eq!(p.latency(), 960);
+    }
+
+    /// As the CLAP host's: one that refuses to be activated again is off, told once, and tried again with
+    /// the next change of a control or its state; the notes it missed aren't played late (AbleCraft #1900).
+    #[test]
+    fn a_plugin_that_refused_is_tried_again_with_the_next_change() {
+        let (mut p, told) = plugin();
+        let asks = p.requests();
+        assert!(p.load_state(&REFUSES.to_le_bytes()));
+        fake::ask(&p.inst, true);
+        p.prepare(48_000.0, 64, 2);
+        assert!(asks.refused() && asks.take_refusal() && !asks.take_refusal(), "told once");
+        assert!(!asks.restart_wanted());
+        for key in [60, 61] {
+            p.note_on(0, key, 90);
+        }
+        p.note_off(0, 61);
+        assert_eq!(block(&mut p, &told), ["inactive"], "off");
+        p.set_param("7", 10.0);
+        assert!(asks.restart_wanted(), "a control moved: tried");
+        p.prepare(48_000.0, 64, 2);
+        assert!(asks.refused() && !asks.take_refusal() && !asks.restart_wanted(), "refused without another word");
+        assert!(p.load_state(&96u32.to_le_bytes()) && asks.restart_wanted(), "another patch: tried");
+        p.prepare(48_000.0, 64, 2);
+        assert_eq!((p.latency(), asks.refused(), asks.restart_wanted()), (96, false, false));
+        assert_eq!(block(&mut p, &told), ["active", "off 60", "on 60 90"]);
+    }
 
     /// A queue full of releases still has room to release every held key after a reset.
     #[test]

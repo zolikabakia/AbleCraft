@@ -1044,6 +1044,51 @@ fn a_drag_out_of_the_window_stays_where_it_was() {
     }
 }
 
+/// A time selection dragged over two tracks and on out of the window keeps both, also when the button is
+/// let go there; and the selection, dragged a track down and on out, lands there (#1913).
+#[test]
+fn a_time_selection_over_two_tracks_stays_so_outside_the_window() {
+    let mut app = app();
+    app.view = View::Arrange;
+    (app.arr_scroll, app.arr_snap, app.arr_fixed, app.arr_zoom) = (0.0, true, Some(1.0), 40.0);
+    app.song.tracks.iter_mut().for_each(|t| t.arrangement.clear());
+    app.song.tracks[0].arrangement = vec![crate::model::ArrClip::new(4.0, 4.0, crate::model::Clip::midi("mine", [0, 0, 0], 4.0))];
+    while app.song.tracks.len() < 3 {
+        let n = app.song.tracks.len();
+        app.song.add_track(crate::model::TrackKind::Midi, n);
+    }
+    let kind = app.song.tracks[0].kind;
+    app.song.tracks.iter_mut().for_each(|t| t.kind = kind);
+    app.changed();
+    app.finish_edit();
+    let mut h = Harness::new(1400.0, 700.0);
+    let mut show = |app: &mut App, ev: Vec<Event>| h.frame(ev, &mut |ui: &mut egui::Ui| app.arrange_view(ui));
+    (0..2).for_each(|_| show(&mut app, vec![]));
+    let lane = |app: &App, k: usize| app.drop_zones.iter().find(|(_, t)| matches!(t, DropTarget::ArrLane(i, _) if *i == k)).expect("the lane").0;
+    let (one, two) = (lane(&app, 0), lane(&app, 1));
+    let at = |r: egui::Rect, b: f32| pos2(r.left() + b * 40.0, r.bottom() - 4.0);
+    let mut drag = |app: &mut App, from: egui::Pos2, to: egui::Pos2| {
+        for ev in [Event::PointerMoved(from), button(from, true), Event::PointerMoved(from.lerp(to, 0.5)), Event::PointerMoved(to)] {
+            show(app, vec![ev]);
+        }
+        let there = app.arr_sel;
+        for ev in [vec![Event::PointerGone], vec![], vec![]] {
+            show(app, ev);
+            assert_eq!(app.arr_sel, there, "outside");
+        }
+        show(app, vec![button(to, false)]);
+        show(app, vec![]);
+    };
+    drag(&mut app, at(one, 9.0), at(two, 2.0));
+    assert_eq!(app.arr_sel, Some((2.0, 9.0, 0, 1)), "let go outside");
+    // the selection itself, a track down and a beat on
+    app.arr_sel = Some((4.0, 8.0, 0, 0));
+    let head = pos2(one.left() + 5.0 * 40.0, one.top() + 7.0);
+    drag(&mut app, head, pos2(head.x + 40.0, two.center().y));
+    let starts = |app: &App, k: usize| app.song.tracks[k].arrangement.iter().map(|a| a.start).collect::<Vec<_>>();
+    assert_eq!((starts(&app, 0), starts(&app, 1)), (vec![], vec![5.0]), "{:?}", app.arr_sel);
+}
+
 /// A light swipe on a touchpad moves the control bar's numbers by the notches it is worth, not by one
 /// for each of its events (#1842).
 #[test]

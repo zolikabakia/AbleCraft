@@ -6785,7 +6785,8 @@ pub(crate) fn faults(rt: &Rt) -> (Vec<String>, usize) {
 }
 
 /// What went wrong while `rt` played `song`: each device switched off after a crash or silenced for
-/// numbers that are none (`all`: those too), by its name and its track's, and each track that crashed.
+/// numbers that are none (`all`: those too) or refusing to start (#1900), by its name and its track's,
+/// and each track that crashed.
 /// A render nobody hears being made says it with this: its part is missing from the file (#1486,
 /// #1487).
 fn render_troubles(rt: &Rt, song: &Song, all: bool) -> Vec<String> {
@@ -6796,6 +6797,8 @@ fn render_troubles(rt: &Rt, song: &Song, all: bool) -> Vec<String> {
                 out.push(format!("{} on {track} crashed, and its part is missing from there on", name()));
             } else if d.bad_out && all {
                 out.push(format!("{} on {track} gave broken sound, silenced where it did", name()));
+            } else if d.on && d.asks.as_ref().is_some_and(|a| a.refused()) {
+                out.push(format!("{} on {track} didn't start with its settings, and its part is missing", song.find_device(d.uid).map_or_else(name, crate::missing::plugin_label)));
             }
             for c in d.chains.iter().chain(d.returns.iter()) {
                 walk(&c.devs, song, track, all, out);
@@ -9010,9 +9013,10 @@ impl Engine {
     }
 
     /// Starts the hosted plug-ins again that asked for it (a latency or ports that changed), here on
-    /// the screen's thread and with the engine's lock released (#1736). Called every frame.
-    pub fn keep_hosted(&self) {
-        restart::answer(&self.rt, &self.readout, now_ns() as f64 * 1e-9);
+    /// the screen's thread and with the engine's lock released (#1736). Called every frame. Returns
+    /// the devices that refused to start since (#1900).
+    pub fn keep_hosted(&self) -> Vec<u64> {
+        restart::answer(&self.rt, &self.readout, now_ns() as f64 * 1e-9)
     }
 
     /// Starts the worker threads the engine asked for, here on the screen's thread, and hands

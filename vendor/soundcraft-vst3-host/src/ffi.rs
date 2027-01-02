@@ -32,6 +32,8 @@ use vst3::Steinberg::{FUnknown, IBStreamTrait, IPlugFrameTrait, IPlugViewTrait, 
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 mod editor;
+#[cfg(test)]
+pub(crate) mod fake;
 mod host;
 mod instance;
 mod module;

@@ -12,6 +12,10 @@ pub(crate) struct HostState {
     pub process: AtomicBool,
     pub callback: AtomicBool,
     pub latency_changed: AtomicBool,
+    /// It refused to be activated the last time, and the refusal nobody has been told of yet: inactive
+    /// it isn't processed and can't ask for another try. Added by AbleCraft (AbleCraft #1900).
+    pub refused: AtomicBool,
+    pub refusal: AtomicBool,
     pub params_rescan: AtomicBool,
     /// `clap_host_state.mark_dirty`.
     pub dirty: AtomicBool,
@@ -57,6 +61,8 @@ impl Default for HostState {
             process: AtomicBool::new(false),
             callback: AtomicBool::new(false),
             latency_changed: AtomicBool::new(false),
+            refused: AtomicBool::new(false),
+            refusal: AtomicBool::new(false),
             params_rescan: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
             gui_closed: AtomicBool::new(false),

@@ -233,32 +233,32 @@ pub(super) fn give_patches(engine: &Mutex<Rt>, song: &Song) {
 }
 
 /// Starts the hosted plug-ins again that asked for it, and gives them the calls on this thread they
-/// asked for: the interface's, every frame. `now` in seconds.
-pub(super) fn answer(engine: &Mutex<Rt>, readout: &Readout, now: f64) {
+/// asked for: the interface's, every frame. `now` in seconds. Returns those that refused to start
+/// since the last look (#1900).
+pub(super) fn answer(engine: &Mutex<Rt>, readout: &Readout, now: f64) -> Vec<u64> {
     let asks = readout.asks.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let mut refusals = vec![];
     if asks.is_empty() {
-        return;
+        return refusals;
     }
     // (a plug-in's own code runs here: it can switch the drawing context - #997)
     let _keep = crate::glkeep::GlKeep::new();
     for (uid, a) in asks {
         a.service();
-        if !a.restart_wanted() {
-            continue;
+        let sr = a.restart_wanted().then(|| engine.lock().unwrap_or_else(|p| p.into_inner()));
+        if let Some(sr) = sr.and_then(|mut rt| rt.device_mut(uid).is_some_and(|d| d.may_restart(now)).then_some(rt.sr)) {
+            let start = |p: &mut dyn Plugin| {
+                p.prepare(sr, CHUNK, 2);
+                true
+            };
+            work_on(engine, uid, start, |_, _| ());
         }
-        let sr = {
-            let mut rt = engine.lock().unwrap_or_else(|p| p.into_inner());
-            if !rt.device_mut(uid).is_some_and(|d| d.may_restart(now)) {
-                continue;
-            }
-            rt.sr
-        };
-        let start = |p: &mut dyn Plugin| {
-            p.prepare(sr, CHUNK, 2);
-            true
-        };
-        work_on(engine, uid, start, |_, _| ());
+        // (refused now, or as it was made for the Set or for a new rate)
+        if a.take_refusal() {
+            refusals.push(uid);
+        }
     }
+    refusals
 }
 
 impl DevRt {

@@ -8821,7 +8821,11 @@ impl App {
             }
         }
         let mp = g.master;
-        self.engine.keep_hosted();
+        for uid in self.engine.keep_hosted() {
+            let Some(t) = self.song.all_tracks().find(|t| t.device_deep(uid).is_some()) else { continue };
+            let name = t.device_deep(uid).map_or_else(String::new, crate::missing::plugin_label);
+            self.notify(&format!("{name} on {} didn't start with its settings as they are: it is off until you change one of its controls or its sound", t.name));
+        }
         self.rebind_plugin_windows();
         // hosted plug-in editors: service the plug-ins' GUI requests, notice windows the user
         // closed, and take the parameter edits made in them (clamped into range by Device::set)

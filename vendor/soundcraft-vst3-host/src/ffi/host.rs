@@ -13,6 +13,10 @@ pub(crate) struct HostContext {
     pub latency_changed: AtomicBool,
     /// The plugin changed what is only read while it is activated (see [`NEEDS_RESTART`]).
     pub restart_requested: AtomicBool,
+    /// It refused to be activated the last time, and the refusal nobody has been told of yet: inactive
+    /// it isn't processed and can't ask for another try. Added by AbleCraft (AbleCraft #1900).
+    pub refused: AtomicBool,
+    pub refusal: AtomicBool,
     /// `performEdit` values (normalized), bounded by `EDIT_CAP`.
     pub edits: Mutex<Vec<(u32, f64)>>,
 }
@@ -30,6 +34,8 @@ impl Default for HostContext {
         HostContext {
             latency_changed: AtomicBool::new(false),
             restart_requested: AtomicBool::new(false),
+            refused: AtomicBool::new(false),
+            refusal: AtomicBool::new(false),
             edits: ready(Vec::with_capacity(EDIT_CAP)),
         }
     }

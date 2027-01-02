@@ -279,10 +279,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** In `solo_tests`, solo one track, send another to a return that isn't soloed, and expect silence from it.
 
-### - [ ] 1903. Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested (Low)
+### - [x] 1903. Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+- **Fixed:** 2027-01-02 11:11 UTC. Tests only: the CLAP tests' plug-in has a quiet kind that asks for nothing, and the VST3 host has a small plug-in of its own for the tests (`vendor/soundcraft-vst3-host/src/ffi/fake.rs`)
+- **To verify:** `plugin::tests::a_quiet_plugins_new_latency_is_read_too` (CLAP) and `plugin::tests::a_restart_leaves_the_patch_and_strikes_the_held_keys` (VST3)
 
 `vendor/soundcraft-clap-host/src/plugin.rs:534`: Example: Either is broken later and the tests stay green.
 

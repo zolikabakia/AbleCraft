@@ -119,7 +119,7 @@ mod hostwin;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
-pub(crate) use fake::{fake, heard};
+pub(crate) use fake::{REFUSES, fake, heard};
 
 #[cfg(test)]
 mod tests {

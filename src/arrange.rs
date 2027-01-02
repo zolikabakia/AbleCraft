@@ -667,14 +667,15 @@ impl App {
 
         // clips
         // (the last place known, kept here while the pointer is out of the window: there it is nowhere, and
-        // what was being dragged went to the start of the song - #1821)
-        let last_beat = Id::new("arr_pointer_beat");
-        let pointer_beat = match hover.or(ui.input(|i| i.pointer.interact_pos())) {
+        // what was being dragged went to the start of the song - #1821 -, and a time selection back to the
+        // one track it began on - #1913)
+        let last_place = Id::new("arr_pointer_place");
+        let (pointer_beat, pointer_y) = match hover.or(ui.input(|i| i.pointer.interact_pos())) {
             Some(p) => {
-                ui.ctx().data_mut(|d| d.insert_temp(last_beat, x2b(p.x)));
-                x2b(p.x)
+                ui.ctx().data_mut(|d| d.insert_temp(last_place, (x2b(p.x), p.y)));
+                (x2b(p.x), p.y)
             }
-            None => ui.ctx().data(|d| d.get_temp(last_beat)).unwrap_or(0.0),
+            None => ui.ctx().data(|d| d.get_temp(last_place)).unwrap_or((0.0, f32::NAN)),
         };
         // (where a drag that begins now was pressed: what is dragged goes as far as the pointer does, from
         // there and not from where a quick flick had got to - #1823)
@@ -1220,7 +1221,7 @@ impl App {
                             })
                             .collect();
                         let from = order.iter().position(|l| l.0 == track);
-                        let to = hover.and_then(|p| order.iter().position(|l| p.y >= l.1 && p.y < l.1 + l.2)).or(from);
+                        let to = order.iter().position(|l| pointer_y >= l.1 && pointer_y < l.1 + l.2).or(from);
                         let dt = match (from, to) {
                             (Some(f), Some(t)) => t as i64 - f as i64,
                             _ => 0,
@@ -1254,22 +1255,20 @@ impl App {
                 Drag::TimeSel { beat, track } if down => {
                     let x = snap(pointer_beat).max(0.0);
                     let mut over = track;
-                    if let Some(p) = hover {
-                        let mut last = None;
-                        for (tr, kind, ly, h) in &lanes {
-                            if let (TrackRef::Track(o), LaneKind::Clips) = (tr, kind) {
-                                last = Some((*o, ly + h));
-                                if p.y >= *ly && p.y < ly + h {
-                                    over = *o;
-                                }
+                    let mut last = None;
+                    for (tr, kind, ly, h) in &lanes {
+                        if let (TrackRef::Track(o), LaneKind::Clips) = (tr, kind) {
+                            last = Some((*o, ly + h));
+                            if pointer_y >= *ly && pointer_y < ly + h {
+                                over = *o;
                             }
                         }
-                        // below the last track the selection keeps the last track
-                        if let Some((o, bottom)) = last
-                            && p.y >= bottom {
-                                over = o;
-                            }
                     }
+                    // below the last track the selection keeps the last track
+                    if let Some((o, bottom)) = last
+                        && pointer_y >= bottom {
+                            over = o;
+                        }
                     let (a, b) = (beat.min(x), beat.max(x));
                     let sel = Some((a, b, track.min(over), track.max(over)));
                     if self.arr_sel != sel {

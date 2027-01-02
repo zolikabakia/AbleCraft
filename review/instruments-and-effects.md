@@ -36,10 +36,12 @@ anything `set_param` does counts as audio-thread work.
 
 **Fix:** Use the halved size in the overlap count in Loop mode. This changes the level of existing Sets, so decide whether that is wanted.
 
-### - [ ] 1900. A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so (Medium)
+### - [x] 1900. A CLAP plug-in that refuses to activate again after its restart stays off until the Set is opened again, and only the log says so (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+- **Fixed:** 2027-01-02 11:11 UTC. A plug-in that refuses to start again is tried again with the next change of a control (AbleCraft's, or in its own window) or of its patch, at most every 0.2 s; a control moved meanwhile reaches it before that start (`params.flush`). Notes and controllers it can't hear are no longer kept for later; the keys still held sound when it is back. A notice names the plug-in and its track, once for each refusal, also when a Set opens with one; an export says that its part is missing, and Freeze, Bounce and Consolidate are not made without it. The same in the VST3 host, which had the same fault
+- **To verify:** `plugin::tests::a_plugin_that_refused_is_tried_again_with_the_next_change` in both hosts (`-p soundcraft-clap-host`, `-p soundcraft-vst3-host`), and `app::patch_tests::a_plug_in_that_refuses_to_start_is_named_and_comes_back` (notice, export, Freeze, Undo, a control moved, a Set opened); with real plug-ins: docs/TRY-OUTS.md
 
 `vendor/soundcraft-clap-host/src/plugin.rs:378`: Inactive it isn't processed, so it can't ask again; moving the control back or giving it another patch doesn't help. Example: Shown with the tests' plug-in made to refuse one latency: afterwards it is inactive, asks for nothing, and stays so after the control is moved back and after another patch. An effect passes its sound through untouched, a synth is silent.
 
@@ -49,6 +51,7 @@ anything `set_param` does counts as audio-thread work.
 
 - **Status:** Open
 - **Found:** 2027-01-02 10:33 UTC, commit `97067844d` (Validation of the fixes of 2027-01-01 and 02)
+- **Checked:** 2027-01-02 11:11 UTC. Already handled, nothing changed (2027-01-02): since #1893 an offline render gives each plug-in the call it asked for on the thread that renders (`Rt::restart_offline`, `service_here`), so which thread exports makes no difference; and an assistant's export of a Set with hosted plug-ins is refused before it starts (src/mcp_live.rs). Test: `engine::restart::tests::an_export_on_another_thread_starts_it_again`. For the validation to close
 
 `src/engine/restart.rs:313`: Saved latencies are. Example: An assistant exports a Set where such a plug-in's look-ahead is automated: that track lies off by the look-ahead from there on.
 

@@ -355,6 +355,16 @@ impl Bundle {
         Ok(Bundle { factory, exit, entered_on, leaked: AtomicBool::new(false), _lib: ManuallyDrop::new(lib) })
     }
 
+    /// A plugin of a test's own, in this program (AbleCraft #1903).
+    #[cfg(test)]
+    pub fn of_test(factory: ComPtr<sb::IPluginFactory>) -> Arc<Bundle> {
+        #[cfg(windows)]
+        let lib = libloading::os::windows::Library::this().unwrap();
+        #[cfg(unix)]
+        let lib = libloading::os::unix::Library::this();
+        Arc::new(Bundle { factory, exit: None, entered_on: EntryThread::Main, leaked: AtomicBool::new(false), _lib: ManuallyDrop::new(lib.into()) })
+    }
+
     /// Releases the factory, then runs the module exit, as the VST3 SDK's own host does.
     fn exit(self) {
         let Bundle { factory, exit, .. } = self;

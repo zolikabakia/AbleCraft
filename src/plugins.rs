@@ -951,6 +951,8 @@ pub(crate) mod stand_in {
         pub const ID: &str = "clap:test.stand-in-that-looks-ahead";
         /// The `look` with which it asks for a restart again and again, whatever it gets.
         pub const NEVER_CONTENT: f32 = 4_799.0;
+        /// The `look` with which it refuses to start (#1900).
+        pub const REFUSES: f32 = 4_798.0;
 
         thread_local!(static STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
@@ -971,16 +973,27 @@ pub(crate) mod stand_in {
             [patch(samples), vec![1]].concat()
         }
 
-        /// The restart it asks for, and the call.
-        struct Flag(AtomicBool, AtomicBool);
+        #[derive(Default)]
+        struct Flag {
+            restart: AtomicBool,
+            call: AtomicBool,
+            refused: AtomicBool,
+            refusal: AtomicBool,
+        }
         impl Asks for Flag {
             fn service_here(&self) {
-                if self.1.swap(false, Relaxed) {
-                    self.0.store(true, Relaxed);
+                if self.call.swap(false, Relaxed) {
+                    self.restart.store(true, Relaxed);
                 }
             }
             fn restart_wanted(&self) -> bool {
-                self.0.load(Relaxed)
+                self.restart.load(Relaxed)
+            }
+            fn refused(&self) -> bool {
+                self.refused.load(Relaxed)
+            }
+            fn take_refusal(&self) -> bool {
+                self.refusal.swap(false, Relaxed)
             }
         }
 
@@ -994,7 +1007,7 @@ pub(crate) mod stand_in {
         impl Ahead {
             fn ask(&self) {
                 if self.look as usize != self.line[0].len() || self.look == NEVER_CONTENT {
-                    if self.calls { &self.asks.1 } else { &self.asks.0 }.store(true, Relaxed);
+                    if self.calls { &self.asks.call } else { &self.asks.restart }.store(true, Relaxed);
                 }
             }
         }
@@ -1004,21 +1017,31 @@ pub(crate) mod stand_in {
             }
             fn prepare(&mut self, _sr: f32, max_block: usize, _channels: usize) {
                 STARTS.with(|s| s.set(s.get() + 1));
+                let refuses = self.look == REFUSES;
+                if !self.asks.refused.swap(refuses, Relaxed) && refuses {
+                    self.asks.refusal.store(true, Relaxed);
+                }
                 // (room for what a block brings, so that playing asks for no memory)
-                self.line = vec![vec![0.0; self.look as usize]; 2];
+                self.line = vec![vec![0.0; if refuses { 0 } else { self.look as usize }]; 2];
                 self.line.iter_mut().for_each(|l| l.reserve(max_block));
-                self.asks.0.store(false, Relaxed);
+                self.asks.restart.store(false, Relaxed);
             }
             fn reset(&mut self) {}
             fn set_param(&mut self, id: &str, value: f32) -> bool {
                 assert!(value.is_finite(), "{id}: {value}");
                 self.look = value;
+                if self.asks.refused() {
+                    self.ask();
+                }
                 true
             }
             fn param(&self, _id: &str) -> Option<f32> {
                 Some(self.look)
             }
             fn process(&mut self, io: &mut [Vec<f32>], frames: usize) {
+                if self.asks.refused() {
+                    return;
+                }
                 for (l, c) in self.line.iter_mut().zip(io) {
                     l.extend_from_slice(&c[..frames]);
                     c[..frames].copy_from_slice(&l[..frames]);
@@ -1047,7 +1070,7 @@ pub(crate) mod stand_in {
         }
 
         fn make() -> Made {
-            let asks = Arc::new(Flag(AtomicBool::new(false), AtomicBool::new(false)));
+            let asks = Arc::new(Flag::default());
             (Box::new(Ahead { look: 0.0, line: vec![vec![]; 2], asks: asks.clone(), calls: false }), Some(asks))
         }
 
@@ -1113,6 +1136,15 @@ pub trait Asks: Send + Sync {
     /// It wants to be stopped and started again (`Plugin::prepare`): its latency or its ports
     /// changed, and count only from then.
     fn restart_wanted(&self) -> bool;
+    /// It refused to start the last time: it is off until a start it takes, tried with the next change
+    /// of its controls or its patch (#1900).
+    fn refused(&self) -> bool {
+        false
+    }
+    /// Whether it refused since this was last asked, having run before.
+    fn take_refusal(&self) -> bool {
+        false
+    }
 }
 
 impl Asks for soundcraft_clap_host::HostRequests {
@@ -1125,11 +1157,23 @@ impl Asks for soundcraft_clap_host::HostRequests {
     fn restart_wanted(&self) -> bool {
         self.restart_wanted()
     }
+    fn refused(&self) -> bool {
+        self.refused()
+    }
+    fn take_refusal(&self) -> bool {
+        self.take_refusal()
+    }
 }
 
 impl Asks for soundcraft_vst3_host::HostRequests {
     fn restart_wanted(&self) -> bool {
         self.restart_wanted()
+    }
+    fn refused(&self) -> bool {
+        self.refused()
+    }
+    fn take_refusal(&self) -> bool {
+        self.take_refusal()
     }
 }
 
