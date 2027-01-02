@@ -177,13 +177,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** A test depends on nothing but what it sets itself.
 
 - #1870 (Low - fixed, not yet verified): mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port
-- #1919 (Low): `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it
+- #1919 (Low - fixed, not yet verified): `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it
 
 ## 90. Copies and stranded comments (1 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
-- #1918 (Low): It still says 113 built-in devices, while the recording holds 115 (230 runs, two each)
+- #1918 (Low - fixed, not yet verified): It still says 113 built-in devices, while the recording holds 115 (230 runs, two each)
 
 ## 79. Files keep everything and say what is missing (1 High)
 

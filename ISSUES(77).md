@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1842 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 62 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 3 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 12 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 10 | Nothing to verify yet |
 | Numbered findings | 1919 | 1842 fully verified (95 %) |
 
 Separately:
@@ -266,8 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 26 Medium and 44 Low findings
-and 0 Info: 12 open, 3 fixed in part and 62 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 26 Medium and 44 Low findings and 0 Info: 10 open, 2 fixed in part and 65 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -314,7 +313,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1914 | Instruments and effects | Low | Cycle Blend still takes some high sounds several waves at a time: two saws 14 cents apart from about 3.3 kHz up at 44.1 kHz (3.7 kHz at 48, 96 and 192; 2.8 kHz with a little noise), as their beating makes them uneven, and bells of 1.2 to 3.9 kHz that fade into noise | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 183 | Tests and startup | Low | After a plug-in was loaded, a window error is lost and the exit code is 0 | Fixed in part | 2026-12-03 14:25 | 2026-12-05 21:13 |  |
 | 688 | Tests and startup | Low | Opening a Set while AbleCraft runs turns over the log files, pushing out the running window's log | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:12 |  |
-| 1828 | Tests and startup | Low | The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours | Fixed in part | 2027-01-01 06:45 | 2027-01-02 10:11 |  |
+| 1828 | Tests and startup | Low | The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 13:55 |  |
 | 1902 | Tests and startup | Low | No test holds `rets.clear()` in `sync_with` (#1747): all 1,871 tests pass without it, though then a track turned off by another one's Solo would still feed its returns | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1903 | Tests and startup | Low | Two parts of #1736 no test guards: the restart asked for by the host itself when a loaded state changes the latency and the plug-in doesn't ask (the tests pass without it, as the tests' plug-in always asks), and the VST3 host's own restart (held keys struck again, settings not sent over the patch), of which only the flags are tested | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:11 |  |
 | 1909 | Tests and startup | Low | the_chorus_sweep_moves_smoothly can't see a jump when Rate is turned: it turns Rate by 0.03 Hz at 600 s, which is exactly 18 cycles, so the old picture passes that step and fails only at the one where the sound stops | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
@@ -322,7 +321,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1911 | Tests and startup | Low | On Windows and Linux no test notices when hint() stops turning the keys into the computer's own, although the control bar's test lets its help texts off for that reason (#1854) | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1912 | Tests and startup | Low | controls_are_called_what_they_show never draws five of the controls renamed with #1746, so their old names pass: Back to Arrangement (not in its list either), Show/Hide Take Lanes, Clip Record, Chain Mixer Fold Button and Group Slot Launch Button | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
 | 1915 | Tests and startup | Low | No test notices when the Granular Delay's room for Spray beside a turned grain is taken out: `long_turned_grains_stay_on_the_beat` has Spray at 0 throughout | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:38 |  |
-| 1919 | Tests and startup | Low | `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it | Open | 2027-01-02 12:03 |  |  |
+| 1919 | Tests and startup | Low | `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
 | 12 | Build and release | High | Recording is silent in the macOS builds | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-03 11:55 | |
 | 103 | Build and release | High | The macOS builds are not notarized, so macOS blocks them | Open | 2026-12-03 14:03 | | |
 | 305 | Build and release | High | The macOS build is likely to refuse third-party plug-ins | Fixed, not yet verified | 2026-12-04 06:42 | 2026-12-04 07:33 |  |
@@ -355,7 +354,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
 | 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Fixed in part | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1918 | Code quality | Low | It still says 113 built-in devices, while the recording holds 115 (230 runs, two each) | Open | 2027-01-02 12:03 |  |  |
+| 1918 | Code quality | Low | It still says 113 built-in devices, while the recording holds 115 (230 runs, two each) | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
 
 ## Findings in full, by category
 

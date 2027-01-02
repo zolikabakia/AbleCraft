@@ -28,13 +28,14 @@ result is returned or logged, and buffered log lines can be lost.
 **Fix:** Start logging only after `single::claim` returns First or Beside, and for Mode::Mcp only when it serves on its own.
 - **Re-checked 2026-12-20 21:20 UTC (validation of fix run 1, `6800a772`):** the helper is proven (removing `Mode::Window | Mode::Mcp(_)` from `logs_from_the_start` fails the test), but the later `start_logging()` calls in `main()` are not covered by any test; the by-hand check with logs on is still needed.
 
-### - [ ] 1828. The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours (Low)
+### - [x] 1828. The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours (Low)
 
-- **Status:** Fixed in part
+- **Status:** Fixed, not yet verified
 - **Validation 2027-01-02 (separate reviewer), partial:** The two tests named are fixed: `one_wrong_block_is_told` fails with any lone block overlooked, and one silent sample put into every export of `an_export_moves_its_mixer_with_the_sound` is told (before: none). But the new rule made the third user of `differs`, `synced_effects_follow_the_sound_they_get` (src/wait_tests.rs:520), blind for mod_lfo: `jumps` (line 135) takes any change over 0.004 from one block to the next for a jump, which the LFO's sweep makes in 4,100 to 4,700 of 6,850 blocks, and the old limit of 12 lone blocks is gone. Tried: of 1,000 single wrong blocks only 270 to 350 are told, and 319 to 361 silent blocks, every other one, give an empty list where the old `differs` told all of them. Fix: in `jumps` count a block only where its step is far larger than the steps beside it (or give that test the places where the loop comes round), and put a limit on how many lone blocks are overlooked.
 - **Found:** 2027-01-01 06:45 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
 - **Fixed:** 2027-01-02 10:11 UTC. One block alone is overlooked only where the sound jumps anyway: where the sound without the wait jumps, and in an export at the lane's step alone (and where the clip's envelopes begin again)
-- **To verify:** `engine::wait_tests::one_wrong_block_is_told`, which fails with any lone block overlooked; `the_mixer_moves_with_the_sound_it_holds`, `an_export_moves_its_mixer_with_the_sound` and `synced_effects_follow_the_sound_they_get` pass with it
+- **Fixed again:** 2027-01-02 13:55 UTC. Test only. `jumps` counts a block only where its step is over 8 times the steps two blocks before and after, so a slope or a sweep is none: in the lanes' real sounds it finds 5 to 16 jumps, where the slopes alone gave hundreds, and the test asks for no more than 16. `differs` overlooks at most 12 lone blocks at jumps; with more it overlooks none (7 is the most any sound here has). `synced_effects_follow_the_sound_they_get` overlooks none at all: no block of its sounds differs. Its three users were all looked at (the third, the export, names its jumps itself); the `differs` in src/fx_sweep.rs is another function, which overlooks nothing
+- **To verify:** `engine::wait_tests::one_wrong_block_is_told`, which fails with any lone block overlooked; `the_mixer_moves_with_the_sound_it_holds`, `an_export_moves_its_mixer_with_the_sound` and `synced_effects_follow_the_sound_they_get` pass with it; for the last fix: `engine::wait_tests::one_wrong_block_is_told`, now also with a sweeping and a sloping sound (each single wrong block told but at the one jump, every other block silent told) and with 12 and 13 lone blocks at jumps, and `the_mixer_moves_with_the_sound_it_holds`: both fail with the old `jumps`, the first also without the limit
 
 `src/wait_tests.rs:128`: `differs` drops every lone block when there are 12 or fewer, though its comment allows this only where a lane jumps (a loop's end, a moved playhead). The export test uses it too, and an export has no loop wrap or moved playhead. Example: With something early in the Set, an export gets one silent or clicking 64-frame block at its start or where its tail begins. That is one lone block, so `differs` returns an empty list and `an_export_moves_its_mixer_with_the_sound`, which is meant to cover the export's end and tail, passes.
 
@@ -117,10 +118,12 @@ result is returned or logged, and buffered log lines can be lost.
 
 **Fix:** Add a case with Spray at 500 ms, Pitch -36 and a time that fits only without it.
 
-### - [ ] 1919. `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it (Low)
+### - [x] 1919. `a_loop_that_cant_pause_gives_the_window_back` can still fail on a busy computer: it gives the script one slice of 10 ms and wants the loop that can't pause to be reached in it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 12:03 UTC, commit `663eea4ba` (Validation of the fixes of 2027-01-02)
+- **Fixed:** 2027-01-02 13:55 UTC. Test only. The script is resumed while the answer is Paused, each slice timed by itself, and the first slice has no time, so every run has the busy computer's case (for the sort and the gsub). Looked at the other script tests: they resume until the end already
+- **To verify:** `script::tests::a_loop_that_cant_pause_gives_the_window_back`, which fails with one slice only
 
 `src/script.rs:973`: Example: On one core shared with 12 busy loops it failed once in some 95 runs, at the check for "can't pause" (with the slice cut to nothing it always does: Paused).
 

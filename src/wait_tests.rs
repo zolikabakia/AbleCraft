@@ -121,19 +121,26 @@ fn played(s: &Song, frames: usize) -> (Vec<f32>, usize) {
 /// The blocks of `len` samples where `a` and `b` are more than `by` apart, or one isn't a number - but for
 /// one alone at one of `jumps`, where a lane jumps (a loop's end, the playhead moved): a control moves
 /// block by block, and which of the two the block on the very edge belongs to is a matter of rounding.
-/// (One anywhere else was overlooked too, and so was all that isn't a number - #1827, #1828.)
+/// More than 12 of those are no matter of rounding: then none is overlooked. (One anywhere else was
+/// overlooked too, and so was all that isn't a number - #1827, #1828.)
 fn differs(a: &[f32], b: &[f32], len: usize, by: f32, jumps: &[usize]) -> Vec<usize> {
     let same = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= by);
     let off: Vec<usize> = a.chunks(len).zip(b.chunks(len)).enumerate().filter(|(_, (a, b))| !same(a, b)).map(|(k, _)| k).collect();
     let alone = |k: usize| off.binary_search(&(k + 1)).is_err() && (k == 0 || off.binary_search(&(k - 1)).is_err());
-    off.iter().copied().filter(|&k| !(alone(k) && jumps.iter().any(|j| j.abs_diff(k) <= 1))).collect()
+    let edge = |k: usize| alone(k) && jumps.iter().any(|j| j.abs_diff(k) <= 1);
+    let edges = off.iter().filter(|&&k| edge(k)).count();
+    off.iter().copied().filter(|&k| edges > 12 || !edge(k)).collect()
 }
 
-/// The blocks of `len` samples of `x` (both channels, one after the other) over which a steady sound
-/// jumps.
+/// The blocks of `len` samples of `x` (both channels, one after the other) over which the sound jumps:
+/// by far more than two blocks before and after (one may jump at its start and its end). A slope or a
+/// sweep moves as far in every block, and is none: taken for jumps, hardly a wrong block in them was
+/// told (#1828).
 fn jumps(x: &[f32], len: usize) -> Vec<usize> {
     let blocks: Vec<&[f32]> = x.chunks_exact(len).collect();
-    (0..blocks.len().saturating_sub(1)).filter(|&k| (0..2).any(|c| (blocks[k][c] - blocks[k + 1][c]).abs() > 0.004)).collect()
+    let step = |k: usize, c: usize| blocks.get(k + 1).map_or(0.0, |next| (blocks[k][c] - next[c]).abs());
+    let jumps = |k: usize, c: usize| step(k, c) > 0.004 + 8.0 * step(k + 2, c).max(if k < 2 { 0.0 } else { step(k - 2, c) });
+    (0..blocks.len()).filter(|&k| (0..2).any(|c| jumps(k, c))).collect()
 }
 
 /// What `differs` overlooks, and what not (#1827, #1828).
@@ -148,6 +155,32 @@ fn one_wrong_block_is_told() {
     };
     assert_eq!((with(7, 0.5), with(7, 0.0), with(0, 0.0), with(7, f32::NAN)), (vec![], vec![7], vec![0], vec![7]));
     assert_eq!((with(19, 0.2), with(20, 0.5), with(22, 0.5)), (vec![], vec![], vec![22]));
+
+    // a sound that sweeps, as an LFO or a lane's slope moves it, with one jump in it: each wrong block
+    // but those at the jump is told, and every other one silent
+    let wave = |k: usize| 0.5 + 0.3 * (k as f32 * 0.05).sin() + if k < 200 { 0.0 } else { 0.4 };
+    let slope = |k: usize| 0.1 + 0.04 * k as f32 + if k < 200 { 0.0 } else { 2.0 };
+    for (what, level) in [("a wave", &wave as &dyn Fn(usize) -> f32), ("a slope", &slope)] {
+        let a: Vec<f32> = (0..400 * 128).map(|i| level(i / 128)).collect();
+        let at = jumps(&a, 128);
+        assert_eq!(at, [199], "{what}");
+        for k in 0..400 {
+            let mut b = a.clone();
+            b[k * 128 + 6] = 0.0;
+            assert_eq!(differs(&a, &b, 128, 2e-3, &at), if (198..=200).contains(&k) { vec![] } else { vec![k] }, "{what}, block {k}");
+        }
+        let b: Vec<f32> = a.iter().enumerate().map(|(i, v)| if i / 128 % 2 == 1 { 0.0 } else { *v }).collect();
+        assert!(differs(&a, &b, 128, 2e-3, &at).len() >= 199, "{what}");
+    }
+    // a sound that jumps every 10 blocks: 12 lone blocks at the jumps are overlooked, 13 are not
+    let a: Vec<f32> = (0..400 * 128).map(|i| if i / 1_280 % 2 == 0 { 0.5 } else { 0.2 }).collect();
+    let at = jumps(&a, 128);
+    assert_eq!(at, (1..40).map(|k| k * 10 - 1).collect::<Vec<_>>());
+    for n in [12, 13] {
+        let mut b = a.clone();
+        at[..n].iter().for_each(|k| b[k * 128] = 0.0);
+        assert_eq!(differs(&a, &b, 128, 1e-4, &at), if n == 12 { &[] } else { &at[..n] });
+    }
 }
 
 /// Volume, pan, sends, clip envelopes and the effects on groups, returns and Main move with the sound
@@ -173,10 +206,14 @@ fn the_mixer_moves_with_the_sound_it_holds() {
                     let at = |beat: f64| now[(beat * 24_000.0) as usize * 2..][..2].to_vec();
                     let (high, low) = (at(5.1), at(5.6));
                     assert!(high.iter().zip(&low).any(|(a, b)| (a - b).abs() > 0.02), "{what} moves: {high:?} to {low:?}");
+                    let jumps = jumps(&now, 128);
+                    // (the loop's ends, the lane's steps, the playhead moved, the launches: none of a slope's blocks,
+                    // of which there are hundreds - #1828)
+                    assert!((4..=16).contains(&jumps.len()), "{what}, looped {looped}, jumps at {jumps:?}");
                     for early in &EARLY[1..] {
                         let (later, wait) = played(&song(early), frames);
                         assert_eq!(wait, if early.starts_with("a slow") { SLOW } else { WAIT }, "{early}");
-                        assert_eq!(differs(&now, &later[wait * 2..], 128, 1e-4, &jumps(&now, 128)), [0; 0], "{what}, looped {looped}, {early} early: the blocks that differ (of {})", frames / 64);
+                        assert_eq!(differs(&now, &later[wait * 2..], 128, 1e-4, &jumps), [0; 0], "{what}, looped {looped}, {early} early: the blocks that differ (of {})", frames / 64);
                     }
                 }
             });
@@ -516,8 +553,9 @@ fn synced_effects_follow_the_sound_they_get() {
                         let (later, wait) = played(&song(early), frames);
                         assert_eq!(wait, WAIT, "{early}");
                         // (from where the sound has begun: what swells from nothing swells once)
+                        // (no block is overlooked: what moves here sweeps, and in `now` and `later` alike - #1828)
                         let skip = 9_600 * 2;
-                        assert_eq!(differs(&now[skip..], &later[wait * 2 + skip..], 128, 2e-3, &jumps(&now[skip..], 128)), [0; 0], "{what} on {place}, {early} early: the blocks that differ");
+                        assert_eq!(differs(&now[skip..], &later[wait * 2 + skip..], 128, 2e-3, &[]), [0; 0], "{what} on {place}, {early} early: the blocks that differ");
                     }
                 }
             });

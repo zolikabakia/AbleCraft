@@ -969,9 +969,18 @@ mod tests {
     fn a_loop_that_cant_pause_gives_the_window_back() {
         for code in ["table.sort({2, 1}, function(a, b) while true do end end)", "string.gsub('x', 'x', function() while true do end end)", "local t = setmetatable({}, {__index = function() while true do end end})\nprint(t.x)"] {
             let mut e = Engine::new(code, &[], Limits::default()).unwrap();
-            let t0 = Instant::now();
-            let end = e.resume(None, Duration::from_millis(10));
-            assert!(t0.elapsed() < Duration::from_secs(3), "{code}: {:?}", t0.elapsed());
+            // (on a busy computer a slice can end before the loop is reached, as the first one here, of no
+            // time, does in the sort and the gsub: the script goes on in the next - #1919)
+            let mut slice = Duration::ZERO;
+            let end = loop {
+                let t0 = Instant::now();
+                let step = e.resume(None, slice);
+                assert!(t0.elapsed() < Duration::from_secs(3), "{code}: {:?}", t0.elapsed());
+                if !matches!(step, Step::Paused) {
+                    break step;
+                }
+                slice = Duration::from_millis(10);
+            };
             assert!(matches!(&end, Step::Failed(err) if err.message.contains("can't pause")), "{code}: {end:?}");
         }
         // (a sort that is only a little long is fine)

@@ -6,7 +6,7 @@ the manual). The plan this is part of: `CRAFT-LIBS-REFACTOR.md`.
 
 ## How a change in sound is caught
 
-`src/golden.rs` plays every built-in device (113 of them: effects get a fixed test signal of a
+`src/golden.rs` plays every built-in device (115 of them: effects get a fixed test signal of a
 click, a tone, a sweep and noise; instruments a held note) at its default settings and with
 every control moved, and compares what comes out with `tests/golden/devices.json` (230 runs),
 first recorded from the code **before** anything moved. Two kinds of devices were recorded again
