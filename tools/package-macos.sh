@@ -18,6 +18,11 @@ VERSION=$(sh tools/version.sh)
 # (Apple allows up to three numbers: a pre-release's "-beta.1" or build's "+..." is left out of
 # the bundle's version - #435)
 BUNDLE_VERSION=${VERSION%%[-+]*}
+# (the oldest macOS it runs on, as .cargo/config.toml has it for the build: said in the app as well, so
+# an older system says so instead of starting it - #1858)
+MIN_MACOS=$(sed -n 's/^MACOSX_DEPLOYMENT_TARGET *= *"\([0-9.]*\)".*/\1/p' .cargo/config.toml)
+[ -n "$MIN_MACOS" ] || { echo "no MACOSX_DEPLOYMENT_TARGET in .cargo/config.toml" >&2; exit 1; }
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
 T="${CARGO_TARGET_DIR:-target}"
 if [ -n "$UNIVERSAL" ]; then
     cargo build --release --offline --locked --target aarch64-apple-darwin
@@ -56,7 +61,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>ablecraft</string>
     <key>CFBundleIconFile</key><string>ablecraft</string>
-    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>AbleCraft records from your audio input.</string>
     <key>CFBundleDocumentTypes</key>

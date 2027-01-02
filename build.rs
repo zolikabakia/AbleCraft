@@ -107,7 +107,10 @@ fn licence_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// .exe, the AppImage and every package carry it (#1189).
 ///
 /// With it, what a build has to look at again: every file read, and each folder in `assets/` that holds
-/// one (a font added brings its licence there) - Cargo.lock alone said nothing of them (#1657).
+/// one (a font added brings its licence there) - Cargo.lock alone said nothing of them (#1657). So is the
+/// whole folder of a library without one, for the day it gets it (#1825). `vendor/` itself isn't - Cargo
+/// would go through its 45,000 files at every build: a loose licence added there on its own is noticed by
+/// the test that compares what is built in with the folder.
 pub fn licences(dir: &str) -> (String, Vec<PathBuf>) {
     let root = Path::new(dir);
     let read = |p: &Path| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).replace("\r\n", "\n").trim().to_string();
@@ -126,9 +129,8 @@ pub fn licences(dir: &str) -> (String, Vec<PathBuf>) {
             let had = files.len();
             licence_files(&p, &mut files);
             if files.len() == had {
-                let toml = p.join("Cargo.toml");
-                watch.extend(toml.is_file().then(|| toml.clone()));
-                let toml = read(&toml);
+                watch.push(p.clone());
+                let toml = read(&p.join("Cargo.toml"));
                 let field = |k: &str| toml.lines().find_map(|l| Some(l.strip_prefix(k)?.trim_start().strip_prefix('=')?.trim().trim_matches('"').to_string())).unwrap_or_default();
                 bare.push(format!("{}: {} {}", rel(&p), field("license"), field("repository")));
             }

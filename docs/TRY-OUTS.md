@@ -57,6 +57,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 |---|---|---|
 | 12 | Record an audio track from the Mac's microphone (allow microphone access when asked). | The take has sound. |
 | 305 | Load a third-party VST3 or CLAP plug-in. | It loads and makes sound. |
+| 1858 | Open the downloaded app on the oldest macOS at hand (11 is the oldest it says it runs on). With Xcode's tools: `otool -l AbleCraft.app/Contents/MacOS/ablecraft`, and look for `minos`. | It starts and plays; `minos` is 11.0. On an older system macOS says that the app needs a newer one. |
 | 428 | Double-click a `.ablecraft` file (and a `.als` file) in Finder. | AbleCraft opens it. |
 | 567 | Copy the downloaded app to another Mac (or another user) and open it. | It opens after "Open Anyway", not "damaged". |
 | 733 | Load a plug-in that generates code as it runs (a scripting synth, for example). | It loads and makes sound; AbleCraft doesn't crash. |
@@ -78,6 +79,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 1187 | Install, then run a newer setup and choose another folder. | The copy in the old folder is gone, and one AbleCraft is listed under installed apps. |
 | 1307 | Install, start `ablecraft-cli --mcp-stdio` from that folder in a command window, then run a newer setup and choose another folder. | The setup asks to close it, or says at the end which of the old programs is still there. |
 | 1308 | Install with both boxes ticked, then run a newer setup, choose another folder and untick both. | Double-clicking a Set and the desktop shortcut both open the new copy; uninstalling takes both away. |
+| 1866 | Install with "Open .ablecraft Sets with AbleCraft" and the desktop shortcut ticked. Run a newer setup into the same folder and untick both. Then run it once more with both ticked. | After the second setup a double-clicked Set no longer opens with AbleCraft and the shortcut is gone; after the third both are back. |
 | 1188 | Uninstall while AbleCraft is open. | It asks you to close AbleCraft first, and nothing is removed until it is closed. |
 
 ## In the popped-out windows
@@ -118,6 +120,7 @@ shows which it is.
 | 1335 | Choose a sound card output that offers 24-bit but no 32-bit or float format (`aplay --dump-hw-params -D hw:N /dev/zero` lists them), then record from its input. | It plays and records, with no "unsupported sample format". |
 | 1334 | With an output that runs at 44.1 kHz only, record a stereo input whose own rate is 48 kHz. | The take's left and right are different, as played. |
 | 609 | Install with `sh install.sh`, then double-click a `.ablecraft` file in the file manager. | AbleCraft opens it. |
+| 1867 | Make the AppImage in WSL from a Windows checkout (`sh build-linux.sh`, `sh tools/package-appimage.sh`), then `desktop-file-validate` on the `ablecraft.desktop` in it. | It says nothing. |
 | 506 | Start AbleCraft, then open a Set by double-clicking while it runs, with the disk full or the hand-over folder read-only. | The running copy keeps working; the second launch says it couldn't hand the Set over. |
 | 1514 | With a hardware synth connected, Settings > Rescan MIDI Inputs, then play a MIDI track whose MIDI To is that synth. | No "AbleCraft:..." port is listed, and each note plays once. |
 | 1522 | Tick a MIDI controller as a control surface, quit, plug another USB MIDI device in, start again. | The controller is still ticked and works. |

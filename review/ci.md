@@ -52,10 +52,12 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
 
-### - [ ] 1871. A compiler help text of several lines breaks the fix list's layout (Low)
+### - [x] 1871. A compiler help text of several lines breaks the fix list's layout (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-01 06:51 UTC, commit `bdd3d5e2a` (Cycle 20 medium review)
+- **Fixed:** 2027-01-02 09:33 UTC. The compiler's messages and its helps, and the names of security advisories, go into the list on one line each
+- **To verify:** the test `packaging_tests::a_clippy_that_failed_outside_the_code_is_not_called_clean`, extended with a help of several lines
 
 `.github/review-report.py:62`: The suggested replacement is checked for line breaks, but `c["message"]` and the finding's own message go into the one-line list item as they are. Example: An error in the project's own code has the help 'the following other types implement trait `X`:' followed by a list of types. The item is split over several lines in the issue, and its closing bracket ends up on a line of its own.
 

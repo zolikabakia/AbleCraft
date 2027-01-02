@@ -6,11 +6,12 @@ import json, os, sys, time, http.client
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ablecraft_home import started  # noqa: E402
+import control_channel  # noqa: E402
 
 exe = os.path.abspath(sys.argv[1])
 # (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
 run = [sys.executable, exe] if exe.endswith(".py") else [exe]
-port = 48500 + os.getpid() % 400
+port = control_channel.free_ports(1)[0]
 
 
 def post(body, version="2025-03-26"):

@@ -17,11 +17,13 @@ if len(sys.argv) != 2:
 exe = os.path.abspath(sys.argv[1])
 # (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
 run = [sys.executable, exe] if exe.endswith(".py") else [exe]
-control_port = 47000 + os.getpid() % 900
+port, control_port = control_channel.free_ports(2)
 control_token = os.urandom(32).hex()
-with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, 3, False, 60, args=["--control", str(control_port)], env_extra={"ABLECRAFT_CONTROL_TOKEN": control_token}) as (home, token, env):
+with started(run, "ablecraft-mcp-", port, 3, False, 60, args=["--control", str(control_port)], env_extra={"ABLECRAFT_CONTROL_TOKEN": control_token}) as (home, token, env):
     failures = []
-    bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    # (UTF-8, as AbleCraft writes it: read as the system's own letters, one that isn't among them ended the
+    # thread that reads, and the check said there was no answer - #1862)
+    bridge = subprocess.Popen(run + ["--mcp-stdio"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
     n = 0
     # (the bridge's answers are read by a thread of their own: AbleCraft that stopped answering
     # kept the check waiting for good, with no verdict - #1194. An answer takes AbleCraft a
@@ -126,7 +128,7 @@ with started(run, "ablecraft-mcp-", 48000 + os.getpid() % 900, 3, False, 60, arg
         waited, asked = {}, threading.Event()
 
         def waiter():
-            other = subprocess.Popen(run + ["--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            other = subprocess.Popen(run + ["--mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
             waited["other"] = other
             steps = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "w", "version": "1"}}), ("tools/call", {"name": "wait_for_change", "arguments": {"seconds": seconds}})]
             for i, (m, p) in enumerate(steps):

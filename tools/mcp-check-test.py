@@ -18,7 +18,11 @@ MCP_FAKE_MODE set) that behaves as asked, and checks the verdict.
 - "no_init": `initialize` is refused - the check must FAIL (#1668);
 - a level after the program is refused (#1666);
 - "undo_...": the batch's undo answers as it must, with other words, or not at all (#1669);
-- "popups...": every step carried out, a click refused, no picture, and a misspelt word (#1670).
+- "popups...": every step carried out, a click refused, no picture, a misspelt word (#1670), a click with
+  a word too many or misspelt (#1863), and an Escape that isn't carried out (#1864);
+- "letters": answers in letters the system's own code page hasn't got (#1862);
+- a program that isn't there: every script ends, and none leaves its home behind (#1865) - nor does any
+  other case.
 Exit status 0 when every case gives the verdict it must."""
 import concurrent.futures, json, os, subprocess, sys, tempfile, time
 
@@ -45,7 +49,7 @@ def fake_control(port, home):
             reply = {"id": 1, "ok": True, "result": None}
             if req.get("method") == "ui.screenshot" and MODE != "popups_no_picture":
                 reply["result"] = {"base64": "cG5n"}
-            if req.get("method") == "ui.click" and MODE == "popups_refused":
+            if req.get("method") == ("ui.key" if MODE == "popups_no_escape" else "ui.click") and MODE in ("popups_refused", "popups_no_escape"):
                 reply = {"id": 1, "ok": False, "error": "nothing there"}
             f.write(json.dumps(reply).encode() + b"\n")
             f.flush()
@@ -126,8 +130,9 @@ def fake_app():
 
 
 def answer(i, result):
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": i, "result": result}) + "\n")
-    sys.stdout.flush()
+    # (as UTF-8 whatever the system's own letters are, as AbleCraft does)
+    sys.stdout.buffer.write(json.dumps({"jsonrpc": "2.0", "id": i, "result": result}, ensure_ascii=False).encode("utf-8") + b"\n")
+    sys.stdout.buffer.flush()
 
 
 def text(t, error=False, structured=None):
@@ -189,7 +194,7 @@ def fake_bridge(waiter):
             elif name == "list_commands":
                 answer(i, text("commands", structured={"commands": []}))
             else:
-                answer(i, text("ok"))
+                answer(i, text("C:/Zene/\u00c1rv\u00edzt\u0171r\u0151 \u2603.wav" if MODE == "letters" else "ok"))
         else:
             sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "no such method"}}) + "\n")
             sys.stdout.flush()
@@ -219,7 +224,13 @@ cases = [("right", 0, ["PASS"]), ("carries_out", 1, ["FAIL", "file.quit", "save_
          ("popups", 0, [], "capture-popups.py", ["Dark", "OUT", "10,10", "drag:1,1,2,2,ctrl", "wheel:1,1,0,1,shift", "move:1,1", "cmd:help.about", "dbl:1,1", "hold:A", "release"]),
          ("popups_refused", 1, ["FAIL", "10,10"], "capture-popups.py", ["Dark", "OUT", "10,10", "move:1,1"]),
          ("popups_no_picture", 1, ["FAIL", "no picture 0.png"], "capture-popups.py", ["Dark", "OUT"]),
-         ("popups", 1, ["FAIL", "crtl"], "capture-popups.py", ["Dark", "OUT", "drag:1,1,2,2,crtl"])]
+         ("popups", 1, ["FAIL", "crtl"], "capture-popups.py", ["Dark", "OUT", "drag:1,1,2,2,crtl"]),
+         ("popups", 1, ["FAIL", "ctrl"], "capture-popups.py", ["Dark", "OUT", "10,10,right,ctrl"]),
+         ("popups", 1, ["FAIL", "one button"], "capture-popups.py", ["Dark", "OUT", "10,10,right,left"]),
+         ("popups", 0, [], "capture-popups.py", ["Dark", "OUT", "10,10,right", "keep:10,10,middle"]),
+         ("popups_no_escape", 1, ["FAIL", "10,10 (Escape)"], "capture-popups.py", ["Dark", "OUT", "10,10"]),
+         ("letters", 0, ["PASS"]),
+         ("gone", 1, [], "mcp-check.py", []), ("gone", 1, [], "mcp-batch-undo-check.py", []), ("gone", 1, [], "single-instance-check.py", []), ("gone", 1, [], "capture-popups.py", ["Dark", "OUT"])]
 
 
 def verdict(case):
@@ -230,7 +241,13 @@ def verdict(case):
     env = dict(os.environ, MCP_FAKE_MODE=mode, MCP_CHECK_WAIT="8")
     try:
         with tempfile.TemporaryDirectory(prefix="ablecraft-check-test-") as out:
-            r = subprocess.run([sys.executable, os.path.join(tools, script), me] + [out if a == "OUT" else a for a in args], env=env, capture_output=True, text=True, timeout=150)
+            # (each has a temp folder of its own, where a home left behind shows)
+            env.update(TMPDIR=out, TEMP=out, TMP=out)
+            program = os.path.join(out, "gone.exe") if mode == "gone" else me
+            r = subprocess.run([sys.executable, os.path.join(tools, script), program] + [out if a == "OUT" else a for a in args], env=env, capture_output=True, text=True, errors="replace", timeout=150)
+            left = [f for f in os.listdir(out) if f.startswith("ablecraft-")]
+            if left:
+                return f"{mode} {script}: left {left} behind"
     except subprocess.TimeoutExpired:
         return f"{mode}: the check never ended (150 s)"
     # (the verdict: the check's last line, or the one it left with - sys.exit - on the error output)
@@ -241,7 +258,13 @@ def verdict(case):
         return f"{mode}: exit {r.returncode}, '{last}' (expected exit {status} naming {words})"
 
 
-# (side by side: each has a home and ports of its own, by its process id)
+# (side by side: each has a home and ports of its own)
+sys.path.insert(0, tools)
+import control_channel  # noqa: E402
+
+ports = control_channel.free_ports(200)
+if len(set(ports)) != 200:
+    sys.exit("FAIL: free_ports gave one port twice")
 with concurrent.futures.ThreadPoolExecutor(8) as pool:
     bad = [b for b in pool.map(verdict, cases) if b]
 print("FAIL: " + "; ".join(bad) if bad else "PASS")

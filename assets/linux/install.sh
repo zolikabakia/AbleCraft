@@ -97,6 +97,8 @@ fi
 
 if [ "$1" = "--remove" ]; then
     program="${old_dir:-$HOME/.local/bin}/ablecraft"
+    # (and what a copy that stopped half way left beside it - #1869)
+    rm -f "$program.new"
     # (an older install.sh put the program inside a folder of that name: only that file goes)
     if [ -d "$program" ]; then program="$program/ablecraft.new"; fi
     rm -f "$program" "$apps_dir/ablecraft.desktop" "$mime_dir/packages/ablecraft-mime.xml"
@@ -172,9 +174,18 @@ fi
 
 mkdir -p "$bin_dir"
 bin_dir="$(cd "$bin_dir" && pwd)"
-# (a running copy keeps the old file open: it is replaced, not written over)
+# (a running copy keeps the old file open: it is replaced, not written over. One that stops half way -
+# a full disk, Ctrl+C - takes its part of the file with it - #1869)
+trap 'rm -f "$bin_dir/ablecraft.new"' EXIT
+trap 'exit 1' HUP INT TERM
 cp "$binary" "$bin_dir/ablecraft.new"
 mv -f "$bin_dir/ablecraft.new" "$bin_dir/ablecraft"
+trap - EXIT HUP INT TERM
+# where it went and which version, for the next update: written down as soon as it is there, before
+# anything else can fail. Written last, an install into a new folder that stopped at the icons was
+# forgotten: the next update made a second copy, and --remove left this one (#1859)
+mkdir -p "$(dirname "$state")"
+printf 'dir=%s\nversion=%s\n' "$bin_dir" "$version" > "$state"
 # (moved with --dir: the old copy goes once the new one is in, whether or not either version
 # could be read - the next --remove only knows the new folder - #562; not when both name the same
 # file, as a link to the folder or /home beside /var/home do: that removed the new copy - #689)
@@ -202,10 +213,6 @@ chmod 644 "$apps_dir/ablecraft.desktop"
 # the .ablecraft file type, so double-clicking a Set opens it with AbleCraft (#433)
 mkdir -p "$mime_dir/packages"
 cp "$here/assets/linux/ablecraft-mime.xml" "$mime_dir/packages/ablecraft-mime.xml"
-
-# where it went and which version, for the next update
-mkdir -p "$(dirname "$state")"
-printf 'dir=%s\nversion=%s\n' "$bin_dir" "$version" > "$state"
 
 refresh
 echo "AbleCraft ${version:+$version }is in the app menu with its icon (program: $bin_dir/ablecraft)."

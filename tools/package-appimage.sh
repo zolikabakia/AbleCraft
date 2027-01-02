@@ -66,7 +66,9 @@ fetch_checked() {
     mkdir -p "$(dirname "$4")"
     echo "fetching $1 (once) into $(dirname "$4")"
     rm -f "$4.part"
-    curl -fsSL -o "$4.part" "$2" || { rm -f "$4.part"; echo "$1 couldn't be fetched" >&2; exit 1; }
+    # (tried again after a fault, and never waited for without end: one 503 from GitHub failed the whole
+    # job, and the commit got no release - #1868)
+    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 300 -o "$4.part" "$2" || { rm -f "$4.part"; echo "$1 couldn't be fetched" >&2; exit 1; }
     GOT=$(sha256sum "$4.part" | cut -d' ' -f1)
     if [ "$GOT" != "$3" ]; then
         rm -f "$4.part" "$4"

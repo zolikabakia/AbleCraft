@@ -18,7 +18,7 @@ steps = sys.argv[4:]
 os.makedirs(out, exist_ok=True)
 home = tempfile.mkdtemp(prefix="ablecraft-popups-")
 token = os.urandom(32).hex()
-port = 47000 + os.getpid() % 900
+port = control_channel.free_ports(1)[0]
 env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_CONTROL_TOKEN=token, ABLECRAFT_THEME=theme, ABLECRAFT_MULTI="1")
 # (what went wrong on the way: it was only printed, and the run ended well - #1670)
 failures = []
@@ -42,7 +42,7 @@ def held(step, extras, known):
     """The words after a step's numbers, each one of `known`: an unknown one (a typo) stops the run."""
     for extra in extras:
         if extra not in known:
-            sys.exit(f"FAIL: {step}: a {step.split(':')[0]} step takes {', '.join(known)}, not {extra!r}")
+            sys.exit(f"FAIL: {step}: a {step.split(':')[0] if ':' in step else 'click'} step takes {', '.join(known)}, not {extra!r}")
     return extras
 
 
@@ -62,8 +62,9 @@ def shot(name):
 # CAPTURE_SET=path opens that Set first
 # (a .py stands in for AbleCraft in tools/mcp-check-test.py: run by this Python)
 args = ([sys.executable, exe] if exe.endswith(".py") else [exe]) + ([os.environ["CAPTURE_SET"]] if os.environ.get("CAPTURE_SET") else []) + ["--control", str(port)]
-app = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+app = None
 try:
+    app = subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not (control_channel.wait_started(port, token, timeout=20) or {}).get("ok"):
         sys.exit("FAIL: AbleCraft did not start")
     time.sleep(1.0)
@@ -125,6 +126,10 @@ try:
             step = step[5:]
         parts = step.split(",")
         params = {"x": float(parts[0]), "y": float(parts[1])}
+        # (one button: a second word was passed over, and a Ctrl meant to be held made a plain click whose
+        # picture was taken for the other - #1863)
+        if len(held(step, parts[2:], ("left", "right", "middle"))) > 1:
+            sys.exit(f"FAIL: {step}: a click step takes one button")
         if len(parts) > 2:
             params["button"] = parts[2]
         did(step, "ui.click", params)
@@ -132,19 +137,22 @@ try:
         shot(f"{n}.png")
         if keep:
             continue
-        call("ui.key", {"key": "Escape"})
+        # (one not carried out leaves the popup over what the next steps click - #1864)
+        did(f"{step} (Escape)", "ui.key", {"key": "Escape"})
         time.sleep(0.3)
 finally:
-    try:
-        call("app.command", {"id": "file.quit"})
-        app.wait(timeout=10)
-    except Exception:
-        app.kill()
-    # (the separate AbleCraft home made for this check goes with it - #112)
-    try:
-        app.wait(timeout=10)
-    except Exception:
-        pass
+    if app is not None:
+        try:
+            call("app.command", {"id": "file.quit"})
+            app.wait(timeout=10)
+        except Exception:
+            app.kill()
+        try:
+            app.wait(timeout=10)
+        except Exception:
+            pass
+    # (the separate AbleCraft home made for this check goes with it - #112 - also when AbleCraft never
+    # started - #1865)
     shutil.rmtree(home, ignore_errors=True)
 if failures:
     sys.exit("FAIL: " + "; ".join(failures))

@@ -23,3 +23,10 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The oldest macOS the program runs on, for everything compiled - Luau's C++ too: without it, that was
+# built for the macOS of the computer building it, and the app could stop at launch on an older one it
+# says it runs on (#1858). tools/package-macos.sh writes the same number into the app, and the kept
+# builds of GitHub's jobs go by this file (tools/ci-cache.sh).
+[env]
+MACOSX_DEPLOYMENT_TARGET = "11.0"

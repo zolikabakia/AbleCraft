@@ -32,13 +32,13 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1305 (High - fixed, not yet verified): Uninstalling on Windows can delete the script the person was still writing, although the question says their scripts are not touched
 - #1307 (Low - fixed, not yet verified): Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
-- #1825 (Low): A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again
-- #1858 (Medium): The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15
-- #1859 (Medium): An install into a new folder that stops half way is forgotten, and a later update makes a second copy
-- #1866 (Medium): Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing
-- #1867 (Medium): An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now)
-- #1868 (Low): One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release
-- #1869 (Low): A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away
+- #1825 (Low - fixed, not yet verified): A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again
+- #1858 (Medium - fixed, not yet verified): The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15
+- #1859 (Medium - fixed, not yet verified): An install into a new folder that stops half way is forgotten, and a later update makes a second copy
+- #1866 (Medium - fixed, not yet verified): Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing
+- #1867 (Medium - fixed, not yet verified): An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now)
+- #1868 (Low - fixed, not yet verified): One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release
+- #1869 (Low - fixed, not yet verified): A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away
 
 ## 46. Imported and collected files (1 High)
 
@@ -134,7 +134,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
-- #1871 (Low): A compiler help text of several lines breaks the fix list's layout
+- #1871 (Low - fixed, not yet verified): A compiler help text of several lines breaks the fix list's layout
 
 ## 88. Checks that measure or pass on nothing (2 Medium, 23 Low)
 
@@ -154,12 +154,12 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1830 (Low): `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound
 - #1831 (Low): `two_notes_on_one_frame_both_end` passes when one of the two notes is never played
 - #1832 (Low): `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half
-- #1860 (Medium): An export that fails can pass the Linux check
-- #1861 (Medium): A hang counts as a pass in the check that an unwritable picture fails
-- #1862 (Low): On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters
-- #1863 (Low): A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does
-- #1864 (Low): When the Escape after a click isn't carried out, the run still ends well
-- #1865 (Low): A check given a wrong program path leaves its temporary home behind, with the token in its config.toml
+- #1860 (Medium - fixed, not yet verified): An export that fails can pass the Linux check
+- #1861 (Medium - fixed, not yet verified): A hang counts as a pass in the check that an unwritable picture fails
+- #1862 (Low - fixed, not yet verified): On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters
+- #1863 (Low - fixed, not yet verified): A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does
+- #1864 (Low - fixed, not yet verified): When the Escape after a click isn't carried out, the run still ends well
+- #1865 (Low - fixed, not yet verified): A check given a wrong program path leaves its temporary home behind, with the token in its config.toml
 - #1882 (Low): `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there
 - #1883 (Low): The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about
 - #1884 (Low): The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played
@@ -232,7 +232,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1734 (Low): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
 - #1735 (Low): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock
 - #1833 (Low): `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy'
-- #1870 (Low): mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port
+- #1870 (Low - fixed, not yet verified): mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port
 
 ## 90. Copies and stranded comments (9 Low)
 

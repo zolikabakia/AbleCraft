@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1759 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 85 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed, not yet verified (here) | 100 | Not yet: each needs a test, a CI run or a try-out |
 | Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 52 | Nothing to verify yet |
+| Open, not fixed (here) | 37 | Nothing to verify yet |
 | Numbered findings | 1897 | 1759 fully verified (92 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings and 0 Info: 52 open, 1 fixed in part and 85 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 6 High, 34 Medium and 98 Low findings and 0 Info: 37 open, 1 fixed in part and 100 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -375,23 +375,23 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 689 | Build and release | Medium | A Linux update can delete the program it has just installed when two paths name the same folder | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 17:05 |  |
 | 1187 | Build and release | Medium | Changing the install folder during a Windows update leaves the old AbleCraft behind for good | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:01 |  |
 | 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 16:56 |  |
-| 1858 | Build and release | Medium | The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15 | Open | 2027-01-01 06:51 |  |  |
-| 1859 | Build and release | Medium | An install into a new folder that stops half way is forgotten, and a later update makes a second copy | Open | 2027-01-01 06:51 |  |  |
-| 1866 | Build and release | Medium | Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing | Open | 2027-01-01 06:51 |  |  |
-| 1867 | Build and release | Medium | An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now) | Open | 2027-01-01 06:51 |  |  |
+| 1858 | Build and release | Medium | The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15 | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1859 | Build and release | Medium | An install into a new folder that stops half way is forgotten, and a later update makes a second copy | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1866 | Build and release | Medium | Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1867 | Build and release | Medium | An AppImage or Linux archive made in WSL from a Windows checkout carries a menu entry with Windows line endings. .gitattributes fixes the endings of *.sh only, so with core.autocrlf on, assets/linux/ablecraft.desktop and ablecraft-mime.xml are checked out with CRLF (they are in this folder now) | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
 | 1307 | Build and release | Low | Moving the install to another folder can leave the old ablecraft-cli.exe behind without a word | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
 | 1308 | Build and release | Low | After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1825 | Build and release | Low | A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again | Open | 2027-01-01 06:45 |  |  |
-| 1868 | Build and release | Low | One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release | Open | 2027-01-01 06:51 |  |  |
-| 1869 | Build and release | Low | A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away | Open | 2027-01-01 06:51 |  |  |
+| 1825 | Build and release | Low | A licence file added to a vendored library that had none isn't built into the program until something else makes the build script run again | Fixed, not yet verified | 2027-01-01 06:45 | 2027-01-02 09:33 |  |
+| 1868 | Build and release | Low | One short network fault while fetching the packing tools fails the Linux job, and that commit then gets no release | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1869 | Build and release | Low | A copy that fails half way leaves a partial `ablecraft.new` in the install folder, and `--remove` doesn't take it away | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 | 15 | CI | Low | A failure before the build shows "No such file" instead of the real error | Fixed, not yet verified | 2026-12-03 11:50 | 2026-12-08 18:18 |  |
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1871 | CI | Low | A compiler help text of several lines breaks the fix list's layout | Open | 2027-01-01 06:51 |  |  |
+| 1871 | CI | Low | A compiler help text of several lines breaks the fix list's layout | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1778 | Files | Medium | A big sample folder added to Places is listed only in part, and nothing says so | Fixed, not yet verified | 2027-01-01 06:31 | 2027-01-02 09:18 |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
@@ -409,13 +409,13 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1874 | Code quality | Low | answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit() | Open | 2027-01-01 06:55 |  |  |
 | 1875 | Code quality | Low | Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames | Open | 2027-01-01 06:55 |  |  |
 | 1889 | Code quality | Low | Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both | Fixed, not yet verified | 2027-01-02 08:24 | 2027-01-02 09:18 |  |
-| 1860 | Tools and check scripts | Medium | An export that fails can pass the Linux check | Open | 2027-01-01 06:51 |  |  |
-| 1861 | Tools and check scripts | Medium | A hang counts as a pass in the check that an unwritable picture fails | Open | 2027-01-01 06:51 |  |  |
-| 1862 | Tools and check scripts | Low | On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters | Open | 2027-01-01 06:51 |  |  |
-| 1863 | Tools and check scripts | Low | A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does | Open | 2027-01-01 06:51 |  |  |
-| 1864 | Tools and check scripts | Low | When the Escape after a click isn't carried out, the run still ends well | Open | 2027-01-01 06:51 |  |  |
-| 1865 | Tools and check scripts | Low | A check given a wrong program path leaves its temporary home behind, with the token in its config.toml | Open | 2027-01-01 06:51 |  |  |
-| 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Open | 2027-01-01 06:51 |  |  |
+| 1860 | Tools and check scripts | Medium | An export that fails can pass the Linux check | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1861 | Tools and check scripts | Medium | A hang counts as a pass in the check that an unwritable picture fails | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1862 | Tools and check scripts | Low | On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1863 | Tools and check scripts | Low | A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1864 | Tools and check scripts | Low | When the Escape after a click isn't carried out, the run still ends well | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1865 | Tools and check scripts | Low | A check given a wrong program path leaves its temporary home behind, with the token in its config.toml | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 
 ## Findings in full, by category
 

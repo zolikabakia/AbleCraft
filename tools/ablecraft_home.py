@@ -12,12 +12,14 @@ def started(run, prefix, port, level, confirm, rate, args=(), env_extra=None):
     does) and yields (home, token, env). On the way out AbleCraft is ended and the home removed
     with it (#112)."""
     home = tempfile.mkdtemp(prefix=prefix)
-    token = os.urandom(32).hex()
-    with open(os.path.join(home, "config.toml"), "w") as f:
-        f.write(f'schema_version = 1\nmcp_enabled = true\nmcp_port = {port}\nmcp_token = "{token}"\nmcp_level = {level}\nmcp_confirm = {"true" if confirm else "false"}\nmcp_rate_per_min = {rate}\n')
-    env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_MULTI="1")
-    app = subprocess.Popen(list(run) + list(args), env=dict(env, **(env_extra or {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    app = None
+    # (from here on the home goes however it ends: a wrong program path left it, with its token - #1865)
     try:
+        token = os.urandom(32).hex()
+        with open(os.path.join(home, "config.toml"), "w") as f:
+            f.write(f'schema_version = 1\nmcp_enabled = true\nmcp_port = {port}\nmcp_token = "{token}"\nmcp_level = {level}\nmcp_confirm = {"true" if confirm else "false"}\nmcp_rate_per_min = {rate}\n')
+        env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_MULTI="1")
+        app = subprocess.Popen(list(run) + list(args), env=dict(env, **(env_extra or {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(60):
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=1).close()
@@ -28,9 +30,10 @@ def started(run, prefix, port, level, confirm, rate, args=(), env_extra=None):
             sys.exit("FAIL: AbleCraft did not start (no MCP server on its port)")
         yield home, token, env
     finally:
-        app.kill()
-        try:
-            app.wait(timeout=10)
-        except Exception:
-            pass
+        if app is not None:
+            app.kill()
+            try:
+                app.wait(timeout=10)
+            except Exception:
+                pass
         shutil.rmtree(home, ignore_errors=True)

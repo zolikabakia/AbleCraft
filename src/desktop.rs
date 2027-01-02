@@ -496,6 +496,61 @@ mod install_script_tests {
         assert!(!out.status.success() && !root.join("New").exists(), "no program to copy");
     }
 
+    /// Moved into a new folder and stopped half way - the icons can't be written - the new place is known:
+    /// the next update goes there, and --remove takes it away. It was written down last, and forgotten
+    /// (#1859).
+    #[test]
+    fn an_install_that_stops_half_way_is_remembered() {
+        let td = crate::test_dir::TestDir::new("install-sh-half");
+        let root = td.path().to_path_buf();
+        let dl = download(&root, b"#!/bin/sh\n");
+        let (home, apps, script) = (root.join("home"), root.join("Apps"), dl.join("install.sh"));
+        install(&dl, &home, &[], "1.0.0");
+        let old = home.join(".local/bin/ablecraft");
+        assert!(old.is_file());
+        // (a file where the icons' folder should be: nobody can make it, root neither)
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("icons"), "").unwrap();
+        std::fs::write(dl.join("VERSION"), "2.0.0\n").unwrap();
+        let out = output_of(&script, &home, &[OsStr::new("--dir"), apps.as_os_str()], &[("XDG_DATA_HOME", &data)]);
+        assert!(!out.status.success() && apps.join("ablecraft").is_file() && !old.exists());
+        let state = home.join(".config/AbleCraft/install.conf");
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), format!("dir={}\nversion=2.0.0\n", apps.display()));
+        run_script(&script, &home, &[], &[]);
+        assert!(!old.exists(), "no second copy");
+        run_script(&script, &home, &[OsStr::new("--remove")], &[]);
+        assert!(!apps.join("ablecraft").exists() && !state.exists());
+    }
+
+    /// A copy that fails half way, as on a full disk, leaves no part of the program and the install before
+    /// it as it was; one an older script left goes with --remove (#1869).
+    #[test]
+    fn a_copy_that_fails_leaves_nothing() {
+        let td = crate::test_dir::TestDir::new("install-sh-part");
+        let root = td.path().to_path_buf();
+        let dl = download(&root, b"#!/bin/sh\n# 1\n");
+        let (home, script) = (root.join("home"), dl.join("install.sh"));
+        install(&dl, &home, &[], "1.0.0");
+        let (bin, state) = (home.join(".local/bin"), home.join(".config/AbleCraft/install.conf"));
+        let was = std::fs::read(&state).unwrap();
+        // (a `cp` that writes a part and stops)
+        let fake = root.join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        std::fs::write(fake.join("cp"), "#!/bin/sh\nprintf part > \"$2\"\necho 'no space left' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(fake.join("cp"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
+        std::fs::write(dl.join("ablecraft"), b"#!/bin/sh\n# 2\n").unwrap();
+        std::fs::write(dl.join("VERSION"), "2.0.0\n").unwrap();
+        let out = output_of(&script, &home, &[], &[("PATH", Path::new(&path))]);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("no space left"));
+        assert!(!bin.join("ablecraft.new").exists(), "no part of it");
+        assert_eq!((std::fs::read(bin.join("ablecraft")).unwrap(), std::fs::read(&state).unwrap()), (b"#!/bin/sh\n# 1\n".to_vec(), was));
+        std::fs::write(bin.join("ablecraft.new"), "part").unwrap();
+        run_script(&script, &home, &[OsStr::new("--remove")], &[]);
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 0, "all of it gone");
+    }
+
     /// Anything after the options it knows is refused, and nothing installed or removed (#1672).
     #[test]
     fn what_follows_an_option_is_not_passed_over() {

@@ -11,7 +11,7 @@ import control_channel  # noqa: E402
 exe = os.path.abspath(sys.argv[1])
 home = tempfile.mkdtemp(prefix="ablecraft-single-")
 token = os.urandom(32).hex()
-port = 47000 + os.getpid() % 900
+port = control_channel.free_ports(1)[0]
 env = dict(os.environ, ABLECRAFT_HOME=home, ABLECRAFT_CONTROL_TOKEN=token)
 env.pop("ABLECRAFT_MULTI", None)
 
@@ -32,9 +32,10 @@ def call(method, params=None):
 
 # (the copy under test runs with a separate home: its hand-over pipe is its own, never the one
 # of the person's AbleCraft - src/single.rs names it after ABLECRAFT_HOME too)
-first = subprocess.Popen([exe, "--control", str(port)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+first = None
 ok = False
 try:
+    first = subprocess.Popen([exe, "--control", str(port)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     state = control_channel.wait_started(port, token, timeout=10)
     if not (state or {}).get("ok"):
         sys.exit(f"FAIL: AbleCraft did not start (last answer: {state})")
@@ -74,16 +75,18 @@ try:
     ok = same and code == 0
     print("PASS" if ok else "FAIL")
 finally:
-    try:
-        call("app.command", {"id": "file.quit"})
-        first.wait(timeout=15)
-    except Exception:
-        first.kill()
-    print("first copy closed with code", first.poll())
-    # (the separate AbleCraft home made for this check goes with it - #112)
-    try:
-        first.wait(timeout=10)
-    except Exception:
-        pass
+    if first is not None:
+        try:
+            call("app.command", {"id": "file.quit"})
+            first.wait(timeout=15)
+        except Exception:
+            first.kill()
+        print("first copy closed with code", first.poll())
+        try:
+            first.wait(timeout=10)
+        except Exception:
+            pass
+    # (the separate AbleCraft home made for this check goes with it - #112 - also when AbleCraft never
+    # started - #1865)
     shutil.rmtree(home, ignore_errors=True)
 sys.exit(0 if ok else 1)

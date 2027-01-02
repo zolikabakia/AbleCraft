@@ -1,7 +1,25 @@
 """For the check scripts that drive AbleCraft through its control channel (`--control PORT`):
 one request, and the wait for a copy just started (tools/capture-popups.py,
-tools/single-instance-check.py - #960)."""
-import json, socket, time
+tools/single-instance-check.py - #960), and the ports the check scripts give it."""
+import json, socket, sys, time
+
+# (what AbleCraft says is printed whatever letters the console has: one it couldn't show ended the check
+# - #1862)
+for out in (sys.stdout, sys.stderr):
+    out.reconfigure(errors="replace")
+
+
+def free_ports(n):
+    """`n` ports nobody uses, each another one (the system picks them, all held until the last is known).
+    By the process id, two checks side by side could get the same one (#1870)."""
+    held = [socket.socket() for _ in range(n)]
+    try:
+        for s in held:
+            s.bind(("127.0.0.1", 0))
+        return [s.getsockname()[1] for s in held]
+    finally:
+        for s in held:
+            s.close()
 
 
 def call(port, token, method, params=None, timeout=10):

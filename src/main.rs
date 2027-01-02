@@ -902,7 +902,7 @@ mod packaging_tests {
         let start = routine(&iss, "function InitializeSetup");
         assert!(start.find("'InstallDir', OldDir").expect("the old folder is read") < start.find("Exit;").unwrap(), "in a silent update too: {start}");
         let step = routine(&iss, "procedure CurStepChanged");
-        let same = step.find("SameFolder(OldDir, ExpandConstant('{app}'))").expect("the same folder is left alone");
+        let same = step.find("if not Moved() then\n    Exit;").expect("the same folder is left alone");
         for gone in ["DeleteFile(Old + 'ablecraft.exe')", "DeleteFile(Old + 'ablecraft-cli.exe')", "DeleteFile(OldUninstaller)"] {
             assert!(same < step.find(gone).unwrap_or_else(|| panic!("{gone} is missing")), "{step}");
         }
@@ -928,8 +928,18 @@ mod packaging_tests {
         assert!(entries.iter().all(|l| l.ends_with("Check: OpensSets") && !l.contains("Tasks:")), "{entries:?}");
         let shortcut = iss.lines().find(|l| l.starts_with("Name: \"{autodesktop}\\AbleCraft\"")).expect("the shortcut");
         assert!(shortcut.ends_with("Check: WantsShortcut"), "{shortcut}");
-        assert!(routine(&iss, "function OpensSets").contains("WizardIsTaskSelected('assoc') or SetsOpenOld"));
-        assert!(routine(&iss, "function WantsShortcut").contains("WizardIsTaskSelected('desktopicon') or ShortcutOpensOld"));
+        assert!(routine(&iss, "function OpensSets").contains("Result := WizardIsTaskSelected('assoc') or (SetsOpenOld and Moved());"));
+        assert!(routine(&iss, "function WantsShortcut").contains("Result := WizardIsTaskSelected('desktopicon') or (ShortcutOpensOld and Moved());"));
+        // (in the same folder an unticked box means no, and what the last setup made is taken away: the file
+        // type went on as if it were ticked - #1866. Not where nobody saw the boxes, and never another
+        // program's file type)
+        assert!(routine(&iss, "function Moved").contains("Result := (OldDir <> '') and not SameFolder(OldDir, ExpandConstant('{app}'));"));
+        let take = routine(&iss, "procedure TakeUnticked");
+        assert!(take.find("if WizardSilent() then\n    Exit;").unwrap() < take.find("RegDelete").unwrap(), "{take}");
+        assert!(take.contains("if SetsOpenOld and not OpensSets() then") && take.contains("(Kind = 'AbleCraft.Set') then\n      RegDeleteValue(ModeRoot(), 'Software\\Classes\\.ablecraft', '');") && take.contains("RegDeleteKeyIncludingSubkeys(ModeRoot(), 'Software\\Classes\\AbleCraft.Set');"), "{take}");
+        assert!(take.contains("if ShortcutOpensOld and not WantsShortcut() then\n    DeleteFile(ExpandConstant('{autodesktop}\\AbleCraft.lnk'));"), "{take}");
+        let step = routine(&iss, "procedure CurStepChanged");
+        assert!(step.find("TakeUnticked();").unwrap() < step.find("not Moved()").unwrap(), "{step}");
         let find = routine(&iss, "procedure FindWhatOpensOld");
         assert!(find.contains("AddBackslash(OldDir) + 'ablecraft.exe'") && find.contains("ModeRoot(), 'Software\\Classes\\AbleCraft.Set\\shell\\open\\command'") && find.contains("{autodesktop}\\AbleCraft.lnk"), "{find}");
         let start = routine(&iss, "function InitializeSetup");
@@ -1211,10 +1221,12 @@ mod packaging_tests {
         assert!(["the font's", "the sounds'", "a's", "vendor/crates/b: MIT"].iter().all(|t| text.contains(t)), "{text}");
         let mut names: Vec<String> = files.iter().map(|f| f.strip_prefix(td.path()).unwrap().to_string_lossy().replace('\\', "/")).collect();
         names.sort();
-        assert_eq!(names, ["assets/fonts", "assets/fonts/OFL-One.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/a/LICENSE", "vendor/crates/b/Cargo.toml"]);
+        // (a library without one: its whole folder, where it is put when it comes - #1825)
+        assert_eq!(names, ["assets/fonts", "assets/fonts/OFL-One.txt", "vendor/SOUNDCRAFT-LICENSE-MIT", "vendor/crates/a/LICENSE", "vendor/crates/b"]);
         // the real ones, each said to Cargo by the script's `main`
         let root = env!("CARGO_MANIFEST_DIR");
-        let (_, files) = build_script::licences(root);
+        let (text, files) = build_script::licences(root);
+        assert!(text == LICENCES, "a licence came, went or changed since this was built: save build.rs again and build");
         assert!(files.iter().all(|f| f.exists()) && files.iter().any(|f| f.ends_with("OFL-Inter.txt")) && files.len() > 100, "{}", files.len());
         let main = repo_text("build.rs").unwrap();
         assert!(main.contains("for f in &read {\n        println!(\"cargo:rerun-if-changed={}\", f.display());"));
@@ -1364,6 +1376,58 @@ mod packaging_tests {
         for key in ["device.audio-input", "cs.disable-library-validation", "cs.allow-jit", "cs.allow-unsigned-executable-memory"] {
             assert!(plist.contains(&format!("<key>com.apple.security.{key}</key><true/>")), "the entitlements lack {key}");
             assert!(sh.matches(key).count() >= 2, "the signed app isn't checked for {key}");
+        }
+    }
+
+    /// Everything in the Mac app is compiled for the oldest macOS it says it runs on: Cargo gives the number
+    /// to every build script and the linker, the package says the same one, and GitHub's kept builds go by
+    /// the file it stands in (#1858).
+    #[test]
+    fn the_macos_app_is_built_for_the_system_it_names() {
+        let (Some(config), Some(sh), Some(cache)) = (repo_text(".cargo/config.toml"), repo_text("tools/package-macos.sh"), repo_text("tools/ci-cache.sh")) else { return };
+        let env = config.split("\n[env]\n").nth(1).expect("what Cargo sets");
+        assert!(env.starts_with("MACOSX_DEPLOYMENT_TARGET = \"11.0\"\n"), "{env}");
+        let (Some(set), Some(build)) = (sh.find("\nexport MACOSX_DEPLOYMENT_TARGET=\"$MIN_MACOS\"\n"), sh.find("\n    cargo build ")) else { panic!("{sh}") };
+        assert!(set < build && sh.contains("<key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>"));
+        assert!(cache.contains("git rev-parse HEAD:vendor HEAD:.cargo "));
+        // (the number as the script reads it)
+        let line = sh.lines().find(|l| l.starts_with("MIN_MACOS=")).expect("read from Cargo's file");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        if let Some((_, said)) = self::sh(root, &["-c", &format!("{line}; echo \"$MIN_MACOS\"")], &[]) {
+            assert_eq!(said.trim(), "11.0");
+        }
+    }
+
+    /// What goes into the Linux packages has Unix line endings in every checkout (#1867): the menu entry and
+    /// the file type are copied in as they are.
+    #[test]
+    fn the_linux_files_have_unix_line_endings() {
+        let Some(rules) = repo_text(".gitattributes") else { return };
+        assert!(rules.lines().any(|l| l == "assets/linux/* text eol=lf"), "{rules}");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/linux");
+        for f in std::fs::read_dir(dir).unwrap().flatten() {
+            assert!(!std::fs::read(f.path()).unwrap().contains(&b'\r'), "{:?}: check it out again", f.file_name());
+        }
+    }
+
+    /// The packing tools are fetched again after a fault, and never waited for without end (#1868): run with
+    /// a `curl` that fails or not, and says what it was given.
+    #[test]
+    fn a_fault_while_fetching_isnt_the_end() {
+        let Some(pack) = repo_text("tools/package-appimage.sh") else { return };
+        let start = pack.find("fetch_checked() {").expect("the function");
+        let fetch = &pack[start..start + pack[start..].find("\n}\n").unwrap() + 3];
+        let dir = crate::test_dir::TestDir::new("fetch-1868");
+        let run = |end: u8| {
+            let script = format!("curl() {{ echo \"curl $*\"; for a; do case $was in -o) printf x > \"$a\" ;; esac; was=$a; done; return {end}; }}\n{fetch}\nfetch_checked tool http://x 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881 cache/tool\n");
+            sh(dir.path(), &["-c", &script], &[])
+        };
+        let Some((ok, said)) = run(22) else { return };
+        assert!(!ok && said.contains("couldn't be fetched") && !dir.join("cache/tool").exists() && !dir.join("cache/tool.part").exists(), "{said}");
+        let (ok, said) = run(0).unwrap();
+        assert!(ok && dir.join("cache/tool").exists(), "{said}");
+        for flag in ["--retry 5", "--retry-all-errors", "--connect-timeout 20", "--max-time 300"] {
+            assert!(said.contains(flag), "{flag}: {said}");
         }
     }
 
@@ -1527,6 +1591,13 @@ mod packaging_tests {
         assert!(failed.contains("**clippy failed** (status 101)") && !failed.contains("lint findings"), "{failed}");
         let clean = report("0");
         assert!(clean.contains("**0 lint findings**"), "{clean}");
+        // (an entry is one line, whatever line breaks the compiler's words have - #1871)
+        let own = r#"{"reason":"compiler-message","message":{"level":"error","message":"the trait `X`\nisn't there","code":null,"spans":[{"is_primary":true,"file_name":"src/a.rs","line_start":3}],"children":[{"level":"help","message":"the following other types implement trait `X`:\n  A\n  B","spans":[]}]}}"#;
+        std::fs::write(&json, format!("{own}\n")).unwrap();
+        let listed = report("101");
+        let entry = listed.lines().find(|l| l.starts_with("- [ ] ")).unwrap_or_else(|| panic!("{listed}"));
+        assert!(entry.ends_with(": the trait `X` isn't there (fix: the following other types implement trait `X`: A B)"), "{entry}");
+        std::fs::write(&json, format!("{vendored}\n")).unwrap();
         // (both links hold a branch's own name, whatever is in it - #1676)
         let out = std::process::Command::new(py).arg("-I").arg(&script).arg(&json).env("GITHUB_REPOSITORY", "me/it").env("GITHUB_REF_NAME", "fix/#1400 100%").output().expect("python runs");
         let said = String::from_utf8_lossy(&out.stdout).to_string();
@@ -1588,6 +1659,7 @@ case "$1" in
         echo x > "$2/linux.ogg"
         echo x > "$2/linux.ablecraft"
         while read -r line; do
+            [ "$HANG" != mcp ] || sleep 60
             id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
             [ -n "$id" ] || continue
             if [ "$id" = "$REFUSE" ]; then
@@ -1597,9 +1669,9 @@ case "$1" in
             fi
         done ;;
     --make-demo3) mkdir -p "$2" ;;
-    --demo3) echo x > "$3" ;;
-    --stress) echo x > "$2" ;;
-    --screenshot) case "$2" in *.png) echo x > "$2" ;; *) exit "${SAVED:-1}" ;; esac ;;
+    --demo3) echo x > "$3"; echo exported; case "$3" in *.flac) echo "disk full" >&2; exit "${EXPORTED:-0}" ;; esac ;;
+    --stress) [ "$HANG" != stress ] || sleep 60; echo x > "$2" ;;
+    --screenshot) case "$2" in *.png) echo x > "$2" ;; *) [ "$HANG" != picture ] || sleep 60; exit "${SAVED:-1}" ;; esac ;;
 esac
 "#;
         std::fs::write(&program, stand_in).unwrap();
@@ -1611,6 +1683,13 @@ esac
             assert_eq!(ok, want, "call {refused:?} refused, a lost picture's exit code {saved}: {said}");
             assert_eq!(said.contains("FAIL: MCP: a call was refused"), !refused.is_empty(), "{said}");
             assert_eq!(said.contains("FAIL: a picture that couldn't be saved"), saved == "0", "{said}");
+        }
+        // (an export that fails after it began its file - #1860 - and what hangs, or ends otherwise than
+        // AbleCraft's own refusal - #1861)
+        let (program, tmp) = (program.to_string_lossy().into_owned(), td.path().to_string_lossy().into_owned());
+        for (env, fails) in [(("EXPORTED", "1"), "export to .flac ended with 1: disk full"), (("HANG", "picture"), "a picture that couldn't be saved ended with 124, not 1"), (("SAVED", "139"), "a picture that couldn't be saved ended with 139, not 1"), (("HANG", "mcp"), "MCP: the server ended with 124"), (("HANG", "stress"), "--stress reported a problem (ended with 124)")] {
+            let (ok, said) = sh(root, &["tools/linux-feature-check.sh", &program], &[env, ("TMPDIR", &tmp), ("CHECK_LIMIT", "2")]).unwrap();
+            assert!(!ok && said.contains(&format!("FAIL: {fails}\n")) && !said.contains("all checks passed"), "{env:?}: {said}");
         }
     }
 }

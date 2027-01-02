@@ -2,5 +2,8 @@
 vendor/crates/** -text
 # shell scripts run on Linux and macOS: Unix line endings in every checkout
 *.sh text eol=lf
+# (and what is copied into the Linux packages with them: a menu entry with Windows line endings, packed in
+# WSL from a Windows checkout, is refused - #1867)
+assets/linux/* text eol=lf
 # (last, so it wins over *.sh above: vendored scripts keep their bytes too)
 vendor/crates/** -text

@@ -29,6 +29,12 @@ FIRST = {"error", "dead_code", "unused_variables", "unused_imports", "unused_mut
          "clippy::uninit_vec", "clippy::while_immutable_condition", "clippy::never_loop"}
 
 
+def one_line(text):
+    """`text` as an entry of a list holds it: the compiler's has line breaks now and then, which split the
+    entry over several (#1871)."""
+    return " ".join(str(text).split())
+
+
 def clippy(path):
     seen, items = set(), []
     for line in open(path, encoding="utf-8", errors="replace"):
@@ -59,9 +65,9 @@ def clippy(path):
                 continue
             sug = [x.get("suggested_replacement") for x in c.get("spans", []) if x.get("suggested_replacement") is not None]
             one = sug[0].strip() if sug else ""
-            fix = c["message"] + (f": `{one[:100]}`" if one and "\n" not in one and "`" not in one else "")
+            fix = one_line(c["message"]) + (f": `{one[:100]}`" if one and "\n" not in one and "`" not in one else "")
             break
-        items.append({"code": code, "level": msg["level"], "file": f, "line": s["line_start"], "msg": msg["message"], "fix": fix})
+        items.append({"code": code, "level": msg["level"], "file": f, "line": s["line_start"], "msg": one_line(msg["message"]), "fix": fix})
     return items
 
 
@@ -74,11 +80,11 @@ def audit(path):
     for v in d.get("vulnerabilities", {}).get("list", []):
         a, p = v["advisory"], v["package"]
         fixed = ", ".join(v.get("versions", {}).get("patched", [])) or "no fixed version yet"
-        out.append(f"- [ ] **{p['name']} {p['version']}**: {a['id']} {a['title']} (fix: upgrade to {fixed})")
+        out.append(f"- [ ] **{p['name']} {p['version']}**: {a['id']} {one_line(a['title'])} (fix: upgrade to {fixed})")
     for kind, lst in (d.get("warnings") or {}).items():
         for w in lst:
             a, p = w.get("advisory") or {}, w.get("package") or {}
-            out.append(f"- [ ] **{p.get('name')} {p.get('version')}**: {kind} {a.get('id', '')} {a.get('title', '')}".rstrip())
+            out.append(f"- [ ] **{p.get('name')} {p.get('version')}**: {kind} {a.get('id', '')} {one_line(a.get('title') or '')}".rstrip())
     return out
 
 

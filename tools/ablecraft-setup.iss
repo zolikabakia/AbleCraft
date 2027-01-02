@@ -77,7 +77,8 @@ Name: "{autodesktop}\AbleCraft"; Filename: "{app}\ablecraft.exe"; Check: WantsSh
 ; never share one key, and uninstalling one leaves the other's - #559)
 Root: HKA; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\AbleCraft"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
-; the .ablecraft file type (`OpensSets`: when its task is ticked, or it opens the copy that goes)
+; the .ablecraft file type (`OpensSets`: when its task is ticked, or it opens the copy that goes;
+; unticked in an update of the same folder, `TakeUnticked` takes it away)
 Root: HKA; Subkey: "Software\Classes\.ablecraft"; ValueType: string; ValueName: ""; ValueData: "AbleCraft.Set"; Flags: uninsdeletevalue; Check: OpensSets
 Root: HKA; Subkey: "Software\Classes\AbleCraft.Set"; ValueType: string; ValueName: ""; ValueData: "AbleCraft Set"; Flags: uninsdeletekey; Check: OpensSets
 Root: HKA; Subkey: "Software\Classes\AbleCraft.Set\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ablecraft.exe,0"; Check: OpensSets
@@ -125,19 +126,6 @@ begin
   end;
 end;
 
-// The file type, and the desktop shortcut, are written when their tasks are ticked, and also when
-// they open the install this one replaces: unticked after a move to another folder, they went on
-// naming a program that was taken away (#1308).
-function OpensSets(): Boolean;
-begin
-  Result := WizardIsTaskSelected('assoc') or SetsOpenOld;
-end;
-
-function WantsShortcut(): Boolean;
-begin
-  Result := WizardIsTaskSelected('desktopicon') or ShortcutOpensOld;
-end;
-
 // The installed version (from the last install in this setup's mode), or '' when there is none.
 // Only the mode's own key: the all-users install's (HKLM) when installing for all users, this
 // user's (HKCU) otherwise - where [Registry] writes it (HKA). Read both, a per-user setup spoke of
@@ -168,6 +156,44 @@ begin
   end;
 end;
 
+// Whether this setup installs into another folder than the last one did (asked once {app} is there).
+function Moved(): Boolean;
+begin
+  Result := (OldDir <> '') and not SameFolder(OldDir, ExpandConstant('{app}'));
+end;
+
+// The file type, and the desktop shortcut, are written when their tasks are ticked, and also when
+// they open the install this one replaces: unticked after a move to another folder, they went on
+// naming a program that was taken away (#1308). Not in the same folder: there, unticking them did
+// nothing (#1866).
+function OpensSets(): Boolean;
+begin
+  Result := WizardIsTaskSelected('assoc') or (SetsOpenOld and Moved());
+end;
+
+function WantsShortcut(): Boolean;
+begin
+  Result := WizardIsTaskSelected('desktopicon') or (ShortcutOpensOld and Moved());
+end;
+
+// A task unticked in an update of the same folder: what it made before is taken away (#1866). Only
+// where somebody saw the boxes: a silent update leaves both as they are.
+procedure TakeUnticked();
+var
+  Kind: String;
+begin
+  if WizardSilent() then
+    Exit;
+  if SetsOpenOld and not OpensSets() then
+  begin
+    if RegQueryStringValue(ModeRoot(), 'Software\Classes\.ablecraft', '', Kind) and (Kind = 'AbleCraft.Set') then
+      RegDeleteValue(ModeRoot(), 'Software\Classes\.ablecraft', '');
+    RegDeleteKeyIncludingSubkeys(ModeRoot(), 'Software\Classes\AbleCraft.Set');
+  end;
+  if ShortcutOpensOld and not WantsShortcut() then
+    DeleteFile(ExpandConstant('{autodesktop}\AbleCraft.lnk'));
+end;
+
 // The copy in the folder installed to before is closed too when it runs (#1187), its command-line
 // program as well: an assistant or a terminal may be using it (#1307).
 procedure RegisterExtraCloseApplicationsResources();
@@ -189,10 +215,11 @@ var
 begin
   if (CurStep <> ssPostInstall) or (OldDir = '') then
     Exit;
+  TakeUnticked();
   Old := AddBackslash(OldDir);
   if not FileExists(Old + 'ablecraft.exe') and not FileExists(Old + 'ablecraft-cli.exe') then
     Exit;
-  if SameFolder(OldDir, ExpandConstant('{app}')) then
+  if not Moved() then
     Exit;
   DeleteFile(Old + 'ablecraft.exe');
   DeleteFile(Old + 'ablecraft-cli.exe');
