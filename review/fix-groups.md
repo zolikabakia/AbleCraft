@@ -34,7 +34,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 - #1308 (Low - fixed, not yet verified): After a move to another folder, double-clicking a Set or the desktop shortcut can point at a program that is gone
 - #1858 (Medium - fixed, not yet verified): The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15
 - #1866 (Medium - fixed, not yet verified): Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing
-- #1916 (Medium): An update can delete a desktop shortcut the person made themselves
+- #1916 (Medium - fixed, not yet verified): An update can delete a desktop shortcut the person made themselves
 
 ## 46. Imported and collected files (1 High)
 
@@ -129,7 +129,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 - #1185 (Low - fixed, not yet verified): The newest commit's release can be dropped when an older run is re-run or Build is started by hand
 - #1310 (Low - fixed, not yet verified): A deleted branch's fix-list issue can come back open and stay open
-- #1917 (Low): Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it
+- #1917 (Low - fixed, not yet verified): Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it
 
 ## 88. Checks that measure or pass on nothing (8 Low)
 

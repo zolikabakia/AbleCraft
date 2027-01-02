@@ -944,7 +944,7 @@ mod packaging_tests {
         let take = routine(&iss, "procedure TakeUnticked");
         assert!(take.find("if WizardSilent() then\n    Exit;").unwrap() < take.find("RegDelete").unwrap(), "{take}");
         assert!(take.contains("if SetsOpenOld and not OpensSets() then") && take.contains("(Kind = 'AbleCraft.Set') then\n      RegDeleteValue(ModeRoot(), 'Software\\Classes\\.ablecraft', '');") && take.contains("RegDeleteKeyIncludingSubkeys(ModeRoot(), 'Software\\Classes\\AbleCraft.Set');"), "{take}");
-        assert!(take.contains("if ShortcutOpensOld and not WantsShortcut() then\n    DeleteFile(ExpandConstant('{autodesktop}\\AbleCraft.lnk'));"), "{take}");
+        assert!(take.contains("if ShortcutOpensOld and ShortcutWasTicked and not WantsShortcut() then\n    DeleteFile(ExpandConstant('{autodesktop}\\AbleCraft.lnk'));"), "{take}");
         let step = routine(&iss, "procedure CurStepChanged");
         assert!(step.find("TakeUnticked();").unwrap() < step.find("not Moved()").unwrap(), "{step}");
         let find = routine(&iss, "procedure FindWhatOpensOld");
@@ -952,6 +952,14 @@ mod packaging_tests {
         let start = routine(&iss, "function InitializeSetup");
         let looked = start.find("FindWhatOpensOld();").expect("looked up as the setup starts");
         assert!(start.find("'InstallDir', OldDir").unwrap() < looked && looked < start.find("Exit;").unwrap(), "in a silent update too: {start}");
+        // (a shortcut the person copied to the desktop themselves is nobody else's to take away: only one whose
+        // task the last setup recorded as ticked goes, and that is read before this setup writes its own - #1916)
+        let ticked = start.find("ShortcutWasTicked := RegQueryStringValue(ModeRoot(), UninstallKey, 'Inno Setup: Selected Tasks', ticked)\n    and (Pos(',desktopicon,', ',' + Lowercase(ticked) + ',') > 0);").expect("the last setup's tasks");
+        assert!(ticked < start.find("Exit;").unwrap(), "{start}");
+        assert_eq!((iss.matches("ShortcutWasTicked :=").count(), iss.matches("{autodesktop}\\AbleCraft.lnk'));").count()), (1, 1), "set and taken away in one place each");
+        assert!(iss.contains("\nName: \"desktopicon\";"), "the task by that name");
+        let id = iss.lines().find_map(|l| l.strip_prefix("AppId={")).expect("the setup's id");
+        assert!(iss.contains(&format!("UninstallKey = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{id}_is1';")), "where Inno Setup records the install {id}");
     }
 
     /// Every job that builds reads what an earlier run built of vendor/ before it builds, under a
@@ -1466,6 +1474,23 @@ mod packaging_tests {
         assert!(b.contains("\"--git-common-dir\""), "the shared git folder is asked for");
         assert!(b.contains("common.join(\"refs/heads\")") && b.contains("common.join(\"packed-refs\")"), "the branch refs are watched there");
         assert!(b.contains("Path::new(&git_dir).join(\"HEAD\")"), "HEAD in the worktree's own folder");
+    }
+
+    /// The check scripts' own test runs with every push, on Windows (where a fault in their letters
+    /// shows) and on Linux, and a failure of it holds the release back (#1917).
+    #[test]
+    fn the_check_scripts_own_test_runs_on_github() {
+        let Some(yml) = repo_text(".github/workflows/build.yml") else { return };
+        let tests = yml.split("\n  tests:\n").nth(1).and_then(|r| r.split("\n  release:\n").next()).expect("the tests' job");
+        let step = tests.split("\n      - ").find(|s| s.contains("tools/mcp-check-test.py")).expect("a step that runs it");
+        assert!(step.contains("\n        run: |\n          \"$(command -v python || command -v python3)\" tools/mcp-check-test.py"), "{step}");
+        assert!(!step.contains("continue-on-error"), "{step}");
+        // (left out on the Macs alone)
+        assert_eq!(step.lines().find_map(|l| l.trim().strip_prefix("if: ")), Some("runner.os != 'macOS'"), "{step}");
+        let on = tests.lines().find(|l| l.trim_start().starts_with("runner: [")).expect("the systems");
+        assert!(on.contains("windows-latest") && on.contains("ubuntu-"), "{on}");
+        assert!(yml.contains("\n    needs: [macos, linux, windows, tests]\n"), "the release waits for it");
+        assert!(repo_text("tools/mcp-check-test.py").is_some(), "the test is there");
     }
 
     /// A re-run of an older Build run, or one started by hand, never cancels a newer push's

@@ -52,10 +52,12 @@ the Rust install or the cache step fails, the annotation reads
 
 **Fix:** Before updating the issue, ask GitHub whether the branch still exists and skip the step when it doesn't.
 
-### - [ ] 1917. Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it (Low)
+### - [x] 1917. Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it (Low)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 12:03 UTC, commit `663eea4ba` (Validation of the fixes of 2027-01-02)
+- **Fixed:** 2027-01-02 13:55 UTC. The tests' job of build.yml runs it on Windows and on both Linux systems, and a release waits for it, so what #1862's write-up said is so now. Not on the Macs: it was never tried on one
+- **To verify:** `packaging_tests::the_check_scripts_own_test_runs_on_github`, which fails without the step; and the step "The check scripts' own test" in the next run on GitHub
 
 `tools/mcp-check-test.py:1`: Example: A later change breaks #1862, #1863, #1864 or #1865 again, and every run on GitHub stays green.
 

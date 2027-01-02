@@ -207,6 +207,14 @@ jobs:
         # (AbleCraft's own copies in vendor/, changed here: no other step tests them - #1736)
         shell: bash
         run: cargo test --release --offline --locked -p soundcraft-clap-host -p soundcraft-vst3-host
+      - name: The check scripts' own test
+        # (tools/mcp-check.py and its neighbours against a stand-in for AbleCraft: nothing else runs them,
+        # and a fault in one showed only when somebody used it - #1917. On Windows its letters go
+        # through the system's own code page - #1862)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          "$(command -v python || command -v python3)" tools/mcp-check-test.py
       - name: Real OpenGL keep (EGL and GLX under Xvfb)
         # (#727: glkeep's real EGL and GLX calls, on Mesa's software renderer with libglvnd's
         # dispatch; ABLECRAFT_REAL_GL makes a set-up that fails a failure, and both tests must run)

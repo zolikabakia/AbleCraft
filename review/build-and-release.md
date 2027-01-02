@@ -278,10 +278,12 @@ header and the release notes to use System Settings > Privacy & Security > Open 
 
 **Fix:** Use the 'old install' half only when {app} differs from OldDir, and when a task is unticked in the same folder, remove what it had made.
 
-### - [ ] 1916. An update can delete a desktop shortcut the person made themselves (Medium)
+### - [x] 1916. An update can delete a desktop shortcut the person made themselves (Medium)
 
-- **Status:** Open
+- **Status:** Fixed, not yet verified
 - **Found:** 2027-01-02 12:03 UTC, commit `663eea4ba` (Validation of the fixes of 2027-01-02)
+- **Fixed:** 2027-01-02 13:55 UTC. The setup reads which tasks the last one had ticked (Inno Setup's own record, `Inno Setup: Selected Tasks`) before it writes its own, and takes the desktop shortcut away only when that names `desktopicon`. The .ablecraft file type needs no such question: nothing but the setup writes `AbleCraft.Set`. install.sh on Linux makes no desktop shortcut
+- **To verify:** the setup's text: `packaging_tests::what_opened_the_old_copy_opens_the_new_one`, which fails with the condition taken out or another record read; the setup itself: docs/TRY-OUTS.md (no Inno Setup on this computer)
 
 `tools/ablecraft-setup.iss:193`: TakeUnticked removes AbleCraft.lnk from the desktop whenever it opens the install and the box is unticked, also when no setup ever made it. By reading; not run. Example: Someone installs with the desktop box left unticked (its default) and copies the Start menu's AbleCraft shortcut to the desktop, where it is AbleCraft.lnk too. The next update into the same folder, with the box still unticked, deletes it without a word.
 

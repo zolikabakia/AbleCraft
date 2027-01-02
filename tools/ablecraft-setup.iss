@@ -91,12 +91,15 @@ Filename: "{app}\ablecraft.exe"; Description: "Start AbleCraft"; Flags: nowait p
 const
   // (made by every running ablecraft.exe: `RUNNING_MUTEXES` in src/main.rs)
   RunningMutexes = 'AbleCraft-running,Global\AbleCraft-running';
+  // (Inno Setup's own record of the install, by AppId: its uninstaller and the tasks ticked)
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B2F8E4C-5A1D-4C3B-9E7F-2D8A41C0B7A1}_is1';
 
 var
   // where the install being updated is, and its uninstaller, as they were before this setup
   OldDir, OldUninstaller: String;
-  // whether .ablecraft files, and the desktop shortcut, opened that install when this setup began
-  SetsOpenOld, ShortcutOpensOld: Boolean;
+  // whether .ablecraft files, and the desktop shortcut, opened that install when this setup began,
+  // and whether the shortcut's box was ticked in the setup that made the install
+  SetsOpenOld, ShortcutOpensOld, ShortcutWasTicked: Boolean;
 
 // The registry this setup's mode writes to: all users' (HKLM) or this user's (HKCU).
 function ModeRoot(): Integer;
@@ -177,7 +180,8 @@ begin
 end;
 
 // A task unticked in an update of the same folder: what it made before is taken away (#1866). Only
-// where somebody saw the boxes: a silent update leaves both as they are.
+// where somebody saw the boxes: a silent update leaves both as they are. A shortcut no setup made
+// stays: the person copied it there themselves (#1916).
 procedure TakeUnticked();
 var
   Kind: String;
@@ -190,7 +194,7 @@ begin
       RegDeleteValue(ModeRoot(), 'Software\Classes\.ablecraft', '');
     RegDeleteKeyIncludingSubkeys(ModeRoot(), 'Software\Classes\AbleCraft.Set');
   end;
-  if ShortcutOpensOld and not WantsShortcut() then
+  if ShortcutOpensOld and ShortcutWasTicked and not WantsShortcut() then
     DeleteFile(ExpandConstant('{autodesktop}\AbleCraft.lnk'));
 end;
 
@@ -300,18 +304,20 @@ end;
 // whether to install this one over it).
 function InitializeSetup(): Boolean;
 var
-  have, msg: String;
+  have, msg, ticked: String;
   c: Integer;
 begin
   Result := True;
   if not RegQueryStringValue(ModeRoot(), 'Software\AbleCraft', 'InstallDir', OldDir) then
     OldDir := '';
   FindWhatOpensOld();
-  if RegQueryStringValue(ModeRoot(), 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B2F8E4C-5A1D-4C3B-9E7F-2D8A41C0B7A1}_is1',
-    'UninstallString', OldUninstaller) then
+  if RegQueryStringValue(ModeRoot(), UninstallKey, 'UninstallString', OldUninstaller) then
     OldUninstaller := RemoveQuotes(OldUninstaller)
   else
     OldUninstaller := '';
+  // (read now: this setup writes its own over it before CurStepChanged)
+  ShortcutWasTicked := RegQueryStringValue(ModeRoot(), UninstallKey, 'Inno Setup: Selected Tasks', ticked)
+    and (Pos(',desktopicon,', ',' + Lowercase(ticked) + ',') > 0);
   have := InstalledVersion();
   if (have = '') or WizardSilent() then
     Exit;

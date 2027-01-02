@@ -1,7 +1,7 @@
 """For the check scripts that drive AbleCraft through its control channel (`--control PORT`):
 one request, and the wait for a copy just started (tools/capture-popups.py,
 tools/single-instance-check.py - #960), and the ports the check scripts give it."""
-import json, socket, sys, time
+import json, os, socket, sys, time
 
 # (what AbleCraft says is printed whatever letters the console has: one it couldn't show ended the check
 # - #1862)
@@ -9,9 +9,19 @@ for out in (sys.stdout, sys.stderr):
     out.reconfigure(errors="replace")
 
 
+# (the ports this check was handed, each given out once)
+handed = [int(p) for p in os.environ.get("CHECK_PORTS", "").split()]
+
+
 def free_ports(n):
     """`n` ports nobody uses, each another one (the system picks them, all held until the last is known).
-    By the process id, two checks side by side could get the same one (#1870)."""
+    They are let go before AbleCraft listens on them, so two checks started side by side could still get
+    the same one: whoever starts several picks for all and hands each its own in CHECK_PORTS, a list with
+    spaces between (tools/mcp-check-test.py - #1870)."""
+    if os.environ.get("CHECK_PORTS"):
+        if len(handed) < n:
+            sys.exit(f"FAIL: {n} more ports asked for, {len(handed)} left in CHECK_PORTS")
+        return [handed.pop(0) for _ in range(n)]
     held = [socket.socket() for _ in range(n)]
     try:
         for s in held:

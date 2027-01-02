@@ -22,7 +22,8 @@ MCP_FAKE_MODE set) that behaves as asked, and checks the verdict.
   a word too many or misspelt (#1863), and an Escape that isn't carried out (#1864);
 - "letters": answers in letters the system's own code page hasn't got (#1862);
 - a program that isn't there: every script ends, and none leaves its home behind (#1865) - nor does any
-  other case.
+  other case;
+- each case starts AbleCraft on the ports it was handed, which no other case has (#1870).
 Exit status 0 when every case gives the verdict it must."""
 import concurrent.futures, json, os, subprocess, sys, tempfile, time
 
@@ -100,13 +101,21 @@ def fake_http(port):
     http.server.ThreadingHTTPServer(("127.0.0.1", port), One).serve_forever()
 
 
+def note_port(port):
+    """Notes that AbleCraft was started with `port`, for the check that no two cases share one."""
+    with open(os.environ["MCP_FAKE_PORTS"], "a") as f:
+        f.write(f"{port}\n")
+
+
 def fake_app():
     """AbleCraft itself: its MCP server's port open (from config.toml in its home) and its control
     channel, until killed."""
     import socket
     home = os.environ["ABLECRAFT_HOME"]
     if "--control" in sys.argv:
-        fake_control(int(sys.argv[sys.argv.index("--control") + 1]), home)
+        control = int(sys.argv[sys.argv.index("--control") + 1])
+        note_port(control)
+        fake_control(control, home)
     # (pictures ask for no MCP; the one waiting is ended by the check)
     while MODE.startswith("popups"):
         time.sleep(60)
@@ -115,6 +124,7 @@ def fake_app():
         for line in f:
             if line.startswith("mcp_port"):
                 port = int(line.split("=")[1])
+    note_port(port)
     if MODE.startswith("undo"):
         fake_http(port)
     s = socket.socket()
@@ -233,18 +243,23 @@ cases = [("right", 0, ["PASS"]), ("carries_out", 1, ["FAIL", "file.quit", "save_
          ("gone", 1, [], "mcp-check.py", []), ("gone", 1, [], "mcp-batch-undo-check.py", []), ("gone", 1, [], "single-instance-check.py", []), ("gone", 1, [], "capture-popups.py", ["Dark", "OUT"])]
 
 
-def verdict(case):
-    """Runs the check for one case: what is wrong with its verdict, or nothing."""
+def verdict(case, handed, used):
+    """Runs the check for one case, with the ports `handed` to it: what is wrong with its verdict, or
+    nothing. The ports AbleCraft was started with go into `used`."""
     mode, status, words, script, args = case if len(case) == 5 else (*case, "mcp-check.py", [])
     t0 = time.time()
     # (the stand-in answers at once: 8 s is plenty; only "stops_answering" waits it out)
-    env = dict(os.environ, MCP_FAKE_MODE=mode, MCP_CHECK_WAIT="8")
+    env = dict(os.environ, MCP_FAKE_MODE=mode, MCP_CHECK_WAIT="8", CHECK_PORTS=" ".join(map(str, handed)))
     try:
         with tempfile.TemporaryDirectory(prefix="ablecraft-check-test-") as out:
             # (each has a temp folder of its own, where a home left behind shows)
-            env.update(TMPDIR=out, TEMP=out, TMP=out)
+            noted = os.path.join(out, "ports")
+            env.update(TMPDIR=out, TEMP=out, TMP=out, MCP_FAKE_PORTS=noted)
             program = os.path.join(out, "gone.exe") if mode == "gone" else me
             r = subprocess.run([sys.executable, os.path.join(tools, script), program] + [out if a == "OUT" else a for a in args], env=env, capture_output=True, text=True, errors="replace", timeout=150)
+            if os.path.exists(noted):
+                with open(noted) as f:
+                    used.extend(int(p) for p in f.read().split())
             left = [f for f in os.listdir(out) if f.startswith("ablecraft-")]
             if left:
                 return f"{mode} {script}: left {left} behind"
@@ -258,7 +273,7 @@ def verdict(case):
         return f"{mode}: exit {r.returncode}, '{last}' (expected exit {status} naming {words})"
 
 
-# (side by side: each has a home and ports of its own)
+# (side by side: each has a home and ports of its own, all picked here - #1870)
 sys.path.insert(0, tools)
 import control_channel  # noqa: E402
 
@@ -266,6 +281,16 @@ ports = control_channel.free_ports(200)
 if len(set(ports)) != 200:
     sys.exit("FAIL: free_ports gave one port twice")
 with concurrent.futures.ThreadPoolExecutor(8) as pool:
-    bad = [b for b in pool.map(verdict, cases) if b]
+    handed = [ports[k::len(cases)] for k in range(len(cases))]
+    used = [[] for _ in cases]
+    bad = [b for b in pool.map(verdict, cases, handed, used) if b]
+for case, own, got in zip(cases, handed, used):
+    others = {p for u in used if u is not got for p in u}
+    if not set(got) <= set(own) or others & set(got):
+        bad.append(f"{case[0]}: started on the ports {got}, not on its own {own}")
+# (every script that starts AbleCraft was seen to, with each port it asks for)
+for script, n in (("mcp-check.py", 2), ("mcp-batch-undo-check.py", 1), ("capture-popups.py", 1)):
+    if n not in [len(set(u)) for c, u in zip(cases, used) if (c[3] if len(c) == 5 else "mcp-check.py") == script]:
+        bad.append(f"{script}: no case started AbleCraft on {n} ports")
 print("FAIL: " + "; ".join(bad) if bad else "PASS")
 sys.exit(1 if bad else 0)

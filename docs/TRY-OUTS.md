@@ -84,6 +84,7 @@ Written 2026-12-17; updated 2026-12-31 (cycle 18: its fixes only a try-out can s
 | 1307 | Install, start `ablecraft-cli --mcp-stdio` from that folder in a command window, then run a newer setup and choose another folder. | The setup asks to close it, or says at the end which of the old programs is still there. |
 | 1308 | Install with both boxes ticked, then run a newer setup, choose another folder and untick both. | Double-clicking a Set and the desktop shortcut both open the new copy; uninstalling takes both away. |
 | 1866 | Install with "Open .ablecraft Sets with AbleCraft" and the desktop shortcut ticked. Run a newer setup into the same folder and untick both. Then run it once more with both ticked. | After the second setup a double-clicked Set no longer opens with AbleCraft and the shortcut is gone; after the third both are back. |
+| 1916 | Install with the desktop shortcut left unticked, then copy the Start menu's AbleCraft shortcut to the desktop. Run a newer setup into the same folder with the box still unticked. Then the row above (#1866) once more. | The copied shortcut is still there and starts AbleCraft; one the setup made itself goes when its box is unticked. |
 | 1188 | Uninstall while AbleCraft is open. | It asks you to close AbleCraft first, and nothing is removed until it is closed. |
 
 ## In the popped-out windows

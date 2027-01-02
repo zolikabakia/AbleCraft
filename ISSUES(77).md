@@ -18,9 +18,9 @@ changes, and the links to it in `FIXED.md` and `review/` are updated with it.
 |  | Count | Verified? |
 |---|---|---|
 | Fixed and verified (in `FIXED.md`) | 1842 | Yes, every one: by a test (in nearly every case one checked to fail without its fix), a check script or a try-out, as its row says |
-| Fixed, not yet verified (here) | 65 | Not yet: each needs a test, a CI run or a try-out |
-| Fixed in part (here) | 2 | The fixed half isn't verified on its own; the rest isn't fixed yet |
-| Open, not fixed (here) | 10 | Nothing to verify yet |
+| Fixed, not yet verified (here) | 68 | Not yet: each needs a test, a CI run or a try-out |
+| Fixed in part (here) | 1 | The fixed half isn't verified on its own; the rest isn't fixed yet |
+| Open, not fixed (here) | 8 | Nothing to verify yet |
 | Numbered findings | 1919 | 1842 fully verified (95 %) |
 
 Separately:
@@ -266,7 +266,7 @@ Every finding, by category and then priority. Work from the top of a category, o
 **High** ones first; open the finding's section in its category's file (listed at the end) for where it is and how
 to fix it. When a
 fix goes in, fill in **Fixed** here and in its section, and tick its box; once it is verified,
-move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 26 Medium and 44 Low findings and 0 Info: 10 open, 2 fixed in part and 65 fixed and not yet verified
+move the finding to `FIXED.md`. On 2027-01-02 the list holds 7 High, 26 Medium and 44 Low findings and 0 Info: 8 open, 1 fixed in part and 68 fixed and not yet verified
 (verified findings are in `FIXED.md`, see "How findings are tracked").
 
 The open findings are also sorted by shared cause into fix groups, one change each, in
@@ -338,7 +338,7 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 1188 | Build and release | Medium | Uninstalling on Windows while AbleCraft is open leaves the program behind and can bring the settings back | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 16:56 |  |
 | 1858 | Build and release | Medium | The Mac app says it runs on macOS 11, but its C++ code (Luau) is probably compiled for the build machine's macOS 15 | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
 | 1866 | Build and release | Medium | Unticking 'Open .ablecraft Sets with AbleCraft' in an update does nothing | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
-| 1916 | Build and release | Medium | An update can delete a desktop shortcut the person made themselves | Open | 2027-01-02 12:03 |  |  |
+| 1916 | Build and release | Medium | An update can delete a desktop shortcut the person made themselves | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
 | 563 | Build and release | Low | The installers call a move between a release and its pre-release an update the wrong way round | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 567 | Build and release | Low | A macOS build made without SIGN_IDENTITY isn't signed as a bundle, so a shared copy shows as 'damaged' | Fixed, not yet verified | 2026-12-09 08:07 | 2026-12-09 17:45 |  |
 | 692 | Build and release | Low | Installing on Linux from the source folder records Cargo.toml's base version and calls a newer build older | Fixed, not yet verified | 2026-12-17 21:50 | 2026-12-20 19:03 |  |
@@ -348,12 +348,12 @@ go-ahead) have a try-out each in [`docs/TRY-OUTS.md`](docs/TRY-OUTS.md); keep it
 | 430 | CI | Low | A push to main can cancel main's own release halfway through its upload | Fixed, not yet verified | 2026-12-05 14:19 | 2026-12-08 18:18 |  |
 | 1185 | CI | Low | The newest commit's release can be dropped when an older run is re-run or Build is started by hand | Fixed, not yet verified | 2026-12-30 13:36 | 2026-12-30 15:43 |  |
 | 1310 | CI | Low | A deleted branch's fix-list issue can come back open and stay open | Fixed, not yet verified | 2026-12-30 19:20 | 2026-12-30 22:14 |  |
-| 1917 | CI | Low | Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it | Open | 2027-01-02 12:03 |  |  |
+| 1917 | CI | Low | Nothing runs this test by itself: no workflow and no Rust test names it, although the write-up of #1862 says that GitHub runs it | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
 | 1898 | Files | High | Opening a Set while another with the same device ids is open - the Set's own file opened again, or a copy saved under another name - leaves a hosted plug-in playing the patch it had, not the file's | Fixed, not yet verified | 2027-01-02 10:33 | 2027-01-02 11:04 |  |
 | 1530 | Files | Medium | The clip envelopes of an unwarped audio clip may run at the wrong speed | Open | 2026-12-31 08:29 |  |  |
 | 1356 | Files | Low | On Windows, opening a Set from Explorer while the program runs may leave its window behind the others | Fixed, not yet verified | 2026-12-31 00:34 | 2026-12-31 02:28 |  |
 | 1531 | Files | Low | Samples in older Live files may be looked for in the wrong place, with a false 'network path' refusal on Windows | Open | 2026-12-31 08:29 |  |  |
-| 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Fixed in part | 2027-01-01 06:51 | 2027-01-02 09:33 |  |
+| 1870 | Tools and check scripts | Low | mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port | Fixed, not yet verified | 2027-01-01 06:51 | 2027-01-02 13:55 |  |
 | 1918 | Code quality | Low | It still says 113 built-in devices, while the recording holds 115 (230 runs, two each) | Fixed, not yet verified | 2027-01-02 12:03 | 2027-01-02 13:55 |  |
 
 ## Findings in full, by category
