@@ -3,6 +3,7 @@
 //! after another Set was opened.
 
 use super::*;
+use crate::dsp_common::test_util::louder;
 use crate::test_dir::TestDir;
 use crate::testui::Harness;
 use craft_dialogs::{Answer, FileDialog};
@@ -551,7 +552,7 @@ fn a_flat_clip_envelope_is_heard() {
         rt.play();
         rt.launch(t.uid, 0);
         rt.render(12_000);
-        peaks.push(rt.out.iter().fold(0.0f32, |a, v| a.max(v.abs())));
+        peaks.push(rt.out.iter().fold(0.0f32, louder));
     }
     assert!(peaks[0] > 0.1, "{peaks:?}");
     for p in &peaks[1..] {

@@ -140,29 +140,29 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** Tests share no program-wide state.
 
-- #1741 (Low): `a_take_begun_while_playing_keeps_what_was_played` passes with `p.count_in.is_some()` taken out of `played_on`
-- #1742 (Low): `a_looped_note_sounds_on_behind_effects_that_move_it` passes with `again_after_its_off` taken out of MIDI Echo (src/engine.rs:2362)
-- #1743 (Low): `a_clock_in_bunches_is_followed` passes with the longer count for bunched clocks (`if bunched { 49 } else { 25 }`) taken out
-- #1744 (Low): `a_move_is_written_where_it_is_heard` passes with `write_rides` back at the transport's own place, and no test covers the locator (`App::locator_beat`, src/app.rs): only `ride_frame` is held
-- #1745 (Low): `a_plug_in_is_found_without_a_scan` calls `reach`, not `create`: it passes with `reach_here(id)?` taken out of `create`, and no test loads one real bundle through `know`
-- #1748 (Low): Each run of the tests leaves empty files in the temp folder for good: 19 single-*.lock on Windows, 16 and some 15 ablecraft-test-*.sock on Linux
-- #1749 (Low): The Sample End test still takes NaN for silence (f32::max over the device's own output), as do some silence checks on the engine's output, though #1652's Fixed line says all such tests were changed
-- #1826 (Low): The stress report still counts devices that were refused as edits made
-- #1827 (Low): The Delay Compensation tests pass when the delayed sound is NaN. `differs` keeps only blocks where `(a - b).abs() > by`, which is false for NaN. Both `the_mixer_moves_with_the_sound_it_holds` and `an_export_moves_its_mixer_with_the_sound` rest on it
-- #1828 (Low): The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours
-- #1829 (Low): `a_delay_turned_while_it_sounds_doesnt_crackle` passes when one channel's sound is broken
-- #1830 (Low): `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound
-- #1831 (Low): `two_notes_on_one_frame_both_end` passes when one of the two notes is never played
-- #1832 (Low): `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half
+- #1741 (Low - fixed, not yet verified): `a_take_begun_while_playing_keeps_what_was_played` passes with `p.count_in.is_some()` taken out of `played_on`
+- #1742 (Low - fixed, not yet verified): `a_looped_note_sounds_on_behind_effects_that_move_it` passes with `again_after_its_off` taken out of MIDI Echo (src/engine.rs:2362)
+- #1743 (Low - fixed, not yet verified): `a_clock_in_bunches_is_followed` passes with the longer count for bunched clocks (`if bunched { 49 } else { 25 }`) taken out
+- #1744 (Low - fixed, not yet verified): `a_move_is_written_where_it_is_heard` passes with `write_rides` back at the transport's own place, and no test covers the locator (`App::locator_beat`, src/app.rs): only `ride_frame` is held
+- #1745 (Low - fixed, not yet verified): `a_plug_in_is_found_without_a_scan` calls `reach`, not `create`: it passes with `reach_here(id)?` taken out of `create`, and no test loads one real bundle through `know`
+- #1748 (Low - fixed, not yet verified): Each run of the tests leaves empty files in the temp folder for good: 19 single-*.lock on Windows, 16 and some 15 ablecraft-test-*.sock on Linux
+- #1749 (Low - fixed, not yet verified): The Sample End test still takes NaN for silence (f32::max over the device's own output), as do some silence checks on the engine's output, though #1652's Fixed line says all such tests were changed
+- #1826 (Low - fixed, not yet verified): The stress report still counts devices that were refused as edits made
+- #1827 (Low - fixed, not yet verified): The Delay Compensation tests pass when the delayed sound is NaN. `differs` keeps only blocks where `(a - b).abs() > by`, which is false for NaN. Both `the_mixer_moves_with_the_sound_it_holds` and `an_export_moves_its_mixer_with_the_sound` rest on it
+- #1828 (Low - fixed, not yet verified): The same tests overlook up to 12 wrong blocks anywhere in the sound, as long as none of them are neighbours
+- #1829 (Low - fixed, not yet verified): `a_delay_turned_while_it_sounds_doesnt_crackle` passes when one channel's sound is broken
+- #1830 (Low - fixed, not yet verified): `a_reset_lets_the_pedal_up` says it covers every instrument, but never checks that one makes a sound
+- #1831 (Low - fixed, not yet verified): `two_notes_on_one_frame_both_end` passes when one of the two notes is never played
+- #1832 (Low - fixed, not yet verified): `a_new_autosaves_folder_waits_for_the_next_start` doesn't test its 'nothing changed' half
 - #1860 (Medium - fixed, not yet verified): An export that fails can pass the Linux check
 - #1861 (Medium - fixed, not yet verified): A hang counts as a pass in the check that an unwritable picture fails
 - #1862 (Low - fixed, not yet verified): On Windows the MCP check can report a failure that isn't there when an answer holds certain non-English letters
 - #1863 (Low - fixed, not yet verified): A click step with an extra or misspelt word doesn't stop the run, although the header says a step it doesn't know does
 - #1864 (Low - fixed, not yet verified): When the Escape after a click isn't carried out, the run still ends well
 - #1865 (Low - fixed, not yet verified): A check given a wrong program path leaves its temporary home behind, with the token in its config.toml
-- #1882 (Low): `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there
-- #1883 (Low): The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about
-- #1884 (Low): The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played
+- #1882 (Low - fixed, not yet verified): `stop_ends_a_slot_take_and_the_song` doesn't cover the slot's record button asking the engine whether the song plays (`audio_record_into_slot`): it passes with the screen's copy put back there
+- #1883 (Low - fixed, not yet verified): The 200 ms case of `a_held_fader_stays_down_round_the_loop` passes when the carrying over is off only for a wait, so it doesn't guard the case #1816 is about
+- #1884 (Low - fixed, not yet verified): The test for reversed grains passes with the 100 % part of #1786 taken out: its loud stretch (88,000 to 96,000) also holds what the old code played
 - #1886 (Low - fixed, not yet verified): The test of #1879 cannot fail: `LOOKED` is worked out from what was found, not from what the search read, so the old search passes too
 - #1888 (Low - fixed, not yet verified): No test notices when a fading voice begins new grains: with that line alone taken out a_note_begins_at_once_with_every_grain_in_use passes (the builder says so too)
 
@@ -203,7 +203,7 @@ Groups with open work are listed by their highest open priority, then by how muc
 **Shared fix:** The export takes what the window opens, waits for what it needs and fails on what the file would lack.
 
 - #1747 (Low - fixed, not yet verified): --export still refuses a Set because of samples or plug-ins on a track that Solo on another track silences
-- #1824 (Low): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
+- #1824 (Low - fixed, not yet verified): An error message sent to a closed pipe still ends the program with a panic and exit code 101 instead of its own code
 
 ## 99. Commands act on what is shown and picked (3 Low)
 
@@ -228,24 +228,24 @@ Groups with open work are listed by their highest open priority, then by how muc
 
 **Shared fix:** A test depends on nothing but what it sets itself.
 
-- #1733 (Low): Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice
-- #1734 (Low): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
-- #1735 (Low): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock
-- #1833 (Low): `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy'
+- #1733 (Low - fixed, not yet verified): Test each_allow_runs_only_the_script_it_showed can fail on a busy computer: it expects the script to end in its first 12 ms slice
+- #1734 (Low - fixed, not yet verified): The two endless-loop script tests can fail on a busy computer: their 200 and 250 ms limits go by the clock
+- #1735 (Low - fixed, not yet verified): Four Script window tests can fail on a very busy computer: a script's 10 s limit goes by the clock
+- #1833 (Low - fixed, not yet verified): `the_linux_check_sees_a_refused_call` may fail now and then on Linux with 'Text file busy'
 - #1870 (Low - fixed, not yet verified): mcp-check-test.py can fail now and then because two of its side-by-side checks pick the same port
 
 ## 90. Copies and stranded comments (9 Low)
 
 **Shared fix:** One helper for each copy; each comment above what it describes.
 
-- #1802 (Low): A few comments and lines no longer match the code and can mislead the next person
-- #1811 (Low): The demo Set's 'Chords' clip has a note outside the Set's own scale
-- #1812 (Low): A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do
-- #1834 (Low): The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is
-- #1872 (Low): a_take_begun_while_playing_keeps_what_was_played (lines 716-730) repeats the Set-up of takes_land_where_they_were_played (lines 571-586): the rec-1506 TestDir, an empty Song at 120 BPM, app.path, driver_comp_ms/record_quant at 0, the MIDI, audio and other tracks, arming, monitor, delay_ms and the spectral_blur device
-- #1873 (Low): The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914
-- #1874 (Low): answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit()
-- #1875 (Low): Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames
+- #1802 (Low - fixed, not yet verified): A few comments and lines no longer match the code and can mislead the next person
+- #1811 (Low - fixed, not yet verified): The demo Set's 'Chords' clip has a note outside the Set's own scale
+- #1812 (Low - fixed, not yet verified): A comment says 'everything fades out over the last eight bars', but only the Pad and the Keys do
+- #1834 (Low - fixed, not yet verified): The golden test's header and `docs/AUDIO-MATHS.md` no longer say what the recording is
+- #1872 (Low - fixed, not yet verified): a_take_begun_while_playing_keeps_what_was_played (lines 716-730) repeats the Set-up of takes_land_where_they_were_played (lines 571-586): the rec-1506 TestDir, an empty Song at 120 BPM, app.path, driver_comp_ms/record_quant at 0, the MIDI, audio and other tracks, arming, monitor, delay_ms and the spectral_blur device
+- #1873 (Low - fixed, not yet verified): The code that finds the clicks in a recorded take (quiet counter, threshold 0.02, gap of 6,000 samples, filter_map, collect) is written three times: lines 675-680, 802-807 and 908-914
+- #1874 (Low - fixed, not yet verified): answer() and answered() (lines 9-22) are copies of the two helpers in src/files_tests.rs:10-24, down to the comment. files_tests takes &Path instead of PathBuf, and its answered() also calls app.finish_edit()
+- #1875 (Low - fixed, not yet verified): Making a playable plug-in from a Device (fx::create, set_param for every parameter of d, prepare(48_000.0, 480, 2)) is the same 5 lines in three new tests: src/panel_tests.rs:498-502, src/panel_tests.rs:532-536 and src/interface_tests.rs:421-425. effect_tests::device is close but is private to that file, takes a list of settings rather than a Device, and prepares for 512 frames
 - #1889 (Low - fixed, not yet verified): Two new tests were put between another test and its comment, so a_looped_note_comes_round_without_a_click (src/cycleblend.rs) and key_pressure_moves_its_own_note (src/grain.rs) have lost theirs and the new tests carry both
 
 ## 86. Script editor (2 Low)

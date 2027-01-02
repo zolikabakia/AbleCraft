@@ -150,7 +150,7 @@ fn two_notes_on_one_frame_both_end() {
     let straight = crate::library::GrooveFile { format: "ablecraft-groove".into(), version: 1, name: "Straight".into(), grid: 0.25, length: 4.0, timing: vec![0.0; 16], velocity: vec![1.0; 16] };
     for (what, notes, groove, from) in [
         ("written twice", [(48, 1.0, 1.0), (48, 1.0, 2.0)], false, 0.0),
-        ("pulled together by a groove", [(48, 1.0, 1.0), (48, 1.06, 1.0)], true, 0.0),
+        ("pulled together by a groove", [(48, 1.0, 1.0), (48, 1.06, 1.5)], true, 0.0),
         ("one held, one begun where playing starts", [(48, 0.0, 3.0), (48, 1.5, 1.0)], false, 1.5),
     ] {
         for slot in [None, Some(0)] {
@@ -168,7 +168,11 @@ fn two_notes_on_one_frame_both_end() {
             let v = played(&s, 0, slot, if slot.is_some() { 0.0 } else { from }, 6.0);
             let at = if slot.is_some() { 0.0 } else { from };
             assert!(v.iter().all(|n| n.2.is_finite()), "{what}, slot {slot:?}: {v:?}");
-            assert!(v.iter().any(|n| n.1 < at + 1.1) && v.iter().all(|n| n.2 > n.1), "{what}, slot {slot:?}: {v:?}");
+            // (the later one is played in the other's place, for its own length: with it left out, the first
+            // one would end too - #1831)
+            let begun: Vec<_> = v.iter().filter(|n| n.0 == 48 && n.1 < at + 1.1).collect();
+            assert!(begun.len() == 1 && (begun[0].2 - begun[0].1 - notes[1].2).abs() < 0.01, "{what}, slot {slot:?}: {v:?}");
+            assert!(v.iter().all(|n| n.2 > n.1), "{what}, slot {slot:?}: {v:?}");
         }
     }
 }
@@ -239,6 +243,45 @@ fn a_looped_note_sounds_on_behind_effects_that_move_it() {
                 }
             }
             assert!(v.iter().all(|n| n.2.is_finite()), "{kind} {params:?}, slot {slot:?}: {v:?}");
+        }
+    }
+}
+
+/// MIDI Echo's time turned down while an echo still waits for its end: the next pass's echo, the same
+/// note, sounds to its own end and not to the old one's (#1582, #1742).
+#[test]
+fn an_echo_turned_shorter_leaves_the_next_pass_whole() {
+    for slot in [None, Some(0)] {
+        let mut s = set();
+        let mut d = s.device("midi_echo").unwrap();
+        for (id, v) in [("sync", 0.0), ("time_ms", 1_000.0), ("repeats", 1.0), ("pitch", 12.0), ("feedback", 90.0)] {
+            d.set(id, v);
+            assert_eq!(d.get(id), Some(v), "{id}");
+        }
+        s.tracks[0].devices.insert(0, d);
+        let mut c = clip(&[(60, 0.0, 3.9)], 4.0);
+        c.looping = true;
+        match slot {
+            Some(k) => s.tracks[0].slots[k] = Some(c),
+            None => s.tracks[0].arrangement = vec![ArrClip::new(0.0, 16.0, c)],
+        }
+        s.fix();
+        let uid = s.tracks[0].uid;
+        let mut rt = Rt::new_offline(&s, SR);
+        let log = clerk(&mut rt.tracks.get_mut(&uid).unwrap().devs);
+        match slot {
+            Some(k) => rt.launch(uid, k),
+            None => rt.play(),
+        }
+        // (the first pass's echo, of beats 2 to 5.9, is turned down in beat 3.95: the next one's is of
+        // beats 4.1 to 8)
+        run(&mut rt, 3.95);
+        s.tracks[0].devices[0].set("time_ms", 50.0);
+        rt.sync(&s);
+        run(&mut rt, 4.5);
+        let v = sounded(&log, 0.0);
+        for beat in [2.1, 3.9, 4.2, 5.8, 6.0, 7.0, 7.9] {
+            assert!(sounds(&v, 72, beat), "slot {slot:?}: no echo at beat {beat}: {v:?}");
         }
     }
 }

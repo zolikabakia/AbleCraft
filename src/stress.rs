@@ -167,9 +167,15 @@ pub fn check(s: &Song) -> Result<(), String> {
 }
 
 /// Counts the edit named `what` when it changed something: on a track without devices "remove a device"
-/// did nothing, and was counted (#1661).
+/// did nothing, and was counted (#1661). The number the next device gets isn't a change: one the track
+/// refused had used it up (#1826).
 fn tally(kinds: &mut std::collections::BTreeMap<&'static str, usize>, what: &'static str, was: &Song, now: &Song) {
-    if was != now {
+    let same = || {
+        let mut now = now.clone();
+        now.next_uid = was.next_uid;
+        *was == now
+    };
+    if was != now && !same() {
         *kinds.entry(what).or_default() += 1;
     }
 }
@@ -1345,7 +1351,9 @@ mod tests {
     #[test]
     fn the_fuzz_deletes_as_the_app_does_and_counts_what_it_did() {
         let mut d = Dice(0x1656);
-        let (mut deleted, mut idle) = (0, 0);
+        let (mut deleted, mut idle, mut refused) = (0, 0, 0);
+        // (an instrument, which an audio track refuses, and an effect)
+        let kinds = [crate::fx::instruments()[0].id, "stereo_utility"];
         for _ in 0..4_000 {
             let mut s = Song::empty();
             for k in 0..4 {
@@ -1353,7 +1361,7 @@ mod tests {
             }
             s.fix();
             let was = s.clone();
-            let what = edit(&mut s, &mut d, &[]);
+            let what = edit(&mut s, &mut d, &kinds);
             settle(&mut s);
             let mut kinds = Default::default();
             tally(&mut kinds, what, &was, &s);
@@ -1368,13 +1376,18 @@ mod tests {
                     idle += 1;
                     assert!(kinds.is_empty(), "{what} did nothing");
                 }
+                "add a device" => {
+                    let put = s.tracks.iter().any(|t| !t.devices.is_empty());
+                    refused += usize::from(!put);
+                    assert_eq!(kinds.len(), usize::from(put), "{what}, put in: {put}");
+                }
                 _ => {}
             }
-            if deleted > 3 && idle > 9 {
+            if deleted > 3 && idle > 9 && refused > 2 {
                 return;
             }
         }
-        panic!("{deleted} deleted, {idle} did nothing");
+        panic!("{deleted} deleted, {idle} did nothing, {refused} refused");
     }
 
     /// The fuzz's check catches a Send lane for a return that is gone, a device id or a track id twice

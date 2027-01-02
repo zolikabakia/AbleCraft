@@ -1229,7 +1229,8 @@ static MRAND_PARAMS: [ParamInfo; 5] = [
 ];
 pub static MIDI_RANDOM_INFO: PluginInfo = PluginInfo { id: "midi_random", name: "Pitch Randomizer", short_name: "Random", category: Category::Other, params: &MRAND_PARAMS, is_instrument: false, audiosuite: false };
 
-struct MidiFx {    p: Params,
+struct MidiFx {
+    p: Params,
 }
 impl Plugin for MidiFx {
     fn info(&self) -> &'static PluginInfo {

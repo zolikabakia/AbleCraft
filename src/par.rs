@@ -73,10 +73,7 @@ mod tests {
             (format!("{vst3}/host.rs"), 1, &["HostMessage { id: "]),
             (format!("{vst3}/process.rs"), 1, &["MemoryStream { inner: "]),
         ] {
-            let Some(text) = crate::test_dir::repo_text(&file) else { return };
-            // (without the tests, wherever they stand: a module ends with the first brace at the line's start)
-            let mut parts = text.split("#[cfg(test)]\nmod ");
-            let code: String = parts.next().into_iter().chain(parts.map(|m| m.split_once("\n}\n").map_or("", |x| x.1))).collect();
+            let Some(code) = crate::test_dir::program_text(&file) else { return };
             let bare: Vec<&str> = code.lines().filter(|l| l.contains(concat!("Mutex::", "new(")) && !ui.iter().any(|u| l.contains(u))).collect();
             // (the hosts' own `ready` makes one)
             assert_eq!(bare.len(), usize::from(code.contains("fn ready<T>(")), "{file}: made ready where it is built? {bare:?}");

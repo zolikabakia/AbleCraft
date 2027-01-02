@@ -1,25 +1,9 @@
 //! Tests of what goes between AbleCraft and the world outside: MIDI files, an external clock, and what
 //! an assistant is told of the commands it runs.
 
-use super::picks_tests::{note, run};
+use super::picks_tests::{answer, answered, note, run};
 use super::*;
 use crate::test_dir::TestDir;
-use craft_dialogs::Answer;
-
-/// The file the dialogs of `app`, the `k`th of this test, are answered with from now on.
-fn answer(app: &mut App, k: u64, path: PathBuf) {
-    // (one dialog a frame per place that asks: each is asked in a frame of its own)
-    app.frame_count = 100 + k;
-    app.dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![path.clone()]))));
-}
-
-/// Takes the answers the dialogs got.
-fn answered(app: &mut App) {
-    for _ in 0..3 {
-        app.dialogs.show_pending(None::<&eframe::Frame>);
-        app.file_dialog_answers(&egui::Context::default());
-    }
-}
 
 /// An imported MIDI file's message says that part of it is missing when it was cut off half way
 /// (#1682), and names its time signature beside its tempo where the Set's are others (#1683).
@@ -110,7 +94,7 @@ fn a_clock_in_bunches_is_followed() {
         app.finish_edit();
         let tick = 60_000_000.0 / bpm / 24.0;
         let buffer = buffer / 44_100.0 * 1_000_000.0;
-        let (mut first, mut worst) = (None, 0.0f64);
+        let (mut first, mut worst, mut early) = (None, 0.0f64, 0.0f64);
         let (mut nth, mut sent) = (0, 0);
         for k in 0..600 {
             // (the ticks of a buffer all go out at its start, a few microseconds apart)
@@ -122,12 +106,18 @@ fn a_clock_in_bunches_is_followed() {
             if app.song.tempo != 120.0 && first.is_none() {
                 first = Some(k);
             }
+            // (from the first tempo it gives on, which takes two beats of a clock in bunches: after one it
+            // was up to 7 % off - #1743)
+            if first.is_some() {
+                early = early.max((app.song.tempo - bpm).abs());
+            }
             if k > 150 {
                 worst = worst.max((app.song.tempo - bpm).abs());
             }
         }
         assert!(first.is_some_and(|k| k < 60), "{bpm} BPM, {buffer:.0} us: followed from tick {first:?}");
         assert!(worst < bpm * 0.01, "{bpm} BPM, {buffer:.0} us: {worst} off");
+        assert!(early < bpm * 0.03, "{bpm} BPM, {buffer:.0} us: {early} off at first");
         // (stopped for a second, then at another tempo: nothing of the old one in it)
         let later = 1_000_000 + (600.0 * tick) as u64 + 1_000_000;
         for k in 0..30u64 {

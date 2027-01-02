@@ -2,8 +2,9 @@
 //! note (instruments), at its default settings and with every control moved, compared with
 //! `tests/golden/devices.json`. It was recorded from the code before AbleCraft's audio maths moved
 //! to craft-libs (the FFT and the filter designs), so it shows whether - and how much - a device's
-//! sound changed; the devices moved onto craft-libs' effects (src/craftfx.rs) were recorded again
-//! on purpose. `docs/AUDIO-MATHS.md` lists what changed and why.
+//! sound changed. Recorded again since, on purpose: the devices moved onto craft-libs' effects
+//! (src/craftfx.rs), and those a fix made sound different. `docs/AUDIO-MATHS.md` lists them all, and
+//! what changed and why.
 //!
 //! Record again (only on purpose, after checking the differences):
 //! `ABLECRAFT_WRITE_GOLDEN=1 cargo test golden`; only some devices (a device moved onto craft-libs,

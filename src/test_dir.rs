@@ -47,6 +47,30 @@ impl Drop for TestDir {
     }
 }
 
+/// Writes the program `path` (a script, or anything else to be run at once). A process of its own writes
+/// it: with the file open for writing here, one that another test starts at that moment holds it open
+/// too until it runs, and the system refuses to run it meanwhile ("Text file busy" - #1833).
+#[cfg(unix)]
+pub fn write_program(path: &Path, text: impl AsRef<[u8]>) {
+    use std::io::Write;
+    let mut sh = std::process::Command::new("/bin/sh").args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"]).arg(path).stdin(std::process::Stdio::piped()).spawn().expect("sh runs");
+    sh.stdin.take().unwrap().write_all(text.as_ref()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{}", path.display());
+}
+
+/// The program's own code in `file` of this repository: its text without the tests, wherever they stand
+/// (a module ends with the first brace at a line's start).
+pub fn program_text(file: &str) -> Option<String> {
+    let text = repo_text(file)?;
+    let mut parts = text.split("#[cfg(test)]\nmod ");
+    let after = |m: &'_ str| -> usize {
+        // (one in a file of its own ends with its line)
+        let line = m.find('\n').unwrap_or(m.len());
+        if m[..line].ends_with(';') { line } else { m.find("\n}\n").map_or(m.len(), |at| at + 2) }
+    };
+    Some(parts.next().into_iter().chain(parts.map(|m| &m[after(m)..])).collect())
+}
+
 /// A text file of this repository (`file` from its top folder) with Unix line endings, for the
 /// tests that look for text in it: git may check it out with Windows ones (#1205). None when it
 /// isn't there (a packed copy leaves some out).

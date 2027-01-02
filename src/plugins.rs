@@ -731,6 +731,12 @@ struct Host {
     know: fn(&str, &std::path::Path) -> bool,
 }
 
+/// That a plug-in can be taken from its host without the host scanning every folder first. Only `reach`
+/// gives one, and `load` and `read_table`, which ask the hosts, want one: nothing gets to them past
+/// `reach` (#1745).
+#[derive(Debug, PartialEq)]
+struct Reached(());
+
 fn host_of(id: &str) -> Host {
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
         Host { scanned: || soundcraft_clap_host::cached().is_some(), know: soundcraft_clap_host::know }
@@ -745,9 +751,9 @@ fn host_of(id: &str) -> Host {
 /// one is loaded. One that isn't there - moved, or installed since - is looked for by a scan on a thread
 /// of its own, once: it waits for that as for the first scan (`create`, `App::plugin_scan_frame`).
 /// Without a window (`window`) the host may take its time, as the caller waits for the sound.
-fn reach(id: &str, host: Host, window: bool, st: &'static PluginList, entry: Option<PluginEntry>, scan: fn() -> Vec<PluginEntry>) -> Result<(), String> {
+fn reach(id: &str, host: Host, window: bool, st: &'static PluginList, entry: Option<PluginEntry>, scan: fn() -> Vec<PluginEntry>) -> Result<Reached, String> {
     if (host.scanned)() || entry.is_some_and(|e| !e.path.is_empty() && (host.know)(id, std::path::Path::new(&e.path))) || !window {
-        return Ok(());
+        return Ok(Reached(()));
     }
     if st.looked.swap(true, Ordering::AcqRel) {
         return Err("not found: Options > Rescan Plug-Ins looks for it again".into());
@@ -759,7 +765,7 @@ fn reach(id: &str, host: Host, window: bool, st: &'static PluginList, entry: Opt
 }
 
 /// `reach` for this run's hosts and list.
-fn reach_here(id: &str) -> Result<(), String> {
+fn reach_here(id: &str) -> Result<Reached, String> {
     let entry = list().into_iter().find(|e| same_plugin(id, &e.id));
     // (with no list saved that began the first scan)
     if first_scan_running() {
@@ -783,10 +789,16 @@ pub fn info(id: &str) -> Option<&'static PluginInfo> {
         return Some(i);
     }
     // (the host isn't asked while a scan holds its registry: see `create` - #708)
-    if first_scan_running() || allow_hosting().is_err() || reach_here(id).is_err() {
+    if first_scan_running() || allow_hosting().is_err() {
         return None;
     }
-    read_info(id, |id| if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) })
+    let reached = reach_here(id).ok()?;
+    read_info(id, |id| read_table(id, reached))
+}
+
+/// Plug-in `id`'s table from its host.
+fn read_table(id: &str, _: Reached) -> Option<&'static PluginInfo> {
+    if id.starts_with(soundcraft_clap_host::ID_PREFIX) { soundcraft_clap_host::plugin_info(id) } else { soundcraft_vst3_host::plugin_info(id) }
 }
 
 /// Plug-in `id`'s table from its host (`read`), kept under the id asked for: a Set made on
@@ -1140,7 +1152,11 @@ pub fn create(id: &str) -> Result<Made, String> {
         return Err(WAITING_FOR_SCAN.into());
     }
     allow_hosting()?;
-    reach_here(id)?;
+    load(id, reach_here(id)?)
+}
+
+/// Plug-in `id` made by its host.
+fn load(id: &str, _: Reached) -> Result<Made, String> {
     if id.starts_with(soundcraft_clap_host::ID_PREFIX) {
         let p = soundcraft_clap_host::instantiate_plugin(id).map_err(|e| e.to_string())?;
         let asks = p.requests();
@@ -1343,10 +1359,10 @@ mod tests {
             vec![]
         };
         let ask = |e: Option<PluginEntry>, window: bool| reach("clap:a", host, window, &ST, e, scan);
-        assert_eq!(ask(entry("here.clap"), true), Ok(()));
+        assert_eq!(ask(entry("here.clap"), true), Ok(Reached(())));
         assert_eq!(ASKED.with(|a| a.borrow().clone()), ["clap:a at here.clap"]);
         for e in [entry("moved.clap"), entry(""), None] {
-            assert_eq!(ask(e, false), Ok(()), "no window: the host looks itself");
+            assert_eq!(ask(e, false), Ok(Reached(())), "no window: the host looks itself");
         }
         assert!(!ST.scanning.load(Ordering::Acquire), "nothing scanned so far");
         // moved: a scan of its own, and the plug-in waits for it
@@ -1354,7 +1370,7 @@ mod tests {
         assert!(ST.scanning.load(Ordering::Acquire));
         GO.store(true, Ordering::Release);
         assert!(ended_in(&ST, std::time::Duration::from_secs(600)));
-        assert_eq!(ask(None, true), Ok(()), "the host has its folders now");
+        assert_eq!(ask(None, true), Ok(Reached(())), "the host has its folders now");
         // (a scan that came to nothing isn't begun again and again)
         SCANNED.store(false, Ordering::Release);
         assert!(ask(None, true).is_err_and(|e| e.contains("Rescan Plug-Ins")) && !ST.scanning.load(Ordering::Acquire));
@@ -1367,6 +1383,14 @@ mod tests {
             std::fs::write(&p, b"no plug-in").unwrap();
             assert!(!(host.know)(id, &p), "no plug-in");
             assert!(before || !(host.scanned)(), "{ext}: no scan");
+        }
+        // what asks the hosts for a plug-in wants the word of `reach` for it (#1745): they are named in
+        // those functions alone
+        let text = crate::test_dir::repo_text("src/plugins.rs").expect("this file");
+        for (ask, by) in [(concat!("_host::instantiate_", "plugin("), "load(id: &str, _: Reached)"), (concat!("_host::plugin_", "info("), "read_table(id: &str, _: Reached)")] {
+            let places: Vec<&str> = text.split("\nfn ").filter(|f| f.split("\n}\n").next().is_some_and(|f| f.contains(ask))).collect();
+            assert!(places.len() == 1 && places[0].starts_with(by), "{ask}: {}", places.len());
+            assert_eq!(text.matches(ask).count(), 2, "{ask}: both hosts, there alone");
         }
     }
 

@@ -1,27 +1,11 @@
 //! Tests of the files AbleCraft writes and reads beside its Sets: drum kits, copies, exports.
 
 use super::patch_tests::{device_menu, pick, plugins_of};
+use super::picks_tests::{answer, answered};
 use super::*;
 use crate::model::{Chain, PadMix};
 use crate::plugins::stand_in;
 use crate::test_dir::TestDir;
-use craft_dialogs::Answer;
-
-/// The next file dialog of `app`, the `k`th of this test, is answered with `path`.
-fn answer(app: &mut App, k: u64, path: &std::path::Path) {
-    // (one dialog a frame per place that asks: each is asked in a frame of its own)
-    app.frame_count = 100 + k;
-    let path = path.to_path_buf();
-    app.dialogs.set_override(Some(Box::new(move |_| Answer::Paths(vec![path.clone()]))));
-}
-
-fn answered(app: &mut App) {
-    for _ in 0..3 {
-        app.dialogs.show_pending(None::<&eframe::Frame>);
-        app.file_dialog_answers(&egui::Context::default());
-    }
-    app.finish_edit();
-}
 
 /// A Set with one MIDI track, a Drum Kit on it, picked.
 fn kit_app() -> (App, u64) {
@@ -73,6 +57,7 @@ fn a_kit_keeps_what_is_on_its_pads() {
     answer(&mut app, 0, &file);
     device_menu(&mut app, "Save Kit As...");
     answered(&mut app);
+    app.finish_edit();
     assert!(app.status.contains("Saved kit"), "{}", app.status);
 
     let has_it = |d: &Device, what: &str| {
@@ -97,6 +82,7 @@ fn a_kit_keeps_what_is_on_its_pads() {
     answer(&mut app, 1, &file);
     device_menu(&mut app, "Load Kit...");
     answered(&mut app);
+    app.finish_edit();
     has_it(app.song.find_device(uid).unwrap(), "loaded");
     assert_eq!(app.song.find_device(uid).unwrap().preset, "Mine");
     let lanes: Vec<u64> = app.song.tracks[0].auto.iter().filter_map(|l| if let AutoTarget::Device { dev, .. } = l.target { Some(dev) } else { None }).collect();
@@ -115,6 +101,7 @@ fn a_kit_keeps_what_is_on_its_pads() {
     answer(&mut app, 2, &plain);
     device_menu(&mut app, "Load Kit...");
     answered(&mut app);
+    app.finish_edit();
     let d = app.song.find_device(uid).unwrap();
     assert!(d.pads[pad(36)].as_ref().is_some_and(|a| a.data.is_some()) && d.pad_mix.iter().all(|m| *m == PadMix::default()) && d.chains.is_empty() && d.kit_returns.is_empty(), "{}", app.status);
 }
@@ -148,6 +135,7 @@ fn a_copy_says_what_has_no_file() {
         answer(&mut app, k as u64, &copy);
         app.save_copy();
         answered(&mut app);
+        app.finish_edit();
         assert!(copy.is_file() && app.status.contains("Saved a copy"), "{}", app.status);
         assert_eq!(app.status.contains("a recording has no file yet"), !written, "{}", app.status);
         assert_eq!((at.is_file(), app.unsaved_takes.len()), (written, usize::from(!written)));
@@ -162,7 +150,7 @@ fn a_stems_exports_settings_are_kept() {
         let mut app = App::for_tests();
         app.prefs.export_sr = 44_100;
         app.export_opts = crate::engine::ExportOpts { sr: 96_000, bits: 24, normalize: true, format: crate::engine::ExportFormat::Flac, stems, ..app.export_opts };
-        answer(&mut app, k as u64, &dir.join("x.flac"));
+        answer(&mut app, k as u64, dir.join("x.flac"));
         app.export_now();
         let p = &app.prefs;
         assert_eq!((p.export_sr, p.export_bits, p.export_normalize, p.export_flac, p.export_format.as_str()), (96_000, 24, true, true, "flac"), "stems {stems}");
@@ -185,6 +173,7 @@ fn a_kit_keeps_its_macros() {
     answer(&mut app, 0, &file);
     device_menu(&mut app, "Save Kit As...");
     answered(&mut app);
+    app.finish_edit();
     assert!(app.status.contains("Saved kit"), "{}", app.status);
     let plain = dir.join("Plain.ackit");
     std::fs::write(&plain, r#"{"format": "ablecraft-kit", "version": 1, "name": "Plain", "pads": []}"#).unwrap();
@@ -197,6 +186,7 @@ fn a_kit_keeps_its_macros() {
         answer(&mut app, k, from);
         device_menu(&mut app, "Load Kit...");
         answered(&mut app);
+        app.finish_edit();
         let d = app.song.find_device(uid).unwrap();
         assert_eq!((&d.macro_maps, d.get("macro3")), (&maps, Some(third)), "{}", app.status);
         // (the pads as they are heard)

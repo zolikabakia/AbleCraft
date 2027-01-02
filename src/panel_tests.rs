@@ -438,18 +438,19 @@ fn the_mappings_window_looks_again_itself() {
 /// then; with nothing changed there is no such line (#1639).
 #[test]
 fn a_new_autosaves_folder_waits_for_the_next_start() {
-    let (old, new) = (crate::test_dir::TestDir::new("autosaves-1639"), crate::test_dir::TestDir::new("autosaves-1639-new"));
+    let old = crate::test_dir::TestDir::new("autosaves-1639");
     for (dir, changed) in [(crate::prefs::autosave_dir(), false), (old.to_path_buf(), true)] {
-        let store = craft_platform::autosave::RecoveryStore::open(if changed { dir } else { new.to_path_buf() });
+        let store = craft_platform::autosave::RecoveryStore::open(dir).unwrap();
         let mut app = app();
-        app.recovery = store.ok().map(Arc::new).filter(|_| changed);
+        app.recovery = Some(Arc::new(store));
         (app.show_prefs, app.prefs_tab) = (true, 2);
         let mut h = Harness::new(1400.0, 1200.0);
         for _ in 0..3 {
             h.frame(vec![], &mut |ui: &mut egui::Ui| app.prefs_window(ui.ctx()));
         }
         let said = h.painted.iter().find(|t| t.contains("from the next start of AbleCraft"));
-        assert_eq!(said.is_some_and(|t| t.contains(&*old.to_string_lossy())), changed, "{said:?} {:?}", h.painted);
+        // (with nothing changed, no such line at all: the case had no folder to go by - #1832)
+        assert_eq!((said.is_some(), said.is_some_and(|t| t.contains(&*old.to_string_lossy()))), (changed, changed), "{said:?} {:?}", h.painted);
     }
 }
 
@@ -623,11 +624,7 @@ fn a_dynamics_curve_is_what_the_device_does() {
         let sq = h.rect_of(Id::new(("dynh", uid))).expect("the curve");
         let curve = h.paths.iter().find(|p| p.len() == 61 && p.iter().all(|q| sq.expand(60.0).contains(*q))).expect("its line");
         for level in [-50.0f32, -36.0, -27.0, -12.0, -4.0] {
-            let mut p = crate::fx::create(kind).unwrap();
-            for (pi, v) in d.info().unwrap().params.iter().zip(&d.params) {
-                p.set_param(pi.id, *v);
-            }
-            p.prepare(48_000.0, 480, 2);
+            let mut p = super::picks_tests::plugin_of(&d);
             // (up and down every sample pair: its peak, its average and what is above Freq are its level)
             let a = soundcraft_dsp::db_to_gain(level);
             let mut out = 0.0f32;
@@ -657,11 +654,7 @@ fn the_echos_repeats_are_drawn_where_they_are_heard() {
         for (id, v) in [("sync", 0.0), ("time_l", l), ("time_r", r), ("link", 0.0), ("feedback", 70.0), ("ping_pong", pp), ("hp", 20.0), ("lp", 20_000.0), ("mod", 0.0), ("width", 100.0), ("mix", 100.0)] {
             d.set(id, v);
         }
-        let mut p = crate::fx::create("tempo_echo").unwrap();
-        for (pi, v) in d.info().unwrap().params.iter().zip(&d.params) {
-            p.set_param(pi.id, *v);
-        }
-        p.prepare(48_000.0, 480, 2);
+        let mut p = super::picks_tests::plugin_of(&d);
         let span = l.max(r) * 6.0;
         // one click, and how loud each 10 ms after it is on each side
         let mut heard = [vec![], vec![]];

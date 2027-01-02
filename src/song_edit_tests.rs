@@ -3,6 +3,7 @@
 
 use super::picks_tests::{app, clip, note, run};
 use super::*;
+use crate::dsp_common::test_util::louder;
 use crate::model::{AutoLane, AutoPoint, AutoTarget, MAX_BEATS, SigChange, TakeLane};
 use crate::testui::Harness;
 
@@ -499,7 +500,7 @@ fn sides(app: &App, a: f64, b: f64) -> [f32; 2] {
         rt.render(64);
         if rt.beat > a {
             for (c, m) in most.iter_mut().enumerate() {
-                *m = rt.out.iter().skip(c).step_by(2).fold(*m, |m, v| m.max(v.abs()));
+                *m = rt.out.iter().skip(c).step_by(2).fold(*m, louder);
             }
         }
     }

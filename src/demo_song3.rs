@@ -233,7 +233,8 @@ pub fn song() -> Song {
     s.tracks[ri].arrangement = vec![place(&rise, 12.0, 4.0), place(&rise, 60.0, 4.0)];
 
     // automation: the pad opens in through the intro and swells in the breakdown, the lead sits
-    // back in the breakdown, and everything fades out over the last eight bars
+    // back in the breakdown, and the pad and the keys fade out over the last eight bars (the hats play on
+    // through the first four of them)
     s.tracks[pi].auto.push(AutoLane {
         target: AutoTarget::Volume,
         points: vec![

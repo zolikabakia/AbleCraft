@@ -361,23 +361,7 @@ mod tests {
     #[test]
     fn a_move_is_written_where_it_is_heard() {
         for (delay, looped) in [(0.0, false), (-100.0, false), (-100.0, true)] {
-            let mut app = App::for_tests();
-            app.song = crate::model::Song::empty();
-            app.song.tempo = 120.0;
-            for k in 0..2 {
-                app.song.add_track(TrackKind::Audio, k);
-            }
-            app.song.tracks[1].delay_ms = delay;
-            (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (looped, 0.0, 2.5);
-            app.song.fix();
-            app.finish_edit();
-            app.auto_arm = true;
-            let uid = app.song.tracks[0].uid;
-            app.engine.lock().rebuild_at(48_000.0);
-            app.engine.sync_song(&app.song);
-            app.engine.lock().render(64);
-            app.engine.lock().play();
-            let wait = app.engine.lock().pdc_total / 64;
+            let (mut app, uid, wait) = held_back(delay, |a| (a.song.loop_on, a.song.loop_start, a.song.loop_len) = (looped, 0.0, 2.5));
             assert_eq!(wait, if delay < 0.0 { 75 } else { 0 });
             // (a look at the engine every 5 blocks; 375 blocks a beat)
             let mut moved = 0;
@@ -407,6 +391,58 @@ mod tests {
                 assert!(near(3.0) && !at.iter().any(|b| *b < 1.97 || *b > 3.03), "to beat 3: {what}");
             }
         }
+    }
+
+    /// A control moved and let go within one frame, and a locator, lie where they are heard too, not where
+    /// the transport is by then (#1578, #1744).
+    #[test]
+    fn a_click_and_a_locator_lie_where_they_are_heard() {
+        for delay in [0.0, -100.0] {
+            let (mut app, uid, wait) = held_back(delay, |_| {});
+            assert_eq!(wait, if delay < 0.0 { 75 } else { 0 });
+            // (375 blocks a beat: the click as beat 2 is heard, the locator at 2.4 - the nearest beat is 2,
+            // and with the wait's fifth of a beat on it would be 3)
+            for block in (0..=900 + wait).step_by(5) {
+                app.read_engine(block as f64 * 64.0 / 48_000.0);
+                app.ride_frame();
+                if block == 750 + wait {
+                    app.set_mapping_value(MapTarget::Volume(uid), 0.3);
+                    app.finish_edit();
+                    app.end_rides();
+                }
+                let mut rt = app.engine.lock();
+                rt.render(320);
+                rt.publish();
+            }
+            app.add_locator();
+            let l = lane(&app, uid, AutoTarget::Volume);
+            assert!(l.points.iter().any(|p| (p.beat - 2.0).abs() < 0.03) && !l.points.iter().any(|p| (2.03..3.0).contains(&p.beat)), "delay {delay}: {:?}", l.points);
+            assert_eq!(app.song.locators.iter().map(|l| l.beat).collect::<Vec<_>>(), [2.0], "delay {delay}");
+        }
+    }
+
+    /// Two audio tracks at 120 BPM, the second `delay` ms late (early below 0), playing with Automation Arm
+    /// on, the Set first changed by `set`: the program, the first track, and how many blocks of 64 are
+    /// held back.
+    fn held_back(delay: f32, set: impl FnOnce(&mut App)) -> (App, u64, usize) {
+        let mut app = App::for_tests();
+        app.song = crate::model::Song::empty();
+        app.song.tempo = 120.0;
+        for k in 0..2 {
+            app.song.add_track(TrackKind::Audio, k);
+        }
+        app.song.tracks[1].delay_ms = delay;
+        set(&mut app);
+        app.song.fix();
+        app.finish_edit();
+        app.auto_arm = true;
+        let uid = app.song.tracks[0].uid;
+        app.engine.lock().rebuild_at(48_000.0);
+        app.engine.sync_song(&app.song);
+        app.engine.lock().render(64);
+        app.engine.lock().play();
+        let wait = app.engine.lock().pdc_total / 64;
+        (app, uid, wait)
     }
 
     /// A lane that is there keeps its shape before the move and after it is let go; one jump
@@ -480,27 +516,16 @@ mod tests {
     /// values there (#1816). Let go before the end is heard, nothing is written at the loop's start.
     #[test]
     fn a_held_fader_stays_down_round_the_loop() {
-        for (delay, let_go) in [(0.0, false), (-200.0, false), (-200.0, true)] {
-            let mut app = App::for_tests();
-            app.song = crate::model::Song::empty();
-            app.song.tempo = 120.0;
-            for k in 0..2 {
-                app.song.add_track(TrackKind::Audio, k);
-            }
-            let mut c = crate::model::Clip::midi("tone", [0, 0, 0], 4.0);
-            c.audio = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.5; 96_000]; 2]))) });
-            app.song.tracks[0].arrangement = vec![crate::model::ArrClip::new(0.0, 4.0, c)];
-            app.song.tracks[1].delay_ms = delay;
-            (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (true, 0.0, 4.0);
-            app.song.fix();
-            app.finish_edit();
-            app.auto_arm = true;
-            let uid = app.song.tracks[0].uid;
-            app.engine.lock().rebuild_at(48_000.0);
-            app.engine.sync_song(&app.song);
-            app.engine.lock().render(64);
-            app.engine.lock().play();
-            let wait = app.engine.lock().pdc_total / 64;
+        // (round a loop that doesn't begin with the song too: what is heard before the first sound is beat 0,
+        // which hid the wait's part in the first - #1883)
+        for (delay, let_go, start) in [(0.0, false, 0.0), (-200.0, false, 0.0), (-200.0, true, 0.0), (0.0, false, 4.0), (-200.0, false, 4.0), (-200.0, true, 4.0)] {
+            let (mut app, uid, wait) = held_back(delay, |a| {
+                let mut c = crate::model::Clip::midi("tone", [0, 0, 0], 4.0);
+                c.audio = Some(crate::model::AudioRef { path: "tone.wav".into(), data: Some(std::sync::Arc::new(crate::model::AudioData::new(48_000.0, vec![vec![0.5; 96_000]; 2]))) });
+                a.song.tracks[0].arrangement = vec![crate::model::ArrClip::new(start, 4.0, c)];
+                (a.song.loop_on, a.song.loop_start, a.song.loop_len) = (true, start, 4.0);
+            });
+            app.engine.lock().locate(start);
             assert_eq!(wait, (-delay * 48.0 / 64.0) as usize);
             app.show_mixer = true;
             let mut h = Harness::new(1400.0, 700.0);
@@ -552,11 +577,11 @@ mod tests {
                 }
                 rt.publish();
             }
-            let what = format!("delay {delay}, let go {let_go}: {low} at the loop's end, {after} after it");
+            let what = format!("delay {delay}, let go {let_go}, from {start}: {low} at the loop's end, {after} after it");
             if let_go {
                 assert!(low > 0.0 && after > low * 2.0, "the next round as it was: {what}");
                 let l = lane(&app, uid, AutoTarget::Volume);
-                assert!(l.value_at(0.0) > 0.85, "{:?}", l.points);
+                assert!(l.value_at(start) > 0.85, "{:?}", l.points);
             } else {
                 assert!(low > 0.0 && after < low * 1.05, "{what}");
             }

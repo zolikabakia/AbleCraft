@@ -329,7 +329,7 @@ pub(crate) fn give_sample(p: &mut dyn soundcraft_dsp::Plugin, notes: &[u8], sr: 
 
 /// The three notes the profiler plays on an instrument: a chord, or a drum kit's kick, snare and
 /// closed hat (the drum instruments play nothing on a chord's keys).
-fn profile_notes(kind: &str) -> [u8; 3] {
+pub(crate) fn profile_notes(kind: &str) -> [u8; 3] {
     if matches!(kind, "drum_kit" | "drum_synth") { [36, 38, 42] } else { [48, 55, 64] }
 }
 

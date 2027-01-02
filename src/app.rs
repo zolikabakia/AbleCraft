@@ -9070,7 +9070,7 @@ impl App {
                     Ok(()) => saved.store(true, Ordering::SeqCst),
                     Err(e) => {
                         log::warn!("screenshot save failed: {e}");
-                        eprintln!("ablecraft: couldn't save {}: {e}", path.display());
+                        crate::complain(format_args!("ablecraft: couldn't save {}: {e}", path.display()));
                     }
                 }
                 done.store(true, Ordering::SeqCst);

@@ -347,7 +347,6 @@ mod atomic_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod install_script_tests {
     use std::ffi::OsStr;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     /// A download unpacked in `root`: install.sh at its top, `program` beside it, the assets it
@@ -362,8 +361,7 @@ mod install_script_tests {
             std::fs::copy(src.join("assets/linux").join(f), dl.join("assets/linux").join(f)).unwrap();
         }
         std::fs::write(dl.join("assets/icon/hicolor/48x48/apps/ablecraft.png"), b"png").unwrap();
-        std::fs::write(dl.join("ablecraft"), program).unwrap();
-        std::fs::set_permissions(dl.join("ablecraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_dir::write_program(&dl.join("ablecraft"), program);
         dl
     }
 
@@ -537,8 +535,7 @@ mod install_script_tests {
         // (a `cp` that writes a part and stops)
         let fake = root.join("fake");
         std::fs::create_dir_all(&fake).unwrap();
-        std::fs::write(fake.join("cp"), "#!/bin/sh\nprintf part > \"$2\"\necho 'no space left' >&2\nexit 1\n").unwrap();
-        std::fs::set_permissions(fake.join("cp"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_dir::write_program(&fake.join("cp"), "#!/bin/sh\nprintf part > \"$2\"\necho 'no space left' >&2\nexit 1\n");
         let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
         std::fs::write(dl.join("ablecraft"), b"#!/bin/sh\n# 2\n").unwrap();
         std::fs::write(dl.join("VERSION"), "2.0.0\n").unwrap();
@@ -673,8 +670,7 @@ mod install_script_tests {
         // the build it installs (where CARGO_TARGET_DIR says)
         let target = root.join("target");
         std::fs::create_dir_all(target.join("release")).unwrap();
-        std::fs::write(target.join("release/ablecraft"), program).unwrap();
-        std::fs::set_permissions(target.join("release/ablecraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_dir::write_program(&target.join("release/ablecraft"), program);
         let home = root.join("home");
         run_script(&tree.join("assets/linux/install.sh"), &home, &[OsStr::new("--dir"), root.join("bin").as_os_str()], &[("CARGO_TARGET_DIR", &target)]);
         std::fs::read_to_string(home.join(".config/AbleCraft/install.conf")).expect("what the install wrote down")

@@ -394,14 +394,14 @@ fn let_it_come_forward(conn: &Stream) {
 /// The lock two launches take turns on around "connect, else listen": both found no copy
 /// running at the same moment and both opened a window, and on Linux and macOS the second
 /// replaced the first one's socket, which then never got a hand-over again (#846). One per
-/// socket name, in AbleCraft's own folder (the system's temporary folder for tests). Held until
+/// socket name, in AbleCraft's own folder (the test's own one for tests). Held until
 /// dropped; None when it can't be had within a few seconds (a launch then goes on as before).
 fn claim_lock(name: &Name<'static>) -> Option<std::fs::File> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     format!("{name:?}").hash(&mut h);
     #[cfg(test)]
-    let dir = std::env::temp_dir();
+    let dir = test_folder(name);
     #[cfg(not(test))]
     let dir = crate::prefs::app_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -766,21 +766,47 @@ fn listen(listener: interprocess::local_socket::Listener, sender: IntakeSender) 
     }
 }
 
+/// For the tests: the folders the names given by `test_name` have their locks in.
+#[cfg(test)]
+static TEST_FOLDERS: std::sync::Mutex<Vec<(String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+/// For the tests: where the lock of `name` goes.
+#[cfg(test)]
+fn test_folder(name: &Name<'static>) -> PathBuf {
+    let name = format!("{name:?}");
+    TEST_FOLDERS.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(n, _)| *n == name).map_or_else(std::env::temp_dir, |(_, d)| d.clone())
+}
+
 /// For the tests: a socket name of the test's own (`prefix`, the process and the time in it),
-/// given afresh on each call, as `claim_at` takes it by value.
+/// given afresh on each call, as `claim_at` takes it by value. Its lock, and its socket where that is a
+/// file, are in a folder of their own, which goes with the last of it: each run left some 30 of them in
+/// the temp folder for good (#1748).
 #[cfg(test)]
 fn test_name(prefix: &str) -> impl Fn() -> Name<'static> + Clone + Send + 'static {
+    // (a short name: a socket's path has room for about 100 letters)
+    let dir = std::sync::Arc::new(crate::test_dir::TestDir::new("s"));
+    let at = dir.path().to_path_buf();
+    let name = name_in(prefix, dir);
+    TEST_FOLDERS.lock().unwrap_or_else(|p| p.into_inner()).push((format!("{:?}", name()), at));
+    name
+}
+
+/// For the tests: `test_name` itself, which keeps `dir`.
+#[cfg(test)]
+fn name_in(prefix: &str, dir: std::sync::Arc<crate::test_dir::TestDir>) -> impl Fn() -> Name<'static> + Clone + Send + 'static {
     let tag = format!("{prefix}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() % 1_000_000_000).unwrap_or(0));
     move || {
         #[cfg(windows)]
         {
             use interprocess::local_socket::GenericNamespaced;
+            let _ = &dir;
             format!("ablecraft-test-{tag}").to_ns_name::<GenericNamespaced>().map(|n| n.into_owned()).unwrap()
         }
         #[cfg(not(windows))]
         {
             use interprocess::local_socket::GenericFilePath;
-            std::env::temp_dir().join(format!("ablecraft-test-{tag}.sock")).to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
+            let _ = &tag;
+            dir.join("s").to_fs_name::<GenericFilePath>().map(|n| n.into_owned()).unwrap()
         }
     }
 }
@@ -841,6 +867,20 @@ mod tests {
         let mut slot = Some(first);
         sender_into(&mut slot, || panic!("no second intake")).open(vec![set.clone()]);
         assert_eq!(slot.unwrap().take().len(), 1, "into the first copy's intake");
+    }
+
+    /// The lock and the socket of a test are in a folder of its own, and go with it (#1748).
+    #[test]
+    fn the_tests_leave_nothing_in_the_temp_folder() {
+        let _front = FRONT_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let name = test_name("left");
+        let first = claim_at(name(), &[], true);
+        assert!(matches!(first, Start::First(Some(_))));
+        let dir = test_folder(&name());
+        let held: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        assert!(dir != std::env::temp_dir() && held.iter().any(|f| f.ends_with(".lock")) && held.len() == if cfg!(windows) { 1 } else { 2 }, "{held:?}");
+        drop((first, name));
+        assert!(!dir.exists());
     }
 
     /// A second launch reaches the first over the socket: its Sets arrive in the intake, made

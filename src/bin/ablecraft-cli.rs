@@ -77,10 +77,16 @@ fn end_with_me(_child: &std::process::Child) -> bool {
     true
 }
 
+/// A line on the error output; a closed one is no error (as AbleCraft's own `complain` - #1824).
+fn complain(line: std::fmt::Arguments) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
 fn main() -> ExitCode {
     let me = std::env::current_exe().unwrap_or_default();
     let Some(app) = app_beside(&me).filter(|p| p.exists()) else {
-        eprintln!("ablecraft-cli: AbleCraft isn't beside it ({})", app_beside(&me).map(|p| p.display().to_string()).unwrap_or_else(|| me.display().to_string()));
+        complain(format_args!("ablecraft-cli: AbleCraft isn't beside it ({})", app_beside(&me).map(|p| p.display().to_string()).unwrap_or_else(|| me.display().to_string())));
         return ExitCode::from(2);
     };
     // (standard input, output and error are the console's, handed to AbleCraft as they are)
@@ -89,7 +95,7 @@ fn main() -> ExitCode {
     let run = Command::new(&app).args(args).spawn().and_then(|mut child| {
         // (a window with an unsaved Set stays open: it isn't ended with the console)
         if unseen && !end_with_me(&child) {
-            eprintln!("ablecraft-cli: Ctrl+C here won't stop AbleCraft (Task Manager does)");
+            complain(format_args!("ablecraft-cli: Ctrl+C here won't stop AbleCraft (Task Manager does)"));
         }
         child.wait()
     });
@@ -99,7 +105,7 @@ fn main() -> ExitCode {
             None => ExitCode::from(1),
         },
         Err(e) => {
-            eprintln!("ablecraft-cli: couldn't start {}: {e}", app.display());
+            complain(format_args!("ablecraft-cli: couldn't start {}: {e}", app.display()));
             ExitCode::from(2)
         }
     }

@@ -8,13 +8,31 @@ the manual). The plan this is part of: `CRAFT-LIBS-REFACTOR.md`.
 
 `src/golden.rs` plays every built-in device (113 of them: effects get a fixed test signal of a
 click, a tone, a sweep and noise; instruments a held note) at its default settings and with
-every control moved, and compares what comes out with `tests/golden/devices.json` (226 runs),
-first recorded from the code **before** anything moved; a device whose sound changed with its move
-onto craft-libs had its runs recorded again with that move (each named in the sections below), and
-every other run is still that first recording. The tolerance is 2 parts in 10,000 of
+every control moved, and compares what comes out with `tests/golden/devices.json` (230 runs),
+first recorded from the code **before** anything moved. Two kinds of devices were recorded again
+since: those whose sound changed with their move onto craft-libs (each named in the sections
+below), and those a fix made sound different (the table "Recorded again after a fix" below). Every
+other run is still that first recording. The tolerance is 2 parts in 10,000 of
 a device's level; a test proves a smaller change is caught. A few devices that use chance on
 purpose (random LFOs, humanize and the like) play differently each time and are left out of the
 recording by the test itself.
+
+### Recorded again after a fix
+
+What each finding was is in `FIXED.md` or, when its fix isn't verified yet, in the fix list
+(`ISSUES(N).md` and `review/`). Found by comparing the recording before and after each commit that
+changed it.
+
+| Date | Devices (their default run, the one with every control moved, or both) | Findings |
+|---|---|---|
+| 2026-12-07 | Convolution Reverb, Dual Reverb, Multi Drive, Pedal, Pitch Correct, Snare Synth, Spectral Blur, Spectral Resonator, Spectral Delay, Tube Drive, Vinyl; new: Grain Stream, Grain Studio | fixes of that day (`eece927a9`) |
+| 2026-12-08 | Cycle Blend, Drum Sampler Kit, One-Shot Sampler, Drum Synth, Expander/Gate, Grain Cloud, Grain Player, Grain Stream, Grain Studio, Multi Sampler, Sampler, Stutter Repeat | 56 findings (`d57bb02bf`) |
+| 2026-12-10 | Drum Bus | `205bd8478` |
+| 2026-12-20, 2026-12-21 | Stutter Repeat; Cycle Blend, Resonant Body | #659; #774 |
+| 2026-12-23, 2026-12-24 | EQ 1-Band, Flanger, Phaser; Expander/Gate; Pitch Shifter | #968; #969; #996 |
+| 2026-12-30 | Band Shaper, Clap Synth, Cymbal Synth, Three-Band EQ, Grain Studio, Hi-Hat Synth, Three-Band Dynamics, Resonators, Snare Synth, Spectral Resonator, Stereo Utility, String Physics, Wavetable Synth; Chorus; Resonant Body | cycle 14 (`0cb609cda`); `4bc22e7b1`; #1247-#1251 |
+| 2026-12-31 | Dual Reverb, Duo Synth, Pedal; Grain Stream, Multi Drive | #1343, #1360-#1368; #1444, #1446-#1453 |
+| 2027-01-01 | Auto Wah, Pump, Stutter Repeat; Frequency Shifter, Grain Cloud | #1601-#1605, #1608-#1610, #1695-#1711; #1782, #1783, #1785-#1799 |
 
 Result after the FFT and filter-design move (2026-11-29): **every recorded device passed**. The
 largest differences were (later moves are in the sections below: the filters' running state, the

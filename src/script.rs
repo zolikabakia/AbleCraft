@@ -52,7 +52,10 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { time: Duration::from_secs(10), memory: 64 << 20, calls: 20_000 }
+        // (it goes by the clock: the tests, many at once on a busy computer, get more, and those of the
+        // limit itself say their own - #1735)
+        let secs = if cfg!(test) { 600 } else { 10 };
+        Limits { time: Duration::from_secs(secs), memory: 64 << 20, calls: 20_000 }
     }
 }
 

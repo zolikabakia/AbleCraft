@@ -310,7 +310,7 @@ fn give_report(out: &Option<String>, report: &str, screen: &mut dyn std::io::Wri
     let _ = writeln!(screen, "{report}");
     match written {
         Some((out, Err(e))) => {
-            eprintln!("couldn't write {out}: {e}");
+            complain(format_args!("couldn't write {out}: {e}"));
             false
         }
         Some((out, Ok(()))) => {
@@ -328,6 +328,13 @@ fn say(line: impl std::fmt::Display) {
     let _ = writeln!(std::io::stdout(), "{line}");
 }
 
+/// A line on the error output; one that is closed (`2>&1 | head -1`) is no error: `eprintln!` ends the
+/// program there, with its own exit code in place of this one's (#1824).
+pub(crate) fn complain(line: impl std::fmt::Display) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
 /// `--export OUT`: renders the Set named (wherever it stands on the line), else a demo, and says what
 /// was written. A Set that won't open is an error - never the demo exported in its place - and so is
 /// one whose samples or plug-ins aren't here, each named, unless `--skip-missing` goes on without
@@ -342,7 +349,7 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
             app::Opened::Live(s, notes) => {
                 let left = notes.left_out();
                 if !left.is_empty() {
-                    eprintln!("{}{left}", p.display());
+                    complain(format_args!("{}{left}", p.display()));
                 }
                 s
             }
@@ -363,7 +370,7 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
         if !cli.skip_missing {
             return Err(failed(format!("the Set uses what isn't here (--skip-missing exports without it)\n{list}")));
         }
-        eprintln!("exporting without:\n{list}");
+        complain(format_args!("exporting without:\n{list}"));
     }
     // (the whole arrangement unless --loop asks for the loop)
     let range = if cli.loop_only { engine::ExportRange::Loop } else { engine::ExportRange::Whole };
@@ -371,7 +378,7 @@ fn export_set(cli: &Cli, out: &str) -> Result<String, String> {
     if cli.skip_missing {
         // (what is left out is said, and no failure)
         for s in std::mem::take(&mut made.silent) {
-            eprintln!("{s}");
+            complain(format_args!("{s}"));
         }
     }
     made_whole(&made, format!("exported {:.1} s ({}) to {out} ({})", made.secs, if cli.loop_only { "the loop" } else { "the whole arrangement" }, format.label()))
@@ -405,7 +412,7 @@ fn window_app(cc: &eframe::CreationContext, screenshot: Option<PathBuf>, sets: &
     let shot = screenshot.is_some();
     let mut a = app::App::new(cc, screenshot, sets.first().cloned(), arrange);
     if let Some(more) = app::sets_left_out(sets) {
-        eprintln!("ablecraft: {more}");
+        complain(format_args!("ablecraft: {more}"));
         log::warn!("{more}");
         if !shot {
             a.notify(&format!("{}. {more}", a.status));
@@ -485,8 +492,8 @@ fn main() -> eframe::Result<()> {
     let cli = match parse_args(std::env::args_os().skip(1)) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("ablecraft: {e}");
-            eprintln!("{USAGE}");
+            complain(format_args!("ablecraft: {e}"));
+            complain(USAGE);
             std::process::exit(2);
         }
     };
@@ -497,7 +504,7 @@ fn main() -> eframe::Result<()> {
         let _ = control::PORT_FLAG.set(p);
     }
     let fail = |msg: String| -> ! {
-        eprintln!("{msg}");
+        complain(format_args!("{msg}"));
         plugins::finish(1);
         std::process::exit(1);
     };
@@ -671,7 +678,7 @@ fn main() -> eframe::Result<()> {
     let env = std::env::var("ABLECRAFT_GRAPHICS").ok();
     let (wgpu, known) = graphics_choice(env.as_deref(), by_setting);
     if !known {
-        eprintln!("ablecraft: ABLECRAFT_GRAPHICS={} is not known (wgpu, directx, vulkan, metal or opengl): the Graphics setting decides", env.as_deref().unwrap_or("").trim());
+        complain(format_args!("ablecraft: ABLECRAFT_GRAPHICS={} is not known (wgpu, directx, vulkan, metal or opengl): the Graphics setting decides", env.as_deref().unwrap_or("").trim()));
     }
     let renderer = if wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
     let shots = screenshot.is_some();
@@ -703,13 +710,13 @@ fn main() -> eframe::Result<()> {
     // fail the same way, with no window. Only for the renderer's own start-up error, and only
     // when the setting chose it (another window error leaves the person's choice alone)
     if let Err(e) = &result {
-        eprintln!("AbleCraft couldn't open its window: {e}");
+        complain(format_args!("AbleCraft couldn't open its window: {e}"));
         if reset_graphics(env.is_some(), known, wgpu, shots, matches!(e, eframe::Error::Wgpu(_))) {
             let mut p = prefs::Prefs::load();
             if p.graphics == 1 {
                 p.graphics = 0;
                 p.save();
-                eprintln!("Graphics set back to OpenGL: start AbleCraft again");
+                complain(format_args!("Graphics set back to OpenGL: start AbleCraft again"));
             }
         }
     }
@@ -724,7 +731,7 @@ fn main() -> eframe::Result<()> {
     // it were there - #1654)
     let no_picture = shots && result.is_ok() && !shot_saved.load(std::sync::atomic::Ordering::SeqCst);
     if no_picture {
-        eprintln!("ablecraft: no picture was saved");
+        complain(format_args!("ablecraft: no picture was saved"));
     }
     let code = i32::from(result.is_err() || no_picture);
     plugins::finish(code);
@@ -1162,15 +1169,13 @@ mod packaging_tests {
     #[test]
     #[cfg(unix)]
     fn a_deleted_branchs_fix_list_stays_closed() {
-        use std::os::unix::fs::PermissionsExt;
         let Some(yml) = repo_text(".github/workflows/review.yml") else { return };
         let step = yml.split("- name: Update this branch's fix-list issue").nth(1).and_then(|s| s.split("\n        run: |\n").nth(1)).expect("the step");
         let script: String = step.lines().take_while(|l| l.is_empty() || l.starts_with("          ")).map(|l| format!("{}\n", l.trim_start_matches("          "))).collect();
         let run = |branch: &str, answer: &str| {
             let dir = crate::test_dir::TestDir::new("review-1310");
             let gh = dir.join("gh");
-            std::fs::write(&gh, format!("#!/bin/sh\necho \"$*\" >> calls.txt\ncase \"$1 $2\" in\n  api*) {answer} ;;\n  'issue list') echo 7 ;;\nesac\n")).unwrap();
-            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_dir::write_program(&gh, format!("#!/bin/sh\necho \"$*\" >> calls.txt\ncase \"$1 $2\" in\n  api*) {answer} ;;\n  'issue list') echo 7 ;;\nesac\n"));
             let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
             let out = std::process::Command::new("bash").args(["-e", "-c", &script]).current_dir(dir.path()).env("PATH", path).env("BRANCH", branch).env("GH_REPO", "o/r").output().expect("bash runs");
             assert!(out.status.success(), "{branch}: {}", String::from_utf8_lossy(&out.stderr));
@@ -1276,15 +1281,13 @@ mod packaging_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_linux_build_uses_the_cpp_compiler_that_is_there() {
-        use std::os::unix::fs::PermissionsExt;
         let td = crate::test_dir::TestDir::new("build-linux-1192");
         let bin = td.path().join("bin");
         std::fs::create_dir_all(td.path().join("vendor/crates")).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("build-linux.sh"), td.path().join("build-linux.sh")).unwrap();
         let tool = |name: &str, text: &str| {
-            std::fs::write(bin.join(name), format!("#!/bin/sh\n{text}\n")).unwrap();
-            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_dir::write_program(&bin.join(name), format!("#!/bin/sh\n{text}\n"));
         };
         tool("cargo", "echo \"CXX=$CXX\"");
         for t in ["cc", "pkg-config", "clang++", "my++"] {
@@ -1524,7 +1527,6 @@ mod packaging_tests {
     #[cfg(unix)]
     #[test]
     fn a_release_is_published_and_marked_or_the_job_fails() {
-        use std::os::unix::fs::PermissionsExt;
         let run = |newest: &str, failures: u32, exists: bool| -> (bool, Vec<String>) {
             let td = crate::test_dir::TestDir::new("release-sh");
             let d = td.path();
@@ -1540,8 +1542,7 @@ mod packaging_tests {
                 std::fs::write(d.join("exists"), "").unwrap();
             }
             let gh = "#!/bin/sh\necho \"$*\" >> log\ncase \"$1 $2\" in\n\"release view\") [ -e exists ];;\napi*) n=$(cat fail)\n[ \"$n\" = 0 ] || { echo $((n - 1)) > fail; echo 'HTTP 502' >&2; exit 1; }\necho \"$NEWEST\";;\nesac\n";
-            std::fs::write(d.join("bin/gh"), gh).unwrap();
-            std::fs::set_permissions(d.join("bin/gh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_dir::write_program(&d.join("bin/gh"), gh);
             let path = format!("{}:{}", d.join("bin").display(), std::env::var("PATH").unwrap_or_default());
             let o = std::process::Command::new("sh")
                 .arg("tools/release.sh")
@@ -1647,7 +1648,6 @@ mod packaging_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_linux_check_sees_a_refused_call() {
-        use std::os::unix::fs::PermissionsExt;
         let td = crate::test_dir::TestDir::new("feature-check");
         let program = td.join("ablecraft");
         let stand_in = r#"#!/bin/sh
@@ -1674,8 +1674,7 @@ case "$1" in
     --screenshot) case "$2" in *.png) echo x > "$2" ;; *) [ "$HANG" != picture ] || sleep 60; exit "${SAVED:-1}" ;; esac ;;
 esac
 "#;
-        std::fs::write(&program, stand_in).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_dir::write_program(&program, stand_in);
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         for (refused, saved, want) in [("", "1", true), ("3", "1", false), ("4", "1", false), ("", "0", false)] {
             let (program, tmp) = (program.to_string_lossy().into_owned(), td.path().to_string_lossy().into_owned());
@@ -2163,12 +2162,12 @@ mod report_tests {
         assert!(super::give_report(&Some(file.to_string_lossy().to_string()), "measured", &mut pipe));
         assert_eq!(pipe.1, Some(true), "the file first");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "measured");
-        // (the whole of `main`, in this file's own text)
-        let text = crate::test_dir::repo_text("src/main.rs").expect("this file");
-        let main = text.split(concat!("\nfn ma", "in() -> ")).nth(1).and_then(|t| t.split("\n}\n").next()).unwrap();
-        assert!(main.contains("give_report(") && main.len() > 10_000);
-        let bare = main.matches(concat!("print", "ln!")).count() - main.matches(concat!("eprint", "ln!")).count();
-        assert_eq!(bare, 0, "printed past `say`");
+        // (in the program's own text: what it says, and what it complains of - #1824)
+        for (file, lines) in [("src/main.rs", 500), ("src/app.rs", 5_000), ("src/bin/ablecraft-cli.rs", 50)] {
+            let text = crate::test_dir::program_text(file).expect("the program's own text");
+            assert!(text.lines().count() > lines, "{file}");
+            assert_eq!(text.matches("println!(").count(), 0, "{file}: printed past `say` and `complain`");
+        }
     }
 
     /// ABLECRAFT_GRAPHICS is read in any case and knows the renderers' names; another value is

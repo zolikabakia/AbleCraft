@@ -6421,7 +6421,7 @@ pub fn demo_song() -> Song {
         t.volume_db = -4.0;
     }
     let mut chords = Clip::midi("Chords", CLIP_COLORS[3], bar * 2.0);
-    for (i, chord) in [[57u8, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 65], [55, 58, 62, 67]].iter().enumerate() {
+    for (i, chord) in [[57u8, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 65], [55, 59, 62, 67]].iter().enumerate() {
         for &p in chord {
             chords.notes.push(Note { pitch: p, start: i as f64 * 2.0, len: 1.9, vel: 85, prob: 1.0, vel_dev: 0, expr: Default::default(), off: false });
         }

@@ -118,14 +118,36 @@ fn played(s: &Song, frames: usize) -> (Vec<f32>, usize) {
     (v, rt.pdc_total)
 }
 
-/// The blocks of `len` samples where `a` and `b` are more than `by` apart - but for one alone where a
-/// lane jumps (a loop's end, the playhead moved): a control moves block by block, and which of the two
-/// the block on the very edge belongs to is a matter of rounding.
-fn differs(a: &[f32], b: &[f32], len: usize, by: f32) -> Vec<usize> {
-    let off: Vec<usize> = a.chunks(len).zip(b.chunks(len)).enumerate().filter(|(_, (a, b))| a.iter().zip(*b).any(|(a, b)| (a - b).abs() > by)).map(|(k, _)| k).collect();
+/// The blocks of `len` samples where `a` and `b` are more than `by` apart, or one isn't a number - but for
+/// one alone at one of `jumps`, where a lane jumps (a loop's end, the playhead moved): a control moves
+/// block by block, and which of the two the block on the very edge belongs to is a matter of rounding.
+/// (One anywhere else was overlooked too, and so was all that isn't a number - #1827, #1828.)
+fn differs(a: &[f32], b: &[f32], len: usize, by: f32, jumps: &[usize]) -> Vec<usize> {
+    let same = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= by);
+    let off: Vec<usize> = a.chunks(len).zip(b.chunks(len)).enumerate().filter(|(_, (a, b))| !same(a, b)).map(|(k, _)| k).collect();
     let alone = |k: usize| off.binary_search(&(k + 1)).is_err() && (k == 0 || off.binary_search(&(k - 1)).is_err());
-    let edges = off.iter().filter(|k| alone(**k)).count();
-    if edges > 12 { off } else { off.iter().copied().filter(|k| !alone(*k)).collect() }
+    off.iter().copied().filter(|&k| !(alone(k) && jumps.iter().any(|j| j.abs_diff(k) <= 1))).collect()
+}
+
+/// The blocks of `len` samples of `x` (both channels, one after the other) over which a steady sound
+/// jumps.
+fn jumps(x: &[f32], len: usize) -> Vec<usize> {
+    let blocks: Vec<&[f32]> = x.chunks_exact(len).collect();
+    (0..blocks.len().saturating_sub(1)).filter(|&k| (0..2).any(|c| (blocks[k][c] - blocks[k + 1][c]).abs() > 0.004)).collect()
+}
+
+/// What `differs` overlooks, and what not (#1827, #1828).
+#[test]
+fn one_wrong_block_is_told() {
+    let a: Vec<f32> = (0..40 * 128).map(|i| if i < 20 * 128 { 0.5 } else { 0.2 }).collect();
+    assert_eq!(jumps(&a, 128), [19]);
+    let with = |k: usize, v: f32| {
+        let mut b = a.clone();
+        b[k * 128 + 5] = v;
+        differs(&a, &b, 128, 1e-4, &jumps(&a, 128))
+    };
+    assert_eq!((with(7, 0.5), with(7, 0.0), with(0, 0.0), with(7, f32::NAN)), (vec![], vec![7], vec![0], vec![7]));
+    assert_eq!((with(19, 0.2), with(20, 0.5), with(22, 0.5)), (vec![], vec![], vec![22]));
 }
 
 /// Volume, pan, sends, clip envelopes and the effects on groups, returns and Main move with the sound
@@ -154,7 +176,7 @@ fn the_mixer_moves_with_the_sound_it_holds() {
                     for early in &EARLY[1..] {
                         let (later, wait) = played(&song(early), frames);
                         assert_eq!(wait, if early.starts_with("a slow") { SLOW } else { WAIT }, "{early}");
-                        assert_eq!(differs(&now, &later[wait * 2..], 128, 1e-4), [0; 0], "{what}, looped {looped}, {early} early: the blocks that differ (of {})", frames / 64);
+                        assert_eq!(differs(&now, &later[wait * 2..], 128, 1e-4, &jumps(&now, 128)), [0; 0], "{what}, looped {looped}, {early} early: the blocks that differ (of {})", frames / 64);
                     }
                 }
             });
@@ -185,7 +207,11 @@ fn an_export_moves_its_mixer_with_the_sound() {
             let later = file(early, set_lane, k * 10 + e + 1);
             for (a, b) in now.iter().zip(&later) {
                 assert_eq!(a.len(), b.len());
-                assert_eq!(differs(a, b, 64, 1e-4), [0; 0], "{what}, {early} early");
+                // (the lane's step, at beat 5.3 of a file from beat 4, is the only jump - and a clip's envelopes
+                // begin again where it comes round, at beat 8)
+                let jumps = [31_200 / 64, 96_000 / 64];
+                let jumps = &jumps[..if what.starts_with("the clips'") { 2 } else { 1 }];
+                assert_eq!(differs(a, b, 64, 1e-4, jumps), [0; 0], "{what}, {early} early");
             }
         }
     }
@@ -491,7 +517,7 @@ fn synced_effects_follow_the_sound_they_get() {
                         assert_eq!(wait, WAIT, "{early}");
                         // (from where the sound has begun: what swells from nothing swells once)
                         let skip = 9_600 * 2;
-                        assert_eq!(differs(&now[skip..], &later[wait * 2 + skip..], 128, 2e-3), [0; 0], "{what} on {place}, {early} early: the blocks that differ");
+                        assert_eq!(differs(&now[skip..], &later[wait * 2 + skip..], 128, 2e-3, &jumps(&now[skip..], 128)), [0; 0], "{what} on {place}, {early} early: the blocks that differ");
                     }
                 }
             });

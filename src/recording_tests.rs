@@ -558,6 +558,37 @@ fn a_note_recorded_past_the_end_marker_is_heard() {
     }
 }
 
+/// A Set saved in `dir` with a MIDI track and an audio track armed, and a third track that makes
+/// everything wait: played `delay` ms late (early below 0), or with a device that has latency.
+fn played_to_the_click(dir: &crate::test_dir::TestDir, delay: f32, latent: bool) -> (App, usize, usize) {
+    let mut app = App::for_tests();
+    app.song = Song::empty();
+    app.song.tempo = 120.0;
+    app.path = Some(dir.join("Set.ablecraft"));
+    (app.prefs.driver_comp_ms, app.prefs.record_quant) = (0.0, 0.0);
+    let (m, a, o) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Audio, 1), app.song.add_track(TrackKind::Audio, 2));
+    for t in [m, a] {
+        app.song.tracks[t].arm = true;
+        app.song.tracks[t].devices.clear();
+        // (the click coming back in isn't heard again)
+        app.song.tracks[t].monitor = 2;
+    }
+    app.song.tracks[m].monitor = 0;
+    app.song.tracks[o].delay_ms = delay;
+    app.song.tracks[o].devices = if latent { vec![app.song.device("spectral_blur").unwrap()] } else { vec![] };
+    (app, m, a)
+}
+
+/// Where the clicks in a recording begin, in samples: loud after an eighth of a second of quiet.
+fn hits(x: impl IntoIterator<Item = f32>) -> Vec<usize> {
+    let mut quiet = usize::MAX / 2;
+    x.into_iter().enumerate().filter_map(|(i, v)| {
+        let first = v.abs() > 0.02 && quiet > 6_000;
+        quiet = if v.abs() > 0.02 { 0 } else { quiet + 1 };
+        first.then_some(i)
+    }).collect()
+}
+
 /// Keys and sound played exactly to the click - and so to the music - land on its beats, whatever makes
 /// what is heard wait: a track with a negative Track Delay, a device with latency, both; with neither,
 /// or with a positive delay, where they always did. Into the Arrangement and into a slot, round a loop
@@ -569,21 +600,7 @@ fn takes_land_where_they_were_played() {
         for (slot, looped) in [(false, false), (false, true), (true, false)] {
             let what = format!("delay {delay}, latency {latent}, slot {slot}, looped {looped}");
             let dir = crate::test_dir::TestDir::new("rec-1506");
-            let mut app = App::for_tests();
-            app.song = Song::empty();
-            app.song.tempo = 120.0;
-            app.path = Some(dir.join("Set.ablecraft"));
-            (app.prefs.driver_comp_ms, app.prefs.record_quant) = (0.0, 0.0);
-            let (m, a, o) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Audio, 1), app.song.add_track(TrackKind::Audio, 2));
-            for t in [m, a] {
-                app.song.tracks[t].arm = true;
-                app.song.tracks[t].devices.clear();
-                // (the click coming back in isn't heard again)
-                app.song.tracks[t].monitor = 2;
-            }
-            app.song.tracks[m].monitor = 0;
-            app.song.tracks[o].delay_ms = delay;
-            app.song.tracks[o].devices = if latent { vec![app.song.device("spectral_blur").unwrap()] } else { vec![] };
+            let (mut app, m, a) = played_to_the_click(&dir, delay, latent);
             (app.song.loop_on, app.song.loop_start, app.song.loop_len) = (looped, 0.0, 4.0);
             app.song.quant = 4.0;
             app.song.fix();
@@ -672,12 +689,7 @@ fn takes_land_where_they_were_played() {
                 (c.start, c.clip.clone())
             };
             let data = clip.audio.as_ref().unwrap().data.clone().unwrap();
-            let mut quiet = usize::MAX / 2;
-            let hits: Vec<f64> = data.ch()[0].iter().enumerate().filter_map(|(i, v)| {
-                let first = v.abs() > 0.02 && quiet > 6_000;
-                quiet = if v.abs() > 0.02 { 0 } else { quiet + 1 };
-                first.then_some(from + i as f64 / 24_000.0)
-            }).collect();
+            let hits: Vec<f64> = hits(data.ch()[0].iter().copied()).into_iter().map(|i| from + i as f64 / 24_000.0).collect();
             assert!(hits.len() >= 6, "{what}: {hits:?}");
             for (k, h) in hits.iter().enumerate() {
                 assert!((h - k as f64).abs() < 0.004, "{what}: the click of beat {k} is at {h} in the take: {hits:?}");
@@ -695,7 +707,7 @@ fn a_take_begun_while_playing_keeps_what_was_played() {
     // (what comes first, by the transport's block of 64; recording from block; the beat it is heard at,
     // and the beats of the clicks heard then)
     type Case = (&'static str, usize, fn(&mut App, usize), usize, f64, &'static [f64]);
-    let cases: [Case; 6] = [
+    let cases: [Case; 7] = [
         ("in the middle", 0, |_, _| {}, 712, 1.9, &[2.0, 3.0, 4.0, 5.0]),
         ("just after Play", 0, |_, _| {}, 45, 0.0, &[0.0, 1.0, 2.0, 3.0]),
         ("after a move", 712, |a, _| a.engine.lock().locate(8.0), 757, 8.0, &[8.0, 9.0, 10.0]),
@@ -708,26 +720,15 @@ fn a_take_begun_while_playing_keeps_what_was_played() {
             a.song.master.auto = vec![crate::model::AutoLane { target: crate::model::AutoTarget::Tempo, points: vec![p(0.0, 120.0), p(1.95, 120.0), p(1.95, 90.0)], unlinked: 0.0 }];
             a.engine.sync_song(&a.song);
         }, 712, 1.9, &[2.0, 3.0, 4.0]),
+        // (nothing that was played in the count-in is in it - #1741)
+        ("after a count-in", 0, |a, _| a.engine.lock().count_in_end = Some(4.0), 1_545, 4.0, &[4.0, 5.0, 6.0, 7.0]),
         ("armed while it records", 0, |a, au| a.song.tracks[au].arm = false, 712, 1.9, &[2.0, 3.0, 4.0, 5.0]),
     ];
     for (delay, latent) in [(0.0, false), (-100.0, false), (0.0, true)] {
         for (name, first_at, first, press, begins, clicks) in cases {
             let what = format!("{name}, delay {delay}, latency {latent}");
             let dir = crate::test_dir::TestDir::new("rec-1506");
-            let mut app = App::for_tests();
-            app.song = Song::empty();
-            app.song.tempo = 120.0;
-            app.path = Some(dir.join("Set.ablecraft"));
-            (app.prefs.driver_comp_ms, app.prefs.record_quant) = (0.0, 0.0);
-            let (m, a, o) = (app.song.add_track(TrackKind::Midi, 0), app.song.add_track(TrackKind::Audio, 1), app.song.add_track(TrackKind::Audio, 2));
-            for t in [m, a] {
-                app.song.tracks[t].arm = true;
-                app.song.tracks[t].devices.clear();
-                app.song.tracks[t].monitor = 2;
-            }
-            app.song.tracks[m].monitor = 0;
-            app.song.tracks[o].delay_ms = delay;
-            app.song.tracks[o].devices = if latent { vec![app.song.device("spectral_blur").unwrap()] } else { vec![] };
+            let (mut app, m, a) = played_to_the_click(&dir, delay, latent);
             app.song.fix();
             app.finish_edit();
             app.engine.lock().rebuild_at(48_000.0);
@@ -799,12 +800,7 @@ fn a_take_begun_while_playing_keeps_what_was_played() {
                 assert!((c.start - held_now).abs() < 0.03, "{what}: at what is heard, {held_now}: {}", c.start);
             }
             let data = c.clip.audio.as_ref().unwrap().data.clone().unwrap();
-            let mut quiet = usize::MAX / 2;
-            let hits: Vec<f64> = data.ch()[0].iter().enumerate().filter_map(|(i, v)| {
-                let first = v.abs() > 0.02 && quiet > 6_000;
-                quiet = if v.abs() > 0.02 { 0 } else { quiet + 1 };
-                first.then_some(crate::model::beat_after(&app.song, c.start, i as f64 / 48_000.0))
-            }).collect();
+            let hits: Vec<f64> = hits(data.ch()[0].iter().copied()).into_iter().map(|i| crate::model::beat_after(&app.song, c.start, i as f64 / 48_000.0)).collect();
             let notes: Vec<f64> = recorded(&app, m).iter().map(|n| n.1).collect();
             for at in clicks.iter().filter(|at| **at > c.start - 0.03) {
                 assert!(hits.iter().any(|h| (h - at).abs() < 0.008), "{what}: the hit on beat {at} is at none of {hits:?}");
@@ -905,13 +901,8 @@ fn a_wait_that_changes_leaves_the_take_in_step() {
         rt.out.chunks(2).for_each(|f| assert!(ring.push([f[0], f[0]])));
     }
     let take = rt.takes.remove(&uid).unwrap().1.into_vec();
-    let mut quiet = usize::MAX / 2;
     // (64 frames is how late the input comes here)
-    let hits: Vec<f64> = take.chunks(2).skip(64).enumerate().filter_map(|(i, f)| {
-        let first = f[0].abs() > 0.02 && quiet > 6_000;
-        quiet = if f[0].abs() > 0.02 { 0 } else { quiet + 1 };
-        first.then_some(i as f64 / 24_000.0)
-    }).collect();
+    let hits: Vec<f64> = hits(take.chunks(2).skip(64).map(|f| f[0])).into_iter().map(|i| i as f64 / 24_000.0).collect();
     assert!(hits.len() >= 7 && hits.iter().all(|h| (h - h.round()).abs() < 0.004), "{hits:?}");
 }
 
@@ -940,6 +931,35 @@ fn slot_take_running(dir: &crate::test_dir::TestDir) -> (App, usize, u64) {
     app.audio_input_tick();
     assert!(app.engine.lock().slot_rec.contains_key(&uid) && app.song.tracks[a].slots[0].is_none(), "still recording");
     (app, a, uid)
+}
+
+/// A slot's record button in the same frame as Stop, before the screen has read that the song stands,
+/// starts the song at the insert marker and records from there: by the screen's word for it, the song
+/// went on from where it was stopped (#1813, #1882).
+#[test]
+fn a_slot_take_begun_just_after_a_stop_starts_the_song() {
+    let dir = crate::test_dir::TestDir::new("rec-1882");
+    let (mut app, a, uid) = slot_take_running(&dir);
+    app.finish_slot_take(uid);
+    app.song.tracks[a].slots[0] = None;
+    app.engine.sync_song(&app.song);
+    app.engine.lock().stop();
+    assert!(app.rv.playing, "the screen hasn't seen the stop yet");
+    // (from the insert marker, as Play starts it, not from where it was stopped)
+    app.start_marker = 8.0;
+    app.audio_record_into_slot(a, 0);
+    let mut rt = app.engine.lock();
+    assert!(rt.playing && rt.slot_rec.get(&uid) == Some(&0));
+    assert_eq!(rt.beat, 8.0);
+    let ring = rt.input_fifo.clone().unwrap();
+    for _ in 0..75 {
+        (0..64).for_each(|_| assert!(ring.push([0.2, 0.2])));
+        rt.render(64);
+    }
+    drop(rt);
+    app.finish_slot_take(uid);
+    let clip = app.song.tracks[a].slots[0].as_ref().unwrap_or_else(|| panic!("{}", app.status));
+    assert!(clip.audio.as_ref().and_then(|a| a.data.as_ref()).expect("its sound").seconds() > 0.05);
 }
 
 /// Stop while audio is recorded into a session slot stops: the take goes into its slot, and the song

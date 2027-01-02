@@ -489,7 +489,6 @@ pub struct Granular {
     pedal_held: Vec<(u8, u32)>,
     /// where grains play now, for the display: (position 0..1, level) pairs, flattened
     view: Vec<f32>,
-    /// the index of each control, looked up once
     /// Each control's place, by id: a hash look-up, not a scan with string compares over up to
     /// 122 controls (one ran per sample per voice - #394).
     ix: std::collections::HashMap<&'static str, usize>,
@@ -1432,12 +1431,14 @@ mod tests {
     /// with Reverse at 100 % played the sample's end. At 100 % it starts at the very end (#1786).
     #[test]
     fn reversed_grains_stay_where_position_is() {
-        for (position, loud) in [(0.0, 0..9_600), (100.0, 88_000..96_000)] {
-            let ch: Vec<f32> = (0..96_000).map(|i| if loud.contains(&i) { (i as f32 * 0.1).sin() * 0.6 } else { 0.0 }).collect();
-            for reverse in [0.0, 100.0] {
+        // (backwards at 100 % only the last of it is loud: a grain begun a grain's length early, as one that
+        // plays forwards is, would play none of it - #1884)
+        for (position, forwards, back) in [(0.0, 0..9_600, 0..9_600), (100.0, 88_000..96_000, 93_000..96_000)] {
+            for (reverse, loud) in [(0.0, forwards), (100.0, back)] {
+                let ch: Vec<f32> = (0..96_000).map(|i| if loud.contains(&i) { (i as f32 * 0.1).sin() * 0.6 } else { 0.0 }).collect();
                 let mut g = Granular::cloud();
                 g.prepare(48_000.0, 512, 2);
-                g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch.clone()] })));
+                g.set_sample(Some(Arc::new(soundcraft_dsp::SampleBuffer { sample_rate: 48_000.0, channels: vec![ch] })));
                 for (k, v) in [("position", position), ("reverse", reverse), ("spray", 0.0), ("octaves", 0.0), ("scan", 0.0), ("size", 100.0), ("pitch_spray", 0.0)] {
                     assert!(g.set_param(k, v), "{k}");
                 }

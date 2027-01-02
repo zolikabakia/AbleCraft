@@ -2,6 +2,7 @@
 //! this track's instrument, on another track's and on gear outside.
 
 use super::*;
+use crate::dsp_common::test_util::louder;
 use crate::model::{ArrClip, Chain};
 
 const SR: f32 = 48_000.0;
@@ -336,7 +337,7 @@ fn a_kit_in_a_rack_keeps_its_pads_effects() {
         // each hit's loudest moment
         [0; 2].map(|_| (0..SECOND / 2).fold(0.0f32, |m, _| {
             rt.render(N);
-            rt.out.iter().fold(m, |m, v| m.max(v.abs()))
+            rt.out.iter().fold(m, louder)
         }))
         .to_vec()
     };
@@ -381,7 +382,7 @@ fn a_delay_that_stopped_comes_back_silent() {
         rt.play();
         let peak = |rt: &mut Rt, k: usize| (0..k).fold(0.0f32, |m, _| {
             rt.render(N);
-            rt.out.iter().fold(m, |m, v| m.max(v.abs()))
+            rt.out.iter().fold(m, louder)
         });
         peak(&mut rt, SECOND);
         assert!(peak(&mut rt, SECOND) > 0.001, "{what}: it echoes");

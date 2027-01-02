@@ -9863,6 +9863,7 @@ fn missing_device_note(output: bool, chosen: &str, using: &str) -> String {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     fn song_with_clips() -> (Song, u64) {
         let mut song = Song::default_set();
@@ -9904,7 +9905,7 @@ mod launch_tests {
                 ch.fill(0.0);
             }
             mix_out(t, tr, n, SoloOut::default(), 0.5, &mut ret, &mut master, [(None, None); 2], &[], lag, None, 48000.0);
-            ret[0][0].iter().chain(ret[0][1].iter()).fold(0.0f32, |a, v| a.max(v.abs()))
+            ret[0][0].iter().chain(ret[0][1].iter()).fold(0.0f32, louder)
         };
         // loud with the send up, long enough to fill the lag line
         for _ in 0..8 {
@@ -10302,6 +10303,7 @@ macro_rules! stub_basics {
 #[cfg(test)]
 mod routing_engine_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     /// A set with "1 Lead" (MIDI, a synth), "2 Bus" (audio) and "3 Keys" (MIDI, no instrument).
     fn set() -> (Song, u64, u64, u64) {
@@ -10427,7 +10429,7 @@ mod routing_engine_tests {
         let mut peak = 0.0f32;
         for _ in 0..40 {
             rt.render(480);
-            peak = rt.out.iter().fold(peak, |m, x| m.max(x.abs()));
+            peak = rt.out.iter().fold(peak, louder);
         }
         assert!(peak > 0.01, "Return A's send reaches Return B, and so Main: {peak}");
         assert!(peak.is_finite() && peak < 8.0, "nothing feeds back: {peak}");
@@ -10823,7 +10825,7 @@ mod routing_engine_tests {
             let mut peak = 0.0f32;
             for _ in 0..40 {
                 rt.render(1_024);
-                peak = rt.out.iter().fold(peak, |m, x| m.max(x.abs()));
+                peak = rt.out.iter().fold(peak, louder);
             }
             peak
         };
@@ -10896,7 +10898,7 @@ mod routing_engine_tests {
         s.fix();
         assert_eq!(s.tracks[ai].group, Some(ub), "still in the group");
         let (data, _) = render_track(&s, ai, 48_000).expect("a render");
-        let peak = data.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let peak = data.iter().fold(0.0f32, louder);
         assert!(peak > 0.01, "the grouped track's sound is in the render: {peak}");
     }
 
@@ -11103,7 +11105,7 @@ mod routing_engine_tests {
             rt.render(512);
             out.extend(rt.out.iter().step_by(2).copied());
         }
-        let late = out.iter().skip(11_000).fold(0.0f32, |m, v| m.max(v.abs()));
+        let late = out.iter().skip(11_000).fold(0.0f32, louder);
         assert!(late > 0.01, "the predelayed reverb is heard: peak {late}");
     }
 
@@ -11154,14 +11156,14 @@ mod routing_engine_tests {
         c.audio = Some(crate::model::AudioRef { path: "loud.wav".into(), data: Some(data) });
         s.tracks[t].arrangement = vec![ArrClip::new(0.0, 4.0, c)];
         let (out, _) = render_track(&s, t, 48_000).expect("a render");
-        let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let peak = out.iter().fold(0.0f32, louder);
         assert!(peak > 1.5, "the render keeps its +6 dB peaks: {peak}");
         // live: held to full scale for the sound card
         let mut rt = Rt::new(&s, 48_000.0);
         rt.back_to_arrangement();
         rt.play();
         rt.render(8_192);
-        let live = rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let live = rt.out.iter().fold(0.0f32, louder);
         assert!(live > 0.9 && live <= 1.0, "live, held to 0 dB: {live}");
     }
 
@@ -11220,7 +11222,7 @@ mod routing_engine_tests {
             let mut peak = 0.0f32;
             for _ in 0..50 {
                 rt.render(480);
-                peak = rt.out.iter().fold(peak, |m, x| m.max(x.abs()));
+                peak = rt.out.iter().fold(peak, louder);
             }
             assert!(peak > 0.01, "the arpeggio plays before Stop: {peak}");
             rt.stop();
@@ -11231,7 +11233,7 @@ mod routing_engine_tests {
             let mut after = 0.0f32;
             for _ in 0..200 {
                 rt.render(480);
-                after = rt.out.iter().fold(after, |m, x| m.max(x.abs()));
+                after = rt.out.iter().fold(after, louder);
             }
             assert!(after < 1e-4, "the arpeggiator keeps playing after Stop ({}): {after}", if solo == ua { "track" } else { "rack" });
         }
@@ -12221,7 +12223,7 @@ mod routing_engine_tests {
     #[test]
     fn the_click_goes_to_the_cue_output_when_it_has_its_own_pair() {
         let (mut s, _, _, _) = set();
-        let loud = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let loud = |v: &[f32]| v.iter().fold(0.0f32, louder);
         for split in [false, true] {
             s.cue_out = if split { 1 } else { 0 };
             let mut rt = Rt::new(&s, 48_000.0);
@@ -12250,7 +12252,7 @@ mod routing_engine_tests {
         rt.metronome = true;
         rt.click_div = -1.0;
         rt.playing = true;
-        let loud = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let loud = |v: &[f32]| v.iter().fold(0.0f32, louder);
         let mut onsets = Vec::new();
         let mut was = false;
         while rt.clock < 10.0 {
@@ -12530,7 +12532,7 @@ mod routing_engine_tests {
         let mut loud = vec![];
         for _ in 0..90 {
             p.process(&mut io, 512);
-            loud.push(io[0].iter().fold(0.0f32, |m, v| m.max(v.abs())));
+            loud.push(io[0].iter().fold(0.0f32, louder));
         }
         assert!(loud[5] > 0.1, "it plays at first");
         // 0.25 s is about 23 blocks of 512; well after that it is silent
@@ -12600,10 +12602,10 @@ mod routing_engine_tests {
         // gets it back from 1/2 at -6 dB
         rt.input_fifo = Some(Arc::new(InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
         rt.render(512);
-        let ch = |c: usize| rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, |m, v| m.max(v.abs()));
+        let ch = |c: usize| rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, louder);
         assert!((ch(2) - 0.5).abs() < 0.01 && (ch(3) - 0.5).abs() < 0.01, "out on 3/4: {} {}", ch(2), ch(3));
         assert!(ch(0) < 1e-6 && ch(4) < 1e-6, "nothing on the other pairs");
-        let back = rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let back = rt.out.iter().fold(0.0f32, louder);
         assert!((back - 0.25).abs() < 0.03, "the return at -6 dB reaches the mix: {back}");
     }
 
@@ -12622,7 +12624,7 @@ mod routing_engine_tests {
         rt.sync(&song);
         rt.input_fifo = Some(Arc::new(InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
         rt.render(512);
-        let ch = |rt: &Rt, c: usize| rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, |m, v| m.max(v.abs()));
+        let ch = |rt: &Rt, c: usize| rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, louder);
         assert!(ch(&rt, 4) > 0.3 && ch(&rt, 5) > 0.3, "out on 5/6: {} {}", ch(&rt, 4), ch(&rt, 5));
         assert!(ch(&rt, 0) < 1e-6 && ch(&rt, 2) < 1e-6, "nothing on the other pairs");
         assert!(rt.out.iter().all(|v| v.abs() < 1e-6), "not in Main");
@@ -12700,6 +12702,7 @@ mod routing_engine_tests {
 #[cfg(test)]
 mod export_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     /// An export of the Loop range stops at the loop end to the frame: a note starting on the
     /// end isn't played into the tail (the last block ran up to 1023 frames past it - #642).
@@ -12750,7 +12753,7 @@ mod export_tests {
         let data = crate::model::load_audio(&path.to_string_lossy()).expect("mp3 reads back");
         assert_eq!(data.sr, 48_000.0, "96 kHz asked: made at 48");
         assert!((data.seconds() - secs).abs() < 0.1, "mp3 length {} vs reported {secs}", data.seconds());
-        assert!(data.ch()[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "the synth is in it");
+        assert!(data.ch()[0].iter().fold(0f32, louder) > 0.01, "the synth is in it");
     }
 
     /// Every export format (WAV, AIFF, FLAC, Apple Lossless, AAC, Ogg Vorbis, MP3) writes a file
@@ -12773,7 +12776,7 @@ mod export_tests {
             let data = crate::model::load_audio(&path.to_string_lossy()).unwrap_or_else(|e| panic!("{f:?} reads back: {e}"));
             assert_eq!(data.sr, 48_000.0, "{f:?}");
             assert!((data.seconds() - secs).abs() < 0.1, "{f:?}: length {} vs {secs}", data.seconds());
-            assert!(data.ch()[0].iter().fold(0f32, |m, v| m.max(v.abs())) > 0.01, "{f:?}: the synth is in it");
+            assert!(data.ch()[0].iter().fold(0f32, louder) > 0.01, "{f:?}: the synth is in it");
         }
     }
 
@@ -12801,8 +12804,8 @@ mod export_tests {
             let mut rt = Rt::new(&s, 48_000.0);
             rt.live.push(LiveEv { track: only, on: true, pitch: 48, vel: 120, id: 0 });
             rt.render(9_600);
-            let ch = |c: usize| rt.out6.iter().skip(c).step_by(6).fold(0f32, |m, v| m.max(v.abs()));
-            let st = rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+            let ch = |c: usize| rt.out6.iter().skip(c).step_by(6).fold(0f32, louder);
+            let st = rt.out.iter().fold(0f32, louder);
             ([ch(0), ch(1), ch(2), ch(3), ch(4), ch(5)], st)
         };
         let (pa, sta) = level(ua);
@@ -13396,6 +13399,7 @@ mod fade_tests {
 
 #[cfg(test)]
 mod render_track_tests {
+    use crate::dsp_common::test_util::louder;
     #[test]
     fn a_track_renders_on_its_own_with_sound() {
         let song = crate::model::demo_song();
@@ -13404,7 +13408,7 @@ mod render_track_tests {
         let (data, beats) = super::render_track(&song, ti, 22050).expect("rendered");
         assert!(beats > 0.0);
         assert_eq!(data.len() % 2, 0);
-        let peak = data.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let peak = data.iter().fold(0.0f32, louder);
         assert!(peak > 1e-3, "the rendered track is silent");
         assert!(data.iter().all(|v| v.is_finite()));
     }
@@ -13592,7 +13596,7 @@ mod render_track_tests {
             .find_map(|(ti, t)| t.slots.iter().position(|c| c.as_ref().is_some_and(|c| !c.notes.is_empty())).map(|s| (ti, s)))
             .expect("a session clip");
         let sr = 22050;
-        let peak = |d: &[f32]| d.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let peak = |d: &[f32]| d.iter().fold(0.0f32, louder);
         let loud = peak(&super::render_session_clip(&song, ti, s, sr).unwrap().0);
         // Clip Volume drawn at 0% all the way: the clip is silent; 100% leaves it as it was
         let c = song.tracks[ti].slots[s].as_mut().unwrap();
@@ -13699,7 +13703,7 @@ mod render_track_tests {
             super::export_with(s, &p, &ExportOpts { sr: sr as u32, bits: 32, ..o }).unwrap();
             crate::model::load_audio(&p).unwrap()
         };
-        let peak = |a: &crate::model::AudioData, from: usize, to: usize| a.ch()[0][from.min(a.ch()[0].len())..to.min(a.ch()[0].len())].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let peak = |a: &crate::model::AudioData, from: usize, to: usize| a.ch()[0][from.min(a.ch()[0].len())..to.min(a.ch()[0].len())].iter().fold(0.0f32, louder);
         let plain = run(&song, ExportOpts::default());
         assert!(peak(&plain, sr * 4 + sr / 10, sr * 5) > 1e-3, "the reverb rings on after the end");
         let mut faded = song.clone();
@@ -13755,13 +13759,14 @@ mod render_track_tests {
         assert!((beats - len).abs() < 1e-9, "one loop long");
         let frames = (len * 60.0 / song.tempo * sr as f64).round() as usize;
         assert_eq!(data.len(), frames * 2);
-        assert!(data.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 1e-3, "it has sound");
+        assert!(data.iter().fold(0.0f32, louder) > 1e-3, "it has sound");
     }
 }
 
 #[cfg(test)]
 mod track_delay_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     #[test]
     fn track_delay_moves_the_sound_later_by_its_samples() {
@@ -14141,7 +14146,7 @@ mod track_delay_tests {
                 let mut io: Vec<Vec<f32>> = (0..2).map(|_| (0..512).map(|i| ((b * 512 + i) as f32 * freq / 48_000.0 * std::f32::consts::TAU).sin() * 0.5).collect()).collect();
                 p.process(&mut io, 512);
                 if b > 20 {
-                    peak = peak.max(io[0].iter().fold(0.0f32, |m, v| m.max(v.abs())));
+                    peak = peak.max(io[0].iter().fold(0.0f32, louder));
                 }
             }
             peak
@@ -14508,6 +14513,7 @@ mod sidechain_tests {
 #[cfg(test)]
 mod rack_stop_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     #[test]
     fn stop_lets_go_of_notes_inside_a_rack() {
@@ -14523,13 +14529,13 @@ mod rack_stop_tests {
         rt.play();
         rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 0 });
         rt.render(24_000);
-        let held = rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let held = rt.out.iter().fold(0f32, louder);
         assert!(held > 1e-3, "the rack's synth plays: {held}");
         // Stop with the key still down: two seconds later the rack is silent
         rt.stop();
         rt.render(96_000);
         rt.render(24_000);
-        let after = rt.out.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let after = rt.out.iter().fold(0f32, louder);
         assert!(after < 1e-4, "still sounding after Stop: {after}");
     }
 }
@@ -14537,6 +14543,7 @@ mod rack_stop_tests {
 #[cfg(test)]
 mod rack_automation_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     #[test]
     fn automation_moves_a_control_inside_a_rack() {
@@ -14560,7 +14567,7 @@ mod rack_automation_tests {
             rt.play();
             rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 0 });
             rt.render(24_000);
-            rt.out.iter().fold(0f32, |m, v| m.max(v.abs()))
+            rt.out.iter().fold(0f32, louder)
         };
         let (plain, turned_down) = (level(false), level(true));
         assert!(plain > 1e-3);
@@ -14571,6 +14578,7 @@ mod rack_automation_tests {
 #[cfg(test)]
 mod midi_rack_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     #[test]
     fn a_midi_effect_rack_layers_its_chains_before_the_instrument() {
@@ -14610,7 +14618,7 @@ mod midi_rack_tests {
         rt.play();
         rt.live.push(LiveEv { track: uid, on: true, pitch: 60, vel: 110, id: 0 });
         rt.render(24_000);
-        assert!(rt.out.iter().fold(0f32, |m, v| m.max(v.abs())) > 1e-3);
+        assert!(rt.out.iter().fold(0f32, louder) > 1e-3);
     }
 
     /// A held key's note-off ends what its note-on became, whatever Chord or Scale is set to by
@@ -15366,6 +15374,7 @@ mod panic_tests {
 #[cfg(test)]
 mod rest_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     fn dev(kind: &str) -> DevRt {
         let mut s = Song::empty();
@@ -15419,7 +15428,7 @@ mod rest_tests {
             }
             run_effect(&mut d, &mut io, 256, None);
             if b * 256 > 20_000 {
-                heard = io.iter().flatten().fold(heard, |m, v| m.max(v.abs()));
+                heard = io.iter().flatten().fold(heard, louder);
             }
         }
         assert!(heard > 0.05, "the first repeat comes out: {heard}");
@@ -15685,6 +15694,7 @@ mod midi_out_queue_tests {
 #[cfg(test)]
 mod tempo_lane_render_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     fn slowing_song() -> Song {
         let mut s = Song::empty();
@@ -15735,7 +15745,7 @@ mod tempo_lane_render_tests {
         assert!((beats - 4.0).abs() < 1e-9);
         assert_eq!(data.len() / 2, 4 * 48_000, "4 s of loop");
         // the note at beat 3 (3 s in) is there, not folded away
-        let at3 = data[3 * 48_000 * 2..(3 * 48_000 + 12_000) * 2].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+        let at3 = data[3 * 48_000 * 2..(3 * 48_000 + 12_000) * 2].iter().fold(0.0f32, louder);
         assert!(at3 > 1e-3, "the note at beat 3 sounds at 3 s: {at3}");
     }
 }
@@ -16247,6 +16257,7 @@ mod rack_chain_keep_tests {
 #[cfg(test)]
 mod solo_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     /// A track playing a held note, and a silent one.
     fn song() -> (Song, usize, usize) {
@@ -16267,7 +16278,7 @@ mod solo_tests {
         let mut peak = 0.0f32;
         for _ in 0..20 {
             rt.render(480);
-            peak = rt.master_buf.iter().flat_map(|c| c.iter()).fold(peak, |m, v| m.max(v.abs()));
+            peak = rt.master_buf.iter().flat_map(|c| c.iter()).fold(peak, louder);
         }
         peak
     }
@@ -16370,6 +16381,7 @@ mod pool_twice_tests {
 #[cfg(test)]
 mod return_and_main_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     /// A song whose one audio track hears the input (0.5 both sides) and sends it to return A.
     fn hearing_song() -> (Song, usize) {
@@ -16381,7 +16393,7 @@ mod return_and_main_tests {
     }
 
     fn ext_out(rt: &Rt, c: usize) -> f32 {
-        rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, |m, v| m.max(v.abs()))
+        rt.ext_out.iter().skip(c).step_by(EXT_CH).fold(0.0f32, louder)
     }
 
     #[test]
@@ -16432,7 +16444,7 @@ mod return_and_main_tests {
             rt.input_fifo = Some(Arc::new(InputRing::from_frames(&vec![[0.5f32, 0.5]; 48_000])));
             (0..40).map(|_| {
                 rt.render(512);
-                rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+                rt.out.iter().fold(0.0f32, louder)
             }).collect::<Vec<f32>>()
         };
         let spread = |v: &[f32]| v.iter().cloned().fold(f32::MIN, f32::max) - v.iter().cloned().fold(f32::MAX, f32::min);
@@ -16652,6 +16664,7 @@ mod lag_room_tests {
 #[cfg(test)]
 mod solo_after_panic_tests {
     use super::*;
+    use crate::dsp_common::test_util::louder;
 
     /// A steady level on both channels.
     struct Level(f32);
@@ -16686,7 +16699,7 @@ mod solo_after_panic_tests {
         let ok = rt.render_safely(512);
         assert_eq!(ok, !fail, "the block panicked: {}", !ok);
         rt.render(512);
-        rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+        rt.out.iter().fold(0.0f32, louder)
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 use super::picks_tests::{Way, app, clip, note, run};
 use super::*;
+use crate::dsp_common::test_util::louder;
 use crate::model::{AutoLane, AutoPoint, AutoTarget, Chain, MacroMap};
 use crate::testui::{Harness, button, shown_devices};
 use egui::{pos2, vec2};
@@ -381,7 +382,7 @@ fn a_modulator_moves_what_a_macro_has() {
                 crate::engine::render_track(&app.song, 1, 48_000).unwrap().0
             };
             let (want, got) = (play(false), play(true));
-            let level: Vec<f32> = want.chunks(4_800).take(20).map(|c| c.iter().fold(0.0f32, |a, v| a.max(v.abs()))).collect();
+            let level: Vec<f32> = want.chunks(4_800).take(20).map(|c| c.iter().fold(0.0f32, louder)).collect();
             let (low, high) = level.iter().fold((f32::MAX, 0.0f32), |(a, b), v| (a.min(*v), b.max(*v)));
             assert!(low > 0.0 && (high > low * 1.2) == moved, "{level:?}");
             // (from the second block on: the first thing a control does is go where it stands)
@@ -429,7 +430,7 @@ fn modulators_on_both_sides_of_a_rack_add_up() {
     };
     let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).skip(2_000).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     let want = play(2, false, true);
-    let high = want.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    let high = want.iter().fold(0.0f32, louder);
     assert!(apart(&want, &play(1, false, false)) > 0.15 * high, "the second one is heard");
     for by_macro in [false, true] {
         for rack_at in [0, 1, 2] {
@@ -625,11 +626,7 @@ fn the_auto_pans_display_draws_what_is_heard() {
         for (id, v) in [("rate", 60.0), ("duration", 2.0), ("link_tempo", 0.0), ("width", 100.0), ("waveform", w as f32)] {
             d.set(id, v);
         }
-        let mut p = crate::fx::create("auto_pan").unwrap();
-        for (pi, v) in d.info().unwrap().params.iter().zip(&d.params) {
-            p.set_param(pi.id, *v);
-        }
-        p.prepare(48_000.0, 480, 2);
+        let mut p = super::picks_tests::plugin_of(&d);
         // the side it is on, a hundred times a second, over its second cycle (past its start)
         let heard: Vec<f32> = (0..200)
             .map(|_| {

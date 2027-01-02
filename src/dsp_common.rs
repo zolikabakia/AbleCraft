@@ -364,6 +364,20 @@ pub(crate) mod test_util {
         v.into_iter().fold(0.0, |m, x| if x.borrow().is_nan() { f32::INFINITY } else { m.max(x.borrow().abs()) })
     }
 
+    /// The louder of `m` and `v`, for `fold`: what isn't a number fails the test. `f32::max` passes over
+    /// it, and a sound of nothing else went for silence, or for sound where a part was left (#1749).
+    pub(crate) fn louder<T: std::borrow::Borrow<f32>>(m: f32, v: T) -> f32 {
+        let v = v.borrow().abs();
+        assert!(!v.is_nan(), "a sound that isn't a number");
+        m.max(v)
+    }
+
+    #[test]
+    fn a_level_wants_numbers() {
+        assert_eq!([0.5f32, -2.0, 1.0].iter().fold(0.0, louder), 2.0);
+        assert!(std::panic::catch_unwind(|| [0.5f32, f32::NAN, 1.0].iter().fold(0.0, louder)).is_err());
+    }
+
     #[test]
     fn what_isnt_a_number_is_the_largest() {
         assert_eq!(largest([0.5f32, -2.0, 1.0]), 2.0);

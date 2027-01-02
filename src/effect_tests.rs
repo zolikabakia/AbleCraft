@@ -872,7 +872,11 @@ fn a_delay_turned_while_it_sounds_doesnt_crackle() {
     ];
     let x = tone(200.0, 96_000);
     // how sharply a sound bends, for how loud it is: a click is a jump, a tone's bends are small
-    let sharp = |y: &[f32]| bend(y) / largest(y);
+    let sharp = |y: &[f32]| {
+        // (one side that isn't a number was lost beside the other - #1829)
+        assert!(largest(y).is_finite(), "it isn't all numbers");
+        bend(y) / largest(y)
+    };
     for (kind, set, id, from, to) in ways {
         let play = |moves: bool| {
             let mut p = device(kind, SR, set);
@@ -1250,30 +1254,38 @@ fn a_partial_fades_at_the_top_of_the_band() {
 /// (#1704).
 #[test]
 fn a_reset_lets_the_pedal_up() {
-    for info in crate::fx::instruments() {
+    // (External Instrument sends its notes out of the computer, and has no sound of its own)
+    for info in crate::fx::instruments().into_iter().filter(|i| i.id != "ext_inst") {
+        // (keys that sound: a drum machine plays nothing on the middle ones, and near-silence was compared
+        // with near-silence - #1830)
+        let keys = crate::bench::profile_notes(info.id);
         let play = |pedal: bool, waiting: bool| {
-            let Some(mut p) = crate::fx::create(info.id) else { return vec![] };
+            let mut p = crate::fx::create(info.id).unwrap_or_else(|| panic!("no {}", info.id));
             p.prepare(SR, 512, 2);
             p.set_param("sustain", 100.0);
             p.set_param("release", 20.0);
             p.set_param("target_zone", 0.0);
             p.set_param("loop", 1.0);
-            p.set_sample(sample(tone(220.0, 48_000)));
+            for key in &keys[..if info.id == "drum_kit" { 3 } else { 1 }] {
+                p.set_param("target_pad", *key as f32);
+                p.set_sample(sample(tone(220.0, 48_000)));
+            }
+            let sounds = |y: &[f32]| assert!(rms(y) > 1e-3, "{} plays: {}", info.id, rms(y));
             if pedal {
                 p.midi(0, [0xB0, 64, 127]);
-                p.note_on(0, 60, 100);
-                through(p.as_mut(), &[0.0; 1_280]);
-                p.note_off(0, 60);
+                p.note_on(0, keys[0], 100);
+                sounds(&through(p.as_mut(), &[0.0; 4_800])[0]);
+                p.note_off(0, keys[0]);
                 through(p.as_mut(), &[0.0; 64]);
             }
             if waiting {
-                p.note_on(0, 72, 100);
+                p.note_on(0, keys[2], 100);
             }
             p.reset();
             let after = through(p.as_mut(), &[0.0; 2_560])[0].clone();
-            p.note_on(0, 64, 100);
-            through(p.as_mut(), &[0.0; 1_280]);
-            p.note_off(0, 64);
+            p.note_on(0, keys[1], 100);
+            sounds(&through(p.as_mut(), &[0.0; 4_800])[0]);
+            p.note_off(0, keys[1]);
             through(p.as_mut(), &vec![0.0; 24_000]);
             vec![rms(&after), rms(&through(p.as_mut(), &vec![0.0; 24_000])[0])]
         };

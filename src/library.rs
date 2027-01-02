@@ -258,12 +258,21 @@ mod locate_tests {
         let _ = std::fs::create_dir_all(&deep);
         std::fs::write(deep.join("Kick.wav"), b"RIFF").unwrap();
         let gone = Some("Z:/old/Kick.wav".to_string());
-        let found = locate_sample(&gone, &None, &root, &[]);
-        assert_eq!(found.as_deref(), Some(deep.join("Kick.wav").as_path()));
-        // (the index is kept: a file added now isn't seen until it is walked again)
-        std::fs::write(deep.join("Snare.wav"), b"RIFF").unwrap();
-        let ix = name_index(&root);
-        assert!(ix.contains_key("kick.wav") && !ix.contains_key("snare.wav"), "one walk for the load");
+        // (again when another test began a load meanwhile, for which the folders are read anew)
+        let looks = || LOOKS.load(std::sync::atomic::Ordering::SeqCst);
+        for k in 0..100 {
+            let before = looks();
+            let found = locate_sample(&gone, &None, &root, &[]);
+            assert_eq!(found.as_deref(), Some(deep.join("Kick.wav").as_path()));
+            // (the index is kept: a file added now isn't seen until it is walked again)
+            std::fs::write(deep.join(format!("Snare{k}.wav")), b"RIFF").unwrap();
+            let ix = name_index(&root);
+            if looks() == before {
+                assert!(ix.contains_key("kick.wav") && !ix.contains_key(&format!("snare{k}.wav")), "one walk for the load");
+                return;
+            }
+        }
+        panic!("another load each time");
     }
 }
 
@@ -348,10 +357,16 @@ type Names = std::collections::HashMap<PathBuf, (std::time::Instant, std::sync::
 /// The folders' files by name, as `name_index` read them last.
 static KEPT: std::sync::LazyLock<std::sync::Mutex<Names>> = std::sync::LazyLock::new(Default::default);
 
+/// How often `look_again` was called: a test running beside another that loads something can tell.
+#[cfg(test)]
+static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Another load or search begins: the folders are read anew for it. A sample copied there since the last
 /// one was still missing for half a minute (#1777).
 pub fn look_again() {
     if let Ok(mut m) = KEPT.lock() {
+        #[cfg(test)]
+        LOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         m.clear();
     }
 }

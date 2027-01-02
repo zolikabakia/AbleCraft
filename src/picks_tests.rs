@@ -2,6 +2,7 @@
 //! change nothing, and of what a stem, a freeze and a bounce hold.
 
 use super::*;
+use crate::dsp_common::test_util::louder;
 use crate::model::{AutoLane, AutoPoint, AutoTarget, Chain};
 use crate::testui::Harness;
 
@@ -44,6 +45,32 @@ pub(super) fn app() -> App {
 
 pub(super) fn run(app: &mut App, id: &str) {
     app.run_command(&egui::Context::default(), id);
+}
+
+/// The next file dialog of `app`, the `k`th of this test, is answered with `path`.
+pub(super) fn answer(app: &mut App, k: u64, path: impl AsRef<std::path::Path>) {
+    // (one dialog a frame per place that asks: each is asked in a frame of its own)
+    app.frame_count = 100 + k;
+    let path = path.as_ref().to_path_buf();
+    app.dialogs.set_override(Some(Box::new(move |_| craft_dialogs::Answer::Paths(vec![path.clone()]))));
+}
+
+/// Takes the answers the dialogs got.
+pub(super) fn answered(app: &mut App) {
+    for _ in 0..3 {
+        app.dialogs.show_pending(None::<&eframe::Frame>);
+        app.file_dialog_answers(&egui::Context::default());
+    }
+}
+
+/// Device `d` as it plays: a processor of its kind with its settings, ready for blocks of 480.
+pub(super) fn plugin_of(d: &Device) -> Box<dyn soundcraft_dsp::Plugin> {
+    let mut p = crate::fx::create(&d.kind).unwrap();
+    for (pi, v) in d.info().unwrap().params.iter().zip(&d.params) {
+        p.set_param(pi.id, *v);
+    }
+    p.prepare(48_000.0, 480, 2);
+    p
 }
 
 /// The key `key` pressed and let go, as the window gets it.
@@ -532,7 +559,7 @@ fn stems_are_heard_while_a_return_is_soloed() {
         let to = dir.join(name);
         std::fs::create_dir_all(&to).unwrap();
         app.export_stems_to(to.clone(), "wav");
-        let peak = crate::model::load_audio(&to.join("02 2 Audio.wav").to_string_lossy()).unwrap_or_else(|e| panic!("{e}: {}", app.status)).ch()[0].iter().fold(0f32, |m, v| m.max(v.abs()));
+        let peak = crate::model::load_audio(&to.join("02 2 Audio.wav").to_string_lossy()).unwrap_or_else(|e| panic!("{e}: {}", app.status)).ch()[0].iter().fold(0f32, louder);
         assert!(peak > 0.1, "{name}: {peak}");
     }
 }
@@ -572,7 +599,7 @@ fn a_frozen_track_keeps_its_place_in_the_room() {
         // (beats 1 and 6: the panner's automation has moved in between)
         let mut at = |samples: usize| {
             (0..samples / 1_000).for_each(|_| rt.render(1_000));
-            let peak = |c: usize| rt.out6.iter().skip(c).step_by(6).take(1_000).fold(0f32, |m, v| m.max(v.abs()));
+            let peak = |c: usize| rt.out6.iter().skip(c).step_by(6).take(1_000).fold(0f32, louder);
             [0, 1, 2, 3, 4, 5].map(peak)
         };
         [at(24_000), at(120_000)]
@@ -682,7 +709,7 @@ fn autosave_says_when_its_folder_is_gone() {
 fn level_at(c: &Clip, beats: f64) -> f32 {
     let a = c.audio.as_ref().expect("audio").data.clone().expect("loaded");
     let k = (beats * 0.5 * a.sr as f64) as usize;
-    a.ch()[0][k.saturating_sub(200)..(k + 200).min(a.frames())].iter().fold(0.0, |m, v| m.max(v.abs()))
+    a.ch()[0][k.saturating_sub(200)..(k + 200).min(a.frames())].iter().fold(0.0, louder)
 }
 
 /// Freeze and Bounce in Place render a deactivated clip with its sound, and it stays switched off
@@ -746,7 +773,7 @@ fn a_rendered_midi_track_opens_no_input() {
             let mut rt = crate::engine::Rt::new(&app.song, 48_000.0);
             rt.input_fifo = Some(Arc::new(crate::engine::InputRing::from_frames(&[[0.5f32, 0.5]; 4096])));
             rt.render(512);
-            let heard = rt.out.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.01;
+            let heard = rt.out.iter().fold(0.0f32, louder) > 0.01;
             assert_eq!(heard, track == 1, "track {track}, keep {keep}");
             if keep {
                 app.unfreeze_track(track);

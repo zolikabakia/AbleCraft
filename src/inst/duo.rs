@@ -281,10 +281,11 @@ fn pitch_mod(amount: f32) -> f32 {
     if amount != 0.0 { fexp(amount * 24.0 * (std::f32::consts::LN_2 / 12.0)) } else { 1.0 }
 }
 
-/// A string plucked: the whole of it filled with a burst of noise, so whatever length the pitch
-/// reads it at - now or later in the note - there is a pluck there.
+/// A string plucked: a burst of noise goes into it, a sample at a time as each is first read (`ks_lo`
+/// says how far), so whatever length the pitch reads it at - now or later in the note - there is a
+/// pluck there. Until it is read, a place still holds the last note's string.
 fn pluck(e: &mut Eng, rng: &mut crate::dsp_common::Rng) {
-    // (the noise goes in as it is first read - see `ks_lo`; a new seed for this note's string)
+    // (a new seed for this note's string)
     let _ = rnd(rng);
     e.ks_lo = KS_MAX;
     e.ks_pos = 0;
